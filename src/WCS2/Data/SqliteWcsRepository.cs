@@ -25,7 +25,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Default
         };
         _connectionString = builder.ToString();
 
@@ -91,7 +91,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
         await conn.ExecuteAsync(schema);
         await conn.ExecuteAsync(
             "INSERT OR IGNORE INTO settings (setting, value) VALUES ('schema_version', '1');");
-        _logger.LogInformation("[WCS2] SQLite database initialized cleanly.");
+
+        string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
+        if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation("[WCS2] SQLite database initialized cleanly (quick_check: ok).");
+        }
+        else
+        {
+            _logger.LogError("[WCS2] SQLite quick_check reported: {Result}", checkResult ?? "<null>");
+        }
     }
 
     public async Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId)
@@ -323,6 +332,24 @@ public sealed class SqliteWcsRepository : IWcsRepository
             _writerTask.Wait(TimeSpan.FromSeconds(3));
         }
         catch { /* ignore on shutdown */ }
+
+        try
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            cmd.ExecuteNonQuery();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] SQLite WAL checkpoint on shutdown failed.");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
+
         _cts.Cancel();
         _cts.Dispose();
     }

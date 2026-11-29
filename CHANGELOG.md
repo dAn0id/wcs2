@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] - 2026-11-29 — SQLite WAL Hardening
+
+### Fixed
+- **SQLite WAL & Unload Hardening (`SqliteWcsRepository`):**
+  - Switched connection string from `SqliteCacheMode.Shared` to `SqliteCacheMode.Default` (retaining `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;`).
+  - Added startup `PRAGMA quick_check;` integrity verification logging after schema initialization.
+  - Added clean shutdown/hot-reload `PRAGMA wal_checkpoint(TRUNCATE);` + `SqliteConnection.ClearAllPools();` after draining pending writes so WAL data is folded cleanly into `wcs2.sqlite` with zero lingering pooled file handles.
+
 ## [1.0.9] - 2026-11-27 — Moving Aura Primitive & HTML Race Editor
 
 ### Added
@@ -93,6 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Dash-Style Teleport Alternative:** Added the `teleport_dash` primitive (velocity launch + sound + electric/distort particles) and included a commented-out alternative in `human_alliance.json` using JSONC comment support.
 - **Automated Linux x64 Releases:** Added `.github/workflows/release.yml` to build, verify, and publish `.zip`, `.tar.gz`, and `SHA256SUMS.txt` artifacts on `v*` tags.
 
+[1.0.10]: https://github.com/dAn0id/wcs2/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/dAn0id/wcs2/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/dAn0id/wcs2/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/dAn0id/wcs2/compare/v1.0.6...v1.0.7
