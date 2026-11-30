@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11] - 2026-11-30 — Server Browser Tag (`sv_tags`)
+
+### Added
+- **Automatic `wcs2` Server Browser Tag (`sv_tags`):** Appends `"wcs2"` (configurable via `"server_tag"` in `configs/wcs.json`, set to `""` to disable) to the server's `sv_tags` ConVar on plugin load, map start, and `wcs_reload` without duplicating or overwriting existing server tags, making WCS2 servers discoverable by external CS2 server indexers.
+
 ## [1.0.10] - 2026-11-29 — SQLite WAL Hardening
 
 ### Fixed

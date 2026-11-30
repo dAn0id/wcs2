@@ -13,6 +13,10 @@ public sealed class WcsConfig
     [JsonPropertyName("chat_prefix")]
     public string ChatPrefix { get; set; } = "[WCS]";
 
+    // Server browser tag appended to sv_tags for external server indexers (leave empty to disable)
+    [JsonPropertyName("server_tag")]
+    public string ServerTag { get; set; } = "wcs2";
+
     // XP & Leveling (matches legacy cfg/source-python/wcs/config.cfg)
     [JsonPropertyName("xp_interval")]
     public int XpInterval { get; set; } = 80;

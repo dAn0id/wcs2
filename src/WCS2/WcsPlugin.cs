@@ -2,6 +2,7 @@ using System.Drawing;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Entities.Constants;
 using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Memory.DynamicFunctions;
@@ -20,7 +21,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.0.10";
+    public override string ModuleVersion => "1.0.11";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -103,6 +104,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (p != null && p.IsValid && p.Connected == PlayerConnectedState.Connected)
                     _progression.EnsureSession(p);
             }
+            EnsureServerTag();
+        }
+        else
+        {
+            AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
         }
 
         Logger.LogInformation("[WCS2] Loaded cleanly: {Races} races, {Items} items, {Prims} primitives, {Handlers} custom handlers.",
@@ -160,6 +166,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _processedFireballs.Clear();
             _lastThrowExcludedIncendiary.Clear();
             _updater.OnMapStart();
+            // Re-apply after server.cfg / gamemode_*.cfg executes on map start
+            AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
         });
 
         RegisterListener<Listeners.OnMapEnd>(() =>
@@ -940,6 +948,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var gamedata = GamedataConfig.Load(configDir, Logger);
             _tracer.Reload(_config.UseNativeTrace, gamedata);
             ReloadMenuManagerConfig();
+            EnsureServerTag();
             string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
             if (p != null) _effects.PrintChat(p, msg);
             else Logger.LogInformation("[WCS2] {Msg}", msg);
@@ -991,6 +1000,53 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 Server.PrintToConsole(msg);
             }
         });
+    }
+
+    private void EnsureServerTag()
+    {
+        try
+        {
+            string rawTag = _config.ServerTag ?? string.Empty;
+            string tag = rawTag
+                .Replace("\"", string.Empty)
+                .Replace(";", string.Empty)
+                .Replace(",", string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Trim();
+
+            if (string.IsNullOrEmpty(tag))
+                return;
+
+            var svTags = ConVar<string>.Find("sv_tags");
+            if (svTags == null)
+            {
+                Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tag}'.", tag);
+                return;
+            }
+
+            string current = svTags.Value ?? string.Empty;
+            var tags = current
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .ToList();
+
+            if (tags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            tags.Add(tag);
+            string updated = string.Join(",", tags)
+                .Replace("\"", string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty);
+            // Execute via server console so Source 2 triggers the sv_tags change callback / Steam master update
+            Server.ExecuteCommand($"sv_tags \"{updated}\"");
+            Logger.LogInformation("[WCS2] Added '{Tag}' to sv_tags (now: '{Tags}').", tag, updated);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[WCS2] Failed to update sv_tags.");
+        }
     }
 
     private void ReloadMenuManagerConfig()

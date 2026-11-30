@@ -2,6 +2,7 @@
   "default_race": "undead_scourge",
   "database_file": "wcs2.sqlite",
   "chat_prefix": "[WCS]",
+  "server_tag": "wcs2",
   "xp_interval": 80,
   "kill_xp": 20,
   "kill_bot_xp": 20,
