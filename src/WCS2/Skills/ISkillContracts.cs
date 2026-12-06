@@ -79,6 +79,7 @@ public sealed class SkillContext
     public string WeaponName { get; init; } = string.Empty;
     public bool IsHeadshot { get; init; }
     public bool IsSkillDamage { get; init; }
+    public bool IsLethalSavePhase { get; init; }
 
     // Mutable outputs honored by CombatService on OnPlayerTakeDamagePre:
     public bool CancelDamage { get; set; }
@@ -208,6 +209,7 @@ public interface IPlayerStateManager
     void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity);
     void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null);
     void CancelPlayerTimers(CCSPlayerController player, string? tag = null);
+    void CancelPlayerTimersBySlot(int slot, string? tag = null);
     void SetCustomData<T>(CCSPlayerController player, string key, T value);
     T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default);
     bool IsPlayerHiddenFromEnemies(int slot);
@@ -216,7 +218,7 @@ public interface IPlayerStateManager
 
 public interface ICombatService
 {
-    void DealDamage(CCSPlayerController victim, CCSPlayerController? attacker, float damage, string weaponHint = "world", bool ignoreArmor = false, bool isSkillDamage = true);
+    bool DealDamage(CCSPlayerController victim, CCSPlayerController? attacker, float damage, string weaponHint = "world", bool ignoreArmor = false, bool isSkillDamage = true, bool allowFriendlyFire = false);
     int DealAreaDamage(Vector origin, float radius, float damage, CCSPlayerController attacker, bool hitAllies = false, string weaponHint = "hegrenade", Action<CCSPlayerController>? onHit = null);
     void ApplyBurn(CCSPlayerController victim, CCSPlayerController attacker, float duration, float damagePerTick = 5f, float interval = 0.5f);
     void ApplyRegen(CCSPlayerController player, int healPerTick, float interval, int maxHealthCap = 0, float duration = 0f, string? tag = null);
@@ -231,6 +233,7 @@ public interface IWeaponService
     string NormalizeWeaponName(string weaponName);
     void GiveWeapon(CCSPlayerController player, string weaponName);
     void StripWeapons(CCSPlayerController player, bool keepKnife = true, bool keepC4 = true);
+    void StripSlotWeapons(CCSPlayerController player, bool stripPrimary, bool stripSecondary);
     void DropWeapon(CCSPlayerController player, bool primaryOnly = false);
     void RestrictAllExcept(CCSPlayerController player, IEnumerable<string> allowedWeapons);
     void RestrictWeapons(CCSPlayerController player, IEnumerable<string> restrictedWeapons);
@@ -263,6 +266,7 @@ public interface ITeleportService
     bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f);
     bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null);
     Vector? GetCrosshairPoint(CCSPlayerController player, float maxDistance = 1500f);
+    bool HasLineOfSight(CCSPlayerController viewer, Vector targetPoint);
     bool RespawnPlayer(CCSPlayerController player, Vector? atOrigin = null, IEnumerable<string>? restoreWeapons = null);
     Vector? GetRandomTeamSpawn(CsTeam team);
 }

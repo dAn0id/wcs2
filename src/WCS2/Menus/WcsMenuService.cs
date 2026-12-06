@@ -6,6 +6,7 @@ using CS2MenuManager.API.Class;
 using CS2MenuManager.API.Enum;
 using CS2MenuManager.API.Interface;
 using CS2MenuManager.API.Menu;
+using Microsoft.Extensions.Logging;
 using WCS2.Config;
 using WCS2.Core;
 using WCS2.Data;
@@ -17,7 +18,7 @@ namespace WCS2.Menus;
 public sealed class WcsMenuService
 {
     private readonly BasePlugin _plugin;
-    private readonly WcsConfig _config;
+    private WcsConfig _config;
     private readonly RaceRegistry _registry;
     private readonly ProgressionService _progression;
     private readonly ShopService _shop;
@@ -43,6 +44,20 @@ public sealed class WcsMenuService
         _repo = repo;
         _effects = effects;
         _updater = updater;
+    }
+
+    public void UpdateConfig(WcsConfig config) => _config = config;
+
+    private static CCSPlayerController? ResolveVerifiedTarget(int slot, ulong steamId, bool isBot)
+    {
+        var p = Utilities.GetPlayerFromSlot(slot);
+        if (p == null || !p.IsValid || p.Connected != PlayerConnectedState.Connected)
+            return null;
+        if (p.IsBot != isBot)
+            return null;
+        if (!isBot && p.SteamID != steamId)
+            return null;
+        return p;
     }
 
     public bool IsWcsAdmin(CCSPlayerController player)
@@ -154,7 +169,7 @@ public sealed class WcsMenuService
                 : !unlocked ? $"[Req {r.RequiredLevel}]"
                 : $"[{lvlText}]";
 
-            var disable = unlocked ? DisableOption.None : DisableOption.DisableShowNumber;
+            var disable = (unlocked && !isCurrent) ? DisableOption.None : DisableOption.DisableShowNumber;
             menu.AddItem($"{r.Name} {status}", (p, _) =>
             {
                 _progression.TryChangeRace(p, r.Key, false, out var feedback);
@@ -303,13 +318,20 @@ public sealed class WcsMenuService
         var menu = CreateMenu(player, "Player Info", prev);
         foreach (var p in Utilities.GetPlayers().Where(x => x != null && x.IsValid && x.Connected == PlayerConnectedState.Connected))
         {
-            var target = p;
-            var ts = _progression.GetTypedSession(target);
+            int targetSlot = p.Slot;
+            ulong targetSteamId = p.SteamID;
+            bool targetIsBot = p.IsBot;
+            var ts = _progression.GetTypedSession(p);
             var tr = ts != null ? _registry.GetRace(ts.CurrentRaceKey) : null;
-            string label = $"{target.PlayerName} [{tr?.Name ?? "?"} Lvl {ts?.RaceLevel ?? 0}]";
+            string label = $"{p.PlayerName} [{tr?.Name ?? "?"} Lvl {ts?.RaceLevel ?? 0}]";
             menu.AddItem(label, (viewer, _) =>
             {
-                if (!target.IsValid) return;
+                var target = ResolveVerifiedTarget(targetSlot, targetSteamId, targetIsBot);
+                if (target == null)
+                {
+                    _effects.PrintChat(viewer, "That player is no longer connected.");
+                    return;
+                }
                 var s = _progression.GetTypedSession(target);
                 var r = s != null ? _registry.GetRace(s.CurrentRaceKey) : null;
                 if (s == null || r == null) return;
@@ -331,21 +353,28 @@ public sealed class WcsMenuService
         if (session == null || race == null) return;
 
         var menu = CreateMenu(player, $"Level Bank: {session.BankLevel} lvls -> {race.Name}", prev);
-        foreach (int amt in new[] { 1, 5, 10, session.BankLevel })
-        {
-            if (amt <= 0) continue;
-            int a = amt;
-            string lbl = amt == session.BankLevel ? $"Withdraw All ({a})" : $"Withdraw {a} level(s)";
-            var disable = session.BankLevel >= a ? DisableOption.None : DisableOption.DisableShowNumber;
-            menu.AddItem(lbl, (p, _) =>
-            {
-                _progression.TryWithdrawBankLevels(p, a, out var feedback);
-                _effects.PrintChat(p, feedback);
-            }, disable);
-        }
         if (session.BankLevel <= 0)
         {
             menu.AddItem("No levels available in bank", (_, _) => { }, DisableOption.DisableShowNumber);
+        }
+        else
+        {
+            foreach (int amt in new[] { 1, 5, 10 })
+            {
+                if (amt >= session.BankLevel) continue;
+                int a = amt;
+                menu.AddItem($"Withdraw {a} level(s)", (p, _) =>
+                {
+                    _progression.TryWithdrawBankLevels(p, a, out var feedback);
+                    _effects.PrintChat(p, feedback);
+                });
+            }
+            int all = session.BankLevel;
+            menu.AddItem($"Withdraw All ({all})", (p, _) =>
+            {
+                _progression.TryWithdrawBankLevels(p, all, out var feedback);
+                _effects.PrintChat(p, feedback);
+            });
         }
         menu.Display(player, 30);
     }
@@ -360,7 +389,7 @@ public sealed class WcsMenuService
         menu.AddItem($"Menu Style: {session.MenuType.ToUpperInvariant()} (Cycle)", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
-            if (s == null) return;
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             s.MenuType = s.MenuType.ToLowerInvariant() switch
             {
                 "wasd" => "html",
@@ -378,7 +407,7 @@ public sealed class WcsMenuService
             menu.AddItem($"Inspect Key (F) triggers Ultimate: {(session.InspectUltimate ? "ON" : "OFF")}", (p, _) =>
             {
                 var s = _progression.GetTypedSession(p);
-                if (s == null) return;
+                if (s == null || (!s.IsBot && !s.IsLoaded)) return;
                 s.InspectUltimate = !s.InspectUltimate;
                 s.IsDirty = true;
                 _progression.SaveSession(s);
@@ -394,28 +423,36 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         int slot = player.Slot;
+        ulong steamId = player.SteamID;
 
         _ = Task.Run(async () =>
         {
-            var top = await _repo.GetTopPlayersAsync(10);
-            Server.NextFrame(() =>
+            try
             {
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (p == null || !p.IsValid) return;
+                var top = await _repo.GetTopPlayersAsync(10);
+                Server.NextFrame(() =>
+                {
+                    var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
+                    if (p == null) return;
 
-                _effects.PrintChat(p, $"{ChatColors.Gold}=== WCS Top 10 Players ===");
-                if (top.Count == 0)
-                {
-                    _effects.PrintChat(p, "No ranked players recorded yet.");
-                    return;
-                }
-                for (int i = 0; i < top.Count; i++)
-                {
-                    var e = top[i];
-                    var rName = _registry.GetRace(e.CurrentRace)?.Name ?? e.CurrentRace;
-                    _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{ChatColors.Default} — Total Lvl {ChatColors.Green}{e.TotalLevel}{ChatColors.Default} ({rName})");
-                }
-            });
+                    _effects.PrintChat(p, $"{ChatColors.Gold}=== WCS Top 10 Players ===");
+                    if (top.Count == 0)
+                    {
+                        _effects.PrintChat(p, "No ranked players recorded yet.");
+                        return;
+                    }
+                    for (int i = 0; i < top.Count; i++)
+                    {
+                        var e = top[i];
+                        var rName = _registry.GetRace(e.CurrentRace)?.Name ?? e.CurrentRace;
+                        _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{ChatColors.Default} — Total Lvl {ChatColors.Green}{e.TotalLevel}{ChatColors.Default} ({rName})");
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching WCS Top 10 players.");
+            }
         });
     }
 
@@ -434,13 +471,20 @@ public sealed class WcsMenuService
 
         _ = Task.Run(async () =>
         {
-            var (rank, totalPlayers, totalLevel) = await _repo.GetPlayerRankAsync(steamId);
-            Server.NextFrame(() =>
+            try
             {
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (p == null || !p.IsValid) return;
-                _effects.PrintChat(p, $"Your Rank: {ChatColors.Gold}#{rank}/{totalPlayers}{ChatColors.Default} (Total Level: {ChatColors.Green}{totalLevel}{ChatColors.Default})");
-            });
+                var (rank, totalPlayers, totalLevel) = await _repo.GetPlayerRankAsync(steamId);
+                Server.NextFrame(() =>
+                {
+                    var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
+                    if (p == null) return;
+                    _effects.PrintChat(p, $"Your Rank: {ChatColors.Gold}#{rank}/{totalPlayers}{ChatColors.Default} (Total Level: {ChatColors.Green}{totalLevel}{ChatColors.Default})");
+                });
+            }
+            catch (Exception ex)
+            {
+                _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching player rank for {SteamId}.", steamId);
+            }
         });
     }
 
@@ -472,9 +516,10 @@ public sealed class WcsMenuService
 
         foreach (var p in Utilities.GetPlayers().Where(x => x != null && x.IsValid && !x.IsBot && x.Connected == PlayerConnectedState.Connected))
         {
-            var target = p;
-            var ts = _progression.GetTypedSession(target);
-            menu.AddItem($"{target.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, target, menu));
+            int targetSlot = p.Slot;
+            ulong targetSteamId = p.SteamID;
+            var ts = _progression.GetTypedSession(p);
+            menu.AddItem($"{p.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
         }
         menu.Display(admin, 30);
     }
@@ -549,40 +594,56 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
-    private void OpenAdminPlayerActions(CCSPlayerController admin, CCSPlayerController target, IMenu? prev)
+    private void OpenAdminPlayerActions(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
     {
-        if (!target.IsValid) return;
-        var menu = CreateMenu(admin, $"Admin: {target.PlayerName}", prev);
+        if (!IsWcsAdmin(admin)) return;
+        var initialTarget = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+        if (initialTarget == null)
+        {
+            _effects.PrintChat(admin, "Target player is no longer connected.");
+            return;
+        }
+        var menu = CreateMenu(admin, $"Admin: {initialTarget.PlayerName}", prev);
 
         menu.AddItem("Give +100 XP", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveXp(target, 100, "admin grant");
             _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
         });
         menu.AddItem("Give +1 Level", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, 1);
             _effects.PrintChat(a, $"Gave +1 level to {target.PlayerName}.");
         });
         menu.AddItem("Give +5 Levels", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, 5);
             _effects.PrintChat(a, $"Gave +5 levels to {target.PlayerName}.");
         });
         menu.AddItem("Take -1 Level", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, -1);
             _effects.PrintChat(a, $"Removed 1 level from {target.PlayerName}.");
         });
         menu.AddItem("Give +10 Bank Levels", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             var s = _progression.GetTypedSession(target);
-            if (s != null)
+            if (s != null && s.IsLoaded)
             {
                 s.BankLevel += 10;
                 s.IsDirty = true;
@@ -590,12 +651,14 @@ public sealed class WcsMenuService
                 _effects.PrintChat(a, $"Gave +10 bank levels to {target.PlayerName} (now {s.BankLevel}).");
             }
         });
-        menu.AddItem("Force Change Race", (a, _) => OpenAdminForceRaceMenu(a, target, menu));
+        menu.AddItem("Force Change Race", (a, _) => OpenAdminForceRaceMenu(a, targetSlot, targetSteamId, menu));
         menu.AddItem("Reset Target Skills", (a, _) =>
         {
-            if (!target.IsValid) return;
+            if (!IsWcsAdmin(a)) return;
+            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             var s = _progression.GetTypedSession(target);
-            if (s != null)
+            if (s != null && s.IsLoaded)
             {
                 _progression.ApplySkillResetNow(target, s);
                 _effects.PrintChat(a, $"Reset skills for {target.PlayerName}.");
@@ -605,15 +668,25 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
-    private void OpenAdminForceRaceMenu(CCSPlayerController admin, CCSPlayerController target, IMenu? prev)
+    private void OpenAdminForceRaceMenu(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
     {
-        var menu = CreateMenu(admin, $"Set Race for {target.PlayerName}", prev);
+        if (!IsWcsAdmin(admin)) return;
+        var initialTarget = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+        if (initialTarget == null)
+        {
+            _effects.PrintChat(admin, "Target player is no longer connected.");
+            return;
+        }
+
+        var menu = CreateMenu(admin, $"Set Race for {initialTarget.PlayerName}", prev);
         foreach (var race in _registry.Races)
         {
             var r = race;
             menu.AddItem(r.Name, (a, _) =>
             {
-                if (!target.IsValid) return;
+                if (!IsWcsAdmin(a)) return;
+                var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+                if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
                 _progression.TryChangeRace(target, r.Key, forceAdmin: true, out var msg);
                 _effects.PrintChat(a, $"Set {target.PlayerName}'s race to {r.Name}.");
                 _effects.PrintChat(target, $"Admin changed your race: {msg}");

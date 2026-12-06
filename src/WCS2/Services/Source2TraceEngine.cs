@@ -14,37 +14,34 @@ namespace WCS2.Services;
 public enum Cs2InteractionLayers : ulong
 {
     None = 0,
-    Solid = 0x1,
-    Hitboxes = 0x2,
+    Solid = 0x1,              // World walls / floors / ceilings
+    Window = 0x2,             // Windows / glass
     Trigger = 0x4,
-    Sky = 0x8,
-    PlayerClip = 0x10,
-    NpcClip = 0x20,
-    BlockLos = 0x40,
-    BlockLight = 0x80,
-    Ladder = 0x100,
-    Pickup = 0x200,
-    BlockSound = 0x400,
+    PassBullets = 0x8,        // Grates / fences / pass-bullets
+    Sky = 0x10,
+    Water = 0x20,
+    Slime = 0x40,
+    Ladder = 0x80,
+    Pickup = 0x100,
+    BlockLos = 0x200,
+    BlockLight = 0x400,
     NoDraw = 0x800,
-    Window = 0x1000,
-    PassBullets = 0x2000,
+    PlayerClip = 0x1000,
+    NpcClip = 0x2000,
     WorldGeometry = 0x4000,
-    Water = 0x8000,
-    Slime = 0x10000,
+    Hitboxes = 0x8000,
     TouchAll = 0x20000,
     Player = 0x40000,
     Npc = 0x80000,
-    Debris = 0x100000,
-    PhysicsProp = 0x200000,
+    PhysicsProp = 0x100000,   // Solid / physics props & doors
+    Debris = 0x200000,
     StaticLevel = 0x40000000,
 
     /// <summary>
     /// Valve CS2 1.42.0.1 live libserver.so MASK_PLAYERSOLID | 0x8 (0x1C300BUL):
-    /// world walls/floors/ceilings (0x1), windows/glass (0x2), grates/pass-bullets (0x8),
-    /// player clips (0x1000), monster/npc clip (0x2000), players (0x40000), NPCs (0x80000),
-    /// and solid/physics props &amp; doors (0x100000).
+    /// Solid | Window | PassBullets | PlayerClip | NpcClip | Player | Npc | PhysicsProp.
     /// </summary>
-    MaskPlayerSolid = 0x1C300BUL
+    MaskPlayerSolid = Solid | Window | PassBullets | PlayerClip | NpcClip | Player | Npc | PhysicsProp
 }
 
 public readonly struct TraceHitResult
@@ -68,6 +65,7 @@ public readonly struct TraceHitResult
 public sealed unsafe class Source2TraceEngine
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
     private delegate bool TraceShapeDelegate(
         IntPtr gameTraceManager,
         NativeRay* ray,
@@ -423,6 +421,9 @@ public sealed unsafe class Source2TraceEngine
         return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, bypassEnabledCheck: false, out result);
     }
 
+    private static bool IsFiniteVec3(Vector3 v)
+        => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
     private bool TryTraceInternal(
         ref NativeRay ray,
         Vector3 start,
@@ -434,6 +435,9 @@ public sealed unsafe class Source2TraceEngine
     {
         result = default;
         if ((!bypassEnabledCheck && !IsAvailable) || !_initialized || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
+            return false;
+
+        if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))
             return false;
 
         IntPtr gameTraceManager = *(IntPtr*)_gameTraceManagerPtrAddr;

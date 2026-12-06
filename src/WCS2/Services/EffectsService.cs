@@ -12,7 +12,7 @@ namespace WCS2.Services;
 public sealed class EffectsService : IEffectsService
 {
     private readonly BasePlugin _plugin;
-    private readonly WcsConfig _config;
+    private WcsConfig _config;
     private int _activeBeamCount;
     private const int MaxConcurrentBeams = 120;
 
@@ -20,7 +20,12 @@ public sealed class EffectsService : IEffectsService
     {
         _plugin = plugin;
         _config = config;
+        // Reset beam count on every map change since STOP_ON_MAPCHANGE timers do not invoke decrement callbacks
+        _plugin.RegisterListener<Listeners.OnMapStart>(_ => _activeBeamCount = 0);
     }
+
+    public void UpdateConfig(WcsConfig config) => _config = config;
+    public void OnMapStart() => _activeBeamCount = 0;
 
     public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
     {
@@ -189,9 +194,23 @@ public sealed class EffectsService : IEffectsService
         {
             prop.ExplodeDamage = explosionDamage;
             prop.ExplodeRadius = explosionRadius;
-            prop.Health = 40;
         }
         prop.DispatchSpawn();
+
+        if (explosive)
+        {
+            // Set health AFTER DispatchSpawn so prop_data defaults do not overwrite it
+            prop.Health = 40;
+            prop.MaxHealth = 40;
+            Utilities.SetStateChanged(prop, "CBaseEntity", "m_iHealth");
+            Utilities.SetStateChanged(prop, "CBaseEntity", "m_iMaxHealth");
+        }
+
+        if (owner != null && owner.IsValid && owner.PlayerPawn?.Value is { IsValid: true } ownerPawn)
+        {
+            prop.OwnerEntity.Raw = ownerPawn.EntityHandle.Raw;
+            Utilities.SetStateChanged(prop, "CBaseEntity", "m_hOwnerEntity");
+        }
 
         if (lifetime > 0f)
         {

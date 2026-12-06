@@ -9,12 +9,21 @@ namespace WCS2.Services;
 
 public sealed class CombatService : ICombatService
 {
+    public readonly record struct PendingSkillKill(
+        int AttackerSlot,
+        ulong AttackerSteamId,
+        bool AttackerIsBot,
+        string WeaponHint,
+        float CreatedAt);
+
     private readonly IPlayerStateManager _state;
     private readonly IEffectsService _effects;
     private readonly ISessionProvider _sessions;
+    private readonly Dictionary<int, PendingSkillKill> _pendingSkillKills = new();
+    private int _skillDamageDepth;
 
-    // Re-entrancy guard so bonus/reflect/AoE skill damage never infinitely recurses
-    public bool IsApplyingSkillDamage { get; private set; }
+    // Re-entrancy depth guard so nested lethal skill kills never clear the flag prematurely
+    public bool IsApplyingSkillDamage => _skillDamageDepth > 0;
 
     public CombatService(IPlayerStateManager state, IEffectsService effects, ISessionProvider sessions)
     {
@@ -23,22 +32,37 @@ public sealed class CombatService : ICombatService
         _sessions = sessions;
     }
 
-    public void DealDamage(
+    public bool TryConsumePendingSkillKill(int victimSlot, out PendingSkillKill kill)
+    {
+        if (_pendingSkillKills.Remove(victimSlot, out kill))
+        {
+            // Reject stale entries older than 1s just in case
+            if (Server.CurrentTime - kill.CreatedAt <= 1.0f)
+                return true;
+        }
+        kill = default;
+        return false;
+    }
+
+    public void ClearPendingSkillKills() => _pendingSkillKills.Clear();
+
+    public bool DealDamage(
         CCSPlayerController victim,
         CCSPlayerController? attacker,
         float damage,
         string weaponHint = "world",
         bool ignoreArmor = false,
-        bool isSkillDamage = true)
+        bool isSkillDamage = true,
+        bool allowFriendlyFire = false)
     {
-        if (damage <= 0f) return;
-        if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return;
-        if (_state.IsGodMode(victim)) return;
+        if (damage <= 0f) return false;
+        if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return false;
+        if (_state.IsGodMode(victim)) return false;
 
-        if (attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
+        if (!allowFriendlyFire && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
             && !_sessions.IsFriendlyFireAllowed() && attacker.Team == victim.Team)
         {
-            return;
+            return false;
         }
 
         int dmgInt = Math.Max(1, (int)Math.Round(damage));
@@ -57,38 +81,38 @@ public sealed class CombatService : ICombatService
         {
             victimPawn.Health = remainingHp;
             Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
-            return;
+            return true;
         }
 
-        // Lethal skill damage: kill victim and attribute properly
-        IsApplyingSkillDamage = isSkillDamage;
+        // Lethal skill damage: record pending attribution BEFORE CommitSuicide so HookMode.Pre
+        // EventPlayerDeath rewrites attacker/weapon once instead of firing a duplicate EventPlayerDeath.
+        int victimSlot = victim.Slot;
+        bool hasExternalAttacker = attacker != null && attacker.IsValid && attacker.Slot != victimSlot;
+        if (hasExternalAttacker)
+        {
+            _pendingSkillKills[victimSlot] = new PendingSkillKill(
+                attacker!.Slot,
+                attacker.SteamID,
+                attacker.IsBot,
+                string.IsNullOrWhiteSpace(weaponHint) ? "world" : weaponHint,
+                Server.CurrentTime);
+        }
+
+        if (isSkillDamage) _skillDamageDepth++;
         try
         {
             victimPawn.Health = 0;
             Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
             victim.CommitSuicide(false, true);
-
-            if (attacker != null && attacker.IsValid && attacker.Slot != victim.Slot)
-            {
-                // Award kill credit in scoreboard & killfeed event
-                if (attacker.ActionTrackingServices?.MatchStats != null)
-                {
-                    attacker.ActionTrackingServices.MatchStats.Kills++;
-                }
-                var deathEv = new EventPlayerDeath(true)
-                {
-                    Userid = victim,
-                    Attacker = attacker,
-                    Weapon = weaponHint,
-                    Headshot = false
-                };
-                deathEv.FireEvent(false);
-            }
         }
         finally
         {
-            IsApplyingSkillDamage = false;
+            if (isSkillDamage) _skillDamageDepth = Math.Max(0, _skillDamageDepth - 1);
+            // Clean up if CommitSuicide didn't dispatch EventPlayerDeath for any reason
+            _pendingSkillKills.Remove(victimSlot);
         }
+
+        return true;
     }
 
     public int DealAreaDamage(
@@ -102,17 +126,33 @@ public sealed class CombatService : ICombatService
     {
         if (radius <= 0f || damage <= 0f || !attacker.IsValid) return 0;
 
-        CsTeam? teamFilter = hitAllies || _sessions.IsFriendlyFireAllowed()
-            ? null
-            : (attacker.Team == CsTeam.Terrorist ? CsTeam.CounterTerrorist : CsTeam.Terrorist);
+        CsTeam? teamFilter;
+        if (hitAllies || _sessions.IsFriendlyFireAllowed())
+        {
+            teamFilter = null;
+        }
+        else if (attacker.Team == CsTeam.Terrorist)
+        {
+            teamFilter = CsTeam.CounterTerrorist;
+        }
+        else if (attacker.Team == CsTeam.CounterTerrorist)
+        {
+            teamFilter = CsTeam.Terrorist;
+        }
+        else
+        {
+            return 0;
+        }
 
         var targets = GetPlayersInRadius(origin, radius, teamFilter, exclude: attacker, aliveOnly: true);
         int hits = 0;
         foreach (var t in targets)
         {
-            DealDamage(t, attacker, damage, weaponHint, ignoreArmor: false, isSkillDamage: true);
-            onHit?.Invoke(t);
-            hits++;
+            if (DealDamage(t, attacker, damage, weaponHint, ignoreArmor: false, isSkillDamage: true, allowFriendlyFire: hitAllies))
+            {
+                onHit?.Invoke(t);
+                hits++;
+            }
         }
         return hits;
     }
@@ -128,7 +168,11 @@ public sealed class CombatService : ICombatService
         if (duration <= 0f || interval <= 0.1f) return;
 
         int victimSlot = victim.Slot;
+        ulong victimSteamId = victim.SteamID;
+        bool victimIsBot = victim.IsBot;
         int attackerSlot = attacker.IsValid ? attacker.Slot : -1;
+        ulong attackerSteamId = attacker.IsValid ? attacker.SteamID : 0UL;
+        bool attackerIsBot = attacker.IsValid && attacker.IsBot;
         int totalTicks = Math.Max(1, (int)Math.Ceiling(duration / interval));
         int tickCount = 0;
         string tag = $"burn_{attackerSlot}";
@@ -137,22 +181,39 @@ public sealed class CombatService : ICombatService
         _state.SchedulePlayerTimer(victim, interval, () =>
         {
             var v = Utilities.GetPlayerFromSlot(victimSlot);
-            if (!PlayerStateManager.TryGetAlivePawn(v, out var vPawn))
+            if (!PlayerStateManager.TryGetAlivePawn(v, out var vPawn)
+                || v!.IsBot != victimIsBot
+                || (!victimIsBot && v.SteamID != victimSteamId))
             {
-                if (v != null && v.IsValid) _state.CancelPlayerTimers(v, tag);
+                _state.CancelPlayerTimersBySlot(victimSlot, tag);
                 return;
             }
 
             tickCount++;
-            var att = attackerSlot >= 0 ? Utilities.GetPlayerFromSlot(attackerSlot) : null;
-            DealDamage(v!, att, damagePerTick, "inferno", ignoreArmor: true, isSkillDamage: true);
-            _effects.SendFade(v!, Color.FromArgb(65, 255, 90, 0), 150, 150);
+            CCSPlayerController? att = null;
+            if (attackerSlot >= 0)
+            {
+                var cand = Utilities.GetPlayerFromSlot(attackerSlot);
+                if (cand != null && cand.IsValid && cand.IsBot == attackerIsBot && (attackerIsBot || cand.SteamID == attackerSteamId))
+                    att = cand;
+            }
 
-            if (vPawn.AbsOrigin is { } pos)
-                _effects.DrawBeamRing(pos, 26f, Color.OrangeRed, 2f, 0.35f, 10, 20f);
+            DealDamage(v, att, damagePerTick, "inferno", ignoreArmor: true, isSkillDamage: true);
+
+            if (PlayerStateManager.TryGetAlivePawn(v, out var postPawn))
+            {
+                _effects.SendFade(v, Color.FromArgb(65, 255, 90, 0), 150, 150);
+                if (postPawn.AbsOrigin is { } pos)
+                    _effects.DrawBeamRing(pos, 26f, Color.OrangeRed, 2f, 0.35f, 10, 20f);
+            }
+            else
+            {
+                _state.CancelPlayerTimersBySlot(victimSlot, tag);
+                return;
+            }
 
             if (tickCount >= totalTicks)
-                _state.CancelPlayerTimers(v!, tag);
+                _state.CancelPlayerTimersBySlot(victimSlot, tag);
         }, repeat: true, tag: tag);
     }
 
@@ -168,6 +229,8 @@ public sealed class CombatService : ICombatService
         if (healPerTick <= 0 || interval <= 0.1f) return;
 
         int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
         string timerTag = tag ?? "regen";
         float endTime = duration > 0f ? Server.CurrentTime + duration : float.MaxValue;
 
@@ -175,17 +238,19 @@ public sealed class CombatService : ICombatService
         _state.SchedulePlayerTimer(player, interval, () =>
         {
             var p = Utilities.GetPlayerFromSlot(slot);
-            if (!PlayerStateManager.TryGetAlivePawn(p, out _))
+            if (!PlayerStateManager.TryGetAlivePawn(p, out _)
+                || p!.IsBot != isBot
+                || (!isBot && p.SteamID != steamId))
             {
-                if (p != null && p.IsValid) _state.CancelPlayerTimers(p, timerTag);
+                _state.CancelPlayerTimersBySlot(slot, timerTag);
                 return;
             }
             if (Server.CurrentTime >= endTime)
             {
-                _state.CancelPlayerTimers(p!, timerTag);
+                _state.CancelPlayerTimersBySlot(slot, timerTag);
                 return;
             }
-            HealPlayer(p!, healPerTick, maxHealthCap);
+            HealPlayer(p, healPerTick, maxHealthCap);
         }, repeat: true, tag: timerTag);
     }
 

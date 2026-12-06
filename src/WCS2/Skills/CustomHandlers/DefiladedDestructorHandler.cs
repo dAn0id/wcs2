@@ -11,11 +11,13 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
     private static readonly string[] AllowedWeapons = { "weapon_p250", "weapon_knife", "weapon_c4" };
 
     private readonly RoundTracker _roundTracker;
+    private readonly ISessionProvider _sessions;
     private readonly Dictionary<ulong, List<CBreakableProp>> _barrelsByOwner = new();
 
-    internal DefiladedDestructorHandler(RoundTracker roundTracker)
+    internal DefiladedDestructorHandler(RoundTracker roundTracker, ISessionProvider sessions)
     {
         _roundTracker = roundTracker;
+        _sessions = sessions;
     }
 
     public string Key => "defiladed_destructor";
@@ -153,6 +155,17 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
                     origin.Y + dy * inv * safeDist,
                     origin.Z + 12f);
             }
+            else if (lookingSteeplyDown)
+            {
+                // Even when looking steeply down, ensure no wall sits horizontally between the player and spawnPos
+                var chestTarget = new Vector(spawnPos.X, spawnPos.Y, origin.Z + 36f);
+                if (!ctx.Services.Teleport.HasLineOfSight(owner, chestTarget))
+                {
+                    ctx.Activated = false;
+                    ctx.Services.Effects.PrintChat(owner, "Too close to a wall or obstacle to spawn a barrel here!");
+                    return;
+                }
+            }
         }
 
         var spawnAngles = new QAngle(0f, eyeAngles.Y, 0f);
@@ -199,7 +212,11 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
         bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
-        bool changedRace = !string.Equals(session.CurrentRaceKey, "defiladed_destructor", StringComparison.OrdinalIgnoreCase);
+        var race = _sessions.GetRace(session.CurrentRaceKey);
+        bool stillUsesHandler = race != null &&
+            (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
+             || race.Skills.Any(s => string.Equals(s.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)));
+        bool changedRace = !stillUsesHandler;
 
         if (disconnected || changedRace)
         {

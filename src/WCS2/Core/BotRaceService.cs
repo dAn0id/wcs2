@@ -7,11 +7,12 @@ namespace WCS2.Core;
 
 public sealed class BotRaceService
 {
-    private readonly WcsConfig _config;
+    private WcsConfig _config;
     private readonly RaceRegistry _registry;
     private readonly ProgressionService _progression;
     private readonly Random _rng;
     private ISkillExecutionEngine? _engine;
+    private int _roundCounter;
 
     public BotRaceService(WcsConfig config, RaceRegistry registry, ProgressionService progression, Random rng)
     {
@@ -21,37 +22,60 @@ public sealed class BotRaceService
         _rng = rng;
     }
 
+    public void UpdateConfig(WcsConfig config) => _config = config;
+
     public void BindEngine(ISkillExecutionEngine engine) => _engine = engine;
+
+    public void OnRoundStart() => _roundCounter++;
 
     public void SetupBotOnSpawn(CCSPlayerController bot, PlayerSession session)
     {
         if (!bot.IsValid || !bot.IsBot || bot.IsHLTV) return;
 
-        if (_config.BotRandomRace && _registry.Races.Count > 0)
+        // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
+        if (_config.BotRandomRace && _registry.Races.Count > 0 && session.LastBotRandomizedRound != _roundCounter)
         {
-            var eligible = _config.BotIgnoreLevelRequirement
-                ? _registry.Races.ToList()
-                : _registry.Races.Where(r => r.RequiredLevel == 0).ToList();
+            var eligible = _registry.Races
+                .Where(r => (_config.BotIgnoreLevelRequirement || r.RequiredLevel == 0)
+                            && _progression.CheckTeamConstraintsForBot(bot, r))
+                .ToList();
 
-            if (eligible.Count == 0) eligible = _registry.Races.ToList();
-            var pick = eligible[_rng.Next(eligible.Count)];
-            session.CurrentRaceKey = pick.Key;
-            var prog = session.GetOrCreateRaceProgress(pick.Key);
-
-            // Give bots reasonable skill levels so bot fights showcase WCS abilities
-            if (prog.Level <= 1 && prog.Skills.Count == 0)
+            if (eligible.Count == 0)
             {
-                int skillSumCap = Math.Max(4, pick.ComputedMaxLevel);
-                int cap = pick.MaxLevel > 0 ? Math.Min(pick.MaxLevel, skillSumCap) : skillSumCap;
-                int targetLvl = Math.Min(cap, _rng.Next(4, 14));
-                prog.Level = targetLvl;
-                prog.Unused = targetLvl;
+                eligible = _registry.Races
+                    .Where(r => _progression.CheckTeamConstraintsForBot(bot, r))
+                    .ToList();
             }
 
-            // Auto-spend bot skill points randomly
-            AutoSpendBotSkills(session, pick);
-            _progression.ApplyClanTag(bot, session);
+            if (eligible.Count > 0)
+            {
+                var pick = eligible[_rng.Next(eligible.Count)];
+                bool changed = !session.CurrentRaceKey.Equals(pick.Key, StringComparison.OrdinalIgnoreCase);
+                session.CurrentRaceKey = pick.Key;
+                session.LastBotRandomizedRound = _roundCounter;
+                if (changed)
+                    session.ResetAllCooldowns();
+            }
         }
+
+        var activeRace = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
+        if (activeRace == null) return;
+        session.CurrentRaceKey = activeRace.Key;
+        var prog = session.GetOrCreateRaceProgress(activeRace.Key);
+
+        // Give bots reasonable skill levels so bot fights showcase WCS abilities (works even when BotRandomRace == false)
+        if (prog.Level <= 1 && prog.Skills.Count == 0)
+        {
+            int skillSumCap = Math.Max(4, activeRace.ComputedMaxLevel);
+            int cap = activeRace.MaxLevel > 0 ? Math.Min(activeRace.MaxLevel, skillSumCap) : skillSumCap;
+            int targetLvl = Math.Min(cap, _rng.Next(4, 14));
+            prog.Level = targetLvl;
+            prog.Unused = targetLvl;
+        }
+
+        // Auto-spend bot skill points randomly (initial points + XP level-ups)
+        AutoSpendBotSkills(session, activeRace);
+        _progression.ApplyClanTag(bot, session);
     }
 
     private void AutoSpendBotSkills(PlayerSession session, RaceDefinition race)

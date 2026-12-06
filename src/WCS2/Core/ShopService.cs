@@ -38,6 +38,12 @@ public sealed class ShopService
             return false;
         }
 
+        if (!session.IsBot && !session.IsLoaded)
+        {
+            feedback = "Your profile is still loading, please try again in a moment.";
+            return false;
+        }
+
         if (session.TotalLevel < item.RequiredLevel)
         {
             feedback = $"{item.Name} requires Total Level {item.RequiredLevel}.";
@@ -79,8 +85,11 @@ public sealed class ShopService
             session.AddItemCount(item.Key, 1);
         }
 
-        // Apply item actions immediately (for PlayerBuy instant items AND alive PlayerSpawn items)
-        _engine?.ExecuteItemActions(player, session, item);
+        // Apply item actions immediately only for instant PlayerBuy items or alive buyers
+        if (item.Trigger == SkillTrigger.PlayerBuy || isAlive)
+        {
+            _engine?.ExecuteItemActions(player, session, item);
+        }
 
         feedback = $"Purchased {ChatColors.Green}{item.Name}{ChatColors.Default} for ${item.Cost}!";
         return true;

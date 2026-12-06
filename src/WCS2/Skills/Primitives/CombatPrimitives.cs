@@ -1,4 +1,5 @@
 using System.Drawing;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
@@ -203,9 +204,10 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             if (dmg <= 0f) continue;
 
             var enemyPos = SkillHelpers.CloneOrigin(enemy);
-            ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: false, isSkillDamage: true);
+            if (!ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: false, isSkillDamage: true))
+                continue;
             hitCount++;
-            totalDamageDealt = (int)Math.Round(dmg);
+            totalDamageDealt += (int)Math.Round(dmg);
 
             if (enemyPos != null)
             {
@@ -293,18 +295,33 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         }
 
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 3.0f);
+        if (duration <= 0f)
+        {
+            ctx.Activated = false;
+            return;
+        }
         float damagePerTick = action.GetLevelFloat("damage_per_tick", ctx.SkillLevel, 4.0f);
         float interval = Math.Max(0.25f, action.GetLevelFloat("interval", ctx.SkillLevel, 0.5f));
         Color fxColor = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 232, 111, 0));
 
+        int victimSlot = victim!.Slot;
+        ulong victimSteamId = victim.SteamID;
+        bool victimIsBot = victim.IsBot;
+        int attackerSlot = ctx.Owner.Slot;
+        ulong attackerSteamId = ctx.Owner.SteamID;
+        bool attackerIsBot = ctx.Owner.IsBot;
+
         if (!string.IsNullOrEmpty(preventKey))
         {
-            ctx.Services.State.SetCustomData(victim!, preventKey, true);
-            ctx.Services.State.SchedulePlayerTimer(victim!, duration, () =>
+            string guardTag = $"guard_{preventKey}";
+            ctx.Services.State.CancelPlayerTimers(victim, guardTag);
+            ctx.Services.State.SetCustomData(victim, preventKey, true);
+            ctx.Services.State.SchedulePlayerTimer(victim, duration, () =>
             {
-                if (SkillHelpers.IsValidPlayer(victim))
-                    ctx.Services.State.SetCustomData(victim!, preventKey, false);
-            }, repeat: false, tag: $"guard_{preventKey}");
+                var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
+                if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
+                    ctx.Services.State.SetCustomData(liveVic, preventKey, false);
+            }, repeat: false, tag: guardTag);
         }
 
         // Visual beam from attacker to victim
@@ -321,21 +338,26 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         int totalTicks = Math.Max(1, (int)Math.Round(duration / interval));
         int capturedRound = _roundTracker.CurrentRoundId;
         var services = ctx.Services;
-        var attacker = ctx.Owner;
 
         for (int i = 1; i <= totalTicks; i++)
         {
             float tickDelay = i * interval;
-            services.State.SchedulePlayerTimer(victim!, tickDelay, () =>
+            services.State.SchedulePlayerTimer(victim, tickDelay, () =>
             {
-                if (capturedRound != _roundTracker.CurrentRoundId) return;
-                if (!SkillHelpers.IsAlive(victim)) return;
+                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
+                var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
+                if (!SkillHelpers.IsAlive(liveVic) || liveVic!.IsBot != victimIsBot || (!victimIsBot && liveVic.SteamID != victimSteamId))
+                    return;
 
-                var validAttacker = SkillHelpers.IsValidPlayer(attacker) ? attacker : null;
-                services.Combat.DealDamage(victim!, validAttacker, damagePerTick, "inferno", ignoreArmor: false, isSkillDamage: true);
+                CCSPlayerController? validAttacker = null;
+                var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
+                if (SkillHelpers.IsValidPlayer(candAtt) && candAtt!.IsBot == attackerIsBot && (attackerIsBot || candAtt.SteamID == attackerSteamId))
+                    validAttacker = candAtt;
 
-                var pos = SkillHelpers.CloneOrigin(victim);
-                if (pos != null)
+                services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, "inferno", ignoreArmor: false, isSkillDamage: true);
+
+                var pos = SkillHelpers.CloneOrigin(liveVic);
+                if (pos != null && SkillHelpers.IsAlive(liveVic))
                     services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
             }, repeat: false, tag: $"dot_{ctx.Skill?.Key ?? "burn"}");
         }
@@ -533,9 +555,15 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             return;
         }
 
+        if (ctx.CancelDamage)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
         float rawIncoming = MathF.Max(ctx.DamageDealt, ctx.DamageInfo.Damage);
         float scaledIncoming = rawIncoming * MathF.Max(0f, ctx.DamageMultiplier);
-        if (rawIncoming < pawn.Health && scaledIncoming < pawn.Health)
+        if (scaledIncoming < pawn.Health)
         {
             ctx.Activated = false;
             return;
@@ -692,6 +720,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         float maxDistance = MathF.Max(50f, action.GetLevelFloat("max_distance", ctx.SkillLevel, 1500f));
         float aimConeDeg = Math.Clamp(action.GetLevelFloat("aim_cone_degrees", ctx.SkillLevel, 8.0f), 0.5f, 45f);
         bool requireLos = action.GetBool("require_los", true);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
 
         float eyeZ = pawn.ViewOffset.Z > 1f ? pawn.ViewOffset.Z : 64f;
         var eye = new Vector(pawn.AbsOrigin.X, pawn.AbsOrigin.Y, pawn.AbsOrigin.Z + eyeZ);
@@ -709,6 +738,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         CCSPlayerController? bestTarget = null;
         float bestDot = -2f;
         float bestDist = float.MaxValue;
+        bool sawImmuneInCrosshair = false;
 
         foreach (var cand in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
         {
@@ -732,6 +762,19 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             if (dot < minDot)
                 continue;
 
+            if (requireLos)
+            {
+                var targetCenter = new Vector(candOrigin.X, candOrigin.Y, candOrigin.Z + 36f);
+                if (!ctx.Services.Teleport.HasLineOfSight(owner, targetCenter))
+                    continue;
+            }
+
+            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+            {
+                sawImmuneInCrosshair = true;
+                continue;
+            }
+
             if (dot > bestDot + 1e-4f || (MathF.Abs(dot - bestDot) <= 1e-4f && dist < bestDist))
             {
                 bestDot = dot;
@@ -740,26 +783,12 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             }
         }
 
-        if (bestTarget != null && requireLos)
-        {
-            var hit = ctx.Services.Teleport.GetCrosshairPoint(owner, MathF.Min(maxDistance, bestDist + 64f));
-            if (hit != null)
-            {
-                float hdx = hit.X - eye.X;
-                float hdy = hit.Y - eye.Y;
-                float hdz = hit.Z - eye.Z;
-                float hitDist = MathF.Sqrt(hdx * hdx + hdy * hdy + hdz * hdz);
-                if (hitDist + 48f < bestDist)
-                {
-                    bestTarget = null;
-                }
-            }
-        }
-
         if (bestTarget == null)
         {
             ctx.Activated = false;
-            ctx.Services.Effects.PrintChat(owner, "No enemy in your crosshair!");
+            ctx.Services.Effects.PrintChat(owner, sawImmuneInCrosshair
+                ? "Target is immune to ultimates!"
+                : "No enemy in your crosshair!");
             return;
         }
 
@@ -778,6 +807,11 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
                 continue;
             if (!ffa && enemy.Team == owner.Team)
                 continue;
+            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+            {
+                ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
+                continue;
+            }
 
             var enemyOrigin = SkillHelpers.CloneOrigin(enemy);
             if (enemyOrigin == null)
@@ -790,8 +824,8 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             float falloff = MathF.Max(0f, 1f - (dist / radius));
             float dmg = MathF.Max(minDamage, MathF.Floor(baseDamage * falloff));
 
-            ctx.Services.Combat.DealDamage(enemy, owner, dmg, "molotov", ignoreArmor: false, isSkillDamage: true);
-            hitCount++;
+            if (ctx.Services.Combat.DealDamage(enemy, owner, dmg, "molotov", ignoreArmor: false, isSkillDamage: true))
+                hitCount++;
         }
 
         string impact1 = action.GetString("impact_particle_1");

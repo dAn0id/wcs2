@@ -16,12 +16,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         public float BaseSpeed { get; set; } = 1.0f;
         public float AdditiveSpeed { get; set; } = 0f;
-        public float? OverrideSpeed { get; set; }
+        public Dictionary<string, (float Value, bool Additive)> TimedSpeedEffects { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, float> SpeedMultipliers { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public float BaseGravity { get; set; } = 1.0f;
+        public Dictionary<string, float> TimedGravityOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public float TargetGravity { get; set; } = 1.0f;
         public bool WasOnLadder { get; set; }
         public float LongjumpMultiplier { get; set; } = 1.0f;
-        public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
+        public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
+        public Color? TimedRenderColor { get; set; }
+        public Color RenderColor => TimedRenderColor ?? BaseRenderColor;
         public bool IsFrozen { get; set; }
         public bool IsGodMode { get; set; }
         public bool FallDamageImmune { get; set; }
@@ -29,7 +33,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool JetpackEnabled { get; set; }
         public float JetpackThrust { get; set; } = 320f;
         public bool NoBlockEnabled { get; set; }
-        public float AttackSpeedMultiplier { get; set; } = 1.0f;
+        public float BaseAttackSpeedMultiplier { get; set; } = 1.0f;
+        public float? TimedAttackSpeedMultiplier { get; set; }
+        public float AttackSpeedMultiplier => TimedAttackSpeedMultiplier ?? BaseAttackSpeedMultiplier;
         public bool NoRecoilEnabled { get; set; }
         public float Scale { get; set; } = 1.0f;
         public float BaseScale { get; set; } = 1.0f;
@@ -82,9 +88,49 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return true;
     }
 
+    public void ResetAllOnMapChange()
+    {
+        foreach (var state in _states.Values)
+        {
+            foreach (var (_, timer) in state.Timers)
+            {
+                try { timer.Kill(); } catch { }
+            }
+            state.Timers.Clear();
+            state.SpawnedEntities.Clear();
+            state.DisguiseProp = null;
+            state.DisguisePropIndex = 0;
+        }
+        _states.Clear();
+        _entityHiddenFromSlot.Clear();
+    }
+
+    public void ResetTransientStateBySlot(int slot)
+    {
+        if (!_states.TryGetValue(slot, out var state)) return;
+        foreach (var (_, timer) in state.Timers)
+        {
+            try { timer.Kill(); } catch { }
+        }
+        state.Timers.Clear();
+
+        foreach (var ent in state.SpawnedEntities)
+        {
+            try
+            {
+                if (ent != null && ent.IsValid)
+                    ent.Remove();
+            }
+            catch { /* entity may already be freed */ }
+        }
+        state.SpawnedEntities.Clear();
+        ClearPropDisguiseInternal(state);
+        _states.Remove(slot);
+    }
+
     public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
     {
-        if (player == null) return;
+        if (player == null || !player.IsValid) return;
         int slot = player.Slot;
         if (!_states.TryGetValue(slot, out var state)) return;
 
@@ -150,19 +196,23 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             state.BaseSpeed = 1.0f;
             state.AdditiveSpeed = 0f;
-            state.OverrideSpeed = null;
+            state.TimedSpeedEffects.Clear();
             state.SpeedMultipliers.Clear();
+            state.BaseGravity = 1.0f;
+            state.TimedGravityOverrides.Clear();
             state.TargetGravity = 1.0f;
             state.WasOnLadder = false;
             state.LongjumpMultiplier = 1.0f;
-            state.RenderColor = Color.FromArgb(255, 255, 255, 255);
+            state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
+            state.TimedRenderColor = null;
             state.IsFrozen = false;
             state.IsGodMode = false;
             state.FallDamageImmune = false;
             state.HeadshotImmune = false;
             state.JetpackEnabled = false;
             state.NoBlockEnabled = false;
-            state.AttackSpeedMultiplier = 1.0f;
+            state.BaseAttackSpeedMultiplier = 1.0f;
+            state.TimedAttackSpeedMultiplier = null;
             state.NoRecoilEnabled = false;
             state.Scale = 1.0f;
             state.BaseScale = 1.0f;
@@ -222,21 +272,17 @@ public sealed class PlayerStateManager : IPlayerStateManager
             string timerTag = source ?? "speed_temp";
             CancelPlayerTimers(player, timerTag);
 
-            // Base additive timed speed on non-override speed so repeated slow ticks (e.g. Serpent Ward) never stack down to 0.1x
-            float baseSpeed = state.BaseSpeed + state.AdditiveSpeed;
-            state.OverrideSpeed = additive ? Math.Max(0.1f, baseSpeed + value) : Math.Max(0.1f, value);
+            state.TimedSpeedEffects[timerTag] = (value, additive);
             ApplySpeed(pawn, state);
 
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
+                if (!_states.TryGetValue(slot, out var st)) return;
+                if (!st.TimedSpeedEffects.Remove(timerTag)) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
-                if (!TryGetAlivePawn(p, out var livePawn)) return;
-                if (_states.TryGetValue(slot, out var st))
-                {
-                    st.OverrideSpeed = null;
+                if (TryGetAlivePawn(p, out var livePawn))
                     ApplySpeed(livePawn, st);
-                }
             }, repeat: false, tag: timerTag);
         }
         else
@@ -287,7 +333,28 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     private static float ComputeEffectiveSpeed(TransientPlayerState state)
     {
-        float speed = state.OverrideSpeed ?? (state.BaseSpeed + state.AdditiveSpeed);
+        float speed = state.BaseSpeed + state.AdditiveSpeed;
+        float? lowestSet = null;
+        float timedAdditive = 0f;
+
+        foreach (var (val, isAdd) in state.TimedSpeedEffects.Values)
+        {
+            if (isAdd)
+            {
+                timedAdditive += val;
+            }
+            else
+            {
+                float clamped = Math.Max(0.1f, val);
+                lowestSet = lowestSet.HasValue ? Math.Min(lowestSet.Value, clamped) : clamped;
+            }
+        }
+
+        if (lowestSet.HasValue)
+            speed = lowestSet.Value;
+
+        speed = Math.Max(0.1f, speed + timedAdditive);
+
         foreach (float mult in state.SpeedMultipliers.Values)
             speed *= mult;
         return Math.Clamp(speed, 0.1f, 3.0f);
@@ -299,29 +366,46 @@ public sealed class PlayerStateManager : IPlayerStateManager
         Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
     }
 
+    private static void RecomputeAndApplyGravity(CCSPlayerPawn pawn, TransientPlayerState state)
+    {
+        float effective = state.BaseGravity;
+        if (state.TimedGravityOverrides.Count > 0)
+        {
+            effective = state.TimedGravityOverrides.Values.Min();
+        }
+        state.TargetGravity = Math.Clamp(effective, 0.05f, 4.0f);
+        ApplyGravity(pawn, state.TargetGravity);
+    }
+
     public void SetGravity(CCSPlayerController player, float scale, float duration = 0f, string? source = null)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
         var state = GetOrCreate(player.Slot);
         float clamped = Math.Clamp(scale, 0.05f, 4.0f);
-        float previous = state.TargetGravity;
+        string tag = source ?? "gravity_temp";
 
-        state.TargetGravity = clamped;
-        ApplyGravity(pawn, clamped);
+        CancelPlayerTimers(player, tag);
 
         if (duration > 0f)
         {
+            state.TimedGravityOverrides[tag] = clamped;
+            RecomputeAndApplyGravity(pawn, state);
+
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
+                if (!_states.TryGetValue(slot, out var st)) return;
+                if (!st.TimedGravityOverrides.Remove(tag)) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
-                if (!TryGetAlivePawn(p, out var livePawn)) return;
-                if (_states.TryGetValue(slot, out var st))
-                {
-                    st.TargetGravity = previous;
-                    ApplyGravity(livePawn, previous);
-                }
-            }, repeat: false, tag: source ?? "gravity_temp");
+                if (TryGetAlivePawn(p, out var livePawn))
+                    RecomputeAndApplyGravity(livePawn, st);
+            }, repeat: false, tag: tag);
+        }
+        else
+        {
+            state.TimedGravityOverrides.Remove(tag);
+            state.BaseGravity = clamped;
+            RecomputeAndApplyGravity(pawn, state);
         }
     }
 
@@ -368,27 +452,31 @@ public sealed class PlayerStateManager : IPlayerStateManager
             Math.Clamp(g, 0, 255),
             Math.Clamp(b, 0, 255));
 
-        var prevColor = state.RenderColor;
-        var prevHidden = state.HiddenFromEnemies;
-
-        state.RenderColor = color;
-        state.HiddenFromEnemies = color.A == 0;
-        ApplyRenderToPlayerAndGear(pawn, color);
+        CancelPlayerTimers(player, "render_temp");
 
         if (duration > 0f)
         {
+            state.TimedRenderColor = color;
+            state.HiddenFromEnemies = state.RenderColor.A == 0 && state.DisguiseProp == null;
+            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
+                if (!_states.TryGetValue(slot, out var st)) return;
+                st.TimedRenderColor = null;
+                st.HiddenFromEnemies = st.RenderColor.A == 0 && st.DisguiseProp == null;
                 var p = Utilities.GetPlayerFromSlot(slot);
-                if (!TryGetAlivePawn(p, out var livePawn)) return;
-                if (_states.TryGetValue(slot, out var st))
-                {
-                    st.RenderColor = prevColor;
-                    st.HiddenFromEnemies = prevHidden;
-                    ApplyRenderToPlayerAndGear(livePawn, prevColor);
-                }
+                if (TryGetAlivePawn(p, out var livePawn))
+                    ApplyRenderToPlayerAndGear(livePawn, st.RenderColor);
             }, repeat: false, tag: "render_temp");
+        }
+        else
+        {
+            state.BaseRenderColor = color;
+            state.TimedRenderColor = null;
+            state.HiddenFromEnemies = state.RenderColor.A == 0 && state.DisguiseProp == null;
+            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
         }
     }
 
@@ -441,6 +529,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!TryGetAlivePawn(player, out var pawn)) return;
         var state = GetOrCreate(player.Slot);
 
+        CancelPlayerTimers(player, "freeze_temp");
         state.IsFrozen = frozen;
         ApplyMoveType(pawn, frozen ? MoveType_t.MOVETYPE_NONE : MoveType_t.MOVETYPE_WALK);
 
@@ -477,6 +566,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!player.IsValid) return;
         var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "godmode_temp");
         state.IsGodMode = enabled;
 
         if (enabled && duration > 0f)
@@ -497,6 +587,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!player.IsValid) return;
         var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "jetpack_temp");
         state.JetpackEnabled = enabled;
         state.JetpackThrust = thrust;
 
@@ -552,17 +643,23 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!player.IsValid) return;
         var state = GetOrCreate(player.Slot);
-        float prev = state.AttackSpeedMultiplier;
-        state.AttackSpeedMultiplier = Math.Clamp(multiplier, 0.5f, 2.0f);
+        float clamped = Math.Clamp(multiplier, 0.5f, 2.0f);
+        CancelPlayerTimers(player, "attackspeed_temp");
 
         if (duration > 0f)
         {
+            state.TimedAttackSpeedMultiplier = clamped;
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
-                    st.AttackSpeedMultiplier = prev;
+                    st.TimedAttackSpeedMultiplier = null;
             }, repeat: false, tag: "attackspeed_temp");
+        }
+        else
+        {
+            state.BaseAttackSpeedMultiplier = clamped;
+            state.TimedAttackSpeedMultiplier = null;
         }
     }
 
@@ -570,6 +667,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!player.IsValid) return;
         var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "norecoil_temp");
         state.NoRecoilEnabled = enabled;
 
         if (enabled && duration > 0f)
@@ -586,6 +684,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetFov(CCSPlayerController player, uint fov, float duration = 0f)
     {
         if (!player.IsValid) return;
+        CancelPlayerTimers(player, "fov_temp");
         player.DesiredFOV = fov;
         Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
 
@@ -776,10 +875,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         var state = GetOrCreate(player.Slot);
         ClearPropDisguiseInternal(state);
 
-        // Hide player model & weapons via alpha=0 and attach a dynamic prop hidden from the owner in CheckTransmit
-        state.RenderColor = Color.FromArgb(0, 255, 255, 255);
-        ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
-
+        // Create and validate prop BEFORE hiding the player model so creation failures never leave the player invisible
         var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
         if (prop == null || !prop.IsValid) return;
 
@@ -788,9 +884,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
         prop.DispatchSpawn();
         prop.AcceptInput("SetParent", pawn, prop, "!activator");
 
+        CancelPlayerTimers(player, "render_temp");
         state.DisguiseProp = prop;
         state.DisguisePropIndex = prop.Index;
         _entityHiddenFromSlot[prop.Index] = player.Slot;
+
+        state.BaseRenderColor = Color.FromArgb(0, 255, 255, 255);
+        state.TimedRenderColor = null;
+        state.HiddenFromEnemies = false;
+        ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
     }
 
     public void ClearPropDisguise(CCSPlayerController player)
@@ -799,10 +901,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!_states.TryGetValue(player.Slot, out var state)) return;
         ClearPropDisguiseInternal(state);
 
+        CancelPlayerTimers(player, "render_temp");
+        state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
+        state.TimedRenderColor = null;
+        state.HiddenFromEnemies = false;
+
         if (TryGetAlivePawn(player, out var pawn))
         {
-            state.RenderColor = Color.FromArgb(255, 255, 255, 255);
-            state.HiddenFromEnemies = false;
             ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
         }
     }
@@ -854,7 +959,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void CancelPlayerTimers(CCSPlayerController player, string? tag = null)
     {
         if (!player.IsValid) return;
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        CancelPlayerTimersBySlot(player.Slot, tag);
+    }
+
+    public void CancelPlayerTimersBySlot(int slot, string? tag = null)
+    {
+        if (!_states.TryGetValue(slot, out var state)) return;
 
         for (int i = state.Timers.Count - 1; i >= 0; i--)
         {

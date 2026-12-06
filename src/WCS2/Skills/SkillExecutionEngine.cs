@@ -1,4 +1,6 @@
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Timers;
 using WCS2.Config;
 using WCS2.Skills.CustomHandlers;
 using WCS2.Skills.Primitives;
@@ -28,7 +30,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new GravityPrimitive());
         RegisterPrimitive(new LongjumpPrimitive());
         RegisterPrimitive(new InvisibilityPrimitive());
-        RegisterPrimitive(new EvasionPrimitive(_evasionHistory));
+        RegisterPrimitive(new EvasionPrimitive(_evasionHistory, _roundTracker));
         RegisterPrimitive(new DamageAbsorbPrimitive());
         RegisterPrimitive(new UltimateImmunityPrimitive());
         RegisterPrimitive(new RegenPrimitive(_roundTracker));
@@ -73,9 +75,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         // Register all bespoke Phase 1 custom handlers
         _phoenixHandler = new BloodMagePhoenixHandler(_roundTracker);
-        _wardHandler = new ShadowHunterWardHandler(_roundTracker);
-        _succubusHandler = new SuccubusSkullsHandler();
-        _destructorHandler = new DefiladedDestructorHandler(_roundTracker);
+        _wardHandler = new ShadowHunterWardHandler(_roundTracker, _services.Sessions);
+        _succubusHandler = new SuccubusSkullsHandler(_services.Sessions);
+        _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions);
 
         RegisterHandler(new ArchmageLiftOffHandler());
         RegisterHandler(_phoenixHandler);
@@ -113,7 +115,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (ctx.Attacker != null && !IsValidCombatPair(ctx.Attacker, ctx.Owner))
                 return;
 
-            if (ProcessVictimPassives(ctx))
+            if (!ctx.IsLethalSavePhase && ProcessVictimPassives(ctx))
                 return; // Damage was completely evaded — skip victim skills
         }
 
@@ -126,6 +128,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 return;
 
             if (!IsValidCombatPair(ctx.Owner, ctx.Victim!))
+                return;
+        }
+
+        if (trigger == SkillTrigger.PlayerKill)
+        {
+            if (ctx.Victim == null || !IsValidCombatPair(ctx.Owner, ctx.Victim))
                 return;
         }
 
@@ -152,6 +160,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             {
                 if (skill.Trigger != trigger)
                     continue;
+
+                if (trigger == SkillTrigger.PlayerVictim)
+                {
+                    bool isLethalSaveSkill = skill.Actions.Any(a =>
+                        string.Equals(a.Type, "cheat_death", StringComparison.OrdinalIgnoreCase));
+                    if (ctx.IsLethalSavePhase != isLethalSaveSkill)
+                        continue;
+                }
 
                 int level = ctx.OwnerSession.GetSkillLevel(skill.Key);
                 if (level <= 0)
@@ -197,6 +213,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 {
                     ctx.OwnerSession.SetCooldown(skill.Key, cd);
                 }
+
+                if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
+                    break;
             }
         }
 
@@ -231,8 +250,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (race.Skills.Any(s => string.Equals(s.CustomHandler, _wardHandler.Key, StringComparison.OrdinalIgnoreCase))
                 && !string.Equals(race.CustomHandler, _wardHandler.Key, StringComparison.OrdinalIgnoreCase))
             {
-                _wardHandler.InitializeSpawnCharges(player, _services);
+                int charges = ShadowHunterWardHandler.ResolveConfiguredCharges(race, session);
+                _wardHandler.InitializeSpawnCharges(player, _services, charges);
             }
+        }
+        else if (trigger == SkillTrigger.PlayerRoundEnd && SkillHelpers.IsAlive(player))
+        {
+            // Record round evasion count for survivors as well so next spawn reflects their actual round
+            int evaded = _services.State.GetCustomData<int>(player, SkillStateKeys.EvasionCount);
+            _evasionHistory.Record(player, session, evaded);
         }
 
         var actions = trigger switch
@@ -385,7 +411,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     public void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        if (isDisconnect || !SkillHelpers.IsValidPlayer(player) || !string.Equals(session.CurrentRaceKey, "night_elves", StringComparison.OrdinalIgnoreCase))
+        if (player == null) return;
+
+        if (isDisconnect || SkillHelpers.IsAlive(player))
+        {
+            if (player.IsValid)
+                _roundTracker.ClearPendingRespawn(player.Slot);
+        }
+
+        var race = _services.Sessions.GetRace(session.CurrentRaceKey);
+        bool raceHasEvasion = race != null && race.Skills.Any(s =>
+            s.Actions.Any(a => string.Equals(a.Type, "evasion", StringComparison.OrdinalIgnoreCase)));
+
+        if (isDisconnect || !SkillHelpers.IsValidPlayer(player) || !raceHasEvasion)
         {
             _evasionHistory.Clear(player, session);
         }
@@ -476,6 +514,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             return;
 
         int capturedRound = _roundTracker.CurrentRoundId;
+        List<(SkillActionConfig Action, ISkillPrimitive Primitive)>? pendingDelayed = null;
 
         foreach (var action in actions)
         {
@@ -487,38 +526,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
             if (action.Delay > 0.001f)
             {
-                var capturedAction = action;
-                var capturedPrimitive = primitive;
-                var capturedSkill = ctx.Skill;
-                int capturedLevel = ctx.SkillLevel;
-                var owner = ctx.Owner;
-
-                _services.State.SchedulePlayerTimer(owner, action.Delay, () =>
-                {
-                    if (capturedRound != _roundTracker.CurrentRoundId)
-                        return;
-                    if (!SkillHelpers.IsValidPlayer(owner))
-                        return;
-
-                    var delayedCtx = new SkillContext
-                    {
-                        Services = ctx.Services,
-                        Owner = ctx.Owner,
-                        OwnerSession = ctx.OwnerSession,
-                        Race = ctx.Race,
-                        Skill = capturedSkill,
-                        SkillLevel = capturedLevel,
-                        Trigger = ctx.Trigger,
-                        Attacker = ctx.Attacker,
-                        Victim = ctx.Victim,
-                        DamageDealt = ctx.DamageDealt,
-                        WeaponName = ctx.WeaponName,
-                        IsHeadshot = ctx.IsHeadshot,
-                        IsSkillDamage = ctx.IsSkillDamage
-                    };
-
-                    capturedPrimitive.Execute(delayedCtx, capturedAction);
-                }, repeat: false, tag: $"action_{capturedSkill?.Key ?? "race"}_{action.Type}");
+                pendingDelayed ??= new List<(SkillActionConfig, ISkillPrimitive)>();
+                pendingDelayed.Add((action, primitive));
             }
             else
             {
@@ -526,7 +535,62 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 // If a primary action rejected activation (e.g. insufficient HP/cash, target immune, already frozen/slowed),
                 // stop executing trailing visual/secondary actions in this skill's action pipeline.
                 if (!ctx.Activated)
-                    break;
+                    return;
+            }
+        }
+
+        if (pendingDelayed == null || !ctx.Activated)
+            return;
+
+        int ownerSlot = ctx.Owner.Slot;
+        ulong ownerSteamId = ctx.Owner.SteamID;
+        bool ownerIsBot = ctx.Owner.IsBot;
+
+        foreach (var (capturedAction, capturedPrimitive) in pendingDelayed)
+        {
+            var capturedSkill = ctx.Skill;
+            int capturedLevel = ctx.SkillLevel;
+            var owner = ctx.Owner;
+
+            void RunDelayed()
+            {
+                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
+                    return;
+                var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
+                if (!SkillHelpers.IsValidPlayer(liveOwner)
+                    || liveOwner!.IsBot != ownerIsBot
+                    || (!ownerIsBot && liveOwner.SteamID != ownerSteamId))
+                    return;
+
+                var delayedCtx = new SkillContext
+                {
+                    Services = ctx.Services,
+                    Owner = liveOwner,
+                    OwnerSession = ctx.OwnerSession,
+                    Race = ctx.Race,
+                    Skill = capturedSkill,
+                    SkillLevel = capturedLevel,
+                    Trigger = ctx.Trigger,
+                    Attacker = ctx.Attacker,
+                    Victim = ctx.Victim,
+                    DamageDealt = ctx.DamageDealt,
+                    WeaponName = ctx.WeaponName,
+                    IsHeadshot = ctx.IsHeadshot,
+                    IsSkillDamage = ctx.IsSkillDamage
+                };
+
+                capturedPrimitive.Execute(delayedCtx, capturedAction);
+            }
+
+            if (ctx.Trigger == SkillTrigger.PlayerDeath)
+            {
+                // PlayerDeath is followed immediately by ResetTransientState, so use a round-guarded plugin timer
+                _services.AddTimer(capturedAction.Delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
+            }
+            else
+            {
+                _services.State.SchedulePlayerTimer(owner, capturedAction.Delay, RunDelayed,
+                    repeat: false, tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }
     }

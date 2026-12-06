@@ -32,6 +32,9 @@ public sealed class HealthPrimitive : ISkillPrimitive
         }
         else
         {
+            if (amount > 0 && maxCap > 0 && pawn.Health >= maxCap)
+                return;
+
             int desired = pawn.Health + amount;
             if (maxCap > 0 && amount > 0) desired = Math.Min(desired, maxCap);
             desired = Math.Max(minHp, desired);
@@ -195,10 +198,12 @@ public sealed class InvisibilityPrimitive : ISkillPrimitive
 public sealed class EvasionPrimitive : ISkillPrimitive
 {
     private readonly EvasionHistory _evasionHistory;
+    private readonly RoundTracker _roundTracker;
 
-    internal EvasionPrimitive(EvasionHistory evasionHistory)
+    internal EvasionPrimitive(EvasionHistory evasionHistory, RoundTracker roundTracker)
     {
         _evasionHistory = evasionHistory;
+        _roundTracker = roundTracker;
     }
 
     public string Type => "evasion";
@@ -216,7 +221,11 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         {
             // Passive spawn evasion (e.g. Night Elves Evasion)
             int lastCount = _evasionHistory.ConsumeOrRead(target!, ctx.OwnerSession);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, chance);
+            ctx.Services.State.SetCustomData(target!, SkillStateKeys.BaseEvasionChance, chance);
+            float effectiveChance = ctx.Services.State.GetCustomData<bool>(target!, SkillStateKeys.VoodooActive)
+                ? Math.Max(chance, ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.EvasionChance))
+                : chance;
+            ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, effectiveChance);
             ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionCount, 0);
 
             if (lastCount > 0)
@@ -234,8 +243,11 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         }
 
         // Timed active evasion (e.g. Shadow Hunter Big Bad Voodoo: 75% for duration)
-        float previousChance = ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.EvasionChance);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, Math.Max(previousChance, chance));
+        ctx.Services.State.CancelPlayerTimers(target!, "evasion_warn");
+        ctx.Services.State.CancelPlayerTimers(target!, "evasion_end");
+
+        float baseChance = ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.BaseEvasionChance);
+        ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, Math.Max(baseChance, chance));
         ctx.Services.State.SetCustomData(target!, SkillStateKeys.VoodooActive, true);
         ctx.Services.State.SetCustomData(target!, SkillStateKeys.VoodooEvaded, 0);
 
@@ -258,27 +270,40 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             }
         }
 
+        int capturedRound = _roundTracker.CurrentRoundId;
+        int targetSlot = target!.Slot;
+        ulong targetSteamId = target.SteamID;
+        bool targetIsBot = target.IsBot;
+
         string fadingMsg = action.GetString("fading_message");
         if (warnBeforeEnd > 0f && duration > warnBeforeEnd && !string.IsNullOrEmpty(fadingMsg))
         {
-            ctx.Services.State.SchedulePlayerTimer(target!, duration - warnBeforeEnd, () =>
+            ctx.Services.State.SchedulePlayerTimer(target, duration - warnBeforeEnd, () =>
             {
-                if (SkillHelpers.IsAlive(target) && ctx.Services.State.GetCustomData<bool>(target!, SkillStateKeys.VoodooActive))
-                    ctx.Services.Effects.PrintChat(target!, fadingMsg);
+                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
+                var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+                if (!SkillHelpers.IsAlive(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
+                    return;
+                if (ctx.Services.State.GetCustomData<bool>(liveTarget, SkillStateKeys.VoodooActive))
+                    ctx.Services.Effects.PrintChat(liveTarget, fadingMsg);
             }, repeat: false, tag: "evasion_warn");
         }
 
         string endedMsg = action.GetString("ended_message");
-        ctx.Services.State.SchedulePlayerTimer(target!, duration, () =>
+        ctx.Services.State.SchedulePlayerTimer(target, duration, () =>
         {
-            if (!SkillHelpers.IsValidPlayer(target)) return;
+            if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
+            var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+            if (!SkillHelpers.IsValidPlayer(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
+                return;
 
-            int evaded = ctx.Services.State.GetCustomData<int>(target!, SkillStateKeys.VoodooEvaded);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.VoodooActive, false);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, previousChance);
+            int evaded = ctx.Services.State.GetCustomData<int>(liveTarget, SkillStateKeys.VoodooEvaded);
+            float restoreChance = ctx.Services.State.GetCustomData<float>(liveTarget, SkillStateKeys.BaseEvasionChance);
+            ctx.Services.State.SetCustomData(liveTarget, SkillStateKeys.VoodooActive, false);
+            ctx.Services.State.SetCustomData(liveTarget, SkillStateKeys.EvasionChance, restoreChance);
 
-            if (!string.IsNullOrEmpty(endedMsg))
-                ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(endedMsg, ctx, value: evaded.ToString(), count: evaded.ToString()));
+            if (!string.IsNullOrEmpty(endedMsg) && SkillHelpers.IsAlive(liveTarget))
+                ctx.Services.Effects.PrintChat(liveTarget, SkillHelpers.FormatMessage(endedMsg, ctx, value: evaded.ToString(), count: evaded.ToString()));
         }, repeat: false, tag: "evasion_end");
     }
 }
@@ -357,53 +382,58 @@ public sealed class RegenPrimitive : ISkillPrimitive
         interval = Math.Max(0.5f, interval);
 
         int configuredCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 0);
-        // If max_cap == 0, capture current HP at activation time (matches Belt of Vitality +1.9s spawn capture!)
-        int maxCap = configuredCap > 0 ? configuredCap : Math.Max(pawn.Health, pawn.MaxHealth);
+        // If max_cap == 0, capture current HP at activation time for self (matches Belt of Vitality +1.9s spawn capture!)
+        int selfMaxCap = configuredCap > 0 ? configuredCap : Math.Max(pawn.Health, pawn.MaxHealth);
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 0f);
         string tag = action.GetString("tag");
         if (string.IsNullOrEmpty(tag))
             tag = $"regen_{ctx.Skill?.Key ?? "item"}";
 
         int capturedRound = _roundTracker.CurrentRoundId;
+        int targetSlot = target.Slot;
+        ulong targetSteamId = target.SteamID;
+        bool targetIsBot = target.IsBot;
         var services = ctx.Services;
 
         // Cancel any previous regen timer with the same tag on this player
         services.State.CancelPlayerTimers(target, tag);
 
-        // Self-only constant regen delegates cleanly to CombatService or uses player timer
-        if (radius <= 0f && minHeal == maxHeal)
-        {
-            services.Combat.ApplyRegen(target, minHeal, interval, maxHealthCap: maxCap, duration: 0f, tag: tag);
-            return;
-        }
-
-        // Team-aura or randomized-heal regen (e.g. Shadow Hunter Healing Wave)
+        // Always use round-tracked timer so self-regen (including Belt of Vitality) stops cleanly on round end
         services.State.SchedulePlayerTimer(target, interval, () =>
         {
-            if (capturedRound != _roundTracker.CurrentRoundId || !SkillHelpers.IsAlive(target))
+            var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+            if (capturedRound != _roundTracker.CurrentRoundId
+                || !_roundTracker.IsRoundActive
+                || !SkillHelpers.IsAlive(liveTarget)
+                || liveTarget!.IsBot != targetIsBot
+                || (!targetIsBot && liveTarget.SteamID != targetSteamId))
             {
-                services.State.CancelPlayerTimers(target, tag);
+                services.State.CancelPlayerTimersBySlot(targetSlot, tag);
                 return;
             }
 
             int healAmt = SkillHelpers.RollInclusive(services.Rng, minHeal, maxHeal);
-            if (radius <= 0f)
+            if (radius <= 0f || services.Sessions.IsFriendlyFireAllowed())
             {
-                services.Combat.HealPlayer(target, healAmt, maxCap);
+                services.Combat.HealPlayer(liveTarget, healAmt, selfMaxCap);
                 return;
             }
 
-            var origin = SkillHelpers.CloneOrigin(target);
+            var origin = SkillHelpers.CloneOrigin(liveTarget);
             if (origin == null) return;
 
-            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: target.Team, exclude: null, aliveOnly: true);
+            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: liveTarget.Team, exclude: null, aliveOnly: true);
             bool healedAny = false;
             foreach (var ally in allies)
             {
                 var allyPawn = SkillHelpers.GetAlivePawn(ally);
-                if (allyPawn != null && allyPawn.Health < maxCap)
+                if (allyPawn == null) continue;
+                int allyCap = configuredCap > 0
+                    ? configuredCap
+                    : (ally.Slot == liveTarget.Slot ? selfMaxCap : Math.Max(100, allyPawn.MaxHealth));
+                if (allyPawn.Health < allyCap)
                 {
-                    services.Combat.HealPlayer(ally, healAmt, maxCap);
+                    services.Combat.HealPlayer(ally, healAmt, allyCap);
                     healedAny = true;
                 }
             }

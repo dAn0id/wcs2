@@ -11,8 +11,14 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     private static readonly float[] DefaultHeadHunterChances = { 2f, 4f, 5f, 6f, 7f, 8f, 9f, 10f };
     private static readonly float[] DefaultIncantationChances = { 15f, 30f, 45f, 60f, 70f, 80f, 90f, 100f };
 
-    // Persists across rounds in a match; cleared on disconnect or race change away from succubus_hunter
+    // Persists across rounds in a match; cleared on disconnect or race change away from any race using this handler
+    private readonly ISessionProvider _sessions;
     private readonly Dictionary<ulong, int> _skullsByPlayer = new();
+
+    internal SuccubusSkullsHandler(ISessionProvider sessions)
+    {
+        _sessions = sessions;
+    }
 
     public string Key => "succubus_skulls";
 
@@ -77,14 +83,20 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         var owner = ctx.Owner;
         var victim = ctx.Victim;
         if (!SkillHelpers.IsAlive(owner) || !SkillHelpers.IsAlive(victim))
+        {
+            ctx.Activated = false;
             return;
+        }
 
         float chance = ctx.Skill is { Chances.Count: > 0 }
             ? ctx.Skill.GetChance(ctx.SkillLevel)
             : DefaultHeadHunterChances[Math.Clamp(Math.Max(1, ctx.SkillLevel) - 1, 0, DefaultHeadHunterChances.Length - 1)];
 
         if (!SkillHelpers.RollChance(ctx.Services.Rng, chance))
+        {
+            ctx.Activated = false;
             return;
+        }
 
         int dmg = SkillHelpers.RollInclusive(ctx.Services.Rng, 9, 15);
         if (ctx.DamageInfo != null)
@@ -118,17 +130,28 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     {
         var owner = ctx.Owner;
         var pawn = SkillHelpers.GetAlivePawn(owner);
-        if (pawn == null) return;
+        if (pawn == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
 
         int skulls = GetSkulls(owner);
-        if (skulls <= 0) return;
+        if (skulls <= 0)
+        {
+            ctx.Activated = false;
+            return;
+        }
 
         float chance = ctx.Skill is { Chances.Count: > 0 }
             ? ctx.Skill.GetChance(ctx.SkillLevel)
             : DefaultIncantationChances[Math.Clamp(Math.Max(1, ctx.SkillLevel) - 1, 0, DefaultIncantationChances.Length - 1)];
 
         if (!SkillHelpers.RollChance(ctx.Services.Rng, chance))
+        {
+            ctx.Activated = false;
             return;
+        }
 
         int bonusHp = skulls * 10;
         int bonusCash = skulls * 150;
@@ -201,12 +224,21 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
             ctx.Services.Effects.PrintChat(owner, $"Transformation health cap reached ({hpCap} HP)!");
         }
 
-        float currentSpeed = pawn.VelocityModifier > 0.1f ? pawn.VelocityModifier : 1.0f;
-        float newSpeed = Math.Min(speedCap, currentSpeed + speedGain);
-        ctx.Services.State.SetSpeed(owner, newSpeed, additive: false, duration: 0f, source: "succubus_transform");
-        ctx.Services.Effects.PrintChat(owner, newSpeed >= speedCap
+        // Track Transformation speed bonus in CustomData so casting while slowed never sets BaseSpeed < 1.0
+        // and Boots of Speed additive speed is never double-counted past speedCap.
+        float existingBonus = ctx.Services.State.GetCustomData<float>(owner, SkillStateKeys.SuccubusTransformSpeedBonus);
+        float maxBonus = Math.Max(0f, speedCap - 1.0f);
+        float delta = Math.Clamp(speedGain, 0f, Math.Max(0f, maxBonus - existingBonus));
+        float newTotalBonus = existingBonus + delta;
+        if (delta > 0.001f)
+        {
+            ctx.Services.State.SetCustomData(owner, SkillStateKeys.SuccubusTransformSpeedBonus, newTotalBonus);
+            ctx.Services.State.SetSpeed(owner, delta, additive: true, duration: 0f, source: "succubus_transform");
+        }
+        float effectiveTarget = 1.0f + newTotalBonus;
+        ctx.Services.Effects.PrintChat(owner, newTotalBonus >= maxBonus - 0.001f
             ? $"Transformation speed cap reached ({speedCap:0.##}x)!"
-            : $"Transformation boosted speed to {newSpeed:0.##}x!");
+            : $"Transformation boosted speed to {effectiveTarget:0.##}x!");
 
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
@@ -221,9 +253,13 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        // Only wipe skulls on disconnect or race change away from succubus_hunter!
+        // Only wipe skulls on disconnect or race change away from any race using this handler!
         bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
-        bool changedRace = !string.Equals(session.CurrentRaceKey, "succubus_hunter", StringComparison.OrdinalIgnoreCase);
+        var race = _sessions.GetRace(session.CurrentRaceKey);
+        bool stillUsesHandler = race != null &&
+            (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
+             || race.Skills.Any(s => string.Equals(s.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)));
+        bool changedRace = !stillUsesHandler;
 
         if (disconnected || changedRace)
         {

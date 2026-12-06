@@ -48,51 +48,47 @@ public sealed class RaceRegistry
         {
             foreach (string srcPath in Directory.EnumerateFiles(defaultsDir, "*", SearchOption.AllDirectories))
             {
-                string relPath = Path.GetRelativePath(defaultsDir, srcPath);
-                string destPath = Path.Combine(targetDir, relPath);
-                bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
-                bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
-                bool isBundledTool = isPythonScript || isHtmlTool;
-                bool exists = File.Exists(destPath);
-
-                if (exists)
+                try
                 {
-                    if (!isBundledTool)
-                        continue;
+                    string relPath = Path.GetRelativePath(defaultsDir, srcPath);
+                    string destPath = Path.Combine(targetDir, relPath);
+                    bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
+                    bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
+                    bool isBundledTool = isPythonScript || isHtmlTool;
+                    bool exists = File.Exists(destPath);
 
-                    if (File.ReadAllBytes(srcPath).AsSpan().SequenceEqual(File.ReadAllBytes(destPath)))
-                        continue;
-                }
-
-                string? destParent = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(destParent))
-                    Directory.CreateDirectory(destParent);
-
-                File.Copy(srcPath, destPath, overwrite: exists);
-                if (OperatingSystem.IsLinux())
-                {
-                    if (isPythonScript)
+                    if (exists)
                     {
-                        File.SetUnixFileMode(
-                            destPath,
-                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                        if (!isBundledTool)
+                            continue;
+
+                        if (File.ReadAllBytes(srcPath).AsSpan().SequenceEqual(File.ReadAllBytes(destPath)))
+                            continue;
                     }
-                    else if (isHtmlTool)
+
+                    string? destParent = Path.GetDirectoryName(destPath);
+                    if (!string.IsNullOrEmpty(destParent))
+                        Directory.CreateDirectory(destParent);
+
+                    if (exists)
                     {
-                        File.SetUnixFileMode(
-                            destPath,
-                            UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                            UnixFileMode.GroupRead |
-                            UnixFileMode.OtherRead);
+                        string tmpPath = destPath + ".tmp";
+                        File.Copy(srcPath, tmpPath, overwrite: true);
+                        ApplyBundledToolPermissions(tmpPath, isPythonScript, isHtmlTool);
+                        File.Move(tmpPath, destPath, overwrite: true);
+                        updatedTools++;
+                    }
+                    else
+                    {
+                        File.Copy(srcPath, destPath, overwrite: false);
+                        ApplyBundledToolPermissions(destPath, isPythonScript, isHtmlTool);
+                        seeded++;
                     }
                 }
-
-                if (exists)
-                    updatedTools++;
-                else
-                    seeded++;
+                catch (Exception fileEx)
+                {
+                    _logger.LogWarning(fileEx, "[WCS2] Failed seeding default config file {SrcPath}; continuing.", srcPath);
+                }
             }
 
             if (seeded > 0)
@@ -107,17 +103,39 @@ public sealed class RaceRegistry
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[WCS2] Error seeding default config files from {DefaultsDir}.", defaultsDir);
+            _logger.LogError(ex, "[WCS2] Error enumerating default config files from {DefaultsDir}.", defaultsDir);
         }
     }
 
-    public WcsConfig LoadConfig(string configDir)
+    private static void ApplyBundledToolPermissions(string path, bool isPythonScript, bool isHtmlTool)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        if (isPythonScript)
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+        else if (isHtmlTool)
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                UnixFileMode.GroupRead |
+                UnixFileMode.OtherRead);
+        }
+    }
+
+    public WcsConfig LoadConfig(string configDir, WcsConfig? fallback = null)
     {
         var path = Path.Combine(configDir, "wcs.json");
         if (!File.Exists(path))
         {
-            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using defaults.", path);
-            return new WcsConfig();
+            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using {Mode}.",
+                path, fallback != null ? "previous config" : "defaults");
+            return fallback ?? new WcsConfig();
         }
 
         try
@@ -130,19 +148,14 @@ public sealed class RaceRegistry
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to defaults.", path);
-            return new WcsConfig();
+            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping {Mode}.",
+                path, fallback != null ? "previous config" : "defaults");
+            return fallback ?? new WcsConfig();
         }
     }
 
     public void LoadAll(string configDir)
     {
-        _races.Clear();
-        _orderedRaces.Clear();
-        _categories.Clear();
-        _items.Clear();
-        _orderedItems.Clear();
-
         LoadRaces(Path.Combine(configDir, "races"));
         LoadItems(Path.Combine(configDir, "items.json"));
     }
@@ -154,6 +167,8 @@ public sealed class RaceRegistry
             _logger.LogWarning("[WCS2] Races directory not found: {Dir}", racesDir);
             return;
         }
+
+        var newRaces = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
@@ -171,14 +186,21 @@ public sealed class RaceRegistry
                 if (string.IsNullOrWhiteSpace(race.Name))
                     race.Name = race.Key;
 
+                race.Skills ??= new List<SkillDefinition>();
+                race.Categories ??= new List<string>();
+
                 foreach (var skill in race.Skills)
                 {
+                    if (skill == null) continue;
                     if (string.IsNullOrWhiteSpace(skill.Key))
-                        skill.Key = skill.Name.Trim().ToLowerInvariant().Replace(' ', '_');
+                        skill.Key = (skill.Name ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_');
                 }
 
-                _races[race.Key] = race;
-                _orderedRaces.Add(race);
+                if (newRaces.ContainsKey(race.Key))
+                {
+                    _logger.LogWarning("[WCS2] Duplicate race key '{Key}' in {File}; overwriting previous definition.", race.Key, file);
+                }
+                newRaces[race.Key] = race;
             }
             catch (Exception ex)
             {
@@ -186,37 +208,53 @@ public sealed class RaceRegistry
             }
         }
 
-        _orderedRaces.Sort((a, b) =>
+        if (newRaces.Count == 0 && _races.Count > 0)
+        {
+            _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
+            return;
+        }
+
+        var newOrdered = newRaces.Values.ToList();
+        newOrdered.Sort((a, b) =>
         {
             int cmp = a.RequiredLevel.CompareTo(b.RequiredLevel);
             return cmp != 0 ? cmp : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
 
-        foreach (var race in _orderedRaces)
+        var newCategories = new Dictionary<string, List<RaceDefinition>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var race in newOrdered)
         {
-            var cats = race.Categories.Count > 0 ? race.Categories : new List<string> { "All races" };
+            var cats = race.Categories is { Count: > 0 } ? race.Categories : new List<string> { "All races" };
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var rawCat in cats)
             {
+                if (string.IsNullOrWhiteSpace(rawCat)) continue;
                 var cat = rawCat.Trim().Trim('[', ']');
                 if (string.IsNullOrEmpty(cat) || !seen.Add(cat)) continue;
-                if (!_categories.TryGetValue(cat, out var list))
+                if (!newCategories.TryGetValue(cat, out var list))
                 {
                     list = new List<RaceDefinition>();
-                    _categories[cat] = list;
+                    newCategories[cat] = list;
                 }
                 list.Add(race);
             }
             if (seen.Add("All races"))
             {
-                if (!_categories.TryGetValue("All races", out var allList))
+                if (!newCategories.TryGetValue("All races", out var allList))
                 {
                     allList = new List<RaceDefinition>();
-                    _categories["All races"] = allList;
+                    newCategories["All races"] = allList;
                 }
                 allList.Add(race);
             }
         }
+
+        _races.Clear();
+        foreach (var kv in newRaces) _races[kv.Key] = kv.Value;
+        _orderedRaces.Clear();
+        _orderedRaces.AddRange(newOrdered);
+        _categories.Clear();
+        foreach (var kv in newCategories) _categories[kv.Key] = kv.Value;
 
         _logger.LogInformation("[WCS2] Loaded {Count} races across {Cats} categories.",
             _orderedRaces.Count, _categories.Count);
@@ -234,18 +272,36 @@ public sealed class RaceRegistry
         {
             var json = File.ReadAllText(itemsPath);
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
+            var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
+            var newOrder = new List<string>();
             foreach (var item in list)
             {
-                if (string.IsNullOrWhiteSpace(item.Key)) continue;
+                if (item == null || string.IsNullOrWhiteSpace(item.Key)) continue;
                 item.Key = item.Key.Trim().ToLowerInvariant();
-                _items[item.Key] = item;
+                if (newItems.ContainsKey(item.Key))
+                {
+                    _logger.LogWarning("[WCS2] Duplicate shop item key '{Key}' in {Path}; overwriting previous definition.", item.Key, itemsPath);
+                }
+                else
+                {
+                    newOrder.Add(item.Key);
+                }
+                newItems[item.Key] = item;
+            }
+
+            _items.Clear();
+            _orderedItems.Clear();
+            foreach (var key in newOrder)
+            {
+                var item = newItems[key];
+                _items[key] = item;
                 _orderedItems.Add(item);
             }
             _logger.LogInformation("[WCS2] Loaded {Count} shop items.", _orderedItems.Count);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[WCS2] Error loading {Path}", itemsPath);
+            _logger.LogError(ex, "[WCS2] Error loading {Path}; keeping {Count} previously loaded items.", itemsPath, _orderedItems.Count);
         }
     }
 

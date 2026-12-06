@@ -1,4 +1,5 @@
 using System.Drawing;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -24,11 +25,17 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
     public void Execute(SkillContext ctx)
     {
         if (ctx.Trigger != SkillTrigger.PlayerSpawn)
+        {
+            ctx.Activated = false;
             return;
+        }
 
         var owner = ctx.Owner;
         if (!SkillHelpers.IsAlive(owner) || !SkillHelpers.IsPlayableTeam(owner.Team))
+        {
+            ctx.Activated = false;
             return;
+        }
 
         float chance = ctx.Skill is { Chances.Count: > 0 }
             ? ctx.Skill.GetChance(ctx.SkillLevel)
@@ -42,6 +49,11 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             {
                 ctx.Services.State.SetCustomData(owner, SkillStateKeys.PhoenixFfa, true);
                 ctx.Services.Effects.PrintChat(owner, "Phoenix activated! You will revive at your death spot.");
+                ctx.Activated = true;
+            }
+            else
+            {
+                ctx.Activated = false;
             }
             return;
         }
@@ -49,13 +61,21 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
         // Team mode: once per round per Blood Mage (matches has_used_phoenix)
         ulong key = owner.SteamID != 0 ? owner.SteamID : (ulong)(owner.Slot + 1);
         if (!_usedPhoenixThisRound.Add(key))
+        {
+            ctx.Activated = false;
             return;
+        }
 
         if (SkillHelpers.RollChance(ctx.Services.Rng, chance))
         {
             _teamPhoenixPool.TryGetValue(owner.Team, out int current);
             _teamPhoenixPool[owner.Team] = current + 1;
             ctx.Services.Effects.PrintChat(owner, $"Phoenix activated! Your team now has {current + 1} revival charge(s).");
+            ctx.Activated = true;
+        }
+        else
+        {
+            ctx.Activated = false;
         }
     }
 
@@ -72,7 +92,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             return;
 
         // Don't waste a Phoenix charge if another skill (e.g. Orcish Reincarnation) is already reviving this player
-        if (deathCtx.Services.State.GetCustomData<bool>(victim, SkillStateKeys.PendingRespawn))
+        if (_roundTracker.IsPendingRespawn(victim.Slot))
             return;
 
         bool ffa = deathCtx.Services.Sessions.IsFriendlyFireAllowed();
@@ -95,10 +115,14 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
 
     private void QueuePhoenixRespawn(ISkillServices services, CCSPlayerController player, bool atDeathOrigin)
     {
+        int playerSlot = player.Slot;
+        ulong playerSteamId = player.SteamID;
+        bool playerIsBot = player.IsBot;
+        CsTeam originalTeam = player.Team;
         var deathOrigin = atDeathOrigin ? SkillHelpers.CloneOrigin(player) : null;
         int capturedRound = _roundTracker.CurrentRoundId;
 
-        services.State.SetCustomData(player, SkillStateKeys.PendingRespawn, true);
+        _roundTracker.MarkPendingRespawn(playerSlot);
         services.Effects.PrintChat(player, "Phoenix — You will be resurrected in 3 seconds!");
         services.Effects.PrintCenter(player, "Phoenix revival in 3...");
 
@@ -107,35 +131,43 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             services.Effects.DrawBeamRing(deathOrigin, 120f, Color.FromArgb(200, 10, 213, 255), 3.0f, 3.0f, 18, 15f);
         }
 
+        CCSPlayerController? ResolveEligible()
+        {
+            var live = Utilities.GetPlayerFromSlot(playerSlot);
+            if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live)) return null;
+            if (live!.IsBot != playerIsBot || (!playerIsBot && live.SteamID != playerSteamId)) return null;
+            if (live.Team != originalTeam) return null;
+            return live;
+        }
+
         services.AddTimer(1.0f, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-            if (!SkillHelpers.IsValidPlayer(player) || SkillHelpers.IsAlive(player)) return;
-            services.Effects.PrintCenter(player, "Phoenix revival in 2...");
+            var live = ResolveEligible();
+            if (live != null) services.Effects.PrintCenter(live, "Phoenix revival in 2...");
         }, TimerFlags.STOP_ON_MAPCHANGE);
 
         services.AddTimer(2.0f, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-            if (!SkillHelpers.IsValidPlayer(player) || SkillHelpers.IsAlive(player)) return;
-            services.Effects.PrintCenter(player, "Phoenix revival in 1...");
+            var live = ResolveEligible();
+            if (live != null) services.Effects.PrintCenter(live, "Phoenix revival in 1...");
         }, TimerFlags.STOP_ON_MAPCHANGE);
 
         services.AddTimer(3.0f, () =>
         {
-            if (SkillHelpers.IsValidPlayer(player))
-                services.State.SetCustomData(player, SkillStateKeys.PendingRespawn, false);
-
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                 return;
-            if (!SkillHelpers.IsValidPlayer(player) || SkillHelpers.IsAlive(player))
-                return;
-            if (!SkillHelpers.IsPlayableTeam(player.Team))
+
+            _roundTracker.ClearPendingRespawn(playerSlot);
+
+            var live = ResolveEligible();
+            if (live == null)
                 return;
 
-            if (services.Teleport.RespawnPlayer(player, deathOrigin))
+            if (services.Teleport.RespawnPlayer(live, deathOrigin))
             {
-                services.Effects.PrintCenter(player, "Resurrected by Phoenix!");
+                services.Effects.PrintCenter(live, "Resurrected by Phoenix!");
             }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }

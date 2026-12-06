@@ -8,6 +8,7 @@ namespace WCS2.Skills.Primitives;
 
 internal static class SkillStateKeys
 {
+    public const string BaseEvasionChance = "base_evasion_chance";
     public const string EvasionChance = "evasion_chance";
     public const string EvasionCount = "evasion_count";
     public const string LastRoundEvasionCount = "last_round_evasion_count";
@@ -26,10 +27,13 @@ internal static class SkillStateKeys
     public const string PhoenixUsed = "phoenix_used";
     public const string PhoenixFfa = "phoenix_ffa";
     public const string WardCharges = "ward_charges";
+    public const string SuccubusTransformSpeedBonus = "succubus_transform_speed_bonus";
 }
 
 internal sealed class RoundTracker
 {
+    private readonly HashSet<int> _pendingRespawnSlots = new();
+
     public int CurrentRoundId { get; private set; } = 1;
     public bool IsRoundActive { get; private set; } = true;
 
@@ -37,13 +41,19 @@ internal sealed class RoundTracker
     {
         CurrentRoundId++;
         IsRoundActive = true;
+        _pendingRespawnSlots.Clear();
     }
 
     public void MarkRoundEnd()
     {
         CurrentRoundId++;
         IsRoundActive = false;
+        _pendingRespawnSlots.Clear();
     }
+
+    public void MarkPendingRespawn(int slot) => _pendingRespawnSlots.Add(slot);
+    public bool IsPendingRespawn(int slot) => _pendingRespawnSlots.Contains(slot);
+    public void ClearPendingRespawn(int slot) => _pendingRespawnSlots.Remove(slot);
 }
 
 internal sealed class EvasionHistory
@@ -67,7 +77,7 @@ internal sealed class EvasionHistory
     public int ConsumeOrRead(CCSPlayerController player, IPlayerSession? session)
     {
         ulong key = GetKey(player, session);
-        return key != 0 && _lastRoundEvaded.TryGetValue(key, out int count) ? count : 0;
+        return key != 0 && _lastRoundEvaded.Remove(key, out int count) ? count : 0;
     }
 
     public void Clear(CCSPlayerController player, IPlayerSession? session)

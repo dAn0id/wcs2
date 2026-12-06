@@ -24,13 +24,18 @@ public sealed class FreezePrimitive : ISkillPrimitive
         }
 
         float duration = Math.Max(0.1f, action.GetLevelFloat("duration", ctx.SkillLevel, 1.0f));
+        ctx.Services.State.CancelPlayerTimers(victim!, "guard_is_frozen");
         ctx.Services.State.SetCustomData(victim!, SkillStateKeys.IsFrozen, true);
         ctx.Services.State.SetFreeze(victim!, true, duration);
 
-        ctx.Services.State.SchedulePlayerTimer(victim!, duration, () =>
+        int victimSlot = victim!.Slot;
+        ulong victimSteamId = victim.SteamID;
+        bool victimIsBot = victim.IsBot;
+        ctx.Services.State.SchedulePlayerTimer(victim, duration, () =>
         {
-            if (SkillHelpers.IsValidPlayer(victim))
-                ctx.Services.State.SetCustomData(victim!, SkillStateKeys.IsFrozen, false);
+            var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
+            if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
+                ctx.Services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
         }, repeat: false, tag: "guard_is_frozen");
 
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
@@ -374,11 +379,11 @@ public sealed class RespawnPrimitive : ISkillPrimitive
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsValidPlayer(owner) || !_roundTracker.IsRoundActive)
+        if (!SkillHelpers.IsValidPlayer(owner) || !SkillHelpers.IsPlayableTeam(owner.Team) || !_roundTracker.IsRoundActive)
             return;
 
-        // Prevent duplicate queued respawns (e.g. Phoenix + Reincarnation)
-        if (ctx.Services.State.GetCustomData<bool>(owner, SkillStateKeys.PendingRespawn))
+        // Prevent duplicate queued respawns (e.g. Phoenix + Reincarnation) using round-scoped tracker (survives ResetTransientState)
+        if (_roundTracker.IsPendingRespawn(owner.Slot))
             return;
 
         float delay = Math.Max(0.5f, action.GetLevelFloat("delay", ctx.SkillLevel, 3.0f));
@@ -387,12 +392,16 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         bool countdown = action.GetBool("countdown", true);
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 71, 36));
 
+        int ownerSlot = owner.Slot;
+        ulong ownerSteamId = owner.SteamID;
+        bool ownerIsBot = owner.IsBot;
+        CsTeam originalTeam = owner.Team;
         var deathOrigin = atDeathOrigin ? SkillHelpers.CloneOrigin(owner) : null;
         var savedWeapons = restoreWeapons ? ctx.Services.Weapons.SnapshotWeapons(owner) : null;
         int capturedRound = _roundTracker.CurrentRoundId;
         var services = ctx.Services;
 
-        services.State.SetCustomData(owner, SkillStateKeys.PendingRespawn, true);
+        _roundTracker.MarkPendingRespawn(ownerSlot);
         services.Effects.PrintChat(owner, $"Reincarnation! You will respawn in {(int)Math.Ceiling(delay)} seconds.");
 
         if (deathOrigin != null)
@@ -416,8 +425,10 @@ public sealed class RespawnPrimitive : ISkillPrimitive
                     services.AddTimer(t, () =>
                     {
                         if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-                        if (!SkillHelpers.IsValidPlayer(owner) || SkillHelpers.IsAlive(owner)) return;
-                        services.Effects.PrintCenter(owner, $"Respawning in {rem}...");
+                        var live = Utilities.GetPlayerFromSlot(ownerSlot);
+                        if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live)) return;
+                        if (live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId) || live.Team != originalTeam) return;
+                        services.Effects.PrintCenter(live, $"Respawning in {rem}...");
                     }, TimerFlags.STOP_ON_MAPCHANGE);
                 }
             }
@@ -425,19 +436,20 @@ public sealed class RespawnPrimitive : ISkillPrimitive
 
         services.AddTimer(delay, () =>
         {
-            if (SkillHelpers.IsValidPlayer(owner))
-                services.State.SetCustomData(owner, SkillStateKeys.PendingRespawn, false);
-
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                 return;
-            if (!SkillHelpers.IsValidPlayer(owner) || SkillHelpers.IsAlive(owner))
+
+            _roundTracker.ClearPendingRespawn(ownerSlot);
+
+            var live = Utilities.GetPlayerFromSlot(ownerSlot);
+            if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live))
                 return;
-            if (!SkillHelpers.IsPlayableTeam(owner.Team))
+            if (live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId) || live.Team != originalTeam)
                 return;
 
-            if (services.Teleport.RespawnPlayer(owner, deathOrigin, savedWeapons))
+            if (services.Teleport.RespawnPlayer(live, deathOrigin, savedWeapons))
             {
-                services.Effects.PrintCenter(owner, "You have been reincarnated!");
+                services.Effects.PrintCenter(live, "You have been reincarnated!");
             }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
@@ -469,7 +481,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
                 && !p.PawnIsAlive
                 && p.Team == owner.Team
                 && p.Slot != owner.Slot
-                && !ctx.Services.State.GetCustomData<bool>(p, SkillStateKeys.PendingRespawn))
+                && !_roundTracker.IsPendingRespawn(p.Slot))
             .ToList();
 
         if (deadMates.Count == 0)

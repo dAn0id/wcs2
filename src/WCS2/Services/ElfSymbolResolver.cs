@@ -69,10 +69,11 @@ public static class ElfSymbolResolver
                 int dash = line.IndexOf('-');
                 if (dash <= 0 || dash >= firstSpace) continue;
 
-                string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                // Preserve spaces inside pathname column (column 6+)
+                string[] parts = line.Split(' ', 6, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length < 6) continue;
 
-                string mappedPath = parts[5];
+                string mappedPath = parts[5].Trim();
                 bool exact = string.Equals(mappedPath, fullTarget, StringComparison.Ordinal);
                 bool suffix = !exact && mappedPath.EndsWith(fileName, StringComparison.Ordinal);
                 if (!exact && !suffix) continue;
@@ -205,13 +206,17 @@ public static class ElfSymbolResolver
         ushort shnum = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(60, 2));
         ushort shstrndx = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(62, 2));
 
+        ulong dataLen = (ulong)data.Length;
+
         // Find first PT_LOAD segment with file offset 0 for exact load-bias calculation
         if (phoff > 0 && phentsize >= 56 && phnum > 0)
         {
             for (int i = 0; i < phnum; i++)
             {
-                ulong off = phoff + (ulong)i * phentsize;
-                if (off + 56 > (ulong)data.Length) break;
+                ulong delta = (ulong)i * phentsize;
+                if (phoff > dataLen || delta > dataLen - phoff) break;
+                ulong off = phoff + delta;
+                if (56UL > dataLen - off) break;
                 uint pType = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)off, 4));
                 if (pType != PtLoad) continue;
                 ulong pOffset = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 8), 8));
@@ -227,17 +232,21 @@ public static class ElfSymbolResolver
         if (shoff == 0 || shentsize < 64 || shnum == 0 || shstrndx >= shnum)
             return false;
 
-        ulong shstrHeaderOff = shoff + (ulong)shstrndx * shentsize;
-        if (shstrHeaderOff + 64 > (ulong)data.Length) return false;
+        ulong shstrDelta = (ulong)shstrndx * shentsize;
+        if (shoff > dataLen || shstrDelta > dataLen - shoff) return false;
+        ulong shstrHeaderOff = shoff + shstrDelta;
+        if (64UL > dataLen - shstrHeaderOff) return false;
 
         ulong strTabFileOff = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(shstrHeaderOff + 24), 8));
         ulong strTabSize = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(shstrHeaderOff + 32), 8));
-        if (strTabFileOff + strTabSize > (ulong)data.Length) return false;
+        if (strTabFileOff > dataLen || strTabSize > dataLen - strTabFileOff) return false;
 
         for (int i = 0; i < shnum; i++)
         {
-            ulong hdrOff = shoff + (ulong)i * shentsize;
-            if (hdrOff + 64 > (ulong)data.Length) break;
+            ulong hdrDelta = (ulong)i * shentsize;
+            if (shoff > dataLen || hdrDelta > dataLen - shoff) break;
+            ulong hdrOff = shoff + hdrDelta;
+            if (64UL > dataLen - hdrOff) break;
 
             uint nameIdx = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)hdrOff, 4));
             uint type = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(hdrOff + 4), 4));

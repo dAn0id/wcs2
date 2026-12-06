@@ -1,4 +1,5 @@
 using System.Drawing;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
@@ -23,16 +24,21 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
 
         if (stripPrimary || stripSecondary)
         {
-            ctx.Services.Weapons.StripWeapons(target!, keepKnife: true, keepC4: true);
+            ctx.Services.Weapons.StripSlotWeapons(target!, stripPrimary, stripSecondary);
             if (weapons.Count > 0)
             {
                 var services = ctx.Services;
                 var listCopy = weapons.ToList();
-                services.State.SchedulePlayerTimer(target!, 0.3f, () =>
+                int targetSlot = target!.Slot;
+                ulong targetSteamId = target.SteamID;
+                bool targetIsBot = target.IsBot;
+                services.State.SchedulePlayerTimer(target, 0.3f, () =>
                 {
-                    if (!SkillHelpers.IsAlive(target)) return;
+                    var live = Utilities.GetPlayerFromSlot(targetSlot);
+                    if (!SkillHelpers.IsAlive(live) || live!.IsBot != targetIsBot || (!targetIsBot && live.SteamID != targetSteamId))
+                        return;
                     foreach (var w in listCopy)
-                        services.Weapons.GiveWeapon(target!, w);
+                        services.Weapons.GiveWeapon(live, w);
                 }, repeat: false, tag: "give_weapon_delayed");
             }
         }

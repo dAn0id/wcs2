@@ -40,6 +40,7 @@ public sealed class UpdateService : IDisposable
     private readonly ILogger _logger;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
+    private readonly CancellationToken _disposeToken;
     private readonly object _cacheLock = new();
     private readonly object _notifyLock = new();
     private readonly HashSet<ulong> _notifiedAdminsThisMap = new();
@@ -47,14 +48,17 @@ public sealed class UpdateService : IDisposable
     private volatile WcsConfig _config;
     private UpdateCheckResult? _cachedResult;
     private DateTimeOffset _lastCheckUtc = DateTimeOffset.MinValue;
+    private int _configGeneration;
     private int _isUpdating;
     private int _disposed;
+    private int _activeOps = 1; // 1 = owned by service until Dispose()
 
     public UpdateService(BasePlugin plugin, WcsConfig config, ILogger logger)
     {
         _plugin = plugin;
         _config = config;
         _logger = logger;
+        _disposeToken = _disposeCts.Token;
 
         var handler = new HttpClientHandler
         {
@@ -84,12 +88,14 @@ public sealed class UpdateService : IDisposable
         var previous = _config;
         _config = config;
 
-        bool repoChanged = !string.Equals(previous.GitHubRepo, config.GitHubRepo, StringComparison.OrdinalIgnoreCase)
-                           || !string.Equals(previous.GitHubToken, config.GitHubToken, StringComparison.Ordinal);
-        if (repoChanged)
+        bool configChanged = !string.Equals(previous.GitHubRepo, config.GitHubRepo, StringComparison.OrdinalIgnoreCase)
+                             || !string.Equals(previous.GitHubToken, config.GitHubToken, StringComparison.Ordinal)
+                             || previous.UpdateCheckEnabled != config.UpdateCheckEnabled;
+        if (configChanged)
         {
             lock (_cacheLock)
             {
+                _configGeneration++;
                 _cachedResult = null;
                 _lastCheckUtc = DateTimeOffset.MinValue;
             }
@@ -214,7 +220,8 @@ public sealed class UpdateService : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
         if (requester != null && !IsRootAdmin(requester))
         {
-            requester.PrintToChat($" {ChatColors.LightRed}[WCS2]{ChatColors.Default} Only Root Admins can install updates.");
+            if (requester.IsValid && !requester.IsBot)
+                requester.PrintToChat($" {ChatColors.LightRed}[WCS2]{ChatColors.Default} Only Root Admins can install updates.");
             return;
         }
 
@@ -229,7 +236,8 @@ public sealed class UpdateService : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return Task.CompletedTask;
         if (requester != null && !IsRootAdmin(requester))
         {
-            requester.PrintToChat($" {ChatColors.LightRed}[WCS2]{ChatColors.Default} Only Root Admins can install updates.");
+            if (requester.IsValid && !requester.IsBot)
+                requester.PrintToChat($" {ChatColors.LightRed}[WCS2]{ChatColors.Default} Only Root Admins can install updates.");
             return Task.CompletedTask;
         }
 
@@ -243,19 +251,19 @@ public sealed class UpdateService : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var cfg = _config;
+        int configGen;
 
-        if (!forceRefresh)
+        lock (_cacheLock)
         {
-            lock (_cacheLock)
-            {
-                if (_cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
-                    return _cachedResult;
-            }
+            configGen = _configGeneration;
+            if (!forceRefresh && _cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
+                return _cachedResult;
         }
 
         if (!cfg.UpdateCheckEnabled && !forceRefresh)
         {
-            return CacheResult(new UpdateCheckResult(
+            // Do not cache the disabled status so enabling update_check_enabled takes effect immediately
+            return new UpdateCheckResult(
                 Success: false,
                 UpdateAvailable: false,
                 CurrentVersion: CurrentVersion,
@@ -267,21 +275,27 @@ public sealed class UpdateService : IDisposable
                 Sha256AssetBrowserUrl: null,
                 Sha256AssetApiUrl: null,
                 StatusMessage: "Update checks are disabled in configs/wcs.json (update_check_enabled=false).",
-                CheckedAtUtc: now));
+                CheckedAtUtc: now);
         }
 
         string repo = (cfg.GitHubRepo ?? string.Empty).Trim();
         if (!RepoFormatRegex.IsMatch(repo))
         {
-            return CacheResult(MakeError($"Invalid github_repo '{repo}' in configs/wcs.json (expected 'owner/repo').", now));
+            return CacheResult(MakeError($"Invalid github_repo '{repo}' in configs/wcs.json (expected 'owner/repo').", now), configGen);
+        }
+
+        if (!TryAcquireOp())
+        {
+            return MakeError("Update check cancelled (plugin unloading).", now);
         }
 
         string url = $"https://api.github.com/repos/{repo}/releases/latest";
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
-        cts.CancelAfter(CheckTimeout);
 
         try
         {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken);
+            cts.CancelAfter(CheckTimeout);
+
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.UserAgent.ParseAdd($"WCS2-Updater/{CurrentVersion}");
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -301,14 +315,14 @@ public sealed class UpdateService : IDisposable
                     ? $"GitHub returned 404 for '{repo}/releases/latest' (no published release, or repo is private — set github_token in configs/wcs.json)."
                     : $"GitHub returned 404 for '{repo}/releases/latest' (no published release or github_token lacks repository read access).";
                 _logger.LogInformation("[WCS2] {Msg}", hint);
-                return CacheResult(MakeError(hint, now));
+                return CacheResult(MakeError(hint, now), configGen);
             }
 
             if (resp.StatusCode == HttpStatusCode.Unauthorized)
             {
                 string msg = $"GitHub returned 401 Unauthorized for '{repo}' (check github_token in configs/wcs.json).";
                 _logger.LogWarning("[WCS2] {Msg}", msg);
-                return CacheResult(MakeError(msg, now));
+                return CacheResult(MakeError(msg, now), configGen);
             }
 
             if (resp.StatusCode == HttpStatusCode.Forbidden || resp.StatusCode == (HttpStatusCode)429)
@@ -319,14 +333,14 @@ public sealed class UpdateService : IDisposable
                     ? "GitHub API rate limit exceeded (60 req/hr unauthenticated). Retry later or configure github_token."
                     : $"GitHub returned {(int)resp.StatusCode} ({resp.ReasonPhrase}) for '{repo}'.";
                 _logger.LogWarning("[WCS2] {Msg}", msg);
-                return CacheResult(MakeError(msg, now));
+                return CacheResult(MakeError(msg, now), configGen);
             }
 
             if (!resp.IsSuccessStatusCode)
             {
                 string msg = $"GitHub API returned HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase}).";
                 _logger.LogWarning("[WCS2] {Msg}", msg);
-                return CacheResult(MakeError(msg, now));
+                return CacheResult(MakeError(msg, now), configGen);
             }
 
             string json = await resp.Content.ReadAsStringAsync(cts.Token);
@@ -336,18 +350,18 @@ public sealed class UpdateService : IDisposable
             string? tagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(tagName))
             {
-                return CacheResult(MakeError("GitHub latest release response is missing tag_name.", now));
+                return CacheResult(MakeError("GitHub latest release response is missing tag_name.", now), configGen);
             }
 
             string normalizedLatest = NormalizeVersionTag(tagName);
             if (!TryParseSemVer(normalizedLatest, out var latestVer))
             {
-                return CacheResult(MakeError($"Could not parse release version tag '{tagName}'.", now));
+                return CacheResult(MakeError($"Could not parse release version tag '{tagName}'.", now), configGen);
             }
 
             if (!TryParseSemVer(CurrentVersion, out var currentVer))
             {
-                return CacheResult(MakeError($"Could not parse current plugin version '{CurrentVersion}'.", now));
+                return CacheResult(MakeError($"Could not parse current plugin version '{CurrentVersion}'.", now), configGen);
             }
 
             string? assetName = null;
@@ -398,28 +412,37 @@ public sealed class UpdateService : IDisposable
                 Sha256AssetBrowserUrl: sha256BrowserUrl,
                 Sha256AssetApiUrl: sha256ApiUrl,
                 StatusMessage: status,
-                CheckedAtUtc: now));
+                CheckedAtUtc: now), configGen);
         }
         catch (OperationCanceledException)
         {
-            string msg = _disposeCts.IsCancellationRequested
+            bool unloading = _disposeToken.IsCancellationRequested;
+            string msg = unloading
                 ? "Update check cancelled (plugin unloading)."
                 : $"Update check timed out after {(int)CheckTimeout.TotalSeconds}s.";
             _logger.LogWarning("[WCS2] {Msg}", msg);
-            return CacheResult(MakeError(msg, now));
+            return unloading ? MakeError(msg, now) : CacheResult(MakeError(msg, now), configGen);
         }
         catch (Exception ex)
         {
             string msg = $"Update check failed: {ex.Message}";
             _logger.LogWarning(ex, "[WCS2] Update check failed for '{Repo}'.", repo);
-            return CacheResult(MakeError(msg, now));
+            return CacheResult(MakeError(msg, now), configGen);
+        }
+        finally
+        {
+            ReleaseOp();
         }
     }
 
     private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId)
     {
+        if (!TryAcquireOp())
+            return;
+
         if (Interlocked.CompareExchange(ref _isUpdating, 1, 0) != 0)
         {
+            ReleaseOp();
             NotifyRequester(requesterSlot, requesterSteamId, "An update is already in progress.", isError: true);
             return;
         }
@@ -460,7 +483,7 @@ public sealed class UpdateService : IDisposable
             Directory.CreateDirectory(extractDir);
 
             NotifyRequester(requesterSlot, requesterSteamId, $"Downloading v{check.LatestVersion} ({check.AssetName})...");
-            using (var dlCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token))
+            using (var dlCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken))
             {
                 dlCts.CancelAfter(DownloadTimeout);
                 await DownloadAssetToFileAsync(check.ApiAssetUrl, check.BrowserDownloadUrl, zipPath, token, dlCts.Token);
@@ -470,7 +493,7 @@ public sealed class UpdateService : IDisposable
             if (!string.IsNullOrWhiteSpace(check.Sha256AssetApiUrl) || !string.IsNullOrWhiteSpace(check.Sha256AssetBrowserUrl))
             {
                 NotifyRequester(requesterSlot, requesterSteamId, "Verifying SHA256SUMS.txt checksum...");
-                using var sumCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+                using var sumCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken);
                 sumCts.CancelAfter(ChecksumTimeout);
 
                 string sumsContent = await DownloadAssetAsStringAsync(
@@ -557,6 +580,7 @@ public sealed class UpdateService : IDisposable
         {
             CleanupDirectory(tmpDir);
             Interlocked.Exchange(ref _isUpdating, 0);
+            ReleaseOp();
         }
     }
 
@@ -861,12 +885,15 @@ public sealed class UpdateService : IDisposable
             StatusMessage: message,
             CheckedAtUtc: checkedAt);
 
-    private UpdateCheckResult CacheResult(UpdateCheckResult result)
+    private UpdateCheckResult CacheResult(UpdateCheckResult result, int expectedGeneration)
     {
         lock (_cacheLock)
         {
-            _cachedResult = result;
-            _lastCheckUtc = result.CheckedAtUtc;
+            if (_configGeneration == expectedGeneration)
+            {
+                _cachedResult = result;
+                _lastCheckUtc = result.CheckedAtUtc;
+            }
         }
         return result;
     }
@@ -914,11 +941,31 @@ public sealed class UpdateService : IDisposable
         catch { /* best-effort cleanup */ }
     }
 
+    private bool TryAcquireOp()
+    {
+        while (true)
+        {
+            int cur = Volatile.Read(ref _activeOps);
+            if (cur <= 0 || Volatile.Read(ref _disposed) != 0)
+                return false;
+            if (Interlocked.CompareExchange(ref _activeOps, cur + 1, cur) == cur)
+                return true;
+        }
+    }
+
+    private void ReleaseOp()
+    {
+        if (Interlocked.Decrement(ref _activeOps) == 0)
+        {
+            try { _http.Dispose(); } catch { }
+            try { _disposeCts.Dispose(); } catch { }
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try { _disposeCts.Cancel(); } catch { }
-        _http.Dispose();
-        _disposeCts.Dispose();
+        ReleaseOp();
     }
 }

@@ -40,7 +40,8 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
             ctx.Services.State.SetJetpack(owner, true, thrust: 320f, duration: 0f);
 
             int newHp = pawn.Health + bonusHp;
-            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+            // Do not permanently inflate MaxHealth on toggle ON (otherwise repeated toggles + regen allow unbounded HP)
+            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: false);
 
             ctx.Services.Effects.PrintCenter(owner, $"Lift Off activated! (+{bonusHp} HP — press ultimate again to land)");
             var origin = SkillHelpers.CloneOrigin(owner);

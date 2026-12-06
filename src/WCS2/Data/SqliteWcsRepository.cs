@@ -12,7 +12,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly Channel<Func<Task>> _writeChannel;
     private readonly Task _writerTask;
     private readonly CancellationTokenSource _cts = new();
-    private bool _disposed;
+    private int _disposed;
+
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     public SqliteWcsRepository(string databasePath, ILogger logger)
     {
@@ -42,7 +44,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
+        // Set busy_timeout FIRST so any concurrent writer/checkpoint waits instead of failing immediately with SQLITE_BUSY
+        cmd.CommandText = "PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;";
         cmd.ExecuteNonQuery();
         return conn;
     }
@@ -50,6 +53,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     public async Task InitializeAsync()
     {
         using var conn = OpenConnection();
+        await conn.ExecuteAsync("PRAGMA journal_mode=WAL;");
         const string schema = """
             CREATE TABLE IF NOT EXISTS players (
                 steamid INTEGER PRIMARY KEY,
@@ -105,7 +109,17 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId)
     {
+        if (IsDisposed)
+            throw new ObjectDisposedException(nameof(SqliteWcsRepository));
+
+        // Drain any queued background writes first so fast reconnects (e.g. `retry`) never read stale pre-disconnect data
+        await FlushAsync();
+
+        if (IsDisposed)
+            throw new ObjectDisposedException(nameof(SqliteWcsRepository));
+
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
         long sid = unchecked((long)steamId);
 
         var player = await conn.QuerySingleOrDefaultAsync<PlayerRecord>(
@@ -116,21 +130,26 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    inspect_ultimate AS InspectUltimate
             FROM players WHERE steamid = @sid
             """,
-            new { sid });
+            new { sid },
+            tx);
 
         var races = (await conn.QueryAsync<RaceRecord>(
             """
             SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused
             FROM races WHERE steamid = @sid
             """,
-            new { sid })).ToList();
+            new { sid },
+            tx)).ToList();
 
         var skills = (await conn.QueryAsync<SkillRecord>(
             """
             SELECT steamid AS SteamId, race_key AS RaceKey, skill_key AS SkillKey, level AS Level
             FROM skills WHERE steamid = @sid
             """,
-            new { sid })).ToList();
+            new { sid },
+            tx)).ToList();
+
+        tx.Commit();
 
         return new LoadedPlayerData
         {
@@ -145,7 +164,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         IReadOnlyCollection<RaceRecord> races,
         IReadOnlyCollection<SkillRecord> skills)
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
 
         // Snapshot copies so caller mutations never race with async DB write
         var pCopy = new PlayerRecord
@@ -223,10 +242,17 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 """,
                 new { sid, r.RaceKey, r.Xp, r.Level, r.Unused },
                 tx);
+
+            // Clear old skill rows for this race before upserting so !resetskills / level removals persist cleanly
+            await conn.ExecuteAsync(
+                "DELETE FROM skills WHERE steamid = @sid AND race_key = @RaceKey;",
+                new { sid, r.RaceKey },
+                tx);
         }
 
         foreach (var s in skills)
         {
+            if (s.Level <= 0) continue;
             await conn.ExecuteAsync(
                 """
                 INSERT INTO skills (steamid, race_key, skill_key, level)
@@ -243,6 +269,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10)
     {
+        if (IsDisposed)
+            return new List<TopPlayerEntry>();
+
         using var conn = OpenConnection();
         var rows = await conn.QueryAsync<TopPlayerEntry>(
             """
@@ -262,14 +291,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId)
     {
+        if (IsDisposed)
+            return (1, 1, 0);
+
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
         long sid = unchecked((long)steamId);
 
         int totalLevel = await conn.ExecuteScalarAsync<int>(
             "SELECT COALESCE(SUM(level), 0) FROM races WHERE steamid = @sid;",
-            new { sid });
+            new { sid },
+            tx);
 
-        int totalPlayers = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM players;");
+        int totalPlayers = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM players;", transaction: tx);
 
         int higherCount = await conn.ExecuteScalarAsync<int>(
             """
@@ -281,8 +315,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 HAVING tl > @totalLevel
             );
             """,
-            new { totalLevel });
+            new { totalLevel },
+            tx);
 
+        tx.Commit();
         return (higherCount + 1, Math.Max(1, totalPlayers), totalLevel);
     }
 
@@ -310,7 +346,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task FlushAsync()
     {
-        if (_disposed) return;
+        if (IsDisposed) return;
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (_writeChannel.Writer.TryWrite(() =>
         {
@@ -318,18 +354,24 @@ public sealed class SqliteWcsRepository : IWcsRepository
             return Task.CompletedTask;
         }))
         {
-            await Task.WhenAny(tcs.Task, Task.Delay(3000));
+            await Task.WhenAny(tcs.Task, Task.Delay(5000));
         }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _writeChannel.Writer.TryComplete();
+
+        bool writerFinished = false;
         try
         {
-            _writerTask.Wait(TimeSpan.FromSeconds(3));
+            writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(10));
+            if (!writerFinished)
+            {
+                _cts.Cancel();
+                writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(2));
+            }
         }
         catch { /* ignore on shutdown */ }
 
@@ -338,19 +380,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
             using var conn = new SqliteConnection(_connectionString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            cmd.CommandText = "PRAGMA busy_timeout=5000; PRAGMA wal_checkpoint(TRUNCATE);";
             cmd.ExecuteNonQuery();
+            SqliteConnection.ClearPool(conn);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[WCS2] SQLite WAL checkpoint on shutdown failed.");
         }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
 
-        _cts.Cancel();
-        _cts.Dispose();
+        if (writerFinished || _writerTask.IsCompleted)
+            _cts.Dispose();
     }
 }

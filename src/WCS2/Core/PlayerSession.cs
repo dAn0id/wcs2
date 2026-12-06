@@ -38,6 +38,7 @@ public sealed class PlayerSession : IPlayerSession
 
     public bool UltimateBlocked { get; set; }
     public bool SkillsDisabled { get; set; }
+    public int LastBotRandomizedRound { get; set; } = -1;
 
     // Combat/respawn tracking
     public Vector? LastDeathOrigin { get; set; }
@@ -46,6 +47,8 @@ public sealed class PlayerSession : IPlayerSession
 
     public IReadOnlyDictionary<string, RaceProgress> AllRaces => _races;
     public IReadOnlyDictionary<string, int> ActiveItems => _activeItems;
+
+    public void ClearRaces() => _races.Clear();
 
     public RaceProgress GetOrCreateRaceProgress(string raceKey, bool initializeAtLevelOne = true)
     {

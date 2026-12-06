@@ -21,7 +21,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.0.11";
+    public override string ModuleVersion => "1.1.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -42,7 +42,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private ISkillExecutionEngine _engine = null!;
     private readonly Random _rng = new();
     private readonly HashSet<uint> _processedFireballs = new();
-    private readonly Dictionary<int, bool> _lastThrowExcludedIncendiary = new();
+    private readonly Dictionary<int, Queue<bool>> _fireballThrowQueue = new();
+    private CounterStrikeSharp.API.Modules.Timers.Timer? _restedXpTimer;
+    private bool _unloaded;
 
     // ISkillServices implementation
     WcsConfig ISkillServices.Config => _config;
@@ -117,23 +119,35 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     public override void Unload(bool hotReload)
     {
-        VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre);
-        _updater?.Dispose();
+        _unloaded = true;
+        _restedXpTimer?.Kill();
+        _restedXpTimer = null;
 
-        foreach (var p in Utilities.GetPlayers())
+        try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
+        _updater?.Dispose();
+        _combat?.ClearPendingSkillKills();
+
+        if (_progression != null && _engine != null && _state != null && _weapons != null)
         {
-            if (p != null && p.IsValid)
+            foreach (var p in Utilities.GetPlayers())
             {
-                var s = _progression.GetTypedSession(p);
-                if (s != null) _engine.CleanupPlayer(p, s);
-                _state.ResetTransientState(p, isDisconnect: false);
-                _weapons.ClearRestrictions(p);
+                if (p != null && p.IsValid)
+                {
+                    var s = _progression.GetTypedSession(p);
+                    if (s != null) _engine.CleanupPlayer(p, s);
+                    _state.ResetTransientState(p, isDisconnect: false);
+                    _weapons.ClearRestrictions(p);
+                }
             }
+
+            _progression.SaveAllDirty();
         }
 
-        _progression.SaveAllDirty();
-        _repo.FlushAsync().GetAwaiter().GetResult();
-        _repo.Dispose();
+        if (_repo != null)
+        {
+            try { _repo.FlushAsync().GetAwaiter().GetResult(); } catch { }
+            _repo.Dispose();
+        }
     }
 
     private void RegisterListeners()
@@ -164,7 +178,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
             _processedFireballs.Clear();
-            _lastThrowExcludedIncendiary.Clear();
+            _fireballThrowQueue.Clear();
+            _combat.ClearPendingSkillKills();
+            _state.ResetAllOnMapChange();
+            _weapons.ClearAllRestrictions();
+            _effects.OnMapStart();
+            _engine.OnRoundEnd();
             _updater.OnMapStart();
             // Re-apply after server.cfg / gamemode_*.cfg executes on map start
             AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
@@ -172,7 +191,25 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterListener<Listeners.OnMapEnd>(() =>
         {
+            _engine.OnRoundEnd();
+            _combat.ClearPendingSkillKills();
+            _state.ResetAllOnMapChange();
+            _weapons.ClearAllRestrictions();
             _progression.SaveAllDirty();
+        });
+
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+        {
+            _fireballThrowQueue.Remove(slot);
+            var p = Utilities.GetPlayerFromSlot(slot);
+            if (p != null && p.IsValid)
+            {
+                var session = _progression.GetTypedSession(p);
+                if (session != null) _engine.CleanupPlayer(p, session, isDisconnect: true);
+            }
+            _state.ResetTransientStateBySlot(slot);
+            _weapons.ClearRestrictionsBySlot(slot);
+            _progression.OnPlayerDisconnectBySlot(slot);
         });
     }
 
@@ -189,8 +226,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterEventHandler<EventPlayerDisconnect>((ev, _) =>
         {
             var player = ev.Userid;
-            if (player != null)
+            if (player != null && player.IsValid)
             {
+                _fireballThrowQueue.Remove(player.Slot);
                 var session = _progression.GetTypedSession(player);
                 if (session != null) _engine.CleanupPlayer(player, session, isDisconnect: true);
                 _state.ResetTransientState(player, isDisconnect: true);
@@ -237,6 +275,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             // Defer 1 frame so pawn, health, and spawn weapons are fully initialized by CS2
             Server.NextFrame(() =>
             {
+                if (_unloaded) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (!PlayerStateManager.TryGetAlivePawn(p, out var _)) return;
 
@@ -255,12 +294,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
                 else
                 {
-                    if (!string.IsNullOrEmpty(session.PendingRaceKey))
-                    {
-                        var nextRace = _registry.GetRace(session.PendingRaceKey);
-                        if (nextRace != null)
-                            _progression.ApplyRaceChangeNow(p!, session, nextRace);
-                    }
+                    _progression.TryApplyPendingRaceOnSpawn(p!, session);
                     if (session.PendingSkillReset)
                     {
                         _progression.ApplySkillResetNow(p!, session);
@@ -305,6 +339,37 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Pre-hook rewrites CommitSuicide deaths from lethal WCS2 skill damage into a single cleanly attributed EventPlayerDeath
+        RegisterEventHandler<EventPlayerDeath>((ev, _) =>
+        {
+            var victim = ev.Userid;
+            if (victim != null && victim.IsValid && _combat.TryConsumePendingSkillKill(victim.Slot, out var pending))
+            {
+                var att = Utilities.GetPlayerFromSlot(pending.AttackerSlot);
+                if (att != null && att.IsValid
+                    && att.IsBot == pending.AttackerIsBot
+                    && (pending.AttackerIsBot || att.SteamID == pending.AttackerSteamId))
+                {
+                    ev.Attacker = att;
+                    ev.Weapon = pending.WeaponHint;
+                    ev.Headshot = false;
+
+                    // Compensate CommitSuicide's -1 kill penalty on victim and credit +1 kill to attacker
+                    if (victim.ActionTrackingServices?.MatchStats != null)
+                    {
+                        victim.ActionTrackingServices.MatchStats.Kills++;
+                        Utilities.SetStateChanged(victim, "CCSPlayerController", "m_pActionTrackingServices");
+                    }
+                    if (att.ActionTrackingServices?.MatchStats != null)
+                    {
+                        att.ActionTrackingServices.MatchStats.Kills++;
+                        Utilities.SetStateChanged(att, "CCSPlayerController", "m_pActionTrackingServices");
+                    }
+                }
+            }
+            return HookResult.Continue;
+        }, HookMode.Pre);
+
         RegisterEventHandler<EventPlayerDeath>((ev, _) =>
         {
             var victim = ev.Userid;
@@ -346,7 +411,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _weapons.ClearRestrictions(victim);
             }
 
-            if (attacker != null && attacker.IsValid && victim != null && victim.IsValid && attacker.Slot != victim.Slot)
+            if (attacker != null && attacker.IsValid && victim != null && victim.IsValid
+                && attacker.Slot != victim.Slot
+                && (_config.FfaEnabled || attacker.Team != victim.Team))
             {
                 _progression.AwardKillXp(attacker, victim, ev.Weapon ?? string.Empty, ev.Headshot);
 
@@ -437,6 +504,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 int slot = player.Slot;
                 Server.NextFrame(() =>
                 {
+                    if (_unloaded) return;
                     var p = Utilities.GetPlayerFromSlot(slot);
                     if (p == null || !p.IsValid) return;
                     _state.ReapplyRenderState(p);
@@ -459,8 +527,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
             _processedFireballs.Clear();
-            _lastThrowExcludedIncendiary.Clear();
+            _fireballThrowQueue.Clear();
+            _combat.ClearPendingSkillKills();
             _state.ClearAllRoundProcCounts();
+            _bots.OnRoundStart();
             _engine.OnRoundStart();
             foreach (var p in Utilities.GetPlayers())
             {
@@ -519,16 +589,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (!isMolotov && !isIncendiary)
                 return HookResult.Continue;
 
+            if (!_fireballThrowQueue.TryGetValue(player.Slot, out var throwQueue))
+            {
+                throwQueue = new Queue<bool>();
+                _fireballThrowQueue[player.Slot] = throwQueue;
+            }
             if (!isMolotov && !cfg.IncludeIncendiary)
             {
-                _lastThrowExcludedIncendiary[player.Slot] = true;
+                throwQueue.Enqueue(true);
                 return HookResult.Continue;
             }
-            _lastThrowExcludedIncendiary[player.Slot] = false;
+            throwQueue.Enqueue(false);
 
             int slot = player.Slot;
             Server.NextFrame(() =>
             {
+                if (_unloaded) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (!PlayerStateManager.TryGetAlivePawn(p, out var pawn)) return;
                 if (!_state.TryGetExplosiveMolotov(slot, out var activeCfg)) return;
@@ -596,7 +672,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var player = ev.Userid;
             if (player == null || !player.IsValid) return HookResult.Continue;
             if (!_state.TryGetExplosiveMolotov(player.Slot, out var cfg)) return HookResult.Continue;
-            if (!cfg.IncludeIncendiary && _lastThrowExcludedIncendiary.TryGetValue(player.Slot, out bool excluded) && excluded)
+            bool throwExcluded = _fireballThrowQueue.TryGetValue(player.Slot, out var throwQueue)
+                                 && throwQueue.Count > 0
+                                 && throwQueue.Dequeue();
+            if (!cfg.IncludeIncendiary && throwExcluded)
                 return HookResult.Continue;
 
             var origin = new Vector(ev.X, ev.Y, ev.Z);
@@ -783,6 +862,34 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
+        // 6. Post-attacker lethal-save phase (e.g. cheat_death) evaluated against FINAL post-absorb + post-attacker damage
+        if (vSession != null && vRace != null && info.Damage >= victimPawn.Health)
+        {
+            var lethalCtx = new SkillContext
+            {
+                Services = this,
+                Owner = victim,
+                OwnerSession = vSession,
+                Race = vRace,
+                Trigger = SkillTrigger.PlayerVictim,
+                Attacker = attacker,
+                Victim = victim,
+                DamageInfo = info,
+                DamageDealt = info.Damage,
+                WeaponName = weaponName,
+                IsHeadshot = isHeadshot,
+                IsSkillDamage = false,
+                IsLethalSavePhase = true
+            };
+            _engine.TriggerEvent(SkillTrigger.PlayerVictim, lethalCtx);
+
+            if (lethalCtx.CancelDamage)
+            {
+                info.Damage = 0f;
+                return HookResult.Handled;
+            }
+        }
+
         return modified ? HookResult.Changed : HookResult.Continue;
     }
 
@@ -942,13 +1049,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (p != null && !_menus.IsWcsAdmin(p)) return;
             string configDir = Path.Combine(ModuleDirectory, "configs");
             _registry.EnsureConfigsSeeded(ModuleDirectory);
-            _config = _registry.LoadConfig(configDir);
+            _config = _registry.LoadConfig(configDir, fallback: _config);
             _updater.UpdateConfig(_config);
+            _progression.UpdateConfig(_config);
+            _effects.UpdateConfig(_config);
+            _bots.UpdateConfig(_config);
+            _menus.UpdateConfig(_config);
             _registry.LoadAll(configDir);
             var gamedata = GamedataConfig.Load(configDir, Logger);
             _tracer.Reload(_config.UseNativeTrace, gamedata);
             ReloadMenuManagerConfig();
             EnsureServerTag();
+            RestartRestedXpTimer();
             string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
             if (p != null) _effects.PrintChat(p, msg);
             else Logger.LogInformation("[WCS2] {Msg}", msg);
@@ -1065,12 +1177,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
-    private void RegisterTimers()
+    private void RestartRestedXpTimer()
     {
+        _restedXpTimer?.Kill();
+        _restedXpTimer = null;
         if (_config.RestedXpEnabled && _config.RestedXpOnlineIntervalSeconds > 0)
         {
-            AddTimer(_config.RestedXpOnlineIntervalSeconds, () => _progression.TickOnlineRestedXp(), TimerFlags.REPEAT);
+            _restedXpTimer = AddTimer(_config.RestedXpOnlineIntervalSeconds, () => _progression.TickOnlineRestedXp(), TimerFlags.REPEAT);
         }
+    }
+
+    private void RegisterTimers()
+    {
+        RestartRestedXpTimer();
 
         // Periodic background flush of dirty player sessions
         AddTimer(60f, () => _progression.SaveAllDirty(), TimerFlags.REPEAT);

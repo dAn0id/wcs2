@@ -14,6 +14,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     private const int DefaultChargesPerRound = 3;
 
     private readonly RoundTracker _roundTracker;
+    private readonly ISessionProvider _sessions;
     private readonly List<ActiveWard> _activeWards = new();
     private int _nextWardId = 1;
 
@@ -33,12 +34,27 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         public CounterStrikeSharp.API.Modules.Timers.Timer? Timer;
     }
 
-    internal ShadowHunterWardHandler(RoundTracker roundTracker)
+    internal ShadowHunterWardHandler(RoundTracker roundTracker, ISessionProvider sessions)
     {
         _roundTracker = roundTracker;
+        _sessions = sessions;
     }
 
     public string Key => "shadow_hunter_ward";
+
+    internal static int ResolveConfiguredCharges(WCS2.Config.RaceDefinition race, IPlayerSession session)
+    {
+        var wardSkill = race.Skills.FirstOrDefault(s =>
+            string.Equals(s.CustomHandler, "shadow_hunter_ward", StringComparison.OrdinalIgnoreCase));
+        if (wardSkill == null)
+            return DefaultChargesPerRound;
+
+        int level = Math.Max(1, session.GetSkillLevel(wardSkill.Key));
+        var action = wardSkill.Actions.FirstOrDefault();
+        return action != null && SkillHelpers.HasKey(action, "charges")
+            ? Math.Max(1, action.GetLevelInt("charges", level, DefaultChargesPerRound))
+            : DefaultChargesPerRound;
+    }
 
     public void InitializeSpawnCharges(CCSPlayerController player, ISkillServices services, int charges = DefaultChargesPerRound)
     {
@@ -51,8 +67,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         var owner = ctx.Owner;
         if (ctx.Trigger == SkillTrigger.PlayerSpawn)
         {
-            int charges = ctx.Skill?.Actions.FirstOrDefault()?.GetLevelInt("charges", ctx.SkillLevel, DefaultChargesPerRound)
-                          ?? DefaultChargesPerRound;
+            int charges = ResolveConfiguredCharges(ctx.Race, ctx.OwnerSession);
             InitializeSpawnCharges(owner, ctx.Services, charges);
             return;
         }
@@ -162,8 +177,8 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         {
             if (!SkillHelpers.IsAlive(enemy)) continue;
 
-            // Apply -30% slow while inside ward radius; short duration auto-expires upon leaving
-            ward.Services.State.SetSpeed(enemy, -0.30f, additive: true, duration: 0.4f, source: slowSource);
+            // Apply -30% slow multiplier while inside ward radius so multiple wards / Hex slows compose cleanly
+            ward.Services.State.SetSpeedMultiplier(enemy, slowSource, 0.70f, duration: 0.4f);
 
             if (isDamageTick)
             {
@@ -201,10 +216,14 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        // On disconnect or race change away from shadow_hunter (or team switch), destroy owned wards.
+        // On disconnect or race change away from any race using this handler, destroy owned wards.
         // Note: on normal death, wards already placed remain active for their duration unless team/race/round changes.
         bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
-        bool changedRace = !string.Equals(session.CurrentRaceKey, "shadow_hunter", StringComparison.OrdinalIgnoreCase);
+        var race = _sessions.GetRace(session.CurrentRaceKey);
+        bool stillUsesHandler = race != null &&
+            (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
+             || race.Skills.Any(s => string.Equals(s.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)));
+        bool changedRace = !stillUsesHandler;
 
         if (!disconnected && !changedRace)
             return;

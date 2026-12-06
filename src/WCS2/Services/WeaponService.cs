@@ -63,6 +63,28 @@ public sealed class WeaponService : IWeaponService
 
     private readonly Dictionary<int, RestrictionRule> _rules = new();
 
+    public static bool IsKnifeName(string? weaponName)
+    {
+        if (string.IsNullOrWhiteSpace(weaponName)) return false;
+        return weaponName.Contains("knife", StringComparison.OrdinalIgnoreCase)
+            || weaponName.Contains("bayonet", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPrimaryWeapon(string normalizedName)
+    {
+        if (string.IsNullOrEmpty(normalizedName)) return false;
+        if (normalizedName.StartsWith("item_", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IsKnifeName(normalizedName)) return false;
+        return !SecondaryWeapons.Contains(normalizedName) && !UtilityAndKnife.Contains(normalizedName);
+    }
+
+    private static string NormalizeRuleKey(string weaponName)
+    {
+        var norm = weaponName;
+        if (IsKnifeName(norm)) return "weapon_knife";
+        return norm;
+    }
+
     public string NormalizeWeaponName(string weaponName)
     {
         if (string.IsNullOrWhiteSpace(weaponName)) return string.Empty;
@@ -87,8 +109,14 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
+        if (!keepKnife && !keepC4)
+        {
+            player.RemoveWeapons();
+            return;
+        }
+
         bool hadC4 = false;
-        var toRemove = new List<CBasePlayerWeapon>();
+        var toRemoveNames = new List<string>();
         foreach (var handle in pawn.WeaponServices.MyWeapons)
         {
             var w = handle?.Value;
@@ -99,31 +127,22 @@ public sealed class WeaponService : IWeaponService
                 hadC4 = true;
                 continue;
             }
-            if (keepKnife && (name.Contains("knife", StringComparison.OrdinalIgnoreCase) || name.Contains("bayonet", StringComparison.OrdinalIgnoreCase)))
+            if (keepKnife && IsKnifeName(name))
                 continue;
-            toRemove.Add(w);
+            if (!string.IsNullOrEmpty(name))
+                toRemoveNames.Add(name);
         }
 
-        if (!keepKnife && !keepC4)
+        // Remove via RemoveItemByDesignerName so weapons detach synchronously from MyWeapons before same-frame GiveNamedItem
+        foreach (var rawName in toRemoveNames)
         {
-            player.RemoveWeapons();
-            return;
-        }
-
-        foreach (var w in toRemove)
-        {
-            if (w.IsValid)
-            {
-                w.Remove();
-            }
+            player.RemoveItemByDesignerName(rawName);
         }
 
         if (keepKnife)
         {
             bool hasKnife = pawn.WeaponServices.MyWeapons.Any(h =>
-                h?.Value is { IsValid: true } w &&
-                (w.DesignerName.Contains("knife", StringComparison.OrdinalIgnoreCase) ||
-                 w.DesignerName.Contains("bayonet", StringComparison.OrdinalIgnoreCase)));
+                h?.Value is { IsValid: true } w && IsKnifeName(w.DesignerName));
             if (!hasKnife)
                 player.GiveNamedItem("weapon_knife");
         }
@@ -133,6 +152,31 @@ public sealed class WeaponService : IWeaponService
                 h?.Value is { IsValid: true } w && w.DesignerName.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase));
             if (!hasC4)
                 player.GiveNamedItem("weapon_c4");
+        }
+    }
+
+    public void StripSlotWeapons(CCSPlayerController player, bool stripPrimary, bool stripSecondary)
+    {
+        if (!stripPrimary && !stripSecondary) return;
+        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        if (pawn.WeaponServices?.MyWeapons == null) return;
+
+        var toRemove = new List<string>();
+        foreach (var handle in pawn.WeaponServices.MyWeapons)
+        {
+            var w = handle?.Value;
+            if (w == null || !w.IsValid) continue;
+            var rawName = w.DesignerName ?? string.Empty;
+            var norm = NormalizeWeaponName(rawName);
+            if (stripPrimary && IsPrimaryWeapon(norm))
+                toRemove.Add(rawName);
+            else if (stripSecondary && SecondaryWeapons.Contains(norm))
+                toRemove.Add(rawName);
+        }
+
+        foreach (var rawName in toRemove)
+        {
+            player.RemoveItemByDesignerName(rawName);
         }
     }
 
@@ -150,10 +194,15 @@ public sealed class WeaponService : IWeaponService
         {
             var w = handle?.Value;
             if (w == null || !w.IsValid) continue;
-            var name = NormalizeWeaponName(w.DesignerName);
-            if (!SecondaryWeapons.Contains(name) && !UtilityAndKnife.Contains(name))
+            var norm = NormalizeWeaponName(w.DesignerName);
+            if (IsPrimaryWeapon(norm))
             {
-                w.Remove();
+                // Equip-and-drop so the primary weapon actually drops to the ground instead of vanishing
+                if (handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw)
+                {
+                    pawn.WeaponServices.ActiveWeapon.Raw = handle.Raw;
+                }
+                player.DropActiveWeapon();
                 break;
             }
         }
@@ -165,7 +214,7 @@ public sealed class WeaponService : IWeaponService
         var rule = new RestrictionRule { RestrictAllExceptAllowed = true };
         foreach (var w in allowedWeapons)
         {
-            var norm = NormalizeWeaponName(w);
+            var norm = NormalizeRuleKey(NormalizeWeaponName(w));
             if (!string.IsNullOrEmpty(norm))
                 rule.Allowed.Add(norm);
         }
@@ -186,9 +235,12 @@ public sealed class WeaponService : IWeaponService
         }
         foreach (var w in restrictedWeapons)
         {
-            var norm = NormalizeWeaponName(w);
+            var norm = NormalizeRuleKey(NormalizeWeaponName(w));
             if (!string.IsNullOrEmpty(norm))
+            {
                 rule.Blocked.Add(norm);
+                rule.Allowed.Remove(norm);
+            }
         }
         EnforceRestrictionsOnInventory(player, rule);
     }
@@ -197,7 +249,7 @@ public sealed class WeaponService : IWeaponService
     {
         if (!player.IsValid) return;
         if (!_rules.TryGetValue(player.Slot, out var rule)) return;
-        var norm = NormalizeWeaponName(weaponName);
+        var norm = NormalizeRuleKey(NormalizeWeaponName(weaponName));
         if (string.IsNullOrEmpty(norm)) return;
         rule.Blocked.Remove(norm);
         if (rule.RestrictAllExceptAllowed)
@@ -206,25 +258,30 @@ public sealed class WeaponService : IWeaponService
 
     public void ClearRestrictions(CCSPlayerController player)
     {
-        if (player == null) return;
+        if (player == null || !player.IsValid) return;
         _rules.Remove(player.Slot);
     }
+
+    public void ClearRestrictionsBySlot(int slot) => _rules.Remove(slot);
+
+    public void ClearAllRestrictions() => _rules.Clear();
 
     public bool IsWeaponAllowed(CCSPlayerController player, string weaponName)
     {
         if (player == null || !player.IsValid) return true;
         if (!_rules.TryGetValue(player.Slot, out var rule)) return true;
 
-        var norm = NormalizeWeaponName(weaponName);
+        var norm = NormalizeRuleKey(NormalizeWeaponName(weaponName));
         if (string.IsNullOrEmpty(norm)) return true;
         if (norm.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase)) return true;
-        if (norm.Contains("knife", StringComparison.OrdinalIgnoreCase) || norm.Contains("bayonet", StringComparison.OrdinalIgnoreCase))
-            norm = "weapon_knife";
+
+        if (rule.Blocked.Contains(norm))
+            return false;
 
         if (rule.RestrictAllExceptAllowed)
             return rule.Allowed.Contains(norm);
 
-        return !rule.Blocked.Contains(norm);
+        return true;
     }
 
     private void EnforceRestrictionsOnInventory(CCSPlayerController player, RestrictionRule rule)
@@ -232,19 +289,18 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        var disallowed = new List<CBasePlayerWeapon>();
+        var disallowed = new List<string>();
         foreach (var handle in pawn.WeaponServices.MyWeapons)
         {
             var w = handle?.Value;
             if (w == null || !w.IsValid) continue;
-            if (!IsWeaponAllowed(player, w.DesignerName))
-                disallowed.Add(w);
+            if (!IsWeaponAllowed(player, w.DesignerName) && !string.IsNullOrEmpty(w.DesignerName))
+                disallowed.Add(w.DesignerName);
         }
 
-        foreach (var w in disallowed)
+        foreach (var rawName in disallowed)
         {
-            if (w.IsValid)
-                w.Remove();
+            player.RemoveItemByDesignerName(rawName);
         }
     }
 
@@ -270,7 +326,7 @@ public sealed class WeaponService : IWeaponService
 
                 if (key is "primary" or "1st")
                 {
-                    if (!SecondaryWeapons.Contains(norm) && !UtilityAndKnife.Contains(norm))
+                    if (IsPrimaryWeapon(norm))
                     {
                         target = w;
                         break;
@@ -316,7 +372,7 @@ public sealed class WeaponService : IWeaponService
             var w = handle?.Value;
             if (w == null || !w.IsValid) continue;
             var name = NormalizeWeaponName(w.DesignerName);
-            if (!string.IsNullOrEmpty(name) && name != "weapon_c4")
+            if (!string.IsNullOrEmpty(name) && name != "weapon_c4" && !IsKnifeName(name) && !name.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
                 list.Add(name);
         }
         return list;
@@ -329,7 +385,8 @@ public sealed class WeaponService : IWeaponService
         foreach (var w in weapons)
         {
             var norm = NormalizeWeaponName(w);
-            if (string.IsNullOrEmpty(norm) || norm == "weapon_knife" || norm == "weapon_c4") continue;
+            if (string.IsNullOrEmpty(norm) || IsKnifeName(norm) || norm == "weapon_c4" || norm.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (IsWeaponAllowed(player, norm))
                 player.GiveNamedItem(norm);
         }

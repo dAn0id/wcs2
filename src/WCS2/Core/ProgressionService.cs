@@ -11,7 +11,7 @@ namespace WCS2.Core;
 public sealed class ProgressionService : ISessionProvider
 {
     private readonly BasePlugin _plugin;
-    private readonly WcsConfig _config;
+    private WcsConfig _config;
     private readonly RaceRegistry _registry;
     private readonly IWcsRepository _repo;
     private readonly IEffectsService _effects;
@@ -35,6 +35,8 @@ public sealed class ProgressionService : ISessionProvider
         _logger = logger;
     }
 
+    public void UpdateConfig(WcsConfig config) => _config = config;
+
     public event Action<CCSPlayerController, PlayerSession, RaceDefinition>? OnRaceChanged;
     public event Action<CCSPlayerController, PlayerSession>? OnSkillsReset;
 
@@ -44,9 +46,21 @@ public sealed class ProgressionService : ISessionProvider
     public PlayerSession? GetTypedSession(CCSPlayerController? player)
     {
         if (player == null || !player.IsValid) return null;
-        if (_sessionsBySlot.TryGetValue(player.Slot, out var s)) return s;
-        if (player.SteamID > 0 && _sessionsBySteam.TryGetValue(player.SteamID, out s))
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
+
+        if (_sessionsBySlot.TryGetValue(player.Slot, out var s))
         {
+            if (s.IsBot == isBot && (isBot || s.SteamId == steamId))
+                return s;
+        }
+
+        if (!isBot && steamId > 0 && _sessionsBySteam.TryGetValue(steamId, out s))
+        {
+            if (s.Slot != player.Slot && _sessionsBySlot.TryGetValue(s.Slot, out var oldSlotSession) && ReferenceEquals(oldSlotSession, s))
+            {
+                _sessionsBySlot.Remove(s.Slot);
+            }
             s.Slot = player.Slot;
             _sessionsBySlot[player.Slot] = s;
             return s;
@@ -88,7 +102,28 @@ public sealed class ProgressionService : ISessionProvider
 
         if (_sessionsBySlot.TryGetValue(slot, out var existing))
         {
-            existing.PlayerName = player.PlayerName ?? existing.PlayerName;
+            if (existing.IsBot == isBot && (isBot || existing.SteamId == steamId))
+            {
+                existing.PlayerName = player.PlayerName ?? existing.PlayerName;
+                return;
+            }
+
+            // Stale session from a previous occupant (e.g. missed disconnect or human authorized after steamId==0)
+            if (!existing.IsBot && existing.IsLoaded)
+            {
+                SaveSession(existing);
+                _sessionsBySteam.Remove(existing.SteamId);
+            }
+            _sessionsBySlot.Remove(slot);
+        }
+
+        if (!isBot && steamId > 0 && _sessionsBySteam.TryGetValue(steamId, out var existingSteam))
+        {
+            if (existingSteam.Slot != slot && _sessionsBySlot.TryGetValue(existingSteam.Slot, out var oldRef) && ReferenceEquals(oldRef, existingSteam))
+                _sessionsBySlot.Remove(existingSteam.Slot);
+            existingSteam.Slot = slot;
+            existingSteam.PlayerName = player.PlayerName ?? existingSteam.PlayerName;
+            _sessionsBySlot[slot] = existingSteam;
             return;
         }
 
@@ -109,7 +144,7 @@ public sealed class ProgressionService : ISessionProvider
         if (!isBot && steamId > 0)
         {
             _sessionsBySteam[steamId] = session;
-            LoadHumanFromDb(player, session);
+            LoadHumanFromDb(player, session, attempt: 0);
         }
         else
         {
@@ -117,11 +152,12 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
-    private void LoadHumanFromDb(CCSPlayerController player, PlayerSession session)
+    private void LoadHumanFromDb(CCSPlayerController player, PlayerSession session, int attempt)
     {
         ulong steamId = session.SteamId;
         int slot = session.Slot;
         string playerName = session.PlayerName;
+        string placeholderRace = session.CurrentRaceKey;
 
         _ = Task.Run(async () =>
         {
@@ -136,17 +172,18 @@ public sealed class ProgressionService : ISessionProvider
 
                 Server.NextFrame(() =>
                 {
-                    if (!_sessionsBySlot.TryGetValue(slot, out var cur) || cur.SteamId != steamId)
+                    if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
                         return;
 
                     var p = Utilities.GetPlayerFromSlot(slot);
-                    if (p == null || !p.IsValid) return;
+                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
 
                     cur.PlayerName = p.PlayerName ?? playerName;
 
                     if (data.Player == null)
                     {
                         // Brand-new player: grant configured new_player_bank_bonus
+                        cur.ClearRaces();
                         cur.BankLevel = _config.NewPlayerBankBonus;
                         cur.CurrentRaceKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
@@ -164,6 +201,7 @@ public sealed class ProgressionService : ISessionProvider
                         var validRace = _registry.GetRace(data.Player.CurrentRace)?.Key
                                         ?? _registry.GetDefaultRace(_config.DefaultRace)?.Key
                                         ?? _config.DefaultRace;
+                        cur.ClearRaces();
                         cur.CurrentRaceKey = validRace;
                         cur.BankLevel = data.Player.BankLevel;
                         cur.RestedXp = data.Player.RestedXp;
@@ -173,14 +211,14 @@ public sealed class ProgressionService : ISessionProvider
 
                         foreach (var r in data.Races)
                         {
-                            var rp = cur.GetOrCreateRaceProgress(r.RaceKey);
+                            var rp = cur.GetOrCreateRaceProgress(r.RaceKey, initializeAtLevelOne: false);
                             rp.Xp = r.Xp;
                             rp.Level = r.Level;
                             rp.Unused = r.Unused;
                         }
                         foreach (var s in data.Skills)
                         {
-                            var rp = cur.GetOrCreateRaceProgress(s.RaceKey);
+                            var rp = cur.GetOrCreateRaceProgress(s.RaceKey, initializeAtLevelOne: false);
                             rp.Skills[s.SkillKey] = s.Level;
                         }
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
@@ -205,14 +243,48 @@ public sealed class ProgressionService : ISessionProvider
                         {
                             Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{cur.PlayerName} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
                         }
+
+                        // If the player spawned before DB hydration finished, re-apply their actual race
+                        if (p.PawnIsAlive && !cur.CurrentRaceKey.Equals(placeholderRace, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var loadedRace = _registry.GetRace(cur.CurrentRaceKey);
+                            if (loadedRace != null)
+                                OnRaceChanged?.Invoke(p, cur, loadedRace);
+                        }
                     }
 
                     ApplyClanTag(p, cur);
                 });
             }
+            catch (ObjectDisposedException)
+            {
+                // Plugin unloading
+            }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "[WCS2] Failed loading player {SteamId}", steamId);
+                _logger.LogError(ex, "[WCS2] Failed loading player {SteamId} (attempt {Attempt})", steamId, attempt + 1);
+                if (attempt < 1)
+                {
+                    await Task.Delay(2000);
+                    Server.NextFrame(() =>
+                    {
+                        if (_sessionsBySlot.TryGetValue(slot, out var cur) && ReferenceEquals(cur, session) && !cur.IsLoaded)
+                        {
+                            var p = Utilities.GetPlayerFromSlot(slot);
+                            if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
+                                LoadHumanFromDb(p, cur, attempt + 1);
+                        }
+                    });
+                }
+                else
+                {
+                    Server.NextFrame(() =>
+                    {
+                        var p = Utilities.GetPlayerFromSlot(slot);
+                        if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
+                            _effects.PrintChat(p, $"{ChatColors.LightRed}Warning: Failed to load your WCS2 profile from the database. Please reconnect.");
+                    });
+                }
             }
         });
     }
@@ -236,13 +308,19 @@ public sealed class ProgressionService : ISessionProvider
 
     public void OnPlayerDisconnect(CCSPlayerController player)
     {
-        if (player == null) return;
-        if (_sessionsBySlot.Remove(player.Slot, out var session))
+        if (player == null || !player.IsValid) return;
+        OnPlayerDisconnectBySlot(player.Slot);
+    }
+
+    public void OnPlayerDisconnectBySlot(int slot)
+    {
+        if (_sessionsBySlot.Remove(slot, out var session))
         {
             if (!session.IsBot)
             {
                 SaveSession(session);
-                _sessionsBySteam.Remove(session.SteamId);
+                if (_sessionsBySteam.TryGetValue(session.SteamId, out var mapped) && ReferenceEquals(mapped, session))
+                    _sessionsBySteam.Remove(session.SteamId);
             }
         }
     }
@@ -273,7 +351,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         if (baseXp <= 0 || player == null || !player.IsValid) return;
         var session = GetTypedSession(player);
-        if (session == null) return;
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
 
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return;
@@ -328,7 +406,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         if (levels == 0 || player == null || !player.IsValid) return;
         var session = GetTypedSession(player);
-        if (session == null) return;
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return;
 
@@ -398,7 +476,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         var session = GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
-        if (session == null || race == null)
+        if (session == null || race == null || (!session.IsBot && !session.IsLoaded))
         {
             feedback = "Player session not loaded.";
             return false;
@@ -440,7 +518,7 @@ public sealed class ProgressionService : ISessionProvider
     public void ResetSkills(CCSPlayerController player)
     {
         var session = GetTypedSession(player);
-        if (session == null) return;
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
 
         if (_config.ResetskillsNextRound && player.PawnIsAlive)
         {
@@ -454,6 +532,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void ApplySkillResetNow(CCSPlayerController player, PlayerSession session)
     {
+        if (!session.IsBot && !session.IsLoaded) return;
         var prog = session.CurrentProgress;
         prog.Skills.Clear();
         prog.Unused = prog.Level;
@@ -462,6 +541,52 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
         OnSkillsReset?.Invoke(player, session);
         _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{prog.Unused}{ChatColors.Default} skill points to spend (!spendskills).");
+    }
+
+    public bool CheckTeamConstraintsForBot(CCSPlayerController bot, RaceDefinition targetRace)
+    {
+        if (targetRace.RestrictTeam > 0 && (int)bot.Team == targetRace.RestrictTeam)
+            return false;
+        if (targetRace.TeamLimit > 0 && CountSameTeamUsingRace(bot, targetRace.Key) >= targetRace.TeamLimit)
+            return false;
+        return true;
+    }
+
+    private int CountSameTeamUsingRace(CCSPlayerController player, string raceKey)
+    {
+        return _sessionsBySlot.Values.Count(s =>
+        {
+            if (s.Slot == player.Slot)
+                return false;
+            bool matchesCurrent = s.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase);
+            bool matchesPending = !string.IsNullOrEmpty(s.PendingRaceKey)
+                                  && s.PendingRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase);
+            if (!matchesCurrent && !matchesPending)
+                return false;
+            var other = Utilities.GetPlayerFromSlot(s.Slot);
+            return other != null && other.IsValid && other.Connected == PlayerConnectedState.Connected && other.Team == player.Team;
+        });
+    }
+
+    private bool ValidateRaceConstraints(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace, out string reason)
+    {
+        if (targetRace.RequiredLevel > session.TotalLevel)
+        {
+            reason = $"{targetRace.Name} requires Total Level {targetRace.RequiredLevel} (you have {session.TotalLevel}).";
+            return false;
+        }
+        if (targetRace.RestrictTeam > 0 && (int)player.Team == targetRace.RestrictTeam)
+        {
+            reason = $"{targetRace.Name} is restricted for your team.";
+            return false;
+        }
+        if (targetRace.TeamLimit > 0 && CountSameTeamUsingRace(player, targetRace.Key) >= targetRace.TeamLimit)
+        {
+            reason = $"{targetRace.Name} has reached its team limit ({targetRace.TeamLimit}).";
+            return false;
+        }
+        reason = string.Empty;
+        return true;
     }
 
     public bool TryChangeRace(CCSPlayerController player, string raceKey, bool forceAdmin, out string feedback)
@@ -474,32 +599,22 @@ public sealed class ProgressionService : ISessionProvider
             return false;
         }
 
+        if (!session.IsBot && !session.IsLoaded)
+        {
+            feedback = "Your profile is still loading, please try again in a moment.";
+            return false;
+        }
+
         if (!forceAdmin)
         {
-            if (targetRace.RequiredLevel > session.TotalLevel)
+            if (session.CurrentRaceKey.Equals(targetRace.Key, StringComparison.OrdinalIgnoreCase))
             {
-                feedback = $"{targetRace.Name} requires Total Level {targetRace.RequiredLevel} (you have {session.TotalLevel}).";
+                feedback = $"You are already playing {targetRace.Name}.";
                 return false;
             }
-            if (targetRace.RestrictTeam > 0 && (int)player.Team == targetRace.RestrictTeam)
+            if (!ValidateRaceConstraints(player, session, targetRace, out feedback))
             {
-                feedback = $"{targetRace.Name} is restricted for your team.";
                 return false;
-            }
-            if (targetRace.TeamLimit > 0)
-            {
-                int sameTeamCount = _sessionsBySlot.Values.Count(s =>
-                {
-                    if (s.Slot == player.Slot || !s.CurrentRaceKey.Equals(targetRace.Key, StringComparison.OrdinalIgnoreCase))
-                        return false;
-                    var other = Utilities.GetPlayerFromSlot(s.Slot);
-                    return other != null && other.IsValid && other.Team == player.Team;
-                });
-                if (sameTeamCount >= targetRace.TeamLimit)
-                {
-                    feedback = $"{targetRace.Name} has reached its team limit ({targetRace.TeamLimit}).";
-                    return false;
-                }
             }
         }
 
@@ -513,6 +628,24 @@ public sealed class ProgressionService : ISessionProvider
         ApplyRaceChangeNow(player, session, targetRace);
         feedback = $"Changed race to {targetRace.Name} (Level {session.RaceLevel}).";
         return true;
+    }
+
+    public void TryApplyPendingRaceOnSpawn(CCSPlayerController player, PlayerSession session)
+    {
+        if (string.IsNullOrEmpty(session.PendingRaceKey)) return;
+        string pendingKey = session.PendingRaceKey;
+        session.PendingRaceKey = null;
+
+        var targetRace = _registry.GetRace(pendingKey);
+        if (targetRace == null) return;
+
+        if (!ValidateRaceConstraints(player, session, targetRace, out var reason))
+        {
+            _effects.PrintChat(player, $"Pending race change cancelled: {reason}");
+            return;
+        }
+
+        ApplyRaceChangeNow(player, session, targetRace);
     }
 
     public void ApplyRaceChangeNow(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace)
@@ -532,7 +665,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         var session = GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
-        if (session == null || race == null)
+        if (session == null || race == null || (!session.IsBot && !session.IsLoaded))
         {
             feedback = "Session not loaded.";
             return false;
