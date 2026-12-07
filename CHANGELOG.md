@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-07 — Menu Confirm Key (`F`) & Dash-Teleport Fallback
+
+### Changed
+- **WasdMenu Confirm Key (`WcsMenuService`, `WcsPlugin`):** Switched `WasdMenu_SelectKey` from `E` (Use) to `F` (Inspect) so confirming menu items inside spawn buyzones does not open the CS2 buy menu, and guarded the optional `+lookatweapon` ultimate trigger when an active `CS2MenuManager` menu is open.
+- **Physics-Based Dash-Teleport Fallback (`TeleportService`):** Replaced the blind 384-unit ray-march managed fallback with a physics-based dash launch (`TeleportManagedFallback`) whenever native tracing is unavailable or disabled via `"use_native_trace": false`, ensuring 100% crash-safe and wall-safe movement after CS2 updates.
+
 ## [1.1.0] - 2026-12-06 — Stability, Concurrency & Gameplay Hardening
 
 ### Fixed
