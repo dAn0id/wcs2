@@ -79,6 +79,10 @@ public sealed class WcsMenuService
             "html" or "centerhtml" => new CenterHtmlMenu(title, _plugin),
             "console" => new ConsoleMenu(title, _plugin),
             _ => new WasdMenu(title, _plugin)
+            {
+                // Use F (Inspect) instead of E (Use) so confirming menu items in spawn buyzones never opens the buy menu
+                WasdMenu_SelectKey = "F"
+            }
         };
         menu.PrevMenu = prevMenu;
         menu.ExitButton = true;

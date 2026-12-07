@@ -1036,6 +1036,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (_config.AllowInspectUltimateBind && player != null && player.IsValid && player.PawnIsAlive)
             {
+                // Do not trigger ultimate while a WCS/CS2MenuManager menu is open (F is used to confirm menu items)
+                if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null)
+                    return HookResult.Continue;
+
                 var s = _progression.GetTypedSession(player);
                 if (s != null && s.InspectUltimate)
                     _engine.TryActivateUltimate(player, s);
