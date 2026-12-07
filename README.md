@@ -123,6 +123,8 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 ### 4. Customize Configs, Gamedata & Optional Dash Teleport
 
+> For a full key-by-key reference of every setting in `wcs.json`, `items.json`, `gamedata.json`, `CS2MenuManager/config.toml`, and admin tiers, see the **[Configuration Guide](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide)** (and **[Troubleshooting Native Tracing](https://github.com/dAn0id/wcs2/wiki/Troubleshooting-Native-Tracing)** for CS2 update recovery).
+
 - **`configs/wcs.json`**: XP rates (`xp_interval`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, etc.), Rested XP intervals, Level Bank new-player bonus, bot race behavior, menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
 - **`configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable):
   - `"resolution_mode": "auto"` *(default)* — Automatically resolves all 3 symbols directly from `libserver.so` ELF64 metadata on disk (Itanium RTTI for `12CTraceFilter`, VProf string xref + `.eh_frame_hdr`/prologue for `"Physics/TraceShape (Server)"`, and caller consensus for `GameTraceManager`) so `WCS2` survives CS2 compiler updates without recompiling. Any symbol that cannot be resolved dynamically falls back to `linux_signatures` in `gamedata.json`.
