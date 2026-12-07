@@ -90,10 +90,17 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 ### 3. Configure Admins
 
-`WCS2` grants access to `!wcsadmin`, `wcs_reload`, and `wcs_tracetest` via **either** of two methods (you can use one or both):
+`WCS2` supports two admin permission tiers, configured via **CounterStrikeSharp `admins.json`** and/or **`configs/wcs.json`**:
+
+| Tier | How to Grant | Permissions |
+| --- | --- | --- |
+| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills), `wcs_reload`, `wcs_tracetest` |
+| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, download/verify/install releases) |
+
+> Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
 
 1. **CounterStrikeSharp `admins.json` (Recommended):**
-   Create/edit `game/csgo/addons/counterstrikesharp/configs/admins.json` and grant `@css/root` or `@wcs/admin`:
+   Create/edit `game/csgo/addons/counterstrikesharp/configs/admins.json` and grant `@css/root` (full access including updates) or `@wcs/admin` (player/config admin only):
    ```json
    {
      "YourName": {
@@ -107,7 +114,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
    }
    ```
 2. **Plugin config `plugins/WCS2/configs/wcs.json` (`admin_steam_ids`):**
-   Replace the placeholder `76561197960265728` in `admin_steam_ids` with your own 17-digit **SteamID64** integer(s) (look up your SteamID64 via e.g. [steamid.io](https://steamid.io/)):
+   Replace the placeholder `76561197960265728` in `admin_steam_ids` with your own 17-digit **SteamID64** integer(s) (grants Root Admin access; look up your SteamID64 via e.g. [steamid.io](https://steamid.io/)):
    ```json
    "admin_steam_ids": [
      76561197960265728
@@ -133,7 +140,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.0.9)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.1.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 12 races across 3 categories.`
   - `[WCS2] Loaded 4 shop items.`
