@@ -366,18 +366,25 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public bool TryActivateAbility(CCSPlayerController player, IPlayerSession session)
         => TryActivateActiveSkill(player, session, SkillTrigger.PlayerAbility, "ability");
 
-    private bool UseInfoboxUltimateNotifications =>
-        !string.Equals(_services.Config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+    private bool UseInfoboxUltimateNotifications(IPlayerSession session)
+    {
+        string pref = session.UltimateNotifications;
+        if (string.Equals(pref, "infobox", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(pref, "chat", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !string.Equals(_services.Config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+    }
 
-    private void NotifyActiveSkill(CCSPlayerController player, string message, string? soundEvent = null)
+    private void NotifyActiveSkill(CCSPlayerController player, IPlayerSession session, string message, string? soundEvent = null)
     {
         if (!SkillHelpers.IsValidPlayer(player) || player.IsBot)
             return;
 
-        if (UseInfoboxUltimateNotifications)
+        if (UseInfoboxUltimateNotifications(session))
         {
             _services.Effects.PrintCenter(player, message);
-            if (!string.IsNullOrEmpty(soundEvent))
+            if (session.UltimateSounds && !string.IsNullOrEmpty(soundEvent))
                 _services.Effects.PlaySound(player, soundEvent);
         }
         else
@@ -418,8 +425,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (liveSession.IsOnCooldown(skillKey, out float rem) && rem > 0.15f)
                 return;
 
-            _services.Effects.PlaySound(live, "sounds/weapons/taser/taser_charge_ready.vsnd");
-            if (UseInfoboxUltimateNotifications)
+            if (liveSession.UltimateSounds)
+                _services.Effects.PlaySound(live, "sounds/weapons/taser/taser_charge_ready.vsnd");
+
+            if (UseInfoboxUltimateNotifications(liveSession))
                 _services.Effects.PrintCenter(live, $"{skillName} is ready!");
             else
                 _services.Effects.PrintChat(live, $"{skillName} is ready!");
@@ -431,19 +440,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (!SkillHelpers.IsAlive(player))
         {
             if (SkillHelpers.IsValidPlayer(player))
-                NotifyActiveSkill(player, $"You must be alive to use your {label}.", "sounds/common/talk.vsnd");
+                NotifyActiveSkill(player, session, $"You must be alive to use your {label}.", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (session.SkillsDisabled)
         {
-            NotifyActiveSkill(player, "Your skills are currently disabled.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, "Your skills are currently disabled.", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (trigger == SkillTrigger.PlayerUltimate && session.UltimateBlocked)
         {
-            NotifyActiveSkill(player, "Your ultimate is currently blocked.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, "Your ultimate is currently blocked.", "sounds/common/talk.vsnd");
             return false;
         }
 
@@ -454,20 +463,20 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         var skill = race.Skills.FirstOrDefault(s => s.Trigger == trigger);
         if (skill == null)
         {
-            NotifyActiveSkill(player, $"Your race ({race.Name}) does not have an {label}.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"Your race ({race.Name}) does not have an {label}.", "sounds/common/talk.vsnd");
             return false;
         }
 
         int level = session.GetSkillLevel(skill.Key);
         if (level <= 0)
         {
-            NotifyActiveSkill(player, $"{skill.Name} is not leveled yet! (!spendskills)", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"{skill.Name} is not leveled yet! (!spendskills)", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (session.IsOnCooldown(skill.Key, out float remaining))
         {
-            NotifyActiveSkill(player, $"{skill.Name} ready in {remaining:0.0}s", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"{skill.Name} ready in {remaining:0.0}s", "sounds/common/talk.vsnd");
             return false;
         }
 

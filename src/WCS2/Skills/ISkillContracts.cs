@@ -38,6 +38,8 @@ public interface IPlayerSession
     IReadOnlyDictionary<string, int> ActiveItems { get; }
     bool UltimateBlocked { get; set; }
     bool SkillsDisabled { get; set; }
+    string UltimateNotifications { get; }
+    bool UltimateSounds { get; }
 
     int GetSkillLevel(string skillKey);
     bool IsOnCooldown(string skillKey, out float remainingSeconds);

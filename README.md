@@ -95,7 +95,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
 | **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills), `wcs_reload`, `wcs_tracetest` |
-| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, download/verify/install releases) |
+| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, download/verify/install releases) and **`[ROOT] Sync Default Configs`** (install/update default races & `items.json` from `defaults/configs/`) |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
 
@@ -155,6 +155,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | Command | Description |
 | --- | --- |
 | `!wcs`, `!wcsmenu` | Open WCS main menu |
+| `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds) |
 | `!changerace [name]` | Change your active race |
 | `!spendskills` | Spend unused skill points |
 | `!showskills`, `!myinfo` | Display current race skills & XP |

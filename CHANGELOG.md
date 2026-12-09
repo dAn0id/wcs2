@@ -4,6 +4,19 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-09 — Default Config Sync & Per-Player `!settings`
+
+### Added
+- **Root Admin Default Config Sync (`!wcsadmin` -> `[ROOT] Sync Default Configs`, `RaceRegistry`, `WcsMenuService`):**
+  - Automatically compares `defaults/configs/items.json` and all `defaults/configs/races/*.json` against the live `configs/` directory (line-ending normalized) and lists only `[NEW]` or `[UPDATED]` files.
+  - Lets Root Admins cherry-pick individual default race/shop files (keeping custom races untouched) or install all pending defaults at once (with confirmation), atomically writing with `0644` permissions and reloading races & items live without a server restart.
+- **Per-Player `!settings` Command & SQLite Persistence (`WcsPlugin`, `WcsMenuService`, `SqliteWcsRepository`, `SkillExecutionEngine`):**
+  - Added `!settings` / `!wcssettings` chat & console commands opening the personal WCS Settings menu (also accessible via `!wcs` -> `Settings`).
+  - Added three new per-player SQLite-persisted preferences (with automatic, lossless `ALTER TABLE` schema migration to `schema_version = 2`):
+    - **Menu Confirm Key (`F` / `E`):** Lets each player independently choose `F` (Inspect) or `E` (Use) to confirm WASD menus (updating both the actual binding and the menu footer hint, even when `CS2MenuManager/config.toml` has `ForceConfigSettings = true`).
+    - **Ultimate Notifications (`DEFAULT` / `INFOBOX` / `CHAT`):** Lets each player override the server default notification mode for ultimate/ability cooldown & ready alerts.
+    - **Ultimate Sounds (`ON` / `OFF`):** Lets each player toggle the Zeus ready chime (`taser_charge_ready.vsnd`) and cooldown click sound (`talk.vsnd`).
+
 ## [1.2.0] - 2026-12-09 — Cryomancer, New Shop Items, Ultimate Toasts & Menu UX
 
 ### Added

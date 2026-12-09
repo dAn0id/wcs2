@@ -208,7 +208,10 @@ public sealed class ProgressionService : ISessionProvider
                         cur.BankLevel = data.Player.BankLevel;
                         cur.RestedXp = data.Player.RestedXp;
                         cur.MenuType = string.IsNullOrWhiteSpace(data.Player.MenuType) ? _config.DefaultMenuType : data.Player.MenuType;
+                        cur.MenuSelectKey = string.Equals(data.Player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
                         cur.InspectUltimate = data.Player.InspectUltimate;
+                        cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
+                        cur.UltimateSounds = data.Player.UltimateSounds;
                         cur.LastConnect = data.Player.LastConnect;
 
                         foreach (var r in data.Races)

@@ -9,7 +9,10 @@ public sealed class PlayerRecord
     public int BankLevel { get; set; }
     public int RestedXp { get; set; }
     public string MenuType { get; set; } = "wasd";
+    public string MenuSelectKey { get; set; } = "F";
     public bool InspectUltimate { get; set; }
+    public string UltimateNotifications { get; set; } = string.Empty;
+    public bool UltimateSounds { get; set; } = true;
 }
 
 public sealed class RaceRecord

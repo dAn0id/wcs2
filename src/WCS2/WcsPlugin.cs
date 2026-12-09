@@ -22,7 +22,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.2.0";
+    public override string ModuleVersion => "1.2.1";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -1034,6 +1034,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
         AddCommand("css_wcsbank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
         AddCommand("css_levelbank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
+        AddCommand("css_settings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
+        AddCommand("css_wcssettings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
         AddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) => { if (p != null) _menus.OpenAdminMenu(p); });
 
         // Active Ultimate & Ability Binds (console & chat!)

@@ -34,7 +34,10 @@ public sealed class PlayerSession : IPlayerSession
     public int RestedXp { get; set; }
     public long LastConnect { get; set; }
     public string MenuType { get; set; } = "wasd";
+    public string MenuSelectKey { get; set; } = "F";
     public bool InspectUltimate { get; set; }
+    public string UltimateNotifications { get; set; } = string.Empty;
+    public bool UltimateSounds { get; set; } = true;
 
     public bool UltimateBlocked { get; set; }
     public bool SkillsDisabled { get; set; }
@@ -143,7 +146,10 @@ public sealed class PlayerSession : IPlayerSession
             BankLevel = BankLevel,
             RestedXp = RestedXp,
             MenuType = MenuType,
-            InspectUltimate = InspectUltimate
+            MenuSelectKey = MenuSelectKey,
+            InspectUltimate = InspectUltimate,
+            UltimateNotifications = UltimateNotifications,
+            UltimateSounds = UltimateSounds
         };
 
         var raceRecs = new List<RaceRecord>(_races.Count);

@@ -13,7 +13,20 @@ namespace WCS2.Menus;
 /// </summary>
 public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : WasdMenu(title, plugin)
 {
+    private static readonly FieldInfo? SelectKeyBackingField =
+        typeof(BaseMenu).GetField("_wasdMenuSelectKey", BindingFlags.Instance | BindingFlags.NonPublic);
+
     internal Dictionary<ItemOption, (string? Description, string? Detail)> Details { get; } = new();
+
+    /// <summary>
+    /// Applies a per-player confirm key ("F" or "E") even if CS2MenuManager's config.toml has ForceConfigSettings = true.
+    /// </summary>
+    public void SetPlayerSelectKey(string? key)
+    {
+        string normalized = string.Equals(key, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
+        WasdMenu_SelectKey = normalized;
+        SelectKeyBackingField?.SetValue(this, normalized);
+    }
 
     public void SetDescription(ItemOption option, string? description, string? detail = null)
     {

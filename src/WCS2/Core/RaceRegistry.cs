@@ -133,6 +133,125 @@ public sealed class RaceRegistry
         }
     }
 
+    public sealed record DefaultConfigDiff(
+        string RelativePath,
+        string DisplayName,
+        string SourcePath,
+        string TargetPath,
+        bool IsNew);
+
+    private static string NormalizeConfigText(string path)
+        => File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd();
+
+    public List<DefaultConfigDiff> GetDefaultConfigDiffs(string moduleDir)
+    {
+        var diffs = new List<DefaultConfigDiff>();
+        string defaultsDir = Path.Combine(moduleDir, "defaults", "configs");
+        string liveDir = Path.Combine(moduleDir, "configs");
+        if (!Directory.Exists(defaultsDir))
+            return diffs;
+
+        void CheckFile(string relPath, string displayName)
+        {
+            string src = Path.Combine(defaultsDir, relPath);
+            if (!File.Exists(src)) return;
+            string dst = Path.Combine(liveDir, relPath);
+            if (!File.Exists(dst))
+            {
+                diffs.Add(new DefaultConfigDiff(relPath, displayName, src, dst, IsNew: true));
+                return;
+            }
+            try
+            {
+                if (!string.Equals(NormalizeConfigText(src), NormalizeConfigText(dst), StringComparison.Ordinal))
+                    diffs.Add(new DefaultConfigDiff(relPath, displayName, src, dst, IsNew: false));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[WCS2] Failed comparing default config {RelPath}.", relPath);
+            }
+        }
+
+        // Shop items config
+        CheckFile("items.json", "items.json (Shop Items)");
+
+        // Default race configs
+        string defaultRacesDir = Path.Combine(defaultsDir, "races");
+        if (Directory.Exists(defaultRacesDir))
+        {
+            foreach (var srcFile in Directory.GetFiles(defaultRacesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            {
+                string fileName = Path.GetFileName(srcFile);
+                CheckFile(Path.Combine("races", fileName), fileName);
+            }
+        }
+
+        return diffs;
+    }
+
+    private static void CopyDefaultConfigFile(string sourcePath, string targetPath)
+    {
+        string? dir = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        string tmpPath = targetPath + ".tmp";
+        File.Copy(sourcePath, tmpPath, overwrite: true);
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(
+                tmpPath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                UnixFileMode.GroupRead |
+                UnixFileMode.OtherRead);
+        }
+        File.Move(tmpPath, targetPath, overwrite: true);
+    }
+
+    public bool InstallDefaultConfig(string moduleDir, DefaultConfigDiff diff)
+    {
+        try
+        {
+            if (!File.Exists(diff.SourcePath))
+                return false;
+            CopyDefaultConfigFile(diff.SourcePath, diff.TargetPath);
+            LoadAll(Path.Combine(moduleDir, "configs"));
+            _logger.LogInformation("[WCS2] Installed default config {RelPath} and reloaded races/items.", diff.RelativePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WCS2] Failed installing default config {RelPath}.", diff.RelativePath);
+            return false;
+        }
+    }
+
+    public int InstallAllDefaultConfigs(string moduleDir)
+    {
+        var diffs = GetDefaultConfigDiffs(moduleDir);
+        int installed = 0;
+        foreach (var diff in diffs)
+        {
+            try
+            {
+                if (!File.Exists(diff.SourcePath)) continue;
+                CopyDefaultConfigFile(diff.SourcePath, diff.TargetPath);
+                installed++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[WCS2] Failed installing default config {RelPath}.", diff.RelativePath);
+            }
+        }
+
+        if (installed > 0)
+        {
+            LoadAll(Path.Combine(moduleDir, "configs"));
+            _logger.LogInformation("[WCS2] Installed {Count} default config(s) and reloaded races/items.", installed);
+        }
+        return installed;
+    }
+
     public WcsConfig LoadConfig(string configDir, WcsConfig? fallback = null)
     {
         var path = Path.Combine(configDir, "wcs.json");

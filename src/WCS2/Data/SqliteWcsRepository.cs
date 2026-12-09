@@ -63,7 +63,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 bank_level INTEGER NOT NULL DEFAULT 0,
                 rested_xp INTEGER NOT NULL DEFAULT 0,
                 menu_type TEXT NOT NULL DEFAULT 'wasd',
-                inspect_ultimate INTEGER NOT NULL DEFAULT 0
+                menu_select_key TEXT NOT NULL DEFAULT 'F',
+                inspect_ultimate INTEGER NOT NULL DEFAULT 0,
+                ultimate_notifications TEXT NOT NULL DEFAULT '',
+                ultimate_sounds INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS races (
@@ -93,8 +96,28 @@ public sealed class SqliteWcsRepository : IWcsRepository
             """;
 
         await conn.ExecuteAsync(schema);
+
+        // Idempotent schema migrations for existing databases
+        var existingCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('players');"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!existingCols.Contains("ultimate_notifications"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_notifications TEXT NOT NULL DEFAULT '';");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added ultimate_notifications column.");
+        }
+        if (!existingCols.Contains("ultimate_sounds"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_sounds INTEGER NOT NULL DEFAULT 1;");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added ultimate_sounds column.");
+        }
+        if (!existingCols.Contains("menu_select_key"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN menu_select_key TEXT NOT NULL DEFAULT 'F';");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added menu_select_key column.");
+        }
+
         await conn.ExecuteAsync(
-            "INSERT OR IGNORE INTO settings (setting, value) VALUES ('schema_version', '1');");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '2') ON CONFLICT(setting) DO UPDATE SET value = '2';");
 
         string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
         if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
@@ -127,7 +150,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
             SELECT steamid AS SteamId, name AS Name, current_race AS CurrentRace,
                    lastconnect AS LastConnect, bank_level AS BankLevel,
                    rested_xp AS RestedXp, menu_type AS MenuType,
-                   inspect_ultimate AS InspectUltimate
+                   menu_select_key AS MenuSelectKey,
+                   inspect_ultimate AS InspectUltimate,
+                   ultimate_notifications AS UltimateNotifications,
+                   ultimate_sounds AS UltimateSounds
             FROM players WHERE steamid = @sid
             """,
             new { sid },
@@ -176,7 +202,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
             BankLevel = player.BankLevel,
             RestedXp = player.RestedXp,
             MenuType = player.MenuType,
-            InspectUltimate = player.InspectUltimate
+            MenuSelectKey = player.MenuSelectKey,
+            InspectUltimate = player.InspectUltimate,
+            UltimateNotifications = player.UltimateNotifications,
+            UltimateSounds = player.UltimateSounds
         };
         var rCopy = races.Select(r => new RaceRecord
         {
@@ -205,8 +234,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, inspect_ultimate)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @InspectUltimate)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -214,7 +243,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 bank_level = excluded.bank_level,
                 rested_xp = excluded.rested_xp,
                 menu_type = excluded.menu_type,
-                inspect_ultimate = excluded.inspect_ultimate;
+                menu_select_key = excluded.menu_select_key,
+                inspect_ultimate = excluded.inspect_ultimate,
+                ultimate_notifications = excluded.ultimate_notifications,
+                ultimate_sounds = excluded.ultimate_sounds;
             """,
             new
             {
@@ -225,7 +257,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 player.BankLevel,
                 player.RestedXp,
                 player.MenuType,
-                InspectUltimate = player.InspectUltimate ? 1 : 0
+                MenuSelectKey = string.Equals(player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F",
+                InspectUltimate = player.InspectUltimate ? 1 : 0,
+                UltimateNotifications = player.UltimateNotifications ?? string.Empty,
+                UltimateSounds = player.UltimateSounds ? 1 : 0
             },
             tx);
 

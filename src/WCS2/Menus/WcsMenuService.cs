@@ -74,17 +74,28 @@ public sealed class WcsMenuService
         var session = _progression.GetTypedSession(player);
         string pref = (session?.MenuType ?? _config.DefaultMenuType).Trim().ToLowerInvariant();
 
-        BaseMenu menu = pref switch
+        BaseMenu menu;
+        switch (pref)
         {
-            "chat" => new ChatMenu(title, _plugin),
-            "html" or "centerhtml" => new CenterHtmlMenu(title, _plugin),
-            "console" => new ConsoleMenu(title, _plugin),
-            _ => new WcsDescriptionWasdMenu(title, _plugin)
+            case "chat":
+                menu = new ChatMenu(title, _plugin);
+                break;
+            case "html":
+            case "centerhtml":
+                menu = new CenterHtmlMenu(title, _plugin);
+                break;
+            case "console":
+                menu = new ConsoleMenu(title, _plugin);
+                break;
+            default:
             {
-                // Use F (Inspect) instead of E (Use) so confirming menu items in spawn buyzones never opens the buy menu
-                WasdMenu_SelectKey = "F"
+                var wasd = new WcsDescriptionWasdMenu(title, _plugin);
+                // Per-player confirm key ("F" default to avoid opening the CS2 buy menu in spawn buyzones, or "E")
+                wasd.SetPlayerSelectKey(session?.MenuSelectKey);
+                menu = wasd;
+                break;
             }
-        };
+        }
         menu.PrevMenu = prevMenu;
         menu.ExitButton = true;
         return menu;
@@ -702,7 +713,7 @@ public sealed class WcsMenuService
         if (session == null) return;
 
         var menu = CreateMenu(player, "WCS Settings", prev);
-        menu.AddItem($"Menu Style: {session.MenuType.ToUpperInvariant()} (Cycle)", (p, _) =>
+        var styleOpt = menu.AddItem($"Menu Style: {session.MenuType.ToUpperInvariant()} (Cycle)", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
@@ -717,10 +728,25 @@ public sealed class WcsMenuService
             _effects.PrintChat(p, $"Menu style changed to {ChatColors.Green}{s.MenuType.ToUpperInvariant()}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
+        SetOptionDescription(menu, styleOpt, "Switch menu display style (WASD / HTML / CHAT).");
+
+        string selectKey = string.Equals(session.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
+        var keyOpt = menu.AddItem($"Menu Confirm Key: {selectKey} (Toggle F/E)", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            s.MenuSelectKey = string.Equals(s.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "F" : "E";
+            s.IsDirty = true;
+            _progression.SaveSession(s);
+            string keyDesc = s.MenuSelectKey == "F" ? "F (Inspect)" : "E (Use)";
+            _effects.PrintChat(p, $"Menu confirm key changed to {ChatColors.Green}{keyDesc}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, keyOpt, "Choose F (Inspect) or E (Use) to confirm WASD menus.");
 
         if (_config.AllowInspectUltimateBind)
         {
-            menu.AddItem($"Inspect Key (F) triggers Ultimate: {(session.InspectUltimate ? "ON" : "OFF")}", (p, _) =>
+            var inspectOpt = menu.AddItem($"Inspect Key (F) triggers Ultimate: {(session.InspectUltimate ? "ON" : "OFF")}", (p, _) =>
             {
                 var s = _progression.GetTypedSession(p);
                 if (s == null || (!s.IsBot && !s.IsLoaded)) return;
@@ -730,7 +756,49 @@ public sealed class WcsMenuService
                 _effects.PrintChat(p, $"Inspect-key (F) ultimate trigger: {(s.InspectUltimate ? "ON" : "OFF")}.");
                 OpenSettingsMenu(p, prev);
             });
+            SetOptionDescription(menu, inspectOpt, "Press F (Inspect) to trigger your Ultimate.");
         }
+
+        string serverDefault = string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase)
+            ? "CHAT"
+            : "INFOBOX";
+        string ultNotifLabel = session.UltimateNotifications.ToLowerInvariant() switch
+        {
+            "infobox" => "INFOBOX",
+            "chat" => "CHAT",
+            _ => $"DEFAULT ({serverDefault})"
+        };
+        var notifOpt = menu.AddItem($"Ultimate Notifications: {ultNotifLabel}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            s.UltimateNotifications = s.UltimateNotifications.ToLowerInvariant() switch
+            {
+                "" => "infobox",
+                "infobox" => "chat",
+                _ => ""
+            };
+            s.IsDirty = true;
+            _progression.SaveSession(s);
+            string display = string.IsNullOrEmpty(s.UltimateNotifications)
+                ? $"DEFAULT ({serverDefault})"
+                : s.UltimateNotifications.ToUpperInvariant();
+            _effects.PrintChat(p, $"Ultimate notifications set to {ChatColors.Green}{display}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, notifOpt, "Choose toast (INFOBOX), CHAT, or server DEFAULT.");
+
+        var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            s.UltimateSounds = !s.UltimateSounds;
+            s.IsDirty = true;
+            _progression.SaveSession(s);
+            _effects.PrintChat(p, $"Ultimate ready & cooldown sounds: {ChatColors.Green}{(s.UltimateSounds ? "ON" : "OFF")}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, soundOpt, "Toggle Zeus ready chime & cooldown click sounds.");
 
         menu.Display(player, 30);
     }
@@ -808,8 +876,8 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
-        _effects.PrintChat(player, "Chat: !wcs, !changerace, !spendskills, !resetskills, !showskills, !shopmenu, !raceinfo, !playerinfo, !wcsbank, !wcstop, !wcsrank");
-        _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !wcs -> Settings)");
+        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace, !spendskills, !resetskills, !showskills, !shopmenu, !raceinfo, !playerinfo, !wcsbank, !wcstop, !wcsrank");
+        _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 
     public void OpenAdminMenu(CCSPlayerController admin, IMenu? prev = null)
@@ -828,6 +896,12 @@ public sealed class WcsMenuService
                 ? $"[ROOT] WCS2 Updates (v{cached.LatestVersion} available!)"
                 : "[ROOT] WCS2 Updates";
             menu.AddItem(updateLabel, (a, _) => OpenUpdatesMenu(a, menu));
+
+            int diffCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
+            string syncLabel = diffCount > 0
+                ? $"[ROOT] Sync Default Configs ({diffCount} pending)"
+                : "[ROOT] Sync Default Configs (Up to date)";
+            menu.AddItem(syncLabel, (a, _) => OpenSyncDefaultConfigsMenu(a, menu));
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
@@ -875,6 +949,70 @@ public sealed class WcsMenuService
 
             OpenAdminSettingsMenu(a, prev);
         });
+
+        menu.Display(admin, 30);
+    }
+
+    private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null)
+    {
+        if (!_updater.IsRootAdmin(admin))
+        {
+            _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can sync default configs.");
+            return;
+        }
+
+        var diffs = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory);
+        var menu = CreateMenu(admin, $"Sync Default Configs ({diffs.Count} pending)", prev);
+
+        if (diffs.Count == 0)
+        {
+            menu.AddItem("All default races & items are up to date", (_, _) => { }, DisableOption.DisableShowNumber);
+            menu.Display(admin, 30);
+            return;
+        }
+
+        var allOpt = menu.AddItem($"Install ALL New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
+        SetOptionDescription(menu, allOpt, "Install all new/updated defaults & reload races/items.");
+
+        foreach (var diff in diffs)
+        {
+            var d = diff;
+            string tag = d.IsNew ? "[NEW]" : "[UPDATED]";
+            var opt = menu.AddItem($"{tag} {d.DisplayName}", (a, _) =>
+            {
+                if (!_updater.IsRootAdmin(a)) return;
+                bool ok = _registry.InstallDefaultConfig(_plugin.ModuleDirectory, d);
+                _effects.PrintChat(a, ok
+                    ? $"Installed default {ChatColors.Green}{d.RelativePath}{ChatColors.Default} and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items)."
+                    : $"Failed installing {d.RelativePath}. Check server logs.");
+                OpenSyncDefaultConfigsMenu(a, prev);
+            });
+            SetOptionDescription(menu, opt, d.IsNew
+                ? "Not yet installed in configs/ — copy from defaults/."
+                : "Differs from defaults/ — overwrite configs/ with default.");
+        }
+
+        menu.Display(admin, 30);
+    }
+
+    private void OpenSyncAllConfirmMenu(CCSPlayerController admin, int count, IMenu? prev = null)
+    {
+        if (!_updater.IsRootAdmin(admin))
+        {
+            _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can sync default configs.");
+            return;
+        }
+
+        var menu = CreateMenu(admin, $"Install ALL {count} Default Config(s)?", prev);
+        var yesOpt = menu.AddItem($"YES — Install All ({count}) & Reload", (a, _) =>
+        {
+            if (!_updater.IsRootAdmin(a)) return;
+            int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
+            _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
+            OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
+        });
+        SetOptionDescription(menu, yesOpt, "Overwrites modified default races/items in configs/.");
+        menu.AddItem("Cancel", (a, _) => OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu));
 
         menu.Display(admin, 30);
     }
