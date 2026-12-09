@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-09 — Barbarian
+
+### Added
+- **New Standard Race — Barbarian (`configs/races/barbarian.json`, Req Lvl 40, 16 Standard Races / 67 Skills Total):** Diablo-3-inspired frontline juggernaut with permanent `1.2x` player scale (`player_scale`) & `fall_dmg_immunity` (`spawn_actions`), **Tough as Nails** (`+20–75` bonus HP & `6–20%` damage reduction), **Frenzy** (`PlayerKill` `3.0–6.0s` rampage: `50–100%` infinite ammo, `+12–28%` speed, `+5–15` HP on kill up to `200 HP` cap), **Nerves of Steel** (`PlayerVictim` `cheat_death`: `45–100%` chance once per round to survive fatal damage with `15–45 HP` + `0.8–2.0s` invulnerability), and **Ignore Pain (Ultimate)** (`1.2–2.8s`, `28–16s` cooldown: `100%` weapon-damage evasion, `85%` skill-damage reduction, `+15–30%` fire rate, infinite ammo, `+10–20%` speed, fiery red glow/tint & temporary `1.28x` scale surge). Automatically seeded into `configs/races/` on update.
+
 ## [1.3.2] - 2026-12-09 — Cyclone Strike Monk & Archon Sorcerer Balance
 
 ### Added
