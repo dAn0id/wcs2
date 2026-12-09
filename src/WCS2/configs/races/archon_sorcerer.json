@@ -1,0 +1,151 @@
+{
+  "key": "archon_sorcerer",
+  "name": "Archon Sorcerer",
+  "author": "dAn!EL",
+  "description": "Arcane battle mage — immune to fall damage, arcane bolts, energy armor, splash bursts, and Archon Form",
+  "required_level": 80,
+  "max_level": 0,
+  "team_limit": 0,
+  "restrict_team": 0,
+  "categories": [
+    "Standard races",
+    "All races"
+  ],
+  "spawn_actions": [
+    {
+      "type": "fall_dmg_immunity",
+      "target": "self"
+    }
+  ],
+  "skills": [
+    {
+      "key": "arcane_bolts",
+      "name": "Arcane Bolts",
+      "description": "15-36% on hit: +6-20 arcane bonus damage.",
+      "trigger": "PlayerAttacker",
+      "max_level": 8,
+      "required_level": 0,
+      "chances": [15, 18, 21, 24, 27, 30, 33, 36],
+      "actions": [
+        {
+          "type": "bonus_damage",
+          "target": "victim",
+          "level_values": {
+            "damage": [6, 8, 10, 12, 14, 16, 18, 20]
+          },
+          "params": {
+            "ignore_armor": false,
+            "center_message": "Arcane Bolt dealt +{value} damage!"
+          }
+        },
+        {
+          "type": "beam",
+          "target": "victim",
+          "params": {
+            "from": "attacker",
+            "to": "victim",
+            "color": [170, 60, 255],
+            "width": 2.5,
+            "duration": 0.4,
+            "z_offset": 35
+          }
+        }
+      ]
+    },
+    {
+      "key": "energy_armor",
+      "name": "Energy Armor",
+      "description": "Absorb 8-22% dmg, reflect 2-8 dmg & +10-45 bonus HP.",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "damage_absorb",
+          "target": "self",
+          "level_values": {
+            "absorb": [0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22],
+            "mirror_min": [2, 2, 3, 3, 4, 4, 5, 5],
+            "mirror_max": [4, 5, 5, 6, 6, 7, 7, 8]
+          },
+          "params": {
+            "reflect_label": "Energy Armor",
+            "message": "Energy Armor active — absorbing {value}% damage."
+          }
+        },
+        {
+          "type": "health",
+          "target": "self",
+          "level_values": {
+            "amount": [10, 15, 20, 25, 30, 35, 40, 45]
+          },
+          "params": {
+            "mode": "add",
+            "update_max_health": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "arcane_splash",
+      "name": "Arcane Splash",
+      "description": "16-44% on hit: 25-50% AoE splash damage (180u).",
+      "trigger": "PlayerAttacker",
+      "max_level": 8,
+      "required_level": 0,
+      "chances": [16, 20, 24, 28, 32, 36, 40, 44],
+      "actions": [
+        {
+          "type": "splash_damage",
+          "target": "victim",
+          "level_values": {
+            "percent": [25, 29, 32, 36, 39, 43, 46, 50]
+          },
+          "params": {
+            "radius": 180,
+            "min_damage": 4,
+            "max_damage": 35,
+            "falloff": true,
+            "ring_color": [170, 60, 255]
+          }
+        }
+      ]
+    },
+    {
+      "key": "archon_form",
+      "name": "Archon Form (Ultimate)",
+      "description": "4-7.5s Archon: dark glow, +20-45% dmg, +15-30% speed.",
+      "trigger": "PlayerUltimate",
+      "max_level": 8,
+      "required_level": 8,
+      "cooldowns": [28.0, 26.0, 24.5, 23.0, 21.0, 19.5, 18.0, 16.0],
+      "actions": [
+        {
+          "type": "archon",
+          "target": "self",
+          "level_values": {
+            "duration": [4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5],
+            "damage_multiplier": [1.20, 1.24, 1.28, 1.31, 1.35, 1.38, 1.42, 1.45],
+            "speed_multiplier": [1.15, 1.17, 1.19, 1.21, 1.23, 1.25, 1.28, 1.30],
+            "damage_absorb": [0.20, 0.22, 0.24, 0.26, 0.28, 0.30, 0.33, 0.35],
+            "attack_speed": [1.15, 1.16, 1.18, 1.19, 1.21, 1.22, 1.24, 1.25],
+            "bonus_hp": [20, 25, 30, 35, 38, 42, 46, 50],
+            "blast_damage": [15, 19, 23, 27, 30, 33, 37, 40]
+          },
+          "params": {
+            "infinite_ammo_chance": 100,
+            "scale": 1.12,
+            "blast_radius": 220,
+            "respect_immunity": true,
+            "model_color": [15, 10, 25, 255],
+            "glow_color": [170, 0, 255],
+            "fade_color": [160, 40, 255, 70],
+            "sound": "UIPanorama.equip_musicKit",
+            "message": "ARCHON FORM ACTIVE ({duration}s)!",
+            "ended_message": "Archon form faded."
+          }
+        }
+      ]
+    }
+  ]
+}

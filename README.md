@@ -8,12 +8,12 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ## Features
 
-- **13 Standard Races (55 Skills):**
-  - Archmage Proudmoore, Blood Mage, Cryomancer, Crypt Lord, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
+- **14 Standard Races (59 Skills):**
+  - Archmage Proudmoore, Archon Sorcerer, Blood Mage, Cryomancer, Crypt Lord, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
 - **9 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots
 - **Core WCS Progression:** Per-race XP & levels (`required_xp = 80 * level`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
-- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 52 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export (with `configs/races/wcs2-race-builder.py` kept as a legacy CLI/TUI fallback)
+- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 52 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
 - **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 52 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
 - **Embedded SQLite Persistence:** Async WAL-mode SQLite database (`Microsoft.Data.Sqlite` + `Dapper`) auto-initialized on first boot
 - **Interactive Menus:** Built on `CS2MenuManager` (`WasdMenu`, `CenterHtmlMenu`, `ChatMenu`, `ConsoleMenu`)
@@ -60,15 +60,16 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
            │       ├── items.json
            │       └── races/
            │           ├── *.json
-           │           ├── wcs2-race-builder.html
-           │           └── wcs2-race-builder.py
+           │           └── wcs2-race-builder.html
            ├── configs/                   # Auto-seeded from defaults/configs/ on first boot
            │   ├── wcs.json
            │   ├── gamedata.json
            │   ├── items.json
            │   └── races/
            │       ├── archmage_proudmoore.json
+           │       ├── archon_sorcerer.json
            │       ├── blood_mage.json
+           │       ├── cryomancer.json
            │       ├── crypt_lord.json
            │       ├── flame_predator.json
            │       ├── human_alliance.json
@@ -79,14 +80,13 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
            │       ├── succubus_hunter.json
            │       ├── undead_scourge.json
            │       ├── warden.json
-           │       ├── wcs2-race-builder.html # Visual offline HTML race editor
-           │       └── wcs2-race-builder.py   # Legacy CLI/TUI race builder & validator
+           │       └── wcs2-race-builder.html # Visual offline HTML race editor
            └── data/                      # Auto-created on first boot
                └── wcs2.sqlite            # Fresh WAL-mode SQLite DB
    ```
 3. Ensure all files are owned by the Linux user running your CS2 server (e.g. `chown -R <server-user>:<server-user> plugins/WCS2`).
 
-> **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while bundled `.html` and `.py` tooling (`wcs2-race-builder.html`, `wcs2-race-builder.py`) automatically stays up to date.
+> **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`[ROOT] Sync Default Configs`**.
 
 ### 3. Configure Admins
 
@@ -144,7 +144,7 @@ Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
 - `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.1.0)`
 - Server startup logs confirm:
-  - `[WCS2] Loaded 13 races across 3 categories.`
+  - `[WCS2] Loaded 14 races across 3 categories.`
   - `[WCS2] Loaded 4 shop items.`
   - `[WCS2] SQLite database initialized cleanly.`
   - `[WCS2] Source2TraceEngine initialized cleanly (mode=auto): TraceShape=[dynamic-elf] ..., GTM*=[dynamic-elf] ..., FilterVtable=[dynamic-elf] ...`
@@ -186,7 +186,7 @@ bind c ability
 
 ## Creating Custom Races
 
-Create or edit races purely in JSON without recompiling — using the bundled offline **Visual HTML Race Editor** (`configs/races/wcs2-race-builder.html`), the legacy CLI/TUI tool (`configs/races/wcs2-race-builder.py`), or hand-edited JSONC files in `configs/races/` with live `wcs_reload` support.
+Create or edit races purely in JSON without recompiling — using the bundled offline **Visual HTML Race Editor** (`configs/races/wcs2-race-builder.html`) or hand-edited JSONC files in `configs/races/` with live `wcs_reload` support.
 
 Full guides and references live in the **[WCS2 Wiki](https://github.com/dAn0id/wcs2/wiki)**:
 

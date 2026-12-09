@@ -37,7 +37,7 @@ public sealed class RaceRegistry
     /// <summary>
     /// Copies missing default config files from defaults/configs/ into configs/ without
     /// ever overwriting existing admin-customized .json/config files, while automatically
-    /// keeping bundled .html/.py tooling (e.g. wcs2-race-builder.html, wcs2-race-builder.py) up to date.
+    /// keeping bundled .html tooling (e.g. wcs2-race-builder.html) up to date.
     /// </summary>
     public void EnsureConfigsSeeded(string moduleDirectory)
     {

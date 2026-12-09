@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-09 — Archon Sorcerer & Legacy TUI Race Builder EOL
+
+### Added
+- **New Standard Race — Archon Sorcerer (`configs/races/archon_sorcerer.json`, Req Lvl 80, 14 Standard Races / 59 Skills Total):** Arcane battle mage with passive `fall_dmg_immunity` (`spawn_actions`), **Arcane Bolts** (`bonus_damage` + purple `beam`), **Energy Armor** (`damage_absorb` 8–22%, `2–8` reflected damage, `+10–45` bonus HP), **Arcane Splash** (`splash_damage` 25–50% within 180u), and **Archon Form (Ultimate)** (`archon`, 4.0–7.5s transformation, 28–16s cooldown). Automatically seeded into `configs/races/` on update.
+
+### Removed
+- **Legacy Python TUI Race Builder (`configs/races/wcs2-race-builder.py`):** Retired (End-of-Life) in favor of the actively maintained, zero-dependency offline **Visual HTML Race Editor** (`configs/races/wcs2-race-builder.html`).
+
 ## [1.3.0] - 2026-12-09 — Archon Form, 4 New Primitives, Softlanding Boots & Chat/Menu Polish
 
 ### Added
