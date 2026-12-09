@@ -10,11 +10,11 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 - **13 Standard Races (55 Skills):**
   - Archmage Proudmoore, Blood Mage, Cryomancer, Crypt Lord, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
-- **8 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion
+- **9 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots
 - **Core WCS Progression:** Per-race XP & levels (`required_xp = 80 * level`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
-- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 47 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export (with `configs/races/wcs2-race-builder.py` kept as a legacy CLI/TUI fallback)
-- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 47 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
+- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 52 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export (with `configs/races/wcs2-race-builder.py` kept as a legacy CLI/TUI fallback)
+- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 52 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
 - **Embedded SQLite Persistence:** Async WAL-mode SQLite database (`Microsoft.Data.Sqlite` + `Dapper`) auto-initialized on first boot
 - **Interactive Menus:** Built on `CS2MenuManager` (`WasdMenu`, `CenterHtmlMenu`, `ChatMenu`, `ConsoleMenu`)
 
@@ -191,7 +191,7 @@ Create or edit races purely in JSON without recompiling — using the bundled of
 Full guides and references live in the **[WCS2 Wiki](https://github.com/dAn0id/wcs2/wiki)**:
 
 - **[Creating Custom Races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races)** — HTML Race Editor walkthrough, copy-paste race template, triggers, targets, level scaling & placeholders
-- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 47 built-in skill primitives and parameters
+- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 52 built-in skill primitives and parameters
 - **[Custom Handlers Reference](https://github.com/dAn0id/wcs2/wiki/Custom-Handlers-Reference)** — All 6 reusable multi-state custom handlers
 
 ---

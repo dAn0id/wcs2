@@ -422,9 +422,21 @@ public sealed class WcsMenuService
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
 
+        static bool HasAnyUpgradableSkill(RaceDefinition r, PlayerSession s)
+            => r.Skills.Any(sk => s.GetSkillLevel(sk.Key) < sk.MaxLevel && s.RaceLevel >= sk.RequiredLevel);
+
         if (session.UnusedPoints <= 0)
         {
             _effects.PrintChat(player, "You have no unspent skill points.");
+            return;
+        }
+
+        if (!HasAnyUpgradableSkill(race, session))
+        {
+            bool allMaxed = race.Skills.All(sk => session.GetSkillLevel(sk.Key) >= sk.MaxLevel);
+            _effects.PrintChat(player, allMaxed
+                ? $"All skills for {ChatColors.Green}{race.Name}{ChatColors.Default} are already at max level."
+                : $"No skills for {race.Name} can be upgraded at your current race level.");
             return;
         }
 
@@ -454,8 +466,12 @@ public sealed class WcsMenuService
                 _lastSpendSkillByPlayer[(p.SteamID, race.Key)] = sk.Key;
 
                 var s2 = _progression.GetTypedSession(p);
-                if (s2 == null || s2.UnusedPoints <= 0)
+                if (s2 == null || s2.UnusedPoints <= 0 || !HasAnyUpgradableSkill(race, s2))
                 {
+                    if (s2 != null && race.Skills.All(sDef => s2.GetSkillLevel(sDef.Key) >= sDef.MaxLevel))
+                    {
+                        _effects.PrintChat(p, $"All skills for {ChatColors.Green}{race.Name}{ChatColors.Default} are now maxed out!");
+                    }
                     MenuManager.CloseActiveMenu(p);
                     return;
                 }
@@ -547,21 +563,69 @@ public sealed class WcsMenuService
         var session = _progression.GetTypedSession(player);
 
         var menu = CreateMenu(player, $"WCS Shop (${money})", prev);
-        foreach (var item in _registry.Items)
+        var shopOptions = new List<(ItemDefinition Item, ItemOption Option)>(_registry.Items.Count);
+
+        static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney)
         {
-            var it = item;
-            int owned = session?.GetItemCount(it.Key) ?? 0;
+            int owned = s?.GetItemCount(it.Key) ?? 0;
             bool maxed = it.MaxCount > 0 && owned >= it.MaxCount && it.Duration != ItemDuration.Instant;
-            bool affordable = money >= it.Cost;
+            bool affordable = currentMoney >= it.Cost;
             string tag = maxed ? "[OWNED]" : $"${it.Cost}";
             var disable = (!maxed && affordable) ? DisableOption.None : DisableOption.DisableShowNumber;
+            return ($"{it.Name} ({tag})", disable);
+        }
 
-            var itemOpt = menu.AddItem($"{it.Name} ({tag})", (p, _) =>
+        for (int idx = 0; idx < _registry.Items.Count; idx++)
+        {
+            var it = _registry.Items[idx];
+            int itemIndex = idx;
+            var (label, disable) = FormatShopOption(it, session, money);
+
+            var itemOpt = menu.AddItem(label, (p, _) =>
             {
                 _shop.TryBuyItem(p, it.Key, out var feedback);
                 _effects.PrintChat(p, feedback);
+
+                int newMoney = p.InGameMoneyServices?.Account ?? 0;
+                var s2 = _progression.GetTypedSession(p);
+
+                // Keep WasdMenu open in-place so players can buy multiple items without reopening !shopmenu
+                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd)
+                {
+                    menu.Title = $"WCS Shop (${newMoney})";
+                    foreach (var (itemDef, opt) in shopOptions)
+                    {
+                        var (newLbl, newDis) = FormatShopOption(itemDef, s2, newMoney);
+                        opt.Text = newLbl;
+                        opt.DisableOption = newDis;
+                    }
+
+                    // If this item is now owned or unaffordable, advance cursor to the next buyable item
+                    if (shopOptions[itemIndex].Option.DisableOption != DisableOption.None && shopOptions.Count > 1)
+                    {
+                        for (int step = 1; step < shopOptions.Count; step++)
+                        {
+                            int nextIdx = (itemIndex + step) % shopOptions.Count;
+                            if (shopOptions[nextIdx].Option.DisableOption == DisableOption.None)
+                            {
+                                for (int d = 0; d < step; d++)
+                                    activeWasd.ScrollDown();
+                                break;
+                            }
+                        }
+                    }
+
+                    activeWasd.Display();
+                }
+                else
+                {
+                    OpenShopMenu(p, prev);
+                }
             }, disable);
+
+            itemOpt.PostSelectAction = PostSelectAction.Nothing;
             SetOptionDescription(menu, itemOpt, it.Description);
+            shopOptions.Add((it, itemOpt));
         }
         menu.Display(player, 30);
     }

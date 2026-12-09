@@ -22,7 +22,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.2.1";
+    public override string ModuleVersion => "1.3.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -316,15 +316,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                 _progression.ApplyClanTag(p!, session);
 
-                // Fire race lifecycle spawn actions + skill player_spawn triggers
+                // Fire race lifecycle spawn actions + skill player_spawn triggers (chat consolidated into 2 summary lines)
                 _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerSpawn, p!, session, race);
+                var spawnSkills = new List<string>();
                 var spawnCtx = new SkillContext
                 {
                     Services = this,
                     Owner = p!,
                     OwnerSession = session,
                     Race = race,
-                    Trigger = SkillTrigger.PlayerSpawn
+                    Trigger = SkillTrigger.PlayerSpawn,
+                    SpawnSummaryEntries = spawnSkills
                 };
                 _engine.TriggerEvent(SkillTrigger.PlayerSpawn, spawnCtx);
 
@@ -334,9 +336,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 // Snapshot spawn weapons for Reincarnation
                 session.LastDeathWeapons = _weapons.SnapshotWeapons(p!);
 
-                if (!session.IsBot && _config.SpawnText && session.TotalLevel < _config.SpawnTextDisableLevel)
+                if (!session.IsBot)
                 {
-                    _effects.PrintChat(p!, $"Playing {ChatColors.Green}{race.Name}{ChatColors.Default} (Lvl {session.RaceLevel}). Type {ChatColors.Yellow}!wcs{ChatColors.Default} for menu.");
+                    ScheduleSpawnSummary(p!, session, spawnSkills);
+                    if (_config.SpawnText && session.TotalLevel < _config.SpawnTextDisableLevel)
+                    {
+                        _effects.PrintChat(p!, $"Playing {ChatColors.Green}{race.Name}{ChatColors.Default} (Lvl {session.RaceLevel}). Type {ChatColors.Yellow}!wcs{ChatColors.Default} for menu.");
+                    }
                 }
             });
 
@@ -886,6 +892,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
+        // Timed attacker damage multiplier (e.g. Archon form)
+        float timedAttDmgMult = _state.GetDamageMultiplier(attacker!);
+        if (MathF.Abs(timedAttDmgMult - 1.0f) > 0.001f)
+        {
+            info.Damage = MathF.Max(0f, info.Damage * timedAttDmgMult);
+            modified = true;
+        }
+
         // 6. Post-attacker lethal-save phase (e.g. cheat_death) evaluated against FINAL post-absorb + post-attacker damage
         if (vSession != null && vRace != null && info.Damage >= victimPawn.Health)
         {
@@ -1244,17 +1258,49 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _weapons.RestrictWeapons(player, newRace.RestrictedWeapons);
 
             _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerSpawn, player, session, newRace);
+            var spawnSkills = new List<string>();
             var ctx = new SkillContext
             {
                 Services = this,
                 Owner = player,
                 OwnerSession = session,
                 Race = newRace,
-                Trigger = SkillTrigger.PlayerSpawn
+                Trigger = SkillTrigger.PlayerSpawn,
+                SpawnSummaryEntries = spawnSkills
             };
             _engine.TriggerEvent(SkillTrigger.PlayerSpawn, ctx);
             _shop.ReapplySpawnItems(player, session);
+            if (!session.IsBot)
+                ScheduleSpawnSummary(player, session, spawnSkills);
         }
+    }
+
+    private void ScheduleSpawnSummary(CCSPlayerController player, PlayerSession session, List<string> activeSkills)
+    {
+        if (player.IsBot || !player.IsValid) return;
+
+        var activeItems = _shop.GetActiveItemSummaries(session);
+        if (activeSkills.Count == 0 && activeItems.Count == 0) return;
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        var skillsSnapshot = activeSkills.ToList();
+        var itemsSnapshot = activeItems;
+
+        // Short debounce avoids duplicate summaries when CS2 triggers back-to-back spawns on team join/round restart
+        _state.CancelPlayerTimers(player, "spawn_summary");
+        _state.SchedulePlayerTimer(player, 0.35f, () =>
+        {
+            if (_unloaded) return;
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot || live.SteamID != steamId || !live.PawnIsAlive)
+                return;
+
+            if (skillsSnapshot.Count > 0)
+                _effects.PrintChat(live, $"{ChatColors.White}Skills:{ChatColors.Default} {string.Join(", ", skillsSnapshot)}");
+            if (itemsSnapshot.Count > 0)
+                _effects.PrintChat(live, $"{ChatColors.White}Items:{ChatColors.Default} {string.Join(", ", itemsSnapshot)}");
+        }, repeat: false, tag: "spawn_summary");
     }
 
     private void HandleSkillsReset(CCSPlayerController player, PlayerSession session)

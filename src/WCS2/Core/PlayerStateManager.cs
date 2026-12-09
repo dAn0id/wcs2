@@ -27,6 +27,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
         public Color? TimedRenderColor { get; set; }
         public Color RenderColor => TimedRenderColor ?? BaseRenderColor;
+        public bool IsGlowing { get; set; }
+        public float TimedDamageMultiplier { get; set; } = 1.0f;
+        public float TimedDamageAbsorb { get; set; } = 0f;
         public bool IsFrozen { get; set; }
         public bool IsGodMode { get; set; }
         public bool FallDamageImmune { get; set; }
@@ -61,11 +64,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<RewindSnapshot> RewindHistory { get; } = new(48);
     }
+
+    private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
+    private const float RewindSampleInterval = 0.25f;
 
     private readonly BasePlugin _plugin;
     private readonly Dictionary<int, TransientPlayerState> _states = new();
     private readonly Dictionary<uint, int> _entityHiddenFromSlot = new();
+    private float _nextRewindSampleTime;
 
     public PlayerStateManager(BasePlugin plugin)
     {
@@ -107,6 +115,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         _states.Clear();
         _entityHiddenFromSlot.Clear();
+        _nextRewindSampleTime = 0f;
     }
 
     public void ResetTransientStateBySlot(int slot)
@@ -187,6 +196,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             }
 
             ApplyRenderToPlayerAndGear(pawn, Color.FromArgb(255, 255, 255, 255));
+            if (state.IsGlowing)
+                ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
 
             player.DesiredFOV = 90;
             Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
@@ -210,6 +221,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.LongjumpMultiplier = 1.0f;
             state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
             state.TimedRenderColor = null;
+            state.IsGlowing = false;
+            state.TimedDamageMultiplier = 1.0f;
+            state.TimedDamageAbsorb = 0f;
             state.IsFrozen = false;
             state.IsGodMode = false;
             state.FallDamageImmune = false;
@@ -238,6 +252,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.HiddenFromEnemies = false;
             state.CustomData.Clear();
             state.RoundProcCounts.Clear();
+            state.RewindHistory.Clear();
         }
     }
 
@@ -515,6 +530,96 @@ public sealed class PlayerStateManager : IPlayerStateManager
             ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
         }
     }
+
+    private static void ApplyGlow(CCSPlayerPawn pawn, bool enabled, Color color)
+    {
+        try
+        {
+            var glow = pawn.Glow;
+            if (glow == null) return;
+            glow.GlowColorOverride = enabled ? color : Color.FromArgb(0, 0, 0, 0);
+            glow.GlowType = enabled ? 3 : 0;
+            glow.GlowTeam = -1;
+            glow.GlowRange = enabled ? 5000 : 0;
+            glow.GlowRangeMin = 0;
+            glow.Glowing = enabled;
+            Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_Glow");
+        }
+        catch { /* ignore if glow schema unavailable */ }
+    }
+
+    public void SetGlow(CCSPlayerController player, Color color, float duration = 0f)
+    {
+        if (!TryGetAlivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "glow_temp");
+
+        state.IsGlowing = true;
+        ApplyGlow(pawn, true, color);
+
+        if (duration > 0f)
+        {
+            int slot = player.Slot;
+            SchedulePlayerTimer(player, duration, () =>
+            {
+                if (!_states.TryGetValue(slot, out var st)) return;
+                st.IsGlowing = false;
+                var p = Utilities.GetPlayerFromSlot(slot);
+                if (TryGetAlivePawn(p, out var livePawn))
+                    ApplyGlow(livePawn, false, Color.FromArgb(0, 0, 0, 0));
+            }, repeat: false, tag: "glow_temp");
+        }
+    }
+
+    public void ClearGlow(CCSPlayerController player)
+    {
+        if (player == null || !player.IsValid) return;
+        CancelPlayerTimers(player, "glow_temp");
+        if (_states.TryGetValue(player.Slot, out var st))
+            st.IsGlowing = false;
+        if (TryGetAlivePawn(player, out var pawn))
+            ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
+    }
+
+    public void SetTimedDamageMultiplier(CCSPlayerController player, float multiplier, float duration)
+    {
+        if (player == null || !player.IsValid || duration <= 0f) return;
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "dmg_mult_temp");
+        state.TimedDamageMultiplier = Math.Clamp(multiplier, 0.25f, 3.0f);
+
+        int slot = player.Slot;
+        SchedulePlayerTimer(player, duration, () =>
+        {
+            if (_states.TryGetValue(slot, out var st))
+                st.TimedDamageMultiplier = 1.0f;
+        }, repeat: false, tag: "dmg_mult_temp");
+    }
+
+    public float GetDamageMultiplier(CCSPlayerController player)
+        => player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st)
+            ? st.TimedDamageMultiplier
+            : 1.0f;
+
+    public void SetTimedDamageAbsorb(CCSPlayerController player, float absorb, float duration)
+    {
+        if (player == null || !player.IsValid || duration <= 0f) return;
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "dmg_absorb_temp");
+        state.TimedDamageAbsorb = Math.Clamp(absorb, 0f, 0.85f);
+
+        int slot = player.Slot;
+        SchedulePlayerTimer(player, duration, () =>
+        {
+            if (_states.TryGetValue(slot, out var st))
+                st.TimedDamageAbsorb = 0f;
+        }, repeat: false, tag: "dmg_absorb_temp");
+    }
+
+    public float GetTimedDamageAbsorb(CCSPlayerController player)
+        => player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st)
+            ? st.TimedDamageAbsorb
+            : 0f;
 
     public void ReapplyRenderState(CCSPlayerController player)
     {
@@ -1115,8 +1220,67 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    public bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot)
+    {
+        snapshot = default;
+        if (player == null || !player.IsValid) return false;
+        if (!_states.TryGetValue(player.Slot, out var st) || st.RewindHistory.Count == 0)
+            return false;
+
+        float now = Server.CurrentTime;
+        float clampedSec = Math.Clamp(secondsAgo, 0.25f, 12.0f);
+        float targetTime = now - clampedSec;
+
+        RewindSnapshot best = st.RewindHistory[0];
+        float bestDiff = MathF.Abs(best.Timestamp - targetTime);
+        for (int i = 1; i < st.RewindHistory.Count; i++)
+        {
+            var s = st.RewindHistory[i];
+            float diff = MathF.Abs(s.Timestamp - targetTime);
+            if (diff < bestDiff)
+            {
+                best = s;
+                bestDiff = diff;
+            }
+        }
+
+        // Require at least 0.25s of elapsed history so rewinding immediately on spawn refunds cleanly
+        if (now - best.Timestamp < 0.25f)
+            return false;
+
+        snapshot = best;
+        return true;
+    }
+
+    public void ClearRewindHistory(CCSPlayerController player)
+    {
+        if (player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st))
+            st.RewindHistory.Clear();
+    }
+
     public void OnTick()
     {
+        float sampleNow = Server.CurrentTime;
+        if (sampleNow >= _nextRewindSampleTime)
+        {
+            _nextRewindSampleTime = sampleNow + RewindSampleInterval;
+            foreach (var p in Utilities.GetPlayers())
+            {
+                if (!TryGetAlivePawn(p, out var livePawn)) continue;
+                var orig = livePawn.AbsOrigin;
+                if (orig == null) continue;
+                var st = GetOrCreate(p!.Slot);
+                var eye = livePawn.EyeAngles;
+                if (st.RewindHistory.Count >= MaxRewindSnapshots)
+                    st.RewindHistory.RemoveAt(0);
+                st.RewindHistory.Add(new RewindSnapshot(
+                    sampleNow,
+                    new Vector(orig.X, orig.Y, orig.Z),
+                    new QAngle(eye.X, eye.Y, eye.Z),
+                    livePawn.Health));
+            }
+        }
+
         if (_states.Count == 0) return;
 
         foreach (var (slot, state) in _states)

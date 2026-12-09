@@ -426,6 +426,23 @@ public sealed class SilentFootstepsPrimitive : ISkillPrimitive
     }
 }
 
+public sealed class FallDmgImmunityPrimitive : ISkillPrimitive
+{
+    public string Type => "fall_dmg_immunity";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target)) return;
+
+        ctx.Services.State.SetFallDamageImmune(target!, true);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
+    }
+}
+
 public sealed class RegenPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -1014,5 +1031,158 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 break;
             }
         }
+    }
+}
+
+public sealed class ArchonPrimitive : ISkillPrimitive
+{
+    private readonly RoundTracker _roundTracker;
+
+    internal ArchonPrimitive(RoundTracker roundTracker)
+    {
+        _roundTracker = roundTracker;
+    }
+
+    public string Type => "archon";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var pawn = SkillHelpers.GetAlivePawn(owner);
+        if (pawn == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        if (ctx.Services.State.GetCustomData<bool>(owner, SkillStateKeys.ArchonActive))
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "Archon form is already active!");
+            return;
+        }
+
+        float duration = Math.Clamp(action.GetLevelFloat("duration", ctx.SkillLevel, 6.0f), 1.0f, 30.0f);
+        float damageMult = Math.Clamp(action.GetLevelFloat("damage_multiplier", ctx.SkillLevel, 1.35f), 0.5f, 3.0f);
+        float speedMult = Math.Clamp(action.GetLevelFloat("speed_multiplier", ctx.SkillLevel, 1.25f), 0.5f, 2.5f);
+        float damageAbsorb = Math.Clamp(action.GetLevelFloat("damage_absorb", ctx.SkillLevel, 0.30f), 0f, 0.85f);
+        float attackSpeed = Math.Clamp(action.GetLevelFloat("attack_speed", ctx.SkillLevel, 1.20f), 1.0f, 2.5f);
+        float infiniteAmmo = Math.Clamp(action.GetLevelFloat("infinite_ammo_chance", ctx.SkillLevel, 100f), 0f, 100f);
+        int bonusHp = Math.Max(0, action.GetLevelInt("bonus_hp", ctx.SkillLevel, 40));
+        float scale = Math.Clamp(action.GetLevelFloat("scale", ctx.SkillLevel, 1.12f), 0.4f, 2.0f);
+        float blastDamage = MathF.Max(0f, action.GetLevelFloat("blast_damage", ctx.SkillLevel, 25f));
+        float blastRadius = Math.Clamp(action.GetLevelFloat("blast_radius", ctx.SkillLevel, 220f), 50f, 800f);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+
+        Color modelColor = SkillHelpers.ReadColor(action, "model_color", Color.FromArgb(255, 15, 10, 25));
+        Color glowColor = SkillHelpers.ReadColor(action, "glow_color", Color.FromArgb(255, 170, 0, 255));
+        Color fadeColor = SkillHelpers.ReadColor(action, "fade_color", Color.FromArgb(70, 160, 40, 255));
+        string sound = action.GetString("sound", "UIPanorama.equip_musicKit");
+        string endedMsg = action.GetString("ended_message", "Archon form faded.");
+
+        var state = ctx.Services.State;
+        var effects = ctx.Services.Effects;
+
+        state.CancelPlayerTimers(owner, "archon_fx");
+        state.CancelPlayerTimers(owner, "archon_end");
+        state.SetCustomData(owner, SkillStateKeys.ArchonActive, true);
+
+        // Visual transformation: dark black/violet silhouette + glowing purple outline
+        state.SetColor(owner, modelColor.R, modelColor.G, modelColor.B, modelColor.A, duration);
+        state.SetGlow(owner, glowColor, duration);
+        if (MathF.Abs(scale - 1.0f) > 0.01f)
+            state.SetScale(owner, scale, duration);
+
+        // Combat & mobility buffs (all auto-revert to exact prior player values on expiry)
+        if (MathF.Abs(speedMult - 1.0f) > 0.01f)
+            state.SetSpeedMultiplier(owner, "archon_form", speedMult, duration);
+        if (MathF.Abs(damageMult - 1.0f) > 0.01f)
+            state.SetTimedDamageMultiplier(owner, damageMult, duration);
+        if (damageAbsorb > 0.001f)
+            state.SetTimedDamageAbsorb(owner, damageAbsorb, duration);
+        if (attackSpeed > 1.01f)
+            state.SetAttackSpeed(owner, attackSpeed, duration);
+        if (infiniteAmmo > 0f)
+            state.SetInfiniteAmmo(owner, infiniteAmmo, duration);
+        if (bonusHp > 0)
+            state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
+
+        // Activation energy burst + optional AoE Archon blast
+        var origin = SkillHelpers.CloneOrigin(owner);
+        if (origin != null)
+        {
+            effects.DrawBeamRing(origin, MathF.Min(blastRadius, 240f), glowColor, 3.5f, 0.9f, 16, 25f);
+            effects.DrawBeamRing(origin, 75f, glowColor, 3.0f, 0.9f, 14, 45f);
+            effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.0f);
+            effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 2.0f);
+
+            if (blastDamage > 0f)
+            {
+                bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
+                CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+                if (ffa || enemyTeam != null)
+                {
+                    var enemies = ctx.Services.Combat.GetPlayersInRadius(origin, blastRadius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
+                    foreach (var enemy in enemies)
+                    {
+                        if (!SkillHelpers.IsAlive(enemy)) continue;
+                        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy)) continue;
+                        ctx.Services.Combat.DealDamage(enemy, owner, blastDamage, "world", ignoreArmor: false, isSkillDamage: true);
+                    }
+                }
+            }
+        }
+
+        effects.SendFade(owner, fadeColor, 350, 150);
+        if (!string.IsNullOrEmpty(sound))
+            effects.EmitSound(owner, sound, 0.7f);
+
+        string durStr = duration.ToString("0.#");
+        string msg = action.GetString("message");
+        effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
+            ? SkillHelpers.FormatMessage(msg, ctx, value: durStr, duration: durStr)
+            : $"ARCHON FORM ACTIVE ({durStr}s)!");
+
+        // Periodic purple energy rings while transformed
+        int capturedRound = _roundTracker.CurrentRoundId;
+        int ownerSlot = owner.Slot;
+        ulong ownerSteamId = owner.SteamID;
+        bool ownerIsBot = owner.IsBot;
+        float fxElapsed = 0f;
+
+        state.SchedulePlayerTimer(owner, 1.0f, () =>
+        {
+            fxElapsed += 1.0f;
+            var live = Utilities.GetPlayerFromSlot(ownerSlot);
+            if (capturedRound != _roundTracker.CurrentRoundId
+                || !_roundTracker.IsRoundActive
+                || !SkillHelpers.IsAlive(live)
+                || live!.IsBot != ownerIsBot
+                || (!ownerIsBot && live.SteamID != ownerSteamId)
+                || fxElapsed >= duration - 0.1f)
+            {
+                if (SkillHelpers.IsValidPlayer(live))
+                    state.CancelPlayerTimers(live!, "archon_fx");
+                return;
+            }
+
+            var liveOrigin = SkillHelpers.CloneOrigin(live);
+            if (liveOrigin != null)
+                effects.DrawBeamRing(liveOrigin, 65f, glowColor, 2.5f, 0.7f, 12, 30f);
+        }, repeat: true, tag: "archon_fx");
+
+        // End of transformation cleanup & notification
+        state.SchedulePlayerTimer(owner, duration, () =>
+        {
+            if (capturedRound != _roundTracker.CurrentRoundId) return;
+            var live = Utilities.GetPlayerFromSlot(ownerSlot);
+            if (!SkillHelpers.IsValidPlayer(live) || live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId))
+                return;
+
+            state.SetCustomData(live, SkillStateKeys.ArchonActive, false);
+            state.CancelPlayerTimers(live, "archon_fx");
+            if (SkillHelpers.IsAlive(live) && !string.IsNullOrEmpty(endedMsg))
+                effects.PrintCenter(live, endedMsg);
+        }, repeat: false, tag: "archon_end");
     }
 }

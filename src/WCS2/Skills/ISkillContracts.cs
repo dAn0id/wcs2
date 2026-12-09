@@ -94,6 +94,11 @@ public sealed class SkillContext
     /// </summary>
     public bool Activated { get; set; } = true;
 
+    /// <summary>
+    /// Optional collector populated during PlayerSpawn when skills activate, used for consolidated spawn chat summaries.
+    /// </summary>
+    public List<string>? SpawnSummaryEntries { get; set; }
+
     public CCSPlayerController? ResolveSingleTarget(string targetSelector)
     {
         return targetSelector.ToLowerInvariant() switch
@@ -126,7 +131,7 @@ public interface ISkillExecutionEngine
 {
     void TriggerEvent(SkillTrigger trigger, SkillContext ctx);
     void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race);
-    void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item);
+    void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false);
     bool TryActivateUltimate(CCSPlayerController player, IPlayerSession session);
     bool TryActivateAbility(CCSPlayerController player, IPlayerSession session);
     void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false);
@@ -172,6 +177,12 @@ public sealed record AirDashConfig(
     float SoundVolume = 0.5f,
     string Message = "");
 
+public readonly record struct RewindSnapshot(
+    float Timestamp,
+    Vector Origin,
+    QAngle Angles,
+    int Health);
+
 public interface IPlayerStateManager
 {
     void ResetTransientState(CCSPlayerController player, bool isDisconnect = false);
@@ -185,6 +196,8 @@ public interface IPlayerStateManager
     void SetLongjump(CCSPlayerController player, float multiplier, bool additive = false);
     void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f);
     void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f);
+    void SetGlow(CCSPlayerController player, Color color, float duration = 0f);
+    void ClearGlow(CCSPlayerController player);
     void ReapplyRenderState(CCSPlayerController player);
     void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f);
     void SetGodMode(CCSPlayerController player, bool enabled, float duration = 0f);
@@ -204,6 +217,10 @@ public interface IPlayerStateManager
     void SetCash(CCSPlayerController player, int amount, bool add = true);
     void SetNoBlock(CCSPlayerController player, bool enabled);
     void SetAttackSpeed(CCSPlayerController player, float multiplier, float duration = 0f);
+    void SetTimedDamageMultiplier(CCSPlayerController player, float multiplier, float duration);
+    float GetDamageMultiplier(CCSPlayerController player);
+    void SetTimedDamageAbsorb(CCSPlayerController player, float absorb, float duration);
+    float GetTimedDamageAbsorb(CCSPlayerController player);
     void SetNoRecoil(CCSPlayerController player, bool enabled, float duration = 0f);
     void SetFov(CCSPlayerController player, uint fov, float duration = 0f);
     void SetScale(CCSPlayerController player, float scale, float durationSeconds = 0f);
@@ -214,6 +231,8 @@ public interface IPlayerStateManager
     void SetExplosiveMolotov(CCSPlayerController player, ExplosiveMolotovConfig config, float durationSeconds = 0f);
     bool TryGetExplosiveMolotov(int slot, out ExplosiveMolotovConfig config);
     void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f);
+    bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot);
+    void ClearRewindHistory(CCSPlayerController player);
     void SetPropDisguise(CCSPlayerController player, string modelPath);
     void ClearPropDisguise(CCSPlayerController player);
     void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity);

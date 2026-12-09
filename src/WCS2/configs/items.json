@@ -194,7 +194,28 @@
         "params": {
           "chance": 20,
           "mode": "add",
-          "message": "Talisman of Evasion - You now have {value}% chance to evade incoming attacks."
+          "message": "Talisman of Evasion - {value}% chance to evade incoming attacks."
+        }
+      }
+    ]
+  },
+  {
+    "key": "softlanding_boots",
+    "name": "Softlanding Boots",
+    "description": "Immune to all fall damage until death.",
+    "category": "Shop",
+    "cost": 1500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "fall_dmg_immunity",
+        "target": "self",
+        "params": {
+          "message": "Softlanding Boots - Immune to fall damage."
         }
       }
     ]

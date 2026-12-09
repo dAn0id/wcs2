@@ -1,6 +1,8 @@
+using System.Drawing;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
+using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
 using WCS2.Skills.CustomHandlers;
 using WCS2.Skills.Primitives;
@@ -10,6 +12,7 @@ namespace WCS2.Skills;
 public sealed class SkillExecutionEngine : ISkillExecutionEngine
 {
     private readonly ISkillServices _services;
+    private readonly ISkillServices _quietServices;
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
     private readonly Dictionary<string, ISkillPrimitive> _primitives = new(StringComparer.OrdinalIgnoreCase);
@@ -23,6 +26,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public SkillExecutionEngine(ISkillServices services)
     {
         _services = services;
+        _quietServices = new QuietSkillServices(services);
 
         // Register all composable Phase 1 skill primitives
         RegisterPrimitive(new HealthPrimitive());
@@ -36,12 +40,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new BurnImmunityPrimitive());
         RegisterPrimitive(new FreezeImmunityPrimitive());
         RegisterPrimitive(new SilentFootstepsPrimitive());
+        RegisterPrimitive(new FallDmgImmunityPrimitive());
         RegisterPrimitive(new RegenPrimitive(_roundTracker));
         RegisterPrimitive(new SetUltimateCooldownPrimitive());
         RegisterPrimitive(new GiveLevelsPrimitive());
         RegisterPrimitive(new PlayerScalePrimitive());
         RegisterPrimitive(new InfiniteAmmoPrimitive());
         RegisterPrimitive(new AuraPrimitive(_roundTracker));
+        RegisterPrimitive(new ArchonPrimitive(_roundTracker));
 
         RegisterPrimitive(new BonusDamagePrimitive());
         RegisterPrimitive(new ReflectDamagePrimitive());
@@ -65,6 +71,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new ReviveTeammatePrimitive(_roundTracker));
         RegisterPrimitive(new ShakePrimitive());
         RegisterPrimitive(new FadePrimitive());
+        RegisterPrimitive(new RewindPrimitive());
+        RegisterPrimitive(new VortexPrimitive(_roundTracker));
+        RegisterPrimitive(new ShadowStepPrimitive());
 
         RegisterPrimitive(new GiveWeaponPrimitive());
         RegisterPrimitive(new DropWeaponPrimitive());
@@ -149,6 +158,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (trigger == SkillTrigger.PlayerSpawn && !SkillHelpers.IsAlive(ctx.Owner))
             return;
 
+        // Suppress per-skill chat spam during PlayerSpawn; active skills are collected into ctx.SpawnSummaryEntries
+        var execCtx = trigger == SkillTrigger.PlayerSpawn
+            ? new SkillContext
+            {
+                Services = _quietServices,
+                Owner = ctx.Owner,
+                OwnerSession = ctx.OwnerSession,
+                Race = ctx.Race,
+                Trigger = trigger,
+                SpawnSummaryEntries = ctx.SpawnSummaryEntries
+            }
+            : ctx;
+
         if (trigger == SkillTrigger.PlayerDeath)
         {
             // Save evasion count in engine-owned history so ResetTransientState doesn't wipe it before next spawn
@@ -157,9 +179,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
 
         // Execute matching skills on the owner's active race
-        if (!ctx.OwnerSession.SkillsDisabled || trigger == SkillTrigger.PlayerDeath)
+        if (!execCtx.OwnerSession.SkillsDisabled || trigger == SkillTrigger.PlayerDeath)
         {
-            foreach (var skill in ctx.Race.Skills)
+            foreach (var skill in execCtx.Race.Skills)
             {
                 if (skill.Trigger != trigger)
                     continue;
@@ -168,26 +190,26 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 {
                     bool isLethalSaveSkill = skill.Actions.Any(a =>
                         string.Equals(a.Type, "cheat_death", StringComparison.OrdinalIgnoreCase));
-                    if (ctx.IsLethalSavePhase != isLethalSaveSkill)
+                    if (execCtx.IsLethalSavePhase != isLethalSaveSkill)
                         continue;
                 }
 
-                int level = ctx.OwnerSession.GetSkillLevel(skill.Key);
+                int level = execCtx.OwnerSession.GetSkillLevel(skill.Key);
                 if (level <= 0)
                     continue;
 
                 // Weapon filter check (e.g. knife, hegrenade)
-                if (skill.Weapons.Count > 0 && !SkillHelpers.MatchesWeaponFilter(_services.Weapons, skill.Weapons, ctx.WeaponName))
+                if (skill.Weapons.Count > 0 && !SkillHelpers.MatchesWeaponFilter(_services.Weapons, skill.Weapons, execCtx.WeaponName))
                     continue;
 
                 // Cooldown check
-                if (ctx.OwnerSession.IsOnCooldown(skill.Key, out _))
+                if (execCtx.OwnerSession.IsOnCooldown(skill.Key, out _))
                     continue;
 
                 // Prepare context for this skill
-                ctx.Skill = skill;
-                ctx.SkillLevel = level;
-                ctx.Activated = true;
+                execCtx.Skill = skill;
+                execCtx.SkillLevel = level;
+                execCtx.Activated = true;
 
                 // Resolve custom handler (if configured)
                 ISkillHandler? handler = null;
@@ -204,20 +226,27 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 if (handler != null)
                 {
-                    handler.Execute(ctx);
+                    handler.Execute(execCtx);
                 }
                 else
                 {
-                    ExecuteActionList(ctx, skill.Actions);
+                    ExecuteActionList(execCtx, skill.Actions);
+                }
+
+                if (trigger == SkillTrigger.PlayerSpawn && execCtx.Activated && execCtx.SpawnSummaryEntries != null)
+                {
+                    string summary = FormatSpawnSkillSummary(skill, level);
+                    if (!string.IsNullOrEmpty(summary))
+                        execCtx.SpawnSummaryEntries.Add(summary);
                 }
 
                 float cd = skill.GetCooldown(level);
-                if (cd > 0f && ctx.Activated)
+                if (cd > 0f && execCtx.Activated)
                 {
-                    ctx.OwnerSession.SetCooldown(skill.Key, cd);
+                    execCtx.OwnerSession.SetCooldown(skill.Key, cd);
                 }
 
-                if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
+                if (trigger == SkillTrigger.PlayerVictim && execCtx.CancelDamage)
                     break;
             }
         }
@@ -304,7 +333,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
-            Services = _services,
+            Services = trigger == SkillTrigger.PlayerSpawn ? _quietServices : _services,
             Owner = player,
             OwnerSession = session,
             Race = race,
@@ -332,7 +361,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
     }
 
-    public void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item)
+    public void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false)
     {
         if (!SkillHelpers.IsValidPlayer(player))
             return;
@@ -348,7 +377,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
-            Services = _services,
+            Services = suppressChat ? _quietServices : _services,
             Owner = player,
             OwnerSession = session,
             Race = race,
@@ -587,8 +616,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             return true;
         }
 
-        // 2. Damage absorption (Crypt Lord Spiked Carapace 5%..20% incoming reduction)
-        float absorb = _services.State.GetCustomData<float>(victim, SkillStateKeys.DamageAbsorb);
+        // 2. Damage absorption (passive Spiked Carapace / Frost Armor + timed Archon form)
+        float passiveAbsorb = _services.State.GetCustomData<float>(victim, SkillStateKeys.DamageAbsorb);
+        float timedAbsorb = _services.State.GetTimedDamageAbsorb(victim);
+        float absorb = MathF.Max(passiveAbsorb, timedAbsorb);
         if (absorb > 0f)
         {
             ctx.DamageMultiplier *= Math.Clamp(1.0f - absorb, 0.05f, 1.0f);
@@ -702,5 +733,177 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     {
         bool ffa = _services.Sessions.IsFriendlyFireAllowed();
         return SkillHelpers.IsEnemy(attacker, victim, ffa);
+    }
+
+    private static string FormatSpawnSkillSummary(SkillDefinition skill, int level)
+    {
+        var tags = new List<string>(2);
+        foreach (var action in skill.Actions)
+        {
+            string type = action.Type.Trim().ToLowerInvariant();
+            string mode = action.GetString("mode", "set").Trim().ToLowerInvariant();
+            switch (type)
+            {
+                case "health":
+                {
+                    int amt = action.GetLevelInt("amount", level, 0);
+                    if (amt != 0)
+                        tags.Add(mode == "add" ? $"{(amt > 0 ? "+" : "")}{amt} HP" : $"{amt} HP");
+                    break;
+                }
+                case "speed":
+                {
+                    float val = action.GetLevelFloat("value", level, 1.0f);
+                    if (mode == "add")
+                        tags.Add($"+{(int)MathF.Round(val * 100f)}% Speed");
+                    else if (val > 1.01f)
+                        tags.Add($"+{(int)MathF.Round((val - 1f) * 100f)}% Speed");
+                    break;
+                }
+                case "gravity":
+                {
+                    float val = action.GetLevelFloat("value", level, 1.0f);
+                    if (mode == "subtract")
+                        tags.Add($"-{(int)MathF.Round(val * 100f)}% Gravity");
+                    else if (mode == "multiply")
+                        tags.Add($"{(int)MathF.Round(val * 100f)}% Gravity");
+                    else
+                        tags.Add($"{(int)MathF.Round(val * 100f)}% Gravity");
+                    break;
+                }
+                case "invisibility":
+                {
+                    int alpha = action.GetLevelInt("alpha", level, 255);
+                    int pct = (int)MathF.Round((255 - alpha) / 255f * 100f);
+                    if (pct > 0) tags.Add($"{pct}% Invis");
+                    break;
+                }
+                case "evasion":
+                {
+                    float ch = action.GetLevelFloat("chance", level, 0f);
+                    if (ch > 0f) tags.Add($"{(int)MathF.Round(ch)}% Evasion");
+                    break;
+                }
+                case "damage_absorb":
+                {
+                    float ab = action.GetLevelFloat("absorb", level, 0f);
+                    if (ab > 0f) tags.Add($"{(int)MathF.Round(ab * 100f)}% Absorb");
+                    break;
+                }
+                case "ultimate_immunity":
+                    tags.Add("Ult Immune");
+                    break;
+                case "burn_immunity":
+                    tags.Add("Burn Immune");
+                    break;
+                case "freeze_immunity":
+                    tags.Add("Freeze Immune");
+                    break;
+                case "silent_footsteps":
+                    tags.Add("Silent");
+                    break;
+                case "fall_dmg_immunity":
+                    tags.Add("No Fall Dmg");
+                    break;
+                case "explosive_molotov":
+                {
+                    int dmg = action.GetLevelInt("damage", level, 0);
+                    if (dmg > 0) tags.Add($"{dmg} AoE");
+                    break;
+                }
+                case "instant_restock":
+                {
+                    float iv = action.GetLevelFloat("interval", level, 0f);
+                    if (iv > 0f) tags.Add($"{iv:0.#}s");
+                    break;
+                }
+                case "player_scale":
+                {
+                    float sc = action.GetLevelFloat("scale", level, 1.0f);
+                    tags.Add($"{sc:0.##}x Scale");
+                    break;
+                }
+            }
+            if (tags.Count >= 2) break;
+        }
+
+        string text = tags.Count > 0 ? $"{skill.Name} ({string.Join(", ", tags)})" : skill.Name;
+        char color = GetActionBuffColor(skill.Actions);
+        return $"{color}{text}{ChatColors.Default}";
+    }
+
+    internal static char GetActionBuffColor(IReadOnlyList<SkillActionConfig> actions)
+    {
+        foreach (var action in actions)
+        {
+            string type = action.Type.Trim().ToLowerInvariant();
+            if (type is "message" or "beam" or "beam_ring" or "sound" or "fade" or "shake")
+                continue;
+
+            return type switch
+            {
+                "health" or "regen" => ChatColors.Lime,
+                "speed" or "longjump" or "air_dash" or "teleport_dash" => ChatColors.Yellow,
+                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" => ChatColors.LightBlue,
+                "invisibility" or "silent_footsteps" => ChatColors.Silver,
+                "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" => ChatColors.LightPurple,
+                "vampiric" or "bonus_damage" or "burn_dot" or "explosive_molotov" or "burn_immunity" => ChatColors.LightRed,
+                "give_levels" or "give_weapon" or "instant_restock" or "steal_cash" => ChatColors.Gold,
+                "player_scale" or "infinite_ammo" => ChatColors.Orange,
+                "aura" => action.GetString("effect", "burn").Trim().ToLowerInvariant() switch
+                {
+                    "heal" => ChatColors.Lime,
+                    "slow" or "freeze" => ChatColors.LightBlue,
+                    "poison" => ChatColors.Green,
+                    _ => ChatColors.LightRed
+                },
+                _ => ChatColors.Default
+            };
+        }
+        return ChatColors.Default;
+    }
+
+    private sealed class QuietEffectsService(IEffectsService inner) : IEffectsService
+    {
+        public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
+            => inner.DrawBeamPoints(start, end, color, width, duration);
+        public void DrawBeamRing(Vector center, float radius, Color color, float width = 2f, float duration = 1f, int segments = 16, float zOffset = 10f)
+            => inner.DrawBeamRing(center, radius, color, width, duration, segments, zOffset);
+        public void SpawnParticle(string effectName, Vector origin, float duration = 2f)
+            => inner.SpawnParticle(effectName, origin, duration);
+        public void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null)
+            => inner.SpawnParticle(origin, particlePath, durationSeconds, parent);
+        public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
+            => inner.SendFade(player, color, durationMs, holdTimeMs, flags);
+        public void SendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
+            => inner.SendShake(player, amplitude, frequency, duration);
+        public void PlaySound(CCSPlayerController player, string soundEvent)
+            => inner.PlaySound(player, soundEvent);
+        public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
+            => inner.EmitSound(player, soundEvent, volume);
+        public void PlaySoundAll(string soundEvent)
+            => inner.PlaySoundAll(soundEvent);
+        public CBreakableProp? SpawnPhysicsProp(Vector origin, QAngle angles, string modelPath, bool explosive = false, float explosionDamage = 90f, float explosionRadius = 220f, CCSPlayerController? owner = null, float lifetime = 30f)
+            => inner.SpawnPhysicsProp(origin, angles, modelPath, explosive, explosionDamage, explosionRadius, owner, lifetime);
+        public void PrintChat(CCSPlayerController player, string message) { /* suppressed during consolidated spawn summary */ }
+        public void PrintCenter(CCSPlayerController player, string message)
+            => inner.PrintCenter(player, message);
+    }
+
+    private sealed class QuietSkillServices(ISkillServices inner) : ISkillServices
+    {
+        private readonly IEffectsService _quietEffects = new QuietEffectsService(inner.Effects);
+
+        public WcsConfig Config => inner.Config;
+        public IPlayerStateManager State => inner.State;
+        public ICombatService Combat => inner.Combat;
+        public IWeaponService Weapons => inner.Weapons;
+        public IEffectsService Effects => _quietEffects;
+        public ITeleportService Teleport => inner.Teleport;
+        public ISessionProvider Sessions => inner.Sessions;
+        public Random Rng => inner.Rng;
+        public CounterStrikeSharp.API.Modules.Timers.Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null)
+            => inner.AddTimer(delaySeconds, callback, flags);
+        public void RunNextFrame(Action action) => inner.RunNextFrame(action);
     }
 }

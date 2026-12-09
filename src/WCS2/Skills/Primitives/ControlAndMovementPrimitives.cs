@@ -663,3 +663,371 @@ public sealed class FadePrimitive : ISkillPrimitive
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(victimMsg, ctx, duration.ToString("0.#")));
     }
 }
+
+public sealed class RewindPrimitive : ISkillPrimitive
+{
+    public string Type => "rewind";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var pawn = SkillHelpers.GetAlivePawn(owner);
+        if (pawn == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float seconds = Math.Clamp(action.GetLevelFloat("seconds", ctx.SkillLevel, 3.0f), 0.5f, 12.0f);
+        bool restoreHealth = action.GetBool("restore_health", true);
+        bool onlyHigherHealth = action.GetBool("only_higher_health", true);
+        int maxHealthRestore = action.GetLevelInt("max_health_restore", ctx.SkillLevel, 0);
+        string sound = action.GetString("sound");
+        Color beamColor = SkillHelpers.ReadColor(action, "beam_color", Color.FromArgb(255, 100, 220, 255));
+        Color fadeColor = SkillHelpers.ReadColor(action, "fade_color", Color.FromArgb(80, 120, 220, 255));
+
+        if (!ctx.Services.State.TryGetRewindSnapshot(owner, seconds, out var snap))
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "Not enough time history to rewind yet.");
+            return;
+        }
+
+        var fromOrigin = SkillHelpers.CloneOrigin(owner);
+        if (!ctx.Services.Teleport.TeleportSafe(owner, snap.Origin, snap.Angles, Vector.Zero))
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "Rewind destination is blocked!");
+            return;
+        }
+
+        int healedHp = 0;
+        if (restoreHealth && snap.Health > 0)
+        {
+            int curHp = pawn.Health;
+            int targetHp = onlyHigherHealth ? Math.Max(curHp, snap.Health) : snap.Health;
+            if (maxHealthRestore > 0)
+                targetHp = Math.Min(targetHp, maxHealthRestore);
+            targetHp = Math.Max(1, targetHp);
+            if (targetHp != curHp)
+            {
+                healedHp = Math.Max(0, targetHp - curHp);
+                ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: targetHp > pawn.MaxHealth);
+            }
+        }
+
+        ctx.Services.State.ClearRewindHistory(owner);
+
+        if (fromOrigin != null)
+        {
+            ctx.Services.Effects.DrawBeamPoints(
+                new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
+                new Vector(snap.Origin.X, snap.Origin.Y, snap.Origin.Z + 35f),
+                beamColor, 3.0f, 0.75f);
+        }
+        ctx.Services.Effects.DrawBeamRing(snap.Origin, 55f, beamColor, 3.0f, 0.8f, 16, 25f);
+        ctx.Services.Effects.SendFade(owner, fadeColor, 300, 100);
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        string msg = action.GetString("message");
+        string secStr = seconds.ToString("0.#");
+        if (!string.IsNullOrEmpty(msg))
+        {
+            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(msg, ctx, value: secStr, duration: secStr, heal: healedHp.ToString()));
+        }
+        else
+        {
+            ctx.Services.Effects.PrintCenter(owner, healedHp > 0
+                ? $"Rewound {secStr}s (+{healedHp} HP)!"
+                : $"Rewound {secStr}s!");
+        }
+    }
+}
+
+public sealed class VortexPrimitive : ISkillPrimitive
+{
+    private readonly RoundTracker _roundTracker;
+
+    internal VortexPrimitive(RoundTracker roundTracker)
+    {
+        _roundTracker = roundTracker;
+    }
+
+    public string Type => "vortex";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        if (!SkillHelpers.IsAlive(owner))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        string mode = action.GetString("mode", "crosshair").Trim().ToLowerInvariant();
+        float maxDistance = Math.Clamp(action.GetLevelFloat("max_distance", ctx.SkillLevel, 1400f), 100f, 4000f);
+        float radius = Math.Clamp(action.GetLevelFloat("radius", ctx.SkillLevel, 300f), 50f, 1200f);
+        float force = Math.Clamp(action.GetLevelFloat("force", ctx.SkillLevel, 550f), 100f, 1500f);
+        float zLift = Math.Clamp(action.GetLevelFloat("z_lift", ctx.SkillLevel, 180f), 0f, 500f);
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+        float interval = Math.Clamp(action.GetLevelFloat("interval", ctx.SkillLevel, 0.25f), 0.1f, 2.0f);
+        float damagePerPulse = MathF.Max(0f, action.GetLevelFloat("damage", ctx.SkillLevel, 0f));
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        string sound = action.GetString("sound");
+        string particle = action.GetString("particle", "particles/explosions_fx/explosion_smokegrenade_distort.vpcf");
+        Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(255, 160, 80, 255));
+
+        Vector? center = mode == "self"
+            ? SkillHelpers.CloneOrigin(owner)
+            : ctx.Services.Teleport.GetCrosshairPoint(owner, maxDistance);
+
+        if (center == null)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "No valid target location for Vortex.");
+            return;
+        }
+
+        bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        int PullPulse(Vector pullCenter)
+        {
+            var enemies = ctx.Services.Combat.GetPlayersInRadius(pullCenter, radius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
+            int pulled = 0;
+            foreach (var enemy in enemies)
+            {
+                if (!SkillHelpers.IsAlive(enemy)) continue;
+                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+                {
+                    ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked Vortex!");
+                    continue;
+                }
+
+                var ePawn = SkillHelpers.GetAlivePawn(enemy);
+                var eOrigin = ePawn?.AbsOrigin;
+                if (ePawn == null || eOrigin == null) continue;
+
+                float dx = pullCenter.X - eOrigin.X;
+                float dy = pullCenter.Y - eOrigin.Y;
+                float dz = (pullCenter.Z + 20f) - eOrigin.Z;
+                float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist > 24f)
+                {
+                    float inv = 1f / dist;
+                    float scale = MathF.Min(1f, dist / 120f);
+                    var pullVel = new Vector(
+                        dx * inv * force * scale,
+                        dy * inv * force * scale,
+                        MathF.Max(dz * inv * force * 0.5f, zLift));
+                    ePawn.Teleport(null, null, pullVel);
+                }
+
+                if (damagePerPulse > 0f && SkillHelpers.IsAlive(owner))
+                {
+                    ctx.Services.Combat.DealDamage(enemy, owner, damagePerPulse, "world", ignoreArmor: false, isSkillDamage: true);
+                }
+                pulled++;
+            }
+
+            ctx.Services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius, 255f), ringColor, 3.0f, MathF.Max(0.45f, interval + 0.15f), 16, 20f);
+            ctx.Services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius * 0.45f, 120f), ringColor, 2.5f, MathF.Max(0.45f, interval + 0.15f), 12, 35f);
+            return pulled;
+        }
+
+        int initialPulled = PullPulse(center);
+        if (duration <= 0.01f && initialPulled == 0)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "No enemies within Vortex radius.");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(particle))
+            ctx.Services.Effects.SpawnParticle(center, particle, MathF.Max(1.5f, duration));
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        if (duration > 0.01f)
+        {
+            int capturedRound = _roundTracker.CurrentRoundId;
+            float elapsed = 0f;
+            string tag = $"vortex_{ctx.Skill?.Key ?? "item"}";
+            var fixedCenter = new Vector(center.X, center.Y, center.Z);
+            var services = ctx.Services;
+
+            services.State.CancelPlayerTimers(owner, tag);
+            services.State.SchedulePlayerTimer(owner, interval, () =>
+            {
+                elapsed += interval;
+                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive || elapsed > duration + 0.01f)
+                {
+                    if (SkillHelpers.IsValidPlayer(owner))
+                        services.State.CancelPlayerTimers(owner, tag);
+                    return;
+                }
+
+                Vector liveCenter = mode == "self" ? (SkillHelpers.CloneOrigin(owner) ?? fixedCenter) : fixedCenter;
+                PullPulse(liveCenter);
+            }, repeat: true, tag: tag);
+        }
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(msg, ctx, count: initialPulled.ToString(), duration: duration.ToString("0.#")));
+        else
+            ctx.Services.Effects.PrintCenter(owner, duration > 0.01f ? $"Vortex active ({duration:0.#}s)!" : $"Vortex pulled {initialPulled} enemy(s)!");
+    }
+}
+
+public sealed class ShadowStepPrimitive : ISkillPrimitive
+{
+    public string Type => "shadow_step";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
+        var ownerOrigin = ownerPawn?.AbsOrigin;
+        if (ownerPawn == null || ownerOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float maxDistance = Math.Clamp(action.GetLevelFloat("max_distance", ctx.SkillLevel, 1500f), 150f, 4000f);
+        float aimConeDeg = Math.Clamp(action.GetLevelFloat("aim_cone_degrees", ctx.SkillLevel, 12.0f), 2.0f, 45.0f);
+        float backDistance = Math.Clamp(action.GetLevelFloat("back_distance", ctx.SkillLevel, 64f), 36f, 140f);
+        bool requireLos = action.GetBool("require_los", true);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        string sound = action.GetString("sound");
+        Color beamColor = SkillHelpers.ReadColor(action, "beam_color", Color.FromArgb(255, 160, 60, 255));
+
+        bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        // Compute caster aim forward unit vector
+        float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
+        float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+        float cosPitch = MathF.Cos(pitchRad);
+        float fx = cosPitch * MathF.Cos(yawRad);
+        float fy = cosPitch * MathF.Sin(yawRad);
+        float fz = -MathF.Sin(pitchRad);
+        float minCos = MathF.Cos(aimConeDeg * (MathF.PI / 180f));
+        var eyeOrigin = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 64f);
+
+        CCSPlayerController? bestTarget = null;
+        float bestCos = minCos;
+        float maxDistSq = maxDistance * maxDistance;
+
+        foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
+        {
+            if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate)) continue;
+            var cPawn = SkillHelpers.GetAlivePawn(candidate);
+            var cOrigin = cPawn?.AbsOrigin;
+            if (cPawn == null || cOrigin == null) continue;
+
+            var cCenter = new Vector(cOrigin.X, cOrigin.Y, cOrigin.Z + 40f);
+            float dx = cCenter.X - eyeOrigin.X;
+            float dy = cCenter.Y - eyeOrigin.Y;
+            float dz = cCenter.Z - eyeOrigin.Z;
+            float distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq < 1f || distSq > maxDistSq) continue;
+
+            float inv = 1f / MathF.Sqrt(distSq);
+            float dot = (dx * fx + dy * fy + dz * fz) * inv;
+            if (dot < bestCos) continue;
+
+            if (requireLos && !ctx.Services.Teleport.HasLineOfSight(owner, cCenter))
+                continue;
+
+            bestCos = dot;
+            bestTarget = candidate;
+        }
+
+        if (bestTarget == null)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "Aim at an enemy in range to Shadow Step.");
+            return;
+        }
+
+        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, bestTarget))
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, $"{bestTarget.PlayerName} is immune to ultimates!");
+            ctx.Services.Effects.PrintChat(bestTarget, "Your Ultimate Immunity blocked Shadow Step!");
+            return;
+        }
+
+        var targetPawn = SkillHelpers.GetAlivePawn(bestTarget);
+        var targetOrigin = targetPawn?.AbsOrigin;
+        if (targetPawn == null || targetOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        // Compute candidate positions behind enemy (and flank fallbacks if their back is against a wall)
+        float tYawRad = targetPawn.EyeAngles.Y * (MathF.PI / 180f);
+        float tFwdX = MathF.Cos(tYawRad);
+        float tFwdY = MathF.Sin(tYawRad);
+        float tRightX = tFwdY;
+        float tRightY = -tFwdX;
+
+        Vector[] candidates =
+        [
+            new Vector(targetOrigin.X - tFwdX * backDistance, targetOrigin.Y - tFwdY * backDistance, targetOrigin.Z + 4f),
+            new Vector(targetOrigin.X - tFwdX * (backDistance * 0.75f) + tRightX * 42f, targetOrigin.Y - tFwdY * (backDistance * 0.75f) + tRightY * 42f, targetOrigin.Z + 4f),
+            new Vector(targetOrigin.X - tFwdX * (backDistance * 0.75f) - tRightX * 42f, targetOrigin.Y - tFwdY * (backDistance * 0.75f) - tRightY * 42f, targetOrigin.Z + 4f)
+        ];
+
+        var fromOrigin = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z);
+        Vector? landed = null;
+        foreach (var pos in candidates)
+        {
+            float lookYaw = MathF.Atan2(targetOrigin.Y - pos.Y, targetOrigin.X - pos.X) * (180f / MathF.PI);
+            var faceEnemy = new QAngle(0f, lookYaw, 0f);
+            if (ctx.Services.Teleport.TeleportSafe(owner, pos, faceEnemy, Vector.Zero))
+            {
+                landed = pos;
+                break;
+            }
+        }
+
+        if (landed == null)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintCenter(owner, "No safe space behind target for Shadow Step!");
+            return;
+        }
+
+        ctx.Services.Effects.DrawBeamPoints(
+            new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
+            new Vector(landed.X, landed.Y, landed.Z + 35f),
+            beamColor, 2.5f, 0.5f);
+        ctx.Services.Effects.DrawBeamRing(landed, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        string msg = action.GetString("message");
+        ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
+            ? SkillHelpers.FormatMessage(msg, ctx)
+            : $"Shadow Stepped behind {bestTarget.PlayerName}!");
+
+        string victimMsg = action.GetString("victim_message");
+        if (!string.IsNullOrEmpty(victimMsg))
+            ctx.Services.Effects.PrintCenter(bestTarget, SkillHelpers.FormatMessage(victimMsg, ctx));
+    }
+}

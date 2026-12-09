@@ -29,6 +29,7 @@ internal static class SkillStateKeys
     public const string PhoenixFfa = "phoenix_ffa";
     public const string WardCharges = "ward_charges";
     public const string SuccubusTransformSpeedBonus = "succubus_transform_speed_bonus";
+    public const string ArchonActive = "archon_active";
 }
 
 internal sealed class RoundTracker

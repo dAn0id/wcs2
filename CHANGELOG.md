@@ -4,6 +4,25 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-09 — Archon Form, 4 New Primitives, Softlanding Boots & Chat/Menu Polish
+
+### Added
+- **5 New Built-In Skill Primitives (52 Total — synced in HTML & Python Race Builders):**
+  - **`archon`**: Diablo-3-inspired timed power transformation — darkens player model tint (`model_color`), applies a vivid glowing outline (`glow_color` via CS2 `CGlowProperty`), optional scale boost, periodic purple aura rings, optional AoE activation blast, and configurable timed buffs (`damage_multiplier`, `speed_multiplier`, `damage_absorb`, `attack_speed`, `infinite_ammo_chance`, `bonus_hp`) that cleanly revert to exact prior values on expiry, death, or race change.
+  - **`fall_dmg_immunity`**: Grants full fall damage immunity until death/round end.
+  - **`rewind`**: Records a lightweight 0.25s history ring buffer (up to 12s) per alive player and safely teleports the caster back in time (`seconds`, `restore_health`, `only_higher_health`, `max_health_restore`) with beam/fade FX and cooldown refund if blocked or insufficient history.
+  - **`vortex`**: Gravity pull / black hole pulling nearby non-immune enemies toward the crosshair (`mode: "crosshair"`) or caster (`mode: "self"`), supporting both instant pulls and multi-pulse vortices (`duration`, `interval`, `force`, `z_lift`, optional `damage`, ring/distort FX).
+  - **`shadow_step`**: Safely teleports behind the aimed enemy within crosshair cone & LOS (`max_distance`, `aim_cone_degrees`, `back_distance`, flank fallbacks against walls) and rotates the caster to face their target's back.
+- **New Shop Item — Softlanding Boots (`configs/items.json`, 9 Shop Items Total):** `$1500`, grants fall damage immunity until death via `fall_dmg_immunity`.
+- **Buff-Colored 2-Line Spawn Chat Summary (`WcsPlugin`, `SkillExecutionEngine`, `ShopService`):**
+  - Consolidates all individual `PlayerSpawn` skill and shop item notifications (including delayed items and double-spawns on team join) into at most two clean, debounced chat lines: `[WCS] Skills: ...` and `[WCS] Items: ...`.
+  - Automatically colors each skill and shop item (including `Purchased ...` feedback) according to its buff theme (vitality lime, speed yellow, frost/air light-blue, stealth silver, evasion/arcane purple, fire/lifesteal light-red, gold/orange).
+
+### Changed
+- **Persistent `!shopmenu` (`WcsMenuService`):** `!shopmenu` now stays open in-place (`PostSelectAction.Nothing`) after buying an item, live-updating cash balance, `[OWNED]` tags, and affordability, and advancing the cursor to the next buyable item so players can buy multiple items in one session.
+- **Smart `!spendskills` Auto-Close (`WcsMenuService`):** Automatically closes `!spendskills` both when the last skill point is spent and when all skills of the current race reach `[MAX]` (or are level-locked).
+- **Cleaner Talisman of Evasion Text (`configs/items.json`):** Simplified activation text to `"Talisman of Evasion - {value}% chance to evade incoming attacks."`.
+
 ## [1.2.1] - 2026-12-09 — Default Config Sync & Per-Player `!settings`
 
 ### Added

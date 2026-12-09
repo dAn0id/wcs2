@@ -88,10 +88,11 @@ public sealed class ShopService
         // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items
         if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && isAlive))
         {
-            _engine?.ExecuteItemActions(player, session, item);
+            _engine?.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
         }
 
-        feedback = $"Purchased {ChatColors.Green}{item.Name}{ChatColors.Default} for ${item.Cost}!";
+        char itemColor = SkillExecutionEngine.GetActionBuffColor(item.Actions);
+        feedback = $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${item.Cost}!";
         return true;
     }
 
@@ -107,9 +108,26 @@ public sealed class ShopService
 
             for (int i = 0; i < count; i++)
             {
-                _engine.ExecuteItemActions(player, session, item);
+                _engine.ExecuteItemActions(player, session, item, suppressChat: true);
             }
         }
+    }
+
+    public List<string> GetActiveItemSummaries(PlayerSession session)
+    {
+        var list = new List<string>();
+        if (session.ActiveItems.Count == 0) return list;
+
+        foreach (var (itemKey, count) in session.ActiveItems)
+        {
+            if (count <= 0) continue;
+            var item = _registry.GetItem(itemKey);
+            if (item == null) continue;
+            char color = SkillExecutionEngine.GetActionBuffColor(item.Actions);
+            string label = count > 1 ? $"{item.Name} x{count}" : item.Name;
+            list.Add($"{color}{label}{ChatColors.Default}");
+        }
+        return list;
     }
 
     public void OnPlayerDeath(PlayerSession session)
