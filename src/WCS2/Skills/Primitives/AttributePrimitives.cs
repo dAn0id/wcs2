@@ -351,6 +351,23 @@ public sealed class UltimateImmunityPrimitive : ISkillPrimitive
     }
 }
 
+public sealed class BurnImmunityPrimitive : ISkillPrimitive
+{
+    public string Type => "burn_immunity";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target)) return;
+
+        ctx.Services.State.SetBurnImmune(target!, true);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
+    }
+}
+
 public sealed class RegenPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -896,10 +913,10 @@ public sealed class AuraPrimitive : ISkillPrimitive
         switch (effect)
         {
             case "burn":
-                if (value > 0f)
+                if (value > 0f && !services.State.IsBurnImmune(target))
                 {
-                    services.Combat.DealDamage(target, caster, value, "inferno", ignoreArmor: false, isSkillDamage: true);
-                    services.Effects.SendFade(target, Color.FromArgb(45, 255, 90, 0), 300, 0);
+                    if (services.Combat.DealDamage(target, caster, value, "inferno", ignoreArmor: false, isSkillDamage: true))
+                        services.Effects.SendFade(target, Color.FromArgb(45, 255, 90, 0), 300, 0);
                 }
                 break;
 

@@ -4,6 +4,15 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-09 — SpendSkills Cursor Persistence & Burn Immunity
+
+### Added
+- **New `burn_immunity` Skill Primitive (45 Built-In Total):** Grants full round immunity to burn and fire damage — including enemy and self Molotov/Incendiary flames (`DMG_BURN`, `inferno`, `entityflame`, `env_fire`), `burn_dot` skills, `ApplyBurn`, and `aura` (`effect: "burn"`). Added to both the offline HTML Race Editor (`wcs2-race-builder.html`) and legacy Python race builder/validator (`wcs2-race-builder.py`).
+
+### Changed
+- **Pyromancer Burn Immunity (`configs/races/pyromancer.json`):** Added `burn_immunity` to Pyromancer's `spawn_actions` so Pyromancer is immune to all burn damage, including its own fire. *(Note: On existing servers, update `configs/races/pyromancer.json` or delete it before `wcs_reload` to re-seed the updated file.)*
+- **Persistent `!spendskills` Cursor (`WcsMenuService`):** `WasdMenu` now updates `!spendskills` in-place via `PostSelectAction.Nothing`, keeping the cursor on the selected skill so players can press `F` repeatedly without re-scrolling, automatically advancing to the next upgradable skill when a skill hits `[MAX]`, and remembering the last spent (or first non-maxed) skill when reopening `!spendskills`.
+
 ## [1.1.1] - 2026-12-07 — Menu Confirm Key (`F`) & Dash-Teleport Fallback
 
 ### Changed

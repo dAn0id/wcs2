@@ -58,6 +58,13 @@ public sealed class CombatService : ICombatService
         if (damage <= 0f) return false;
         if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return false;
         if (_state.IsGodMode(victim)) return false;
+        if (_state.IsBurnImmune(victim)
+            && (weaponHint.Equals("inferno", StringComparison.OrdinalIgnoreCase)
+                || weaponHint.Equals("burn", StringComparison.OrdinalIgnoreCase)
+                || weaponHint.Equals("fire", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
 
         if (!allowFriendlyFire && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
             && !_sessions.IsFriendlyFireAllowed() && attacker.Team == victim.Team)
@@ -165,6 +172,7 @@ public sealed class CombatService : ICombatService
         float interval = 0.5f)
     {
         if (!PlayerStateManager.TryGetAlivePawn(victim, out _)) return;
+        if (_state.IsBurnImmune(victim)) return;
         if (duration <= 0f || interval <= 0.1f) return;
 
         int victimSlot = victim.Slot;

@@ -21,7 +21,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.1.1";
+    public override string ModuleVersion => "1.1.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -770,6 +770,26 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             info.Damage = 0f;
             return HookResult.Handled;
+        }
+
+        // 3b. Burn / fire immunity (runs BEFORE isPvp check so it also blocks the player's own Molotov/Incendiary fire)
+        if (_state.IsBurnImmune(victim))
+        {
+            bool isBurnDamage = ((DamageTypes_t)info.BitsDamageType & DamageTypes_t.DMG_BURN) != 0;
+            if (!isBurnDamage)
+            {
+                string infName = info.Inflictor?.Value?.DesignerName ?? string.Empty;
+                string abName = info.Ability?.Value?.DesignerName ?? string.Empty;
+                isBurnDamage = infName.Equals("inferno", StringComparison.OrdinalIgnoreCase)
+                               || infName.Equals("entityflame", StringComparison.OrdinalIgnoreCase)
+                               || infName.Equals("env_fire", StringComparison.OrdinalIgnoreCase)
+                               || abName.Equals("inferno", StringComparison.OrdinalIgnoreCase);
+            }
+            if (isBurnDamage)
+            {
+                info.Damage = 0f;
+                return HookResult.Handled;
+            }
         }
 
         // Resolve attacker controller

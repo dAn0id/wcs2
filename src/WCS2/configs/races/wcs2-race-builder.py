@@ -244,6 +244,17 @@ PRIMITIVES_LIST: list[PrimitiveSpec] = [
         ),
     ),
     PrimitiveSpec(
+        key="burn_immunity",
+        category="Health, Defense & Buffs",
+        summary="Grants immunity to burn and fire damage (including own Molotov/Incendiary fire) for the round",
+        default_target="self",
+        recommended_triggers=("PlayerSpawn",),
+        level_specs=(),
+        param_specs=(
+            FieldSpec("message", "str", "", "", "Optional chat notification"),
+        ),
+    ),
+    PrimitiveSpec(
         key="invisibility",
         category="Health, Defense & Buffs",
         summary="Sets render alpha (0=invisible, 255=solid) on pawn & weapons",

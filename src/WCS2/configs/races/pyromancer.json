@@ -2,7 +2,7 @@
   "key": "pyromancer",
   "name": "Pyromancer",
   "author": "dAn!EL",
-  "description": "Master of fire — explosive throwables, burning bullets, and targeted fire blasts",
+  "description": "Master of fire — immune to burn damage (including own fire), explosive throwables, burning bullets, and targeted fire blasts",
   "required_level": 60,
   "max_level": 0,
   "team_limit": 0,
@@ -10,6 +10,12 @@
   "categories": [
     "Standard races",
     "All races"
+  ],
+  "spawn_actions": [
+    {
+      "type": "burn_immunity",
+      "target": "self"
+    }
   ],
   "skills": [
     {

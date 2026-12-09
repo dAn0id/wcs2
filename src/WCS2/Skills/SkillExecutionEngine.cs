@@ -33,6 +33,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new EvasionPrimitive(_evasionHistory, _roundTracker));
         RegisterPrimitive(new DamageAbsorbPrimitive());
         RegisterPrimitive(new UltimateImmunityPrimitive());
+        RegisterPrimitive(new BurnImmunityPrimitive());
         RegisterPrimitive(new RegenPrimitive(_roundTracker));
         RegisterPrimitive(new SetUltimateCooldownPrimitive());
         RegisterPrimitive(new GiveLevelsPrimitive());

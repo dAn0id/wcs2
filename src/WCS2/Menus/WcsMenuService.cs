@@ -25,6 +25,7 @@ public sealed class WcsMenuService
     private readonly IWcsRepository _repo;
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
+    private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
 
     public WcsMenuService(
         BasePlugin plugin,
@@ -197,25 +198,113 @@ public sealed class WcsMenuService
         }
 
         var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev);
-        foreach (var skill in race.Skills)
-        {
-            var sk = skill;
-            int cur = session.GetSkillLevel(sk.Key);
-            bool maxed = cur >= sk.MaxLevel;
-            bool lvlLocked = session.RaceLevel < sk.RequiredLevel;
-            string suffix = maxed ? "[MAX]" : lvlLocked ? $"[Req Lvl {sk.RequiredLevel}]" : $"[{cur}/{sk.MaxLevel}]";
+        var skillOptions = new List<(SkillDefinition Skill, ItemOption Option)>(race.Skills.Count);
 
+        static (string Label, DisableOption Disable) FormatSkillOption(SkillDefinition sk, PlayerSession s)
+        {
+            int cur = s.GetSkillLevel(sk.Key);
+            bool maxed = cur >= sk.MaxLevel;
+            bool lvlLocked = s.RaceLevel < sk.RequiredLevel;
+            string suffix = maxed ? "[MAX]" : lvlLocked ? $"[Req Lvl {sk.RequiredLevel}]" : $"[{cur}/{sk.MaxLevel}]";
             var disable = (!maxed && !lvlLocked) ? DisableOption.None : DisableOption.DisableShowNumber;
-            menu.AddItem($"{sk.Name} {suffix}", (p, opt) =>
+            return ($"{sk.Name} {suffix}", disable);
+        }
+
+        for (int idx = 0; idx < race.Skills.Count; idx++)
+        {
+            var sk = race.Skills[idx];
+            int itemIndex = idx;
+            var (label, disable) = FormatSkillOption(sk, session);
+
+            var itemOpt = menu.AddItem(label, (p, _) =>
             {
                 _progression.TrySpendSkill(p, sk.Key, out var feedback);
                 _effects.PrintChat(p, feedback);
+                _lastSpendSkillByPlayer[(p.SteamID, race.Key)] = sk.Key;
+
                 var s2 = _progression.GetTypedSession(p);
-                if (s2 != null && s2.UnusedPoints > 0)
+                if (s2 == null || s2.UnusedPoints <= 0)
+                {
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                // Keep WasdMenu open in-place so the cursor stays on the same skill (press F repeatedly without pressing S)
+                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd)
+                {
+                    menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {race.Name}";
+                    foreach (var (sDef, opt) in skillOptions)
+                    {
+                        var (newLbl, newDis) = FormatSkillOption(sDef, s2);
+                        opt.Text = newLbl;
+                        opt.DisableOption = newDis;
+                    }
+
+                    // If this skill just hit MAX, automatically advance cursor to the next upgradable skill
+                    if (s2.GetSkillLevel(sk.Key) >= sk.MaxLevel && skillOptions.Count > 1)
+                    {
+                        for (int step = 1; step < skillOptions.Count; step++)
+                        {
+                            int nextIdx = (itemIndex + step) % skillOptions.Count;
+                            if (skillOptions[nextIdx].Option.DisableOption == DisableOption.None)
+                            {
+                                _lastSpendSkillByPlayer[(p.SteamID, race.Key)] = skillOptions[nextIdx].Skill.Key;
+                                for (int d = 0; d < step; d++)
+                                    activeWasd.ScrollDown();
+                                break;
+                            }
+                        }
+                    }
+
+                    activeWasd.Display();
+                }
+                else
+                {
                     OpenSpendSkillsMenu(p, prev);
+                }
             }, disable);
+
+            itemOpt.PostSelectAction = PostSelectAction.Nothing;
+            skillOptions.Add((sk, itemOpt));
         }
+
         menu.Display(player, 30);
+
+        // Position WasdMenu cursor on the last spent skill (if still upgradable) or the first non-maxed skill
+        if (MenuManager.GetActiveMenu(player) is WasdMenuInstance openedWasd && skillOptions.Count > 0)
+        {
+            int startIndex = -1;
+            if (_lastSpendSkillByPlayer.TryGetValue((player.SteamID, race.Key), out var lastKey))
+            {
+                for (int i = 0; i < skillOptions.Count; i++)
+                {
+                    if (skillOptions[i].Skill.Key.Equals(lastKey, StringComparison.OrdinalIgnoreCase)
+                        && skillOptions[i].Option.DisableOption == DisableOption.None)
+                    {
+                        startIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (startIndex < 0)
+            {
+                for (int i = 0; i < skillOptions.Count; i++)
+                {
+                    if (skillOptions[i].Option.DisableOption == DisableOption.None)
+                    {
+                        startIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (startIndex > 0)
+            {
+                for (int i = 0; i < startIndex; i++)
+                    openedWasd.ScrollDown();
+            }
+        }
     }
 
     public void OpenShopMenu(CCSPlayerController player, IMenu? prev = null)

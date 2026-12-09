@@ -287,6 +287,12 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
             return;
 
+        if (ctx.Services.State.IsBurnImmune(victim!))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
         string preventKey = action.GetString("prevent_stack_key");
         if (!string.IsNullOrEmpty(preventKey) && ctx.Services.State.GetCustomData<bool>(victim!, preventKey))
         {

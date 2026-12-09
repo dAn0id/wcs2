@@ -191,6 +191,8 @@ public interface IPlayerStateManager
     bool IsFallDamageImmune(CCSPlayerController player);
     void SetHeadshotImmune(CCSPlayerController player, bool immune);
     bool IsHeadshotImmune(CCSPlayerController player);
+    void SetBurnImmune(CCSPlayerController player, bool immune);
+    bool IsBurnImmune(CCSPlayerController player);
     void SetCash(CCSPlayerController player, int amount, bool add = true);
     void SetNoBlock(CCSPlayerController player, bool enabled);
     void SetAttackSpeed(CCSPlayerController player, float multiplier, float duration = 0f);

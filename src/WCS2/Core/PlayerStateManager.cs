@@ -30,6 +30,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsGodMode { get; set; }
         public bool FallDamageImmune { get; set; }
         public bool HeadshotImmune { get; set; }
+        public bool BurnImmune { get; set; }
         public bool JetpackEnabled { get; set; }
         public float JetpackThrust { get; set; } = 320f;
         public bool NoBlockEnabled { get; set; }
@@ -209,6 +210,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.IsGodMode = false;
             state.FallDamageImmune = false;
             state.HeadshotImmune = false;
+            state.BurnImmune = false;
             state.JetpackEnabled = false;
             state.NoBlockEnabled = false;
             state.BaseAttackSpeedMultiplier = 1.0f;
@@ -619,6 +621,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public bool IsHeadshotImmune(CCSPlayerController player)
         => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.HeadshotImmune;
+
+    public void SetBurnImmune(CCSPlayerController player, bool immune)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).BurnImmune = immune;
+    }
+
+    public bool IsBurnImmune(CCSPlayerController player)
+        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.BurnImmune;
 
     public void SetCash(CCSPlayerController player, int amount, bool add = true)
     {
