@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.4] - 2026-12-09 — Reload WCS Mod in Admin Menu
+
+### Added
+- **In-Menu Live Reload (`!wcsadmin` -> `Reload WCS Mod`, `WcsMenuService`, `WcsPlugin`):** Added a dedicated **`Reload WCS Mod`** menu item directly in `!wcsadmin` that triggers the same full live reload as `wcs_reload` (`wcs.json`, races, shop items, `gamedata.json`, `CS2MenuManager` config, server tag & timers) and refreshes the admin menu in place.
+
 ## [1.3.3] - 2026-12-09 — Barbarian
 
 ### Added

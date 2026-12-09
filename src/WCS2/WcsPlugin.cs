@@ -22,7 +22,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.3.3";
+    public override string ModuleVersion => "1.3.4";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -84,7 +84,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _updater = new UpdateService(this, _config, Logger);
         ReloadMenuManagerConfig();
-        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater);
+        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs);
 
         _engine = new SkillExecutionEngine(this);
         _shop.BindEngine(_engine);
@@ -1091,23 +1091,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items", (p, _) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p)) return;
-            string configDir = Path.Combine(ModuleDirectory, "configs");
-            _registry.EnsureConfigsSeeded(ModuleDirectory);
-            _config = _registry.LoadConfig(configDir, fallback: _config);
-            _updater.UpdateConfig(_config);
-            _progression.UpdateConfig(_config);
-            _effects.UpdateConfig(_config);
-            _bots.UpdateConfig(_config);
-            _menus.UpdateConfig(_config);
-            _registry.LoadAll(configDir);
-            var gamedata = GamedataConfig.Load(configDir, Logger);
-            _tracer.Reload(_config.UseNativeTrace, gamedata);
-            ReloadMenuManagerConfig();
-            EnsureServerTag();
-            RestartRestedXpTimer();
-            string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
-            if (p != null) _effects.PrintChat(p, msg);
-            else Logger.LogInformation("[WCS2] {Msg}", msg);
+            ReloadWcs(p);
         });
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
@@ -1203,6 +1187,28 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             Logger.LogWarning(ex, "[WCS2] Failed to update sv_tags.");
         }
+    }
+
+    internal void ReloadWcs(CCSPlayerController? caller = null)
+    {
+        if (caller != null && !_menus.IsWcsAdmin(caller)) return;
+        string configDir = Path.Combine(ModuleDirectory, "configs");
+        _registry.EnsureConfigsSeeded(ModuleDirectory);
+        _config = _registry.LoadConfig(configDir, fallback: _config);
+        _updater.UpdateConfig(_config);
+        _progression.UpdateConfig(_config);
+        _effects.UpdateConfig(_config);
+        _bots.UpdateConfig(_config);
+        _menus.UpdateConfig(_config);
+        _registry.LoadAll(configDir);
+        var gamedata = GamedataConfig.Load(configDir, Logger);
+        _tracer.Reload(_config.UseNativeTrace, gamedata);
+        ReloadMenuManagerConfig();
+        EnsureServerTag();
+        RestartRestedXpTimer();
+        string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
+        if (caller != null) _effects.PrintChat(caller, msg);
+        else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
 
     private void ReloadMenuManagerConfig()

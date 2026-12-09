@@ -25,6 +25,7 @@ public sealed class WcsMenuService
     private readonly IWcsRepository _repo;
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
+    private readonly Action<CCSPlayerController?> _reloadWcs;
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
 
     public WcsMenuService(
@@ -35,7 +36,8 @@ public sealed class WcsMenuService
         ShopService shop,
         IWcsRepository repo,
         IEffectsService effects,
-        UpdateService updater)
+        UpdateService updater,
+        Action<CCSPlayerController?> reloadWcs)
     {
         _plugin = plugin;
         _config = config;
@@ -45,6 +47,7 @@ public sealed class WcsMenuService
         _repo = repo;
         _effects = effects;
         _updater = updater;
+        _reloadWcs = reloadWcs;
     }
 
     public void UpdateConfig(WcsConfig config) => _config = config;
@@ -969,6 +972,11 @@ public sealed class WcsMenuService
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
+        menu.AddItem("Reload WCS Mod", (a, _) =>
+        {
+            _reloadWcs(a);
+            OpenAdminMenu(a, prev);
+        });
 
         var onlineHumans = Utilities.GetPlayers()
             .Where(x => x != null && x.IsValid && !x.IsBot && x.Connected == PlayerConnectedState.Connected)
