@@ -256,13 +256,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
-    public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true)
+    public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
         int newHp = add ? pawn.Health + value : value;
         newHp = Math.Max(1, newHp);
         pawn.Health = newHp;
-        if (updateMaxHealth && newHp > pawn.MaxHealth)
+        if (updateMaxHealth && (newHp > pawn.MaxHealth || (allowLowerMaxHealth && newHp != pawn.MaxHealth)))
         {
             pawn.MaxHealth = newHp;
             Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");

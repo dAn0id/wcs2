@@ -2,7 +2,7 @@
   "key": "archon_sorcerer",
   "name": "Archon Sorcerer",
   "author": "dAn!EL",
-  "description": "Arcane battle mage — immune to fall damage, arcane bolts, energy armor, splash bursts, and Archon Form",
+  "description": "Glass-cannon mage (50 base HP) — fall immunity, arcane bolts, energy armor, splash bursts & Archon Form",
   "required_level": 80,
   "max_level": 0,
   "team_limit": 0,
@@ -12,6 +12,15 @@
     "All races"
   ],
   "spawn_actions": [
+    {
+      "type": "health",
+      "target": "self",
+      "params": {
+        "amount": 50,
+        "mode": "set",
+        "update_max_health": true
+      }
+    },
     {
       "type": "fall_dmg_immunity",
       "target": "self"
@@ -114,7 +123,7 @@
     {
       "key": "archon_form",
       "name": "Archon Form (Ultimate)",
-      "description": "4-7.5s Archon: dark glow, +20-45% dmg, +15-30% speed.",
+      "description": "4-7.5s Archon: +20-45% dmg, +15-30% spd, +10-50 temp HP.",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,
@@ -129,10 +138,11 @@
             "speed_multiplier": [1.15, 1.17, 1.19, 1.21, 1.23, 1.25, 1.28, 1.30],
             "damage_absorb": [0.20, 0.22, 0.24, 0.26, 0.28, 0.30, 0.33, 0.35],
             "attack_speed": [1.15, 1.16, 1.18, 1.19, 1.21, 1.22, 1.24, 1.25],
-            "bonus_hp": [20, 25, 30, 35, 38, 42, 46, 50],
+            "bonus_hp": [10, 15, 20, 26, 32, 38, 44, 50],
             "blast_damage": [15, 19, 23, 27, 30, 33, 37, 40]
           },
           "params": {
+            "temporary_bonus_hp": true,
             "infinite_ammo_chance": 100,
             "scale": 1.12,
             "blast_radius": 220,

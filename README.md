@@ -8,8 +8,8 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ## Features
 
-- **14 Standard Races (59 Skills):**
-  - Archmage Proudmoore, Archon Sorcerer, Blood Mage, Cryomancer, Crypt Lord, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
+- **15 Standard Races (63 Skills):**
+  - Archmage Proudmoore, Archon Sorcerer, Blood Mage, Cryomancer, Crypt Lord, Cyclone Strike Monk, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
 - **9 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots
 - **Core WCS Progression:** Per-race XP & levels (`required_xp = 80 * level`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
@@ -142,10 +142,10 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.1.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.3.2)`
 - Server startup logs confirm:
-  - `[WCS2] Loaded 14 races across 3 categories.`
-  - `[WCS2] Loaded 4 shop items.`
+  - `[WCS2] Loaded 15 races across 3 categories.`
+  - `[WCS2] Loaded 9 shop items.`
   - `[WCS2] SQLite database initialized cleanly.`
   - `[WCS2] Source2TraceEngine initialized cleanly (mode=auto): TraceShape=[dynamic-elf] ..., GTM*=[dynamic-elf] ..., FilterVtable=[dynamic-elf] ...`
 

@@ -28,7 +28,7 @@ public sealed class HealthPrimitive : ISkillPrimitive
         {
             int newHp = Math.Max(minHp, amount);
             if (maxCap > 0) newHp = Math.Min(newHp, maxCap);
-            ctx.Services.State.SetHealth(target, newHp, add: false, updateMaxHealth: updateMax);
+            ctx.Services.State.SetHealth(target, newHp, add: false, updateMaxHealth: updateMax, allowLowerMaxHealth: true);
         }
         else
         {
@@ -1069,6 +1069,7 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         float attackSpeed = Math.Clamp(action.GetLevelFloat("attack_speed", ctx.SkillLevel, 1.20f), 1.0f, 2.5f);
         float infiniteAmmo = Math.Clamp(action.GetLevelFloat("infinite_ammo_chance", ctx.SkillLevel, 100f), 0f, 100f);
         int bonusHp = Math.Max(0, action.GetLevelInt("bonus_hp", ctx.SkillLevel, 40));
+        bool temporaryBonusHp = action.GetBool("temporary_bonus_hp", true);
         float scale = Math.Clamp(action.GetLevelFloat("scale", ctx.SkillLevel, 1.12f), 0.4f, 2.0f);
         float blastDamage = MathF.Max(0f, action.GetLevelFloat("blast_damage", ctx.SkillLevel, 25f));
         float blastRadius = Math.Clamp(action.GetLevelFloat("blast_radius", ctx.SkillLevel, 220f), 50f, 800f);
@@ -1105,7 +1106,12 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         if (infiniteAmmo > 0f)
             state.SetInfiniteAmmo(owner, infiniteAmmo, duration);
         if (bonusHp > 0)
-            state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
+        {
+            if (temporaryBonusHp)
+                state.SetHealth(owner, pawn.Health + bonusHp, add: false, updateMaxHealth: false);
+            else
+                state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
+        }
 
         // Activation energy burst + optional AoE Archon blast
         var origin = SkillHelpers.CloneOrigin(owner);
@@ -1181,8 +1187,21 @@ public sealed class ArchonPrimitive : ISkillPrimitive
 
             state.SetCustomData(live, SkillStateKeys.ArchonActive, false);
             state.CancelPlayerTimers(live, "archon_fx");
-            if (SkillHelpers.IsAlive(live) && !string.IsNullOrEmpty(endedMsg))
-                effects.PrintCenter(live, endedMsg);
+            if (SkillHelpers.IsAlive(live))
+            {
+                if (temporaryBonusHp && bonusHp > 0)
+                {
+                    var livePawn = SkillHelpers.GetAlivePawn(live);
+                    if (livePawn != null)
+                    {
+                        int reducedHp = Math.Max(1, livePawn.Health - bonusHp);
+                        state.SetHealth(live, reducedHp, add: false, updateMaxHealth: false);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(endedMsg))
+                    effects.PrintCenter(live, endedMsg);
+            }
         }, repeat: false, tag: "archon_end");
     }
 }

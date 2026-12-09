@@ -186,7 +186,7 @@ public readonly record struct RewindSnapshot(
 public interface IPlayerStateManager
 {
     void ResetTransientState(CCSPlayerController player, bool isDisconnect = false);
-    void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true);
+    void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false);
     void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false);
     void SetSpeed(CCSPlayerController player, float value, bool additive = false, float duration = 0f, string? source = null);
     void SetSpeedMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f);

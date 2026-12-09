@@ -4,6 +4,19 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-09 — Cyclone Strike Monk & Archon Sorcerer Balance
+
+### Added
+- **New Standard Race — Cyclone Strike Monk (`configs/races/cyclone_strike_monk.json`, Req Lvl 70, 15 Standard Races / 63 Skills Total):** Diablo-3-inspired agile martial artist with flat `+20%` movement speed & `silent_footsteps` (`spawn_actions`), **Exploding Palm** (`PlayerKill` victim-centered `aoe_damage`, `25–65` AoE damage within `220u`), **Dashing Strike** (`air_dash`, `650–950` force, `5.0–2.0s` cooldown), **Blinding Flash** (`PlayerVictim` `14–42%` chance to blind the attacker for `0.9–2.0s` with `6.0–2.5s` internal cooldown), and **Cyclone Strike (Ultimate)** (`vortex` at crosshair pulling all non-immune enemies within `400u` for `0.5–2.0s`, `20–10s` cooldown). Automatically seeded into `configs/races/` on update.
+- **Victim-Centered `aoe_damage` (`CombatPrimitives`):** `aoe_damage` now supports `"center": "victim"` (or `"target": "victim"`) so kill/hit AoE detonations originate at the victim's position while excluding the victim from being hit again.
+
+### Changed
+- **Archon Sorcerer Balance (`configs/races/archon_sorcerer.json`, `AttributePrimitives`, `PlayerStateManager`):**
+  - Archon Sorcerer now spawns with **50 base HP** (`spawn_actions` `health` `mode: "set"` with `update_max_health: true`), making **Energy Armor** (`+10–45 HP`, up to `95 HP`) a meaningful survivability choice.
+  - `health` (`mode: "set"`, `update_max_health: true`) now also lowers `pawn.MaxHealth` cleanly so regeneration and lifesteal cannot over-heal past a reduced base HP cap.
+  - **Archon Form** `bonus_hp` now scales from **`+10` to `+50` HP** (`[10, 15, 20, 26, 32, 38, 44, 50]`) and is **temporary** (`temporary_bonus_hp: true`, default): added without inflating `MaxHealth` and cleanly subtracted (clamped `>= 1 HP`) when Archon Form expires.
+- **Visual HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Synced updated `archon` (`temporary_bonus_hp`, `10–50` temp HP), `health` (`update_max_health`), and `aoe_damage` (`center`) catalog fields.
+
 ## [1.3.1] - 2026-12-09 — Archon Sorcerer & Legacy TUI Race Builder EOL
 
 ### Added

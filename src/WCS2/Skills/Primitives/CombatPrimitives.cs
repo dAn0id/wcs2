@@ -147,7 +147,10 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
-        var origin = SkillHelpers.CloneOrigin(ctx.Owner);
+        string centerMode = action.GetString("center").ToLowerInvariant();
+        bool centerOnVictim = (centerMode == "victim" || string.Equals(action.Target, "victim", StringComparison.OrdinalIgnoreCase)) && ctx.Victim != null;
+        var centerPlayer = centerOnVictim ? ctx.Victim! : ctx.Owner;
+        var origin = SkillHelpers.CloneOrigin(centerPlayer);
         if (origin == null)
         {
             if (ShouldRefund(ctx, action)) ctx.Activated = false;
@@ -203,6 +206,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         foreach (var enemy in candidates)
         {
             if (hitCount >= maxTargets) break;
+            if (centerOnVictim && enemy.Slot == centerPlayer.Slot) continue;
             if (!SkillHelpers.IsAlive(enemy)) continue;
 
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
