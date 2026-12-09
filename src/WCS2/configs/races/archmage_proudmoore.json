@@ -32,7 +32,7 @@
     {
       "key": "earthquake",
       "name": "Earthquake",
-      "description": "2-10% Chance to shake your enemy for a short duration when you attack",
+      "description": "2-10% chance on hit to shake the enemy's view.",
       "trigger": "PlayerAttacker",
       "max_level": 6,
       "required_level": 0,
@@ -68,7 +68,7 @@
     {
       "key": "broom_of_velocity",
       "name": "Broom of velocity",
-      "description": "Broom of velocity grants you 10-35% more movement and fly speed",
+      "description": "Grants 10-35% faster movement & fly speed.",
       "trigger": "PlayerSpawn",
       "max_level": 6,
       "required_level": 0,
@@ -90,7 +90,7 @@
     {
       "key": "weapon_of_the_sorcerer",
       "name": "Weapon of the sorcerer",
-      "description": "30-60% Chance to receive a Desert Eagle and M4A1 upon spawning",
+      "description": "30-60% chance on spawn for Deagle + M4A1-S.",
       "trigger": "PlayerSpawn",
       "max_level": 6,
       "required_level": 0,
@@ -112,7 +112,7 @@
     {
       "key": "lift_off",
       "name": "Lift off",
-      "description": "You can fly; while flying you receive 5-20 additional health",
+      "description": "Toggle flight and gain +5-20 HP while flying.",
       "trigger": "PlayerUltimate",
       "max_level": 6,
       "required_level": 8,

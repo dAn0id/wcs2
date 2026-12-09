@@ -179,6 +179,7 @@ public interface IPlayerStateManager
     void SetSpeedMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f);
     void ClearSpeedMultiplier(CCSPlayerController player, string source);
     void SetGravity(CCSPlayerController player, float scale, float duration = 0f, string? source = null);
+    void SetGravityMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f);
     void SetLongjump(CCSPlayerController player, float multiplier, bool additive = false);
     void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f);
     void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f);
@@ -193,6 +194,11 @@ public interface IPlayerStateManager
     bool IsHeadshotImmune(CCSPlayerController player);
     void SetBurnImmune(CCSPlayerController player, bool immune);
     bool IsBurnImmune(CCSPlayerController player);
+    void SetFreezeImmune(CCSPlayerController player, bool immune);
+    bool IsFreezeImmune(CCSPlayerController player);
+    void SetSilentFootsteps(CCSPlayerController player, bool enabled);
+    bool IsSilentFootsteps(int slot);
+    bool HasAnySilentFootsteps();
     void SetCash(CCSPlayerController player, int amount, bool add = true);
     void SetNoBlock(CCSPlayerController player, bool enabled);
     void SetAttackSpeed(CCSPlayerController player, float multiplier, float duration = 0f);
@@ -277,6 +283,7 @@ public interface ISessionProvider
 {
     IPlayerSession? GetSession(CCSPlayerController player);
     RaceDefinition? GetRace(string raceKey);
+    ItemDefinition? GetItem(string itemKey);
     IReadOnlyList<CCSPlayerController> GetAlivePlayers(CsTeam? team = null);
     void GiveLevels(CCSPlayerController player, int levels);
     void GiveXp(CCSPlayerController player, int xp, string? reason = null);

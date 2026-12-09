@@ -34,6 +34,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new DamageAbsorbPrimitive());
         RegisterPrimitive(new UltimateImmunityPrimitive());
         RegisterPrimitive(new BurnImmunityPrimitive());
+        RegisterPrimitive(new FreezeImmunityPrimitive());
+        RegisterPrimitive(new SilentFootstepsPrimitive());
         RegisterPrimitive(new RegenPrimitive(_roundTracker));
         RegisterPrimitive(new SetUltimateCooldownPrimitive());
         RegisterPrimitive(new GiveLevelsPrimitive());
@@ -220,6 +222,35 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             }
         }
 
+        // Execute owned event-driven shop items (e.g. PlayerAttacker / PlayerVictim / PlayerKill / PlayerDeath)
+        if (trigger != SkillTrigger.PlayerSpawn
+            && trigger != SkillTrigger.PlayerBuy
+            && !ctx.OwnerSession.SkillsDisabled
+            && ctx.OwnerSession.ActiveItems.Count > 0
+            && !(trigger == SkillTrigger.PlayerVictim && (ctx.IsLethalSavePhase || ctx.CancelDamage)))
+        {
+            foreach (var (itemKey, count) in ctx.OwnerSession.ActiveItems)
+            {
+                if (count <= 0) continue;
+                var item = _services.Sessions.GetItem(itemKey);
+                if (item == null || item.Trigger != trigger || item.Actions.Count == 0) continue;
+
+                ctx.Skill = null;
+                ctx.SkillLevel = 1;
+                for (int i = 0; i < count; i++)
+                {
+                    if (!SkillHelpers.RollChance(_services.Rng, item.Chance))
+                        continue;
+                    ctx.Activated = true;
+                    ExecuteActionList(ctx, item.Actions);
+                    if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
+                        break;
+                }
+                if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
+                    break;
+            }
+        }
+
         // Global Blood Mage Phoenix team revival check on EVERY player death (regardless of victim's race)
         if (trigger == SkillTrigger.PlayerDeath)
         {
@@ -335,24 +366,84 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public bool TryActivateAbility(CCSPlayerController player, IPlayerSession session)
         => TryActivateActiveSkill(player, session, SkillTrigger.PlayerAbility, "ability");
 
+    private bool UseInfoboxUltimateNotifications =>
+        !string.Equals(_services.Config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+
+    private void NotifyActiveSkill(CCSPlayerController player, string message, string? soundEvent = null)
+    {
+        if (!SkillHelpers.IsValidPlayer(player) || player.IsBot)
+            return;
+
+        if (UseInfoboxUltimateNotifications)
+        {
+            _services.Effects.PrintCenter(player, message);
+            if (!string.IsNullOrEmpty(soundEvent))
+                _services.Effects.PlaySound(player, soundEvent);
+        }
+        else
+        {
+            _services.Effects.PrintChat(player, message);
+        }
+    }
+
+    private void ScheduleCooldownReadyNotification(CCSPlayerController player, IPlayerSession session, SkillDefinition skill, float cooldown)
+    {
+        if (player.IsBot || cooldown <= 0f)
+            return;
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        string raceKey = session.CurrentRaceKey;
+        string skillKey = skill.Key;
+        string skillName = skill.Name;
+        int capturedRound = _roundTracker.CurrentRoundId;
+        string tag = $"cd_ready_{skillKey}";
+
+        _services.State.CancelPlayerTimers(player, tag);
+        _services.State.SchedulePlayerTimer(player, cooldown, () =>
+        {
+            if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
+                return;
+
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (!SkillHelpers.IsAlive(live) || live!.IsBot || live.SteamID != steamId)
+                return;
+
+            var liveSession = _services.Sessions.GetSession(live);
+            if (liveSession == null
+                || !liveSession.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase)
+                || liveSession.GetSkillLevel(skillKey) <= 0)
+                return;
+
+            if (liveSession.IsOnCooldown(skillKey, out float rem) && rem > 0.15f)
+                return;
+
+            _services.Effects.PlaySound(live, "sounds/weapons/taser/taser_charge_ready.vsnd");
+            if (UseInfoboxUltimateNotifications)
+                _services.Effects.PrintCenter(live, $"{skillName} is ready!");
+            else
+                _services.Effects.PrintChat(live, $"{skillName} is ready!");
+        }, repeat: false, tag: tag);
+    }
+
     private bool TryActivateActiveSkill(CCSPlayerController player, IPlayerSession session, SkillTrigger trigger, string label)
     {
         if (!SkillHelpers.IsAlive(player))
         {
             if (SkillHelpers.IsValidPlayer(player))
-                _services.Effects.PrintChat(player, $"You must be alive to use your {label}.");
+                NotifyActiveSkill(player, $"You must be alive to use your {label}.", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (session.SkillsDisabled)
         {
-            _services.Effects.PrintChat(player, "Your skills are currently disabled.");
+            NotifyActiveSkill(player, "Your skills are currently disabled.", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (trigger == SkillTrigger.PlayerUltimate && session.UltimateBlocked)
         {
-            _services.Effects.PrintChat(player, "Your ultimate is currently blocked.");
+            NotifyActiveSkill(player, "Your ultimate is currently blocked.", "sounds/common/talk.vsnd");
             return false;
         }
 
@@ -363,20 +454,20 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         var skill = race.Skills.FirstOrDefault(s => s.Trigger == trigger);
         if (skill == null)
         {
-            _services.Effects.PrintChat(player, $"Your race ({race.Name}) does not have an {label}.");
+            NotifyActiveSkill(player, $"Your race ({race.Name}) does not have an {label}.", "sounds/common/talk.vsnd");
             return false;
         }
 
         int level = session.GetSkillLevel(skill.Key);
         if (level <= 0)
         {
-            _services.Effects.PrintChat(player, $"{skill.Name} is not leveled yet! Use !spendskills to upgrade it.");
+            NotifyActiveSkill(player, $"{skill.Name} is not leveled yet! (!spendskills)", "sounds/common/talk.vsnd");
             return false;
         }
 
         if (session.IsOnCooldown(skill.Key, out float remaining))
         {
-            _services.Effects.PrintChat(player, $"{skill.Name} is on cooldown ({remaining:0.0}s remaining).");
+            NotifyActiveSkill(player, $"{skill.Name} ready in {remaining:0.0}s", "sounds/common/talk.vsnd");
             return false;
         }
 
@@ -405,6 +496,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (ctx.Activated && cooldown > 0f)
         {
             session.SetCooldown(skill.Key, cooldown);
+            ScheduleCooldownReadyNotification(player, session, skill, cooldown);
         }
 
         return ctx.Activated;
@@ -501,8 +593,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (mirrorMax > 0)
             {
                 int mirrorDmg = SkillHelpers.RollInclusive(_services.Rng, Math.Max(1, mirrorMin), mirrorMax);
+                string reflectLabel = _services.State.GetCustomData<string>(victim, SkillStateKeys.DamageAbsorbLabel) ?? "Spiked Carapace";
                 _services.Combat.DealDamage(ctx.Attacker, victim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true);
-                _services.Effects.PrintCenter(ctx.Attacker, $"Spiked Carapace reflected {mirrorDmg} damage!");
+                _services.Effects.PrintCenter(ctx.Attacker, $"{reflectLabel} reflected {mirrorDmg} damage!");
             }
         }
 

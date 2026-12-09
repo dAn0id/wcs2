@@ -20,6 +20,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<string, float> SpeedMultipliers { get; } = new(StringComparer.OrdinalIgnoreCase);
         public float BaseGravity { get; set; } = 1.0f;
         public Dictionary<string, float> TimedGravityOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, float> GravityMultipliers { get; } = new(StringComparer.OrdinalIgnoreCase);
         public float TargetGravity { get; set; } = 1.0f;
         public bool WasOnLadder { get; set; }
         public float LongjumpMultiplier { get; set; } = 1.0f;
@@ -31,6 +32,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool FallDamageImmune { get; set; }
         public bool HeadshotImmune { get; set; }
         public bool BurnImmune { get; set; }
+        public bool FreezeImmune { get; set; }
+        public bool SilentFootsteps { get; set; }
         public bool JetpackEnabled { get; set; }
         public float JetpackThrust { get; set; } = 320f;
         public bool NoBlockEnabled { get; set; }
@@ -201,6 +204,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.SpeedMultipliers.Clear();
             state.BaseGravity = 1.0f;
             state.TimedGravityOverrides.Clear();
+            state.GravityMultipliers.Clear();
             state.TargetGravity = 1.0f;
             state.WasOnLadder = false;
             state.LongjumpMultiplier = 1.0f;
@@ -211,6 +215,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.FallDamageImmune = false;
             state.HeadshotImmune = false;
             state.BurnImmune = false;
+            state.FreezeImmune = false;
+            state.SilentFootsteps = false;
             state.JetpackEnabled = false;
             state.NoBlockEnabled = false;
             state.BaseAttackSpeedMultiplier = 1.0f;
@@ -375,8 +381,36 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             effective = state.TimedGravityOverrides.Values.Min();
         }
+        foreach (float mult in state.GravityMultipliers.Values)
+            effective *= mult;
         state.TargetGravity = Math.Clamp(effective, 0.05f, 4.0f);
         ApplyGravity(pawn, state.TargetGravity);
+    }
+
+    public void SetGravityMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return;
+        if (!TryGetAlivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(player.Slot);
+
+        string timerTag = $"grav_mult_{source}";
+        CancelPlayerTimers(player, timerTag);
+
+        state.GravityMultipliers[source] = Math.Clamp(multiplier, 0.1f, 4.0f);
+        RecomputeAndApplyGravity(pawn, state);
+
+        if (duration > 0f)
+        {
+            int slot = player.Slot;
+            SchedulePlayerTimer(player, duration, () =>
+            {
+                if (!_states.TryGetValue(slot, out var st)) return;
+                if (!st.GravityMultipliers.Remove(source)) return;
+                var p = Utilities.GetPlayerFromSlot(slot);
+                if (TryGetAlivePawn(p, out var livePawn))
+                    RecomputeAndApplyGravity(livePawn, st);
+            }, repeat: false, tag: timerTag);
+        }
     }
 
     public void SetGravity(CCSPlayerController player, float scale, float duration = 0f, string? source = null)
@@ -530,6 +564,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
         var state = GetOrCreate(player.Slot);
+        if (frozen && state.FreezeImmune) return;
 
         CancelPlayerTimers(player, "freeze_temp");
         state.IsFrozen = frozen;
@@ -630,6 +665,31 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public bool IsBurnImmune(CCSPlayerController player)
         => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.BurnImmune;
+
+    public void SetFreezeImmune(CCSPlayerController player, bool immune)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).FreezeImmune = immune;
+    }
+
+    public bool IsFreezeImmune(CCSPlayerController player)
+        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.FreezeImmune;
+
+    public void SetSilentFootsteps(CCSPlayerController player, bool enabled)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).SilentFootsteps = enabled;
+    }
+
+    public bool IsSilentFootsteps(int slot)
+        => _states.TryGetValue(slot, out var st) && st.SilentFootsteps;
+
+    public bool HasAnySilentFootsteps()
+    {
+        foreach (var st in _states.Values)
+            if (st.SilentFootsteps) return true;
+        return false;
+    }
 
     public void SetCash(CCSPlayerController player, int amount, bool add = true)
     {
@@ -747,13 +807,18 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     private static void ApplyScale(CCSPlayerPawn pawn, float scale)
     {
+        pawn.AcceptInput("SetScale", null, null, scale.ToString(CultureInfo.InvariantCulture));
         var skel = pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance();
         if (skel != null)
         {
             skel.Scale = scale;
         }
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_CBodyComponent");
-        pawn.AcceptInput("SetScale", null, null, scale.ToString(CultureInfo.InvariantCulture));
+        Server.NextFrame(() =>
+        {
+            if (pawn.IsValid)
+                Utilities.SetStateChanged(pawn, "CBaseEntity", "m_CBodyComponent");
+        });
     }
 
     public void SetInfiniteAmmo(CCSPlayerController player, float chancePercent, float durationSeconds = 0f)
@@ -1058,11 +1123,22 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             // Fast skip if nothing tick-relevant is active for this player
             bool needsGravityCheck = Math.Abs(state.TargetGravity - 1.0f) > 0.01f || state.WasOnLadder;
+            bool needsSpeedEnforce = state.SpeedMultipliers.Count > 0 || state.TimedSpeedEffects.Count > 0;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
-            if (!needsGravityCheck && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
+            if (!needsGravityCheck && !needsSpeedEnforce && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
 
             var player = Utilities.GetPlayerFromSlot(slot);
             if (!TryGetAlivePawn(player, out var pawn)) continue;
+
+            // Keep active timed slows/speed multipliers from being eroded by CS2's VelocityModifier recovery toward 1.0
+            if (needsSpeedEnforce)
+            {
+                float desired = ComputeEffectiveSpeed(state);
+                if (pawn.VelocityModifier > desired + 0.02f || (desired > 1.0f && pawn.VelocityModifier < desired - 0.02f))
+                {
+                    ApplySpeed(pawn, state);
+                }
+            }
 
             // Ladder exit gravity restore
             if (needsGravityCheck)

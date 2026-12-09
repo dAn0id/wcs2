@@ -78,7 +78,15 @@ public sealed class SpeedPrimitive : ISkillPrimitive
             source = ctx.Skill?.Key;
 
         bool additive = mode == "add";
-        ctx.Services.State.SetSpeed(target!, value, additive: additive, duration: duration, source: source);
+        bool multiply = mode == "multiply";
+        if (multiply)
+        {
+            ctx.Services.State.SetSpeedMultiplier(target!, source ?? "speed_mult", value, duration);
+        }
+        else
+        {
+            ctx.Services.State.SetSpeed(target!, value, additive: additive, duration: duration, source: source);
+        }
 
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
@@ -132,7 +140,14 @@ public sealed class GravityPrimitive : ISkillPrimitive
         if (string.IsNullOrEmpty(source))
             source = ctx.Skill?.Key;
 
-        ctx.Services.State.SetGravity(target!, scale, duration: duration, source: source);
+        if (mode == "multiply")
+        {
+            ctx.Services.State.SetGravityMultiplier(target!, source ?? "gravity_mult", scale, duration: duration);
+        }
+        else
+        {
+            ctx.Services.State.SetGravity(target!, scale, duration: duration, source: source);
+        }
 
         string msg = action.GetString("message");
         if (!string.IsNullOrEmpty(msg))
@@ -219,14 +234,21 @@ public sealed class EvasionPrimitive : ISkillPrimitive
 
         if (duration <= 0f)
         {
-            // Passive spawn evasion (e.g. Night Elves Evasion)
-            int lastCount = _evasionHistory.ConsumeOrRead(target!, ctx.OwnerSession);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.BaseEvasionChance, chance);
-            float effectiveChance = ctx.Services.State.GetCustomData<bool>(target!, SkillStateKeys.VoodooActive)
-                ? Math.Max(chance, ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.EvasionChance))
+            // Passive spawn evasion (e.g. Night Elves Evasion or Talisman of Evasion)
+            string evasionMode = action.GetString("mode", "set").ToLowerInvariant();
+            float existingBase = ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.BaseEvasionChance);
+            float newBase = evasionMode == "add"
+                ? Math.Clamp(existingBase + chance, 0f, 85f)
                 : chance;
+
+            int lastCount = evasionMode == "add" ? 0 : _evasionHistory.ConsumeOrRead(target!, ctx.OwnerSession);
+            ctx.Services.State.SetCustomData(target!, SkillStateKeys.BaseEvasionChance, newBase);
+            float effectiveChance = ctx.Services.State.GetCustomData<bool>(target!, SkillStateKeys.VoodooActive)
+                ? Math.Max(newBase, ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.EvasionChance))
+                : newBase;
             ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, effectiveChance);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionCount, 0);
+            if (evasionMode != "add")
+                ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionCount, 0);
 
             if (lastCount > 0)
             {
@@ -236,7 +258,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             string msg = action.GetString("message");
             if (!string.IsNullOrEmpty(msg))
             {
-                string chanceStr = ((int)Math.Round(chance)).ToString();
+                string chanceStr = ((int)Math.Round(newBase)).ToString();
                 ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: chanceStr, chance: chanceStr, extra: lastCount.ToString(), count: lastCount.ToString()));
             }
             return;
@@ -320,8 +342,10 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
         float absorb = Math.Clamp(action.GetLevelFloat("absorb", ctx.SkillLevel, 0f), 0f, 0.95f);
         int mirrorMin = action.GetLevelInt("mirror_min", ctx.SkillLevel, 0);
         int mirrorMax = action.GetLevelInt("mirror_max", ctx.SkillLevel, 0);
+        string reflectLabel = action.GetString("reflect_label", "Spiked Carapace");
 
         ctx.Services.State.SetCustomData(target!, SkillStateKeys.DamageAbsorb, absorb);
+        ctx.Services.State.SetCustomData(target!, SkillStateKeys.DamageAbsorbLabel, reflectLabel);
         ctx.Services.State.SetCustomData(target!, SkillStateKeys.SpikedCarapaceMin, mirrorMin);
         ctx.Services.State.SetCustomData(target!, SkillStateKeys.SpikedCarapaceMax, mirrorMax);
 
@@ -361,6 +385,40 @@ public sealed class BurnImmunityPrimitive : ISkillPrimitive
         if (!SkillHelpers.IsAlive(target)) return;
 
         ctx.Services.State.SetBurnImmune(target!, true);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
+    }
+}
+
+public sealed class FreezeImmunityPrimitive : ISkillPrimitive
+{
+    public string Type => "freeze_immunity";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target)) return;
+
+        ctx.Services.State.SetFreezeImmune(target!, true);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
+    }
+}
+
+public sealed class SilentFootstepsPrimitive : ISkillPrimitive
+{
+    public string Type => "silent_footsteps";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target)) return;
+
+        ctx.Services.State.SetSilentFootsteps(target!, true);
 
         string msg = action.GetString("message");
         if (!string.IsNullOrEmpty(msg))
@@ -930,9 +988,12 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
             case "freeze":
             {
-                float freezeDur = Math.Clamp(value, 0.2f, 5.0f);
-                services.State.SetFreeze(target, true, freezeDur);
-                services.Effects.SendFade(target, Color.FromArgb(55, 120, 200, 255), 400, 0);
+                if (!services.State.IsFreezeImmune(target))
+                {
+                    float freezeDur = Math.Clamp(value, 0.2f, 5.0f);
+                    services.State.SetFreeze(target, true, freezeDur);
+                    services.Effects.SendFade(target, Color.FromArgb(55, 120, 200, 255), 400, 0);
+                }
                 break;
             }
 

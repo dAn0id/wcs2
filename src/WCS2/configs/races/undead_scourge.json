@@ -32,7 +32,7 @@
     {
       "key": "vampiric_aura",
       "name": "Vampiric aura",
-      "description": "Gives you a 5-15% chance to gain 12 to 20 health when attacking an enemy (cap 260 HP)",
+      "description": "5-15% chance on hit to leech 12-20 HP (cap 260).",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -68,7 +68,7 @@
     {
       "key": "unholy_aura",
       "name": "Unholy Aura",
-      "description": "Gives you a speed boost allowing you to run 10-45% faster",
+      "description": "Run 10-45% faster on spawn.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -90,7 +90,7 @@
     {
       "key": "levitation",
       "name": "Levitation",
-      "description": "Allows you to jump higher by reducing your gravity to 92-35%",
+      "description": "Reduce gravity to 92-35% for high jumps.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -113,7 +113,7 @@
     {
       "key": "suicide_bomber",
       "name": "Suicide bomber",
-      "description": "Upon dying you have 20-65% chance to explode and deal 80-130 damage to enemies within 120-250 radius",
+      "description": "20-65% on death: explode for 80-130 dmg (120-250u).",
       "trigger": "PlayerDeath",
       "max_level": 8,
       "required_level": 8,

@@ -40,7 +40,7 @@
     {
       "key": "critical_strike",
       "name": "Critical strike",
-      "description": "10% Chance to deal 5-8 to 20-25 extra damage when attacking an enemy",
+      "description": "10% chance on hit for 5-8 to 20-25 bonus dmg.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -76,7 +76,7 @@
     {
       "key": "critical_grenade",
       "name": "Critical grenade",
-      "description": "Grenades will always deal an additional 10-20 to 45-55 damage",
+      "description": "HE grenades deal +10-20 to 45-55 extra damage.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -115,7 +115,7 @@
     {
       "key": "reincarnation",
       "name": "Reincarnation",
-      "description": "Grants you a 15-35% chance of respawning where you died",
+      "description": "15-35% chance to respawn where you died.",
       "trigger": "PlayerDeath",
       "max_level": 8,
       "required_level": 0,
@@ -137,7 +137,7 @@
     {
       "key": "chain_lightning",
       "name": "Chain lightning",
-      "description": "Discharges a bolt of lightning hitting up to 4 nearby enemies within 400-750 range for 35 damage each",
+      "description": "Zap up to 4 enemies within 400-750u for 35 dmg each.",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,

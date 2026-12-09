@@ -16,6 +16,12 @@ public sealed class FreezePrimitive : ISkillPrimitive
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
         if (!SkillHelpers.IsAlive(victim)) return;
 
+        if (ctx.Services.State.IsFreezeImmune(victim!))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
         bool preventStack = action.GetBool("prevent_stack", true);
         if (preventStack && ctx.Services.State.GetCustomData<bool>(victim!, SkillStateKeys.IsFrozen))
         {
@@ -74,9 +80,16 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 250f);
         float duration = Math.Max(0.25f, action.GetLevelFloat("duration", ctx.SkillLevel, 2.0f));
+        float damage = Math.Max(0f, action.GetLevelFloat("damage", ctx.SkillLevel, 0f));
+        bool ignoreArmor = action.GetBool("ignore_armor", false);
         int maxTargets = action.GetLevelInt("max_targets", ctx.SkillLevel, 20);
         bool respectImmunity = action.GetBool("respect_immunity", true);
+        bool drawCasterRing = action.GetBool("draw_caster_ring", damage > 0f);
         string sound = action.GetString("sound");
+        string immunityLabel = action.GetString("immunity_label", "Entangling Roots");
+        string noTargetsMsg = action.GetString("no_targets_message", "No enemies within range to entangle.");
+        string victimMsgTemplate = action.GetString("victim_message");
+        string casterMsgTemplate = action.GetString("message");
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
         CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(ctx.Owner.Team);
@@ -90,7 +103,8 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         if (enemies.Count == 0)
         {
             ctx.Activated = false;
-            ctx.Services.Effects.PrintChat(ctx.Owner, "No enemies within range to entangle.");
+            if (!string.IsNullOrEmpty(noTargetsMsg))
+                ctx.Services.Effects.PrintChat(ctx.Owner, noTargetsMsg);
             return;
         }
 
@@ -99,7 +113,10 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
         int affected = 0;
         int immuneCount = 0;
+        int freezeImmuneCount = 0;
         var casterPos = new Vector(origin.X, origin.Y, origin.Z + 38f);
+        string durStr = duration.ToString("0.#");
+        string dmgStr = ((int)Math.Round(damage)).ToString();
 
         foreach (var enemy in enemies)
         {
@@ -109,25 +126,56 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
             {
                 immuneCount++;
-                ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked Entangling Roots!");
+                ctx.Services.Effects.PrintChat(enemy, $"Your Ultimate Immunity blocked {immunityLabel}!");
                 continue;
             }
 
-            if (ctx.Services.State.GetCustomData<bool>(enemy, SkillStateKeys.IsFrozen))
+            bool didSomething = false;
+
+            if (damage > 0f)
             {
-                ctx.Services.Effects.PrintChat(ctx.Owner, $"{enemy.PlayerName} is already frozen.");
-                continue;
+                if (ctx.Services.Combat.DealDamage(enemy, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true))
+                    didSomething = true;
             }
 
-            ctx.Services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
-            ctx.Services.State.SetFreeze(enemy, true, duration);
-            ctx.Services.State.SchedulePlayerTimer(enemy, duration, () =>
+            bool freezeImmune = ctx.Services.State.IsFreezeImmune(enemy);
+            if (freezeImmune)
             {
-                if (SkillHelpers.IsValidPlayer(enemy))
-                    ctx.Services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, false);
-            }, repeat: false, tag: "guard_is_frozen");
+                freezeImmuneCount++;
+            }
+            else if (SkillHelpers.IsAlive(enemy))
+            {
+                if (ctx.Services.State.GetCustomData<bool>(enemy, SkillStateKeys.IsFrozen))
+                {
+                    if (!didSomething)
+                        ctx.Services.Effects.PrintChat(ctx.Owner, $"{enemy.PlayerName} is already frozen.");
+                }
+                else
+                {
+                    ctx.Services.State.CancelPlayerTimers(enemy, "guard_is_frozen");
+                    ctx.Services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
+                    ctx.Services.State.SetFreeze(enemy, true, duration);
 
-            ctx.Services.Effects.PrintCenter(enemy, $"Entangled for {duration:0.#}s!");
+                    int enemySlot = enemy.Slot;
+                    ulong enemySteamId = enemy.SteamID;
+                    bool enemyIsBot = enemy.IsBot;
+                    ctx.Services.State.SchedulePlayerTimer(enemy, duration, () =>
+                    {
+                        var liveEnemy = Utilities.GetPlayerFromSlot(enemySlot);
+                        if (SkillHelpers.IsValidPlayer(liveEnemy) && liveEnemy!.IsBot == enemyIsBot && (enemyIsBot || liveEnemy.SteamID == enemySteamId))
+                            ctx.Services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
+                    }, repeat: false, tag: "guard_is_frozen");
+
+                    string vMsg = !string.IsNullOrEmpty(victimMsgTemplate)
+                        ? SkillHelpers.FormatMessage(victimMsgTemplate, ctx, value: durStr, duration: durStr, damage: dmgStr)
+                        : $"Entangled for {durStr}s!";
+                    ctx.Services.Effects.PrintCenter(enemy, vMsg);
+                    didSomething = true;
+                }
+            }
+
+            if (!didSomething) continue;
+
             if (!string.IsNullOrEmpty(sound))
                 ctx.Services.Effects.PlaySound(enemy, sound);
 
@@ -146,14 +194,24 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         {
             if (immuneCount > 0)
                 ctx.Services.Effects.PrintChat(ctx.Owner, "All nearby enemies are immune to ultimates!");
+            else if (freezeImmuneCount > 0)
+                ctx.Services.Effects.PrintChat(ctx.Owner, "All nearby enemies are immune to freeze!");
             ctx.Activated = false;
             return;
+        }
+
+        if (drawCasterRing)
+        {
+            ctx.Services.Effects.DrawBeamRing(origin, Math.Min(radius, 255f), ringColor, 3.5f, 0.9f, 20, 25f);
         }
 
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(ctx.Owner, sound);
 
-        ctx.Services.Effects.PrintCenter(ctx.Owner, $"Entangled {affected} enemy(s) for {duration:0.#}s!");
+        string cMsg = !string.IsNullOrEmpty(casterMsgTemplate)
+            ? SkillHelpers.FormatMessage(casterMsgTemplate, ctx, value: durStr, duration: durStr, damage: dmgStr, count: affected.ToString())
+            : $"Entangled {affected} enemy(s) for {durStr}s!";
+        ctx.Services.Effects.PrintCenter(ctx.Owner, cMsg);
     }
 }
 

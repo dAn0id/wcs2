@@ -21,7 +21,7 @@
     {
       "key": "explosive_throwables",
       "name": "Explosive Throwables",
-      "description": "Molotovs and Incendiaries explode on detonation for 35-70 AoE damage (radius 140-280).",
+      "description": "Molotovs/Incendiaries blast for 35-70 AoE (140-280u).",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -47,7 +47,7 @@
     {
       "key": "restock_throwables",
       "name": "Restock Throwables",
-      "description": "Automatically restocks your Molotov every 10-3 seconds.",
+      "description": "Auto-restocks your Molotov every 10-3s.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -71,7 +71,7 @@
     {
       "key": "ignite_enemies",
       "name": "Ignite Enemies",
-      "description": "18-46% chance on hit to ignite enemies for 2.0-5.5s, dealing 2-9 burn damage per tick.",
+      "description": "18-46% on hit: burn enemy 2-5.5s (2-9 dmg/tick).",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -97,7 +97,7 @@
     {
       "key": "pyro_detonation",
       "name": "Solar Detonation (Ultimate)",
-      "description": "Detonate a fiery blast directly beneath the enemy in your crosshair (35-70 AoE damage, radius 160-300).",
+      "description": "Blast enemy under crosshair: 35-70 AoE dmg (160-300u).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,

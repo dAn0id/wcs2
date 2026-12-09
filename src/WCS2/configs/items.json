@@ -2,7 +2,7 @@
   {
     "key": "belt_of_vitality",
     "name": "Belt of Vitality",
-    "description": "Slowly regenerates your health back to your maximum health",
+    "description": "Regenerates +2 HP/s back to max health.",
     "category": "Shop",
     "cost": 2000,
     "required_level": 0,
@@ -36,7 +36,7 @@
   {
     "key": "boots_of_speed",
     "name": "Boots of Speed",
-    "description": "Increases your speed by 25% of the base speed",
+    "description": "+25% movement speed until death.",
     "category": "Shop",
     "cost": 2500,
     "required_level": 0,
@@ -60,7 +60,7 @@
   {
     "key": "gem_of_life",
     "name": "Gem of Life",
-    "description": "Grants you an additional 50 health",
+    "description": "+50 bonus max health until death.",
     "category": "Shop",
     "cost": 2000,
     "required_level": 0,
@@ -85,7 +85,7 @@
   {
     "key": "rune_of_wisdom",
     "name": "Rune of Wisdom",
-    "description": "Grants you 1 or 2 levels (33% chance to get 2 levels)",
+    "description": "+1 level (33% chance for +2 levels).",
     "category": "Shop",
     "cost": 16000,
     "required_level": 0,
@@ -101,6 +101,100 @@
           "levels": 1,
           "bonus_chance": 33,
           "bonus_levels": 2
+        }
+      }
+    ]
+  },
+  {
+    "key": "amulet_of_the_cat",
+    "name": "Amulet of the Cat",
+    "description": "Silent footsteps until death.",
+    "category": "Shop",
+    "cost": 4000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "silent_footsteps",
+        "target": "self",
+        "params": {
+          "message": "Amulet of the Cat - Your footsteps are now silent."
+        }
+      }
+    ]
+  },
+  {
+    "key": "vampire_dagger",
+    "name": "Vampire Dagger",
+    "description": "50% chance to heal 15% of weapon dmg dealt.",
+    "category": "Shop",
+    "cost": 4000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerAttacker",
+    "chance": 50,
+    "actions": [
+      {
+        "type": "vampiric",
+        "target": "self",
+        "params": {
+          "percent": 0.15,
+          "damage_cap": 150,
+          "weapon_only": true,
+          "cap_to_max_health": true,
+          "center_message": "Vampire Dagger healed +{value} HP!"
+        }
+      }
+    ]
+  },
+  {
+    "key": "sock_of_feathers",
+    "name": "Sock of Feathers",
+    "description": "Decreases your gravity by 50%.",
+    "category": "Shop",
+    "cost": 1500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "gravity",
+        "target": "self",
+        "params": {
+          "value": 0.5,
+          "mode": "multiply",
+          "source": "sock_of_feathers",
+          "message": "Sock of Feathers - Decreased your gravity by 50%."
+        }
+      }
+    ]
+  },
+  {
+    "key": "talisman_of_evasion",
+    "name": "Talisman of Evasion",
+    "description": "20% chance to evade incoming attacks.",
+    "category": "Shop",
+    "cost": 4000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "evasion",
+        "target": "self",
+        "params": {
+          "chance": 20,
+          "mode": "add",
+          "message": "Talisman of Evasion - You now have {value}% chance to evade incoming attacks."
         }
       }
     ]

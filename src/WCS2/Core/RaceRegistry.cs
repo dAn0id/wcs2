@@ -13,6 +13,11 @@ public sealed class RaceRegistry
         AllowTrailingCommas = true
     };
 
+    private static readonly JsonSerializerOptions JsonWriteOpts = new()
+    {
+        WriteIndented = true
+    };
+
     private readonly ILogger _logger;
     private readonly Dictionary<string, RaceDefinition> _races = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RaceDefinition> _orderedRaces = new();
@@ -151,6 +156,25 @@ public sealed class RaceRegistry
             _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping {Mode}.",
                 path, fallback != null ? "previous config" : "defaults");
             return fallback ?? new WcsConfig();
+        }
+    }
+
+    public bool SaveConfig(string configDir, WcsConfig config)
+    {
+        try
+        {
+            Directory.CreateDirectory(configDir);
+            string path = Path.Combine(configDir, "wcs.json");
+            string tmpPath = path + ".tmp";
+            string json = JsonSerializer.Serialize(config, JsonWriteOpts);
+            File.WriteAllText(tmpPath, json + Environment.NewLine);
+            File.Move(tmpPath, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WCS2] Failed to save wcs.json in {Dir}.", configDir);
+            return false;
         }
     }
 

@@ -7,6 +7,7 @@ using CounterStrikeSharp.API.Modules.Entities.Constants;
 using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Memory.DynamicFunctions;
 using CounterStrikeSharp.API.Modules.Timers;
+using CounterStrikeSharp.API.Modules.UserMessages;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
 using WCS2.Config;
@@ -21,7 +22,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.1.2";
+    public override string ModuleVersion => "1.2.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -124,6 +125,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _restedXpTimer = null;
 
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
+        try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
         _updater?.Dispose();
         _combat?.ClearPendingSkillKills();
 
@@ -174,6 +176,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
 
         RegisterListener<Listeners.CheckTransmit>(OnCheckTransmit);
+
+        HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
 
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
@@ -1247,6 +1251,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 Trigger = SkillTrigger.PlayerSpawn
             };
             _engine.TriggerEvent(SkillTrigger.PlayerSpawn, ctx);
+            _shop.ReapplySpawnItems(player, session);
         }
     }
 
@@ -1255,5 +1260,57 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (!player.IsValid) return;
         _engine.CleanupPlayer(player, session);
         _state.ResetTransientState(player, isDisconnect: false);
+    }
+
+    // CS2 footstep and movement soundevent hashes (UserMessage 208) for silent_footsteps / Amulet of the Cat
+    private static readonly HashSet<uint> FootstepSoundEvents =
+    [
+        3109879199, 70939233, 1342713723, 2722081556, 1909915699, 3193435079, 2300993891, 3847761506,
+        4084367249, 2026488395, 2745524735, 2684452812, 2265091453, 1269567645, 520432428, 3266483468,
+        1346129716, 2061955732, 2240518199, 2829617974, 1194677450, 1803111098, 3749333696, 29217150,
+        1692050905, 2207486967, 2633527058, 3342414459, 988265811, 540697918, 1763490157, 3755338324,
+        3161194970, 3753692454, 3166948458, 3997353267, 809738584, 3368720745, 3295206520, 3184465677,
+        123085364, 3123711576, 737696412, 1403457606, 1770765328, 892882552, 3023174225, 4163677892,
+        3952104171, 4082928848, 1019414932, 1485322532, 1161855519, 1557420499, 1163426340, 2708661994,
+        2479376962, 1404198078, 1194093029, 1253503839, 2189706910, 1218015996, 96240187, 1116700262,
+        84876002, 1598540856, 2231399653,
+        2551626319, 765706800, 2860219006, 2162652424, 117596568, 740474905, 1661204257, 3009312615,
+        1506215040, 115843229, 3299941720, 1016523349, 2067683805, 4160462271, 1543118744, 585390608,
+        3802757032, 2302139631, 2546391140, 144629619, 4152012084, 4113422219, 1627020521, 2899365092,
+        819435812, 3218103073, 961838155, 1535891875, 1826799645, 3460445620, 1818046345, 3666896632,
+        3099536373, 1440734007, 1409986305, 1939055066, 782454593, 4074593561, 1540837791, 3257325156
+    ];
+
+    private HookResult OnFootstepSoundMessage(UserMessage um)
+    {
+        if (!_state.HasAnySilentFootsteps())
+            return HookResult.Continue;
+
+        uint soundEvent = um.ReadUInt("soundevent_hash");
+        if (!FootstepSoundEvents.Contains(soundEvent))
+            return HookResult.Continue;
+
+        int entityIndex = um.ReadInt("source_entity_index");
+        if (entityIndex <= 0)
+            return HookResult.Continue;
+
+        var entity = Utilities.GetEntityFromIndex<CBaseEntity>(entityIndex);
+        if (entity == null || !entity.IsValid)
+            return HookResult.Continue;
+
+        string designerName = entity.DesignerName ?? string.Empty;
+        if (designerName != "player" && !designerName.Contains("player_pawn", StringComparison.Ordinal))
+            return HookResult.Continue;
+
+        var pawn = entity.As<CCSPlayerPawn>();
+        if (pawn == null || !pawn.IsValid)
+            return HookResult.Continue;
+
+        var controller = pawn.Controller?.Value?.As<CCSPlayerController>();
+        if (controller == null || !controller.IsValid || !_state.IsSilentFootsteps(controller.Slot))
+            return HookResult.Continue;
+
+        um.Recipients.Clear();
+        return HookResult.Stop;
     }
 }

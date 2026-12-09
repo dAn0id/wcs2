@@ -15,7 +15,7 @@
     {
       "key": "fan_of_knives",
       "name": "Fan of knives",
-      "description": "1-8% Chance to cast Fan of Knives, dealing 8-19 damage to enemies within 225 range of you",
+      "description": "1-8% on hit: 8-19 AoE damage to enemies within 225u.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -42,7 +42,7 @@
     {
       "key": "resistance",
       "name": "Resistance",
-      "description": "Gives you 15-100% chance to be immune to enemy ultimates",
+      "description": "15-100% chance for enemy ultimate immunity.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -60,7 +60,7 @@
     {
       "key": "warden_shadow_strike",
       "name": "Shadow strike",
-      "description": "5-15% Chance to poison your target for 4 seconds dealing 4 damage every 1 second",
+      "description": "5-15% on hit: poison target for 4 dmg/s over 4s.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -97,7 +97,7 @@
     {
       "key": "restoration",
       "name": "Restoration",
-      "description": "Allows you to restore health (below 175 HP); the lower your health, the more you receive",
+      "description": "Restore health below 175 HP (stronger at low HP).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,

@@ -15,6 +15,7 @@ internal static class SkillStateKeys
     public const string VoodooActive = "voodoo_active";
     public const string VoodooEvaded = "voodoo_evaded";
     public const string DamageAbsorb = "damage_absorb";
+    public const string DamageAbsorbLabel = "damage_absorb_label";
     public const string SpikedCarapaceMin = "spiked_carapace_min";
     public const string SpikedCarapaceMax = "spiked_carapace_max";
     public const string UltimateImmunity = "ulti_immunity";

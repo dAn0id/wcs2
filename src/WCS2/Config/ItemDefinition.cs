@@ -50,6 +50,9 @@ public sealed class ItemDefinition
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SkillTrigger Trigger { get; set; } = SkillTrigger.PlayerSpawn;
 
+    [JsonPropertyName("chance")]
+    public float Chance { get; set; } = 100f;
+
     [JsonPropertyName("actions")]
     public List<SkillActionConfig> Actions { get; set; } = new();
 }

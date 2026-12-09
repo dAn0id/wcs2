@@ -32,7 +32,7 @@
     {
       "key": "phoenix",
       "name": "Phoenix",
-      "description": "You have 15-90% chance of reviving the first teammate who dies this round",
+      "description": "15-90% chance to revive the first fallen teammate.",
       "trigger": "PlayerSpawn",
       "max_level": 6,
       "required_level": 0,
@@ -42,7 +42,7 @@
     {
       "key": "banish",
       "name": "Banish",
-      "description": "10% Chance to banish the enemy causing their view to be distorted for 1-3 seconds",
+      "description": "10% chance on hit to blind/distort enemy for 1-3s.",
       "trigger": "PlayerAttacker",
       "max_level": 6,
       "required_level": 0,
@@ -85,7 +85,7 @@
     {
       "key": "siphon_mana",
       "name": "Siphon mana",
-      "description": "Upon damaging an enemy you have 8% chance to steal 50-175 cash (mana) from them",
+      "description": "8% chance on hit to steal $50-$175 from enemies.",
       "trigger": "PlayerAttacker",
       "max_level": 6,
       "required_level": 0,
@@ -121,7 +121,7 @@
     {
       "key": "flame_strike",
       "name": "Flame strike",
-      "description": "When attacking your enemy you have 5-15% chance to set the target on fire for 3 seconds",
+      "description": "5-15% chance on hit to ignite enemy for 3s.",
       "trigger": "PlayerAttacker",
       "max_level": 6,
       "required_level": 0,
@@ -159,7 +159,7 @@
     {
       "key": "curing_ritual",
       "name": "Curing ritual",
-      "description": "Sacrifice $100 cash (mana) to gain 15-25 health (usable at or below 175 HP)",
+      "description": "Spend $100 to heal 15-25 HP (usable <= 175 HP).",
       "trigger": "PlayerUltimate",
       "max_level": 6,
       "required_level": 8,

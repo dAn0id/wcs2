@@ -85,8 +85,8 @@ public sealed class ShopService
             session.AddItemCount(item.Key, 1);
         }
 
-        // Apply item actions immediately only for instant PlayerBuy items or alive buyers
-        if (item.Trigger == SkillTrigger.PlayerBuy || isAlive)
+        // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items
+        if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && isAlive))
         {
             _engine?.ExecuteItemActions(player, session, item);
         }

@@ -33,7 +33,7 @@
     {
       "key": "healing_wave",
       "name": "Healing Wave",
-      "description": "Heals yourself and teammates within 250 range for up to 175 health",
+      "description": "Heal yourself & allies within 250u (up to 175 HP).",
       "trigger": "PlayerSpawn",
       "max_level": 5,
       "required_level": 0,
@@ -58,7 +58,7 @@
     {
       "key": "hex",
       "name": "Hex",
-      "description": "10% Chance to slow your enemy down to 85-65% speed for 1-3 seconds",
+      "description": "10% on hit: slow enemy to 85-65% for 1-3s.",
       "trigger": "PlayerAttacker",
       "max_level": 5,
       "required_level": 0,
@@ -113,7 +113,7 @@
     {
       "key": "serpent_ward",
       "name": "Serpent ward",
-      "description": "Place up to 3 serpent wards dealing 10-20 damage per second and slowing enemies in range (bind a key to 'ability')",
+      "description": "Place up to 3 wards: 10-20 DPS + slow ('ability' bind).",
       "trigger": "PlayerAbility",
       "max_level": 5,
       "required_level": 0,
@@ -137,7 +137,7 @@
     {
       "key": "big_bad_voodoo",
       "name": "Big bad voodoo",
-      "description": "Grants you 75% chance of dodging incoming attacks for 1-3 seconds",
+      "description": "75% chance to dodge all attacks for 1-3s.",
       "trigger": "PlayerUltimate",
       "max_level": 5,
       "required_level": 8,

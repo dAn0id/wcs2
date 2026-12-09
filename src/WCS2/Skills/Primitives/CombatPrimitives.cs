@@ -90,11 +90,16 @@ public sealed class VampiricPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        if (ctx.IsSkillDamage && action.GetBool("weapon_only", false)) return;
+
         var owner = ctx.ResolveSingleTarget(action.Target);
         var pawn = SkillHelpers.GetAlivePawn(owner);
         if (owner == null || pawn == null) return;
 
-        int maxCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 260);
+        bool capToMaxHealth = action.GetBool("cap_to_max_health", false);
+        int maxCap = capToMaxHealth
+            ? (pawn.MaxHealth > 0 ? pawn.MaxHealth : 100)
+            : action.GetLevelInt("max_cap", ctx.SkillLevel, 260);
         if (maxCap > 0 && pawn.Health >= maxCap)
         {
             string capMsg = action.GetString("cap_message");
@@ -104,7 +109,14 @@ public sealed class VampiricPrimitive : ISkillPrimitive
         }
 
         int heal;
-        if (SkillHelpers.HasKey(action, "min_heal") || SkillHelpers.HasKey(action, "max_heal"))
+        if (SkillHelpers.HasKey(action, "percent"))
+        {
+            float pct = Math.Clamp(action.GetLevelFloat("percent", ctx.SkillLevel, 0.15f), 0.01f, 2.0f);
+            float dmgCap = action.GetLevelFloat("damage_cap", ctx.SkillLevel, 150f);
+            float effectiveDmg = dmgCap > 0f ? MathF.Min(ctx.DamageDealt, dmgCap) : ctx.DamageDealt;
+            heal = effectiveDmg > 0f ? (int)MathF.Ceiling(effectiveDmg * pct) : 0;
+        }
+        else if (SkillHelpers.HasKey(action, "min_heal") || SkillHelpers.HasKey(action, "max_heal"))
         {
             int min = action.GetLevelInt("min_heal", ctx.SkillLevel, 12);
             int max = action.GetLevelInt("max_heal", ctx.SkillLevel, Math.Max(min, 20));
@@ -121,7 +133,7 @@ public sealed class VampiricPrimitive : ISkillPrimitive
         int actualHeal = targetHp - pawn.Health;
         if (actualHeal <= 0) return;
 
-        ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: targetHp > pawn.MaxHealth);
+        ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > pawn.MaxHealth);
 
         string centerMsg = action.GetString("center_message");
         if (!string.IsNullOrEmpty(centerMsg))

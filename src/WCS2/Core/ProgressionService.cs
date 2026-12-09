@@ -72,6 +72,8 @@ public sealed class ProgressionService : ISessionProvider
 
     public RaceDefinition? GetRace(string raceKey) => _registry.GetRace(raceKey);
 
+    public ItemDefinition? GetItem(string itemKey) => _registry.GetItem(itemKey);
+
     public IReadOnlyList<CCSPlayerController> GetAlivePlayers(CsTeam? team = null)
     {
         var list = new List<CCSPlayerController>();

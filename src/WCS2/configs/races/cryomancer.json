@@ -1,0 +1,148 @@
+{
+  "key": "cryomancer",
+  "name": "Cryomancer",
+  "author": "dAn!EL",
+  "description": "Master of frost — immune to freeze effects, chilling bullets, frost armor, permafrost slow aura, and Frost Nova",
+  "required_level": 60,
+  "max_level": 0,
+  "team_limit": 0,
+  "restrict_team": 0,
+  "categories": [
+    "Standard races",
+    "All races"
+  ],
+  "spawn_actions": [
+    {
+      "type": "freeze_immunity",
+      "target": "self"
+    }
+  ],
+  "skills": [
+    {
+      "key": "chilling_bullets",
+      "name": "Chilling Bullets",
+      "description": "18-46% on hit: slow enemy to 0.78-0.50x (1.5-2.9s).",
+      "trigger": "PlayerAttacker",
+      "max_level": 8,
+      "required_level": 0,
+      "chances": [18, 22, 26, 30, 34, 38, 42, 46],
+      "actions": [
+        {
+          "type": "speed",
+          "target": "victim",
+          "level_values": {
+            "value": [0.78, 0.74, 0.70, 0.66, 0.62, 0.58, 0.54, 0.50],
+            "duration": [1.5, 1.7, 1.9, 2.1, 2.3, 2.5, 2.7, 2.9]
+          },
+          "params": {
+            "mode": "multiply",
+            "source": "cryo_chill",
+            "message": "Chilled enemy ({value}x speed for {duration}s)!",
+            "victim_message": "Chilled by Cryomancer ({value}x speed for {duration}s)!"
+          }
+        },
+        {
+          "type": "beam",
+          "target": "victim",
+          "params": {
+            "from": "attacker",
+            "to": "victim",
+            "color": [80, 200, 255],
+            "width": 2.5,
+            "duration": 0.4,
+            "z_offset": 35
+          }
+        },
+        {
+          "type": "fade",
+          "target": "victim",
+          "params": {
+            "color": [100, 200, 255, 65],
+            "duration": 0.5,
+            "hold_ratio": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "key": "frost_armor",
+      "name": "Frost Armor",
+      "description": "Absorb 10-50% damage, reflect 1-5 to 20-30 cold dmg.",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "damage_absorb",
+          "target": "self",
+          "level_values": {
+            "absorb": [0.10, 0.16, 0.22, 0.28, 0.34, 0.40, 0.45, 0.50],
+            "mirror_min": [1, 2, 2, 3, 3, 4, 4, 5],
+            "mirror_max": [20, 21, 23, 24, 26, 27, 29, 30]
+          },
+          "params": {
+            "reflect_label": "Frost Armor",
+            "message": "Frost Armor active — absorbing {value}% damage."
+          }
+        }
+      ]
+    },
+    {
+      "key": "permafrost_aura",
+      "name": "Permafrost Aura",
+      "description": "Aura (180-360u) slows nearby enemies to 0.85-0.60x.",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "aura",
+          "target": "enemy",
+          "level_values": {
+            "radius": [180, 205, 230, 255, 280, 305, 330, 360],
+            "value": [0.85, 0.82, 0.78, 0.75, 0.71, 0.68, 0.64, 0.60]
+          },
+          "params": {
+            "effect": "slow",
+            "interval": 1.0,
+            "duration": 0,
+            "chance": 100,
+            "particle": "particles/explosions_fx/explosion_smokegrenade_distort.vpcf",
+            "particle_interval": 3.0,
+            "particle_duration": 2.0
+          }
+        }
+      ]
+    },
+    {
+      "key": "frost_nova",
+      "name": "Frost Nova (Ultimate)",
+      "description": "AoE (220-400u): 1.0-2.4s freeze + 20-55 dmg (15-4s CD).",
+      "trigger": "PlayerUltimate",
+      "max_level": 8,
+      "required_level": 8,
+      "cooldowns": [15.0, 13.5, 12.0, 10.5, 9.0, 7.5, 5.5, 4.0],
+      "actions": [
+        {
+          "type": "aoe_freeze",
+          "target": "self",
+          "level_values": {
+            "radius": [220, 245, 270, 295, 320, 345, 370, 400],
+            "duration": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4],
+            "damage": [20, 25, 30, 35, 40, 45, 50, 55]
+          },
+          "params": {
+            "beam_color": [80, 200, 255],
+            "ring_color": [120, 220, 255],
+            "respect_immunity": true,
+            "draw_caster_ring": true,
+            "immunity_label": "Frost Nova",
+            "no_targets_message": "No enemies within range for Frost Nova.",
+            "message": "Frost Nova hit {count} enemy(s) ({value}s freeze, {damage} dmg)!",
+            "victim_message": "Cryomancer's Frost Nova froze you for {value}s!"
+          }
+        }
+      ]
+    }
+  ]
+}

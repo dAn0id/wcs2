@@ -119,6 +119,10 @@ public sealed class WcsConfig
     [JsonPropertyName("allow_inspect_ultimate_bind")]
     public bool AllowInspectUltimateBind { get; set; } = true;
 
+    // Ultimate & Ability cooldown/ready notifications: "infobox" (center toast + sounds) or "chat"
+    [JsonPropertyName("ultimate_notifications")]
+    public string UltimateNotifications { get; set; } = "infobox";
+
     // Kill-switch for native Source 2 TraceShape physics tracing (set false to fall back to pure managed teleport)
     [JsonPropertyName("use_native_trace")]
     public bool UseNativeTrace { get; set; } = true;

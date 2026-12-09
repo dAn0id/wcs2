@@ -4,6 +4,38 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-09 — Cryomancer, New Shop Items, Ultimate Toasts & Menu UX
+
+### Added
+- **New Standard Race — Cryomancer (`configs/races/cryomancer.json`, Req Lvl 60, 13 Standard Races Total):** Frost counterpart to Pyromancer with passive `freeze_immunity` (`spawn_actions`), **Chilling Bullets** (multiplicative slow that restores exact personal speed on expiry + ice-blue beam/fade), **Frost Armor** (10–50% damage absorb + 1–5 to 20–30 reflected cold damage), **Permafrost Aura** (AoE slow aura), and **Frost Nova (Ultimate)** (220–400u AoE freeze + 20–55 cold damage, 15–4s cooldown).
+- **4 New Shop Items (`configs/items.json`, 8 Shop Items Total):**
+  - **Amulet of the Cat** (`$4000`, `silent_footsteps`): Silent footsteps until death via UserMessage 208 footstep soundevent filtering.
+  - **Vampire Dagger** (`$4000`, `PlayerAttacker`, 50% chance): Heals 15% of weapon damage dealt (capped at 150 dmg / player `MaxHealth`).
+  - **Sock of Feathers** (`$1500`, `gravity` `mode: "multiply"`): Reduces gravity by 50% (stacks cleanly with racial gravity).
+  - **Talisman of Evasion** (`$4000`, `evasion` `mode: "add"`): Adds +20% evasion chance (stacks cleanly with racial evasion, capped at 85%).
+- **2 New Built-In Skill Primitives (47 Total):**
+  - **`freeze_immunity`**: Grants round immunity to `freeze`, `aoe_freeze`, and `aura` (`effect: "freeze"`).
+  - **`silent_footsteps`**: Mutes player footstep & movement sounds until death/round end.
+  - Both added to the offline HTML Race Editor (`wcs2-race-builder.html`) and Python validator (`wcs2-race-builder.py`), alongside new options (`speed` `mode: "multiply"`, `gravity` `mode: "multiply"`, `evasion` `mode: "add"`, `damage_absorb` `reflect_label`, `aoe_freeze` optional `damage` & custom messages, `vampiric` percentage weapon-only healing).
+- **Event-Driven Ultimate / Ability Notifications & Sounds (`SkillExecutionEngine`, `WcsConfig`, `WcsMenuService`):**
+  - New config key `"ultimate_notifications": "infobox"` (`"infobox"` or `"chat"`) in `configs/wcs.json`, live-toggleable and atomically saved from `!wcsadmin` -> **Admin Settings**.
+  - In `infobox` mode (default), pressing Ultimate/Ability while on cooldown/unavailable displays a clean center toast with remaining time + subtle sound (`sounds/common/talk.vsnd`) instead of chat spam; when the cooldown finishes, a one-shot `"{SkillName} is ready!"` notification + Zeus ready sound (`sounds/weapons/taser/taser_charge_ready.vsnd`) fires.
+- **`!wcsadmin` Bulk Grants & 32-Level Bank Support (`WcsMenuService`):**
+  - Added **All Online Players** submenu in `!wcsadmin` to grant `+100 XP`, `+1 Level`, `+5 Levels`, `+10 Bank Levels`, or `+32 Bank Levels` to all loaded human players simultaneously.
+  - Added **Give +32 Bank Levels** for individual players in `!wcsadmin` (Level Bank only) and **Withdraw 32 level(s)** in `!wcsbank`.
+- **Selected-Item Descriptions & Live `Old → New` Next-Level Preview (`WcsDescriptionWasdMenu`, `WcsMenuService`):**
+  - `!spendskills` and `!shopmenu` now render a compact single-line description exclusively for the currently highlighted option right above the keybind bar, without expanding the menu height.
+  - `!spendskills` additionally shows a live-updating `Lvl X: Old → New` stat preview line for the highlighted skill (automatically computed from `chances`, `cooldowns`, and `level_values` for all built-in and custom races).
+
+### Changed
+- **Slow & Gravity Multipliers (`PlayerStateManager`):** Active timed slows are protected against CS2's built-in `m_flVelocityModifier` drift during their duration and restore the victim's exact prior speed (`BaseSpeed + AdditiveSpeed` + remaining buffs) on expiry; added `GravityMultipliers` for multiplicative gravity stacking.
+- **Event-Driven Shop Items (`ShopService`, `SkillExecutionEngine`, `ItemDefinition`):** Added `chance` to `ItemDefinition`, executed owned `PlayerAttacker`/`PlayerVictim`/`PlayerKill`/`PlayerDeath` items in `SkillExecutionEngine`, prevented non-spawn/non-buy items from firing on purchase, and re-applied active spawn shop items on immediate race change.
+- **Player Scale Replication (`PlayerStateManager`):** Hardened `ApplyScale` (`AcceptInput("SetScale")` + `SkeletonInstance.Scale` + next-frame `m_CBodyComponent` state update); continues to reset to `1.0` on death, spawn, race change, team change, skill reset, and unload.
+- **Compact Race & Item Descriptions (`configs/races/*.json`, `configs/items.json`):** Streamlined all 55 skill descriptions and 8 shop item descriptions to ≤ 60 characters for crisp single-line display in `WasdMenu`.
+
+### Fixed
+- **HTML Race Editor (`wcs2-race-builder.html`):** Fixed a malformed JSON key token next to `ultimate_immunity` introduced in `v1.1.2`.
+
 ## [1.1.2] - 2026-12-09 — SpendSkills Cursor Persistence & Burn Immunity
 
 ### Added

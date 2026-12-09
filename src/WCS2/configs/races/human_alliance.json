@@ -39,7 +39,7 @@
     {
       "key": "invisibility",
       "name": "Invisibility",
-      "description": "Makes you 10-45% partially invisible, making you harder to see",
+      "description": "Become 10-45% invisible on spawn.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -63,7 +63,7 @@
     {
       "key": "devotion_aura",
       "name": "Devotion aura",
-      "description": "Grants an additional 15-50 health when spawning",
+      "description": "Gain +15-50 bonus health on spawn.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -85,7 +85,7 @@
     {
       "key": "bash",
       "name": "Bash",
-      "description": "When attacking you have 5-15% chance to hold your enemy in place for 1 second",
+      "description": "5-15% chance on hit to freeze enemy for 1s.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -133,7 +133,7 @@
     {
       "key": "teleport",
       "name": "Teleport",
-      "description": "Allows you to teleport toward where you aim every 6-2.5 seconds",
+      "description": "Teleport to your crosshair (6-2.5s cooldown).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,

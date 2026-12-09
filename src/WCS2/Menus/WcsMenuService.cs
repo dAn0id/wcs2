@@ -79,7 +79,7 @@ public sealed class WcsMenuService
             "chat" => new ChatMenu(title, _plugin),
             "html" or "centerhtml" => new CenterHtmlMenu(title, _plugin),
             "console" => new ConsoleMenu(title, _plugin),
-            _ => new WasdMenu(title, _plugin)
+            _ => new WcsDescriptionWasdMenu(title, _plugin)
             {
                 // Use F (Inspect) instead of E (Use) so confirming menu items in spawn buyzones never opens the buy menu
                 WasdMenu_SelectKey = "F"
@@ -88,6 +88,226 @@ public sealed class WcsMenuService
         menu.PrevMenu = prevMenu;
         menu.ExitButton = true;
         return menu;
+    }
+
+    private static void SetOptionDescription(BaseMenu menu, ItemOption option, string? description, string? detail = null)
+    {
+        if (menu is WcsDescriptionWasdMenu descMenu)
+            descMenu.SetDescription(option, description, detail);
+    }
+
+    private static string FmtNum(float v)
+        => MathF.Abs(v - MathF.Round(v)) < 0.01f
+            ? ((int)MathF.Round(v)).ToString()
+            : v.ToString("0.##");
+
+    private static string? FormatNextLevelEffect(SkillDefinition skill, int currentLevel)
+    {
+        if (currentLevel >= skill.MaxLevel)
+            return null;
+
+        int nextLevel = currentLevel + 1;
+        bool isFirst = currentLevel <= 0;
+        var parts = new List<string>(3);
+
+        void AddPart(string text)
+        {
+            if (parts.Count < 3 && !string.IsNullOrWhiteSpace(text))
+                parts.Add(text);
+        }
+
+        // 1. Skill-level chance scaling
+        if (skill.Chances.Count > 0)
+        {
+            float nextCh = skill.GetChance(nextLevel);
+            if (isFirst)
+            {
+                if (nextCh < 100f)
+                    AddPart($"Chance 0% → {FmtNum(nextCh)}%");
+            }
+            else
+            {
+                float curCh = skill.GetChance(currentLevel);
+                if (MathF.Abs(nextCh - curCh) > 0.01f)
+                    AddPart($"Chance {FmtNum(curCh)}% → {FmtNum(nextCh)}%");
+            }
+        }
+
+        // 2. Action level_values scaling
+        foreach (var action in skill.Actions)
+        {
+            if (action.LevelValues.Count == 0)
+                continue;
+
+            string type = action.Type.Trim().ToLowerInvariant();
+            string mode = action.GetString("mode", "set").Trim().ToLowerInvariant();
+
+            // Paired min/max damage (e.g. bonus_damage, reflect_damage)
+            bool hasDmgPair = action.LevelValues.ContainsKey("min_damage") && action.LevelValues.ContainsKey("max_damage");
+            if (hasDmgPair)
+            {
+                float nMin = action.GetLevelFloat("min_damage", nextLevel, 0f);
+                float nMax = action.GetLevelFloat("max_damage", nextLevel, 0f);
+                if (isFirst)
+                {
+                    AddPart($"Dmg 0 → {FmtNum(nMin)}-{FmtNum(nMax)}");
+                }
+                else
+                {
+                    float cMin = action.GetLevelFloat("min_damage", currentLevel, 0f);
+                    float cMax = action.GetLevelFloat("max_damage", currentLevel, 0f);
+                    if (MathF.Abs(nMin - cMin) > 0.01f || MathF.Abs(nMax - cMax) > 0.01f)
+                        AddPart($"Dmg {FmtNum(cMin)}-{FmtNum(cMax)} → {FmtNum(nMin)}-{FmtNum(nMax)}");
+                }
+            }
+
+            // Paired mirror_min/mirror_max (damage_absorb)
+            bool hasMirrorPair = action.LevelValues.ContainsKey("mirror_min") && action.LevelValues.ContainsKey("mirror_max");
+            if (hasMirrorPair)
+            {
+                float nMin = action.GetLevelFloat("mirror_min", nextLevel, 0f);
+                float nMax = action.GetLevelFloat("mirror_max", nextLevel, 0f);
+                if (isFirst)
+                {
+                    AddPart($"Reflect 0 → {FmtNum(nMin)}-{FmtNum(nMax)}");
+                }
+                else
+                {
+                    float cMin = action.GetLevelFloat("mirror_min", currentLevel, 0f);
+                    float cMax = action.GetLevelFloat("mirror_max", currentLevel, 0f);
+                    if (MathF.Abs(nMin - cMin) > 0.01f || MathF.Abs(nMax - cMax) > 0.01f)
+                        AddPart($"Reflect {FmtNum(cMin)}-{FmtNum(cMax)} → {FmtNum(nMin)}-{FmtNum(nMax)}");
+                }
+            }
+
+            foreach (var key in action.LevelValues.Keys)
+            {
+                string k = key.ToLowerInvariant();
+                if (hasDmgPair && (k == "min_damage" || k == "max_damage")) continue;
+                if (hasMirrorPair && (k == "mirror_min" || k == "mirror_max")) continue;
+
+                float nextVal = action.GetLevelFloat(key, nextLevel, 0f);
+                float curVal = isFirst ? 0f : action.GetLevelFloat(key, currentLevel, 0f);
+                if (!isFirst && MathF.Abs(nextVal - curVal) <= 0.001f)
+                    continue;
+
+                switch (type)
+                {
+                    case "speed" when k == "value":
+                    {
+                        if (mode == "add")
+                        {
+                            float cPct = curVal * 100f;
+                            float nPct = nextVal * 100f;
+                            AddPart($"Speed +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        }
+                        else if (mode == "multiply" || nextVal < 1.0f)
+                        {
+                            float cPct = isFirst ? 100f : curVal * 100f;
+                            float nPct = nextVal * 100f;
+                            AddPart($"Slow {FmtNum(cPct)}% → {FmtNum(nPct)}%");
+                        }
+                        else
+                        {
+                            float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                            float nPct = (nextVal - 1f) * 100f;
+                            AddPart($"Speed +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        }
+                        break;
+                    }
+                    case "gravity" when k == "value":
+                    {
+                        if (mode == "subtract")
+                        {
+                            float cPct = curVal * 100f;
+                            float nPct = nextVal * 100f;
+                            AddPart($"Gravity -{FmtNum(cPct)}% → -{FmtNum(nPct)}%");
+                        }
+                        else
+                        {
+                            float cPct = isFirst ? 100f : curVal * 100f;
+                            float nPct = nextVal * 100f;
+                            AddPart($"Gravity {FmtNum(cPct)}% → {FmtNum(nPct)}%");
+                        }
+                        break;
+                    }
+                    case "invisibility" when k == "alpha":
+                    {
+                        float cInvis = isFirst ? 0f : MathF.Round((255f - curVal) / 255f * 100f);
+                        float nInvis = MathF.Round((255f - nextVal) / 255f * 100f);
+                        AddPart($"Invis {FmtNum(cInvis)}% → {FmtNum(nInvis)}%");
+                        break;
+                    }
+                    case "damage_absorb" when k == "absorb":
+                    {
+                        AddPart($"Absorb {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "evasion" when k == "chance":
+                    {
+                        AddPart($"Evasion {FmtNum(curVal)}% → {FmtNum(nextVal)}%");
+                        break;
+                    }
+                    case "aura" when k == "value":
+                    {
+                        string eff = action.GetString("effect", "burn").ToLowerInvariant();
+                        if (eff == "slow")
+                            AddPart($"Slow {FmtNum(isFirst ? 100f : curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        else if (eff == "heal")
+                            AddPart($"Heal {FmtNum(curVal)} → {FmtNum(nextVal)} HP");
+                        else if (eff == "freeze")
+                            AddPart($"Freeze {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        else
+                            AddPart($"Dmg {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
+                    default:
+                    {
+                        string formatted = k switch
+                        {
+                            "amount" when type == "steal_cash" => $"Steal ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
+                            "amount" when type is "health" or "cash_to_health" or "regen" or "vampiric" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "bonus_hp" or "min_heal" or "max_heal" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "armor" => $"Armor {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "damage" => $"Dmg {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "damage_per_tick" => $"Burn {FmtNum(curVal)} → {FmtNum(nextVal)}/t",
+                            "duration" => $"{FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "interval" => isFirst ? $"Interval {FmtNum(nextVal)}s" : $"Interval {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "radius" => $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u",
+                            "range" => $"Range {FmtNum(curVal)} → {FmtNum(nextVal)}u",
+                            "max_targets" => $"Targets {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "multiplier" when type == "longjump" => $"Jump {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
+                            "force" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "scale" => $"Scale {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
+                            _ => $"{key} {FmtNum(curVal)} → {FmtNum(nextVal)}"
+                        };
+                        AddPart(formatted);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 3. Skill-level cooldown scaling
+        if (skill.Cooldowns.Count > 0)
+        {
+            float nextCd = skill.GetCooldown(nextLevel);
+            if (isFirst)
+            {
+                if (nextCd > 0f)
+                    AddPart($"CD {FmtNum(nextCd)}s");
+            }
+            else
+            {
+                float curCd = skill.GetCooldown(currentLevel);
+                if (MathF.Abs(nextCd - curCd) > 0.01f)
+                    AddPart($"CD {FmtNum(curCd)}s → {FmtNum(nextCd)}s");
+            }
+        }
+
+        return parts.Count > 0
+            ? $"Lvl {nextLevel}: {string.Join(" | ", parts)}"
+            : $"Lvl {nextLevel}: Upgrades {skill.Name}";
     }
 
     public void OpenMainMenu(CCSPlayerController player)
@@ -238,6 +458,7 @@ public sealed class WcsMenuService
                         var (newLbl, newDis) = FormatSkillOption(sDef, s2);
                         opt.Text = newLbl;
                         opt.DisableOption = newDis;
+                        SetOptionDescription(menu, opt, sDef.Description, FormatNextLevelEffect(sDef, s2.GetSkillLevel(sDef.Key)));
                     }
 
                     // If this skill just hit MAX, automatically advance cursor to the next upgradable skill
@@ -265,6 +486,7 @@ public sealed class WcsMenuService
             }, disable);
 
             itemOpt.PostSelectAction = PostSelectAction.Nothing;
+            SetOptionDescription(menu, itemOpt, sk.Description, FormatNextLevelEffect(sk, session.GetSkillLevel(sk.Key)));
             skillOptions.Add((sk, itemOpt));
         }
 
@@ -323,11 +545,12 @@ public sealed class WcsMenuService
             string tag = maxed ? "[OWNED]" : $"${it.Cost}";
             var disable = (!maxed && affordable) ? DisableOption.None : DisableOption.DisableShowNumber;
 
-            menu.AddItem($"{it.Name} ({tag})", (p, _) =>
+            var itemOpt = menu.AddItem($"{it.Name} ({tag})", (p, _) =>
             {
                 _shop.TryBuyItem(p, it.Key, out var feedback);
                 _effects.PrintChat(p, feedback);
             }, disable);
+            SetOptionDescription(menu, itemOpt, it.Description);
         }
         menu.Display(player, 30);
     }
@@ -452,7 +675,7 @@ public sealed class WcsMenuService
         }
         else
         {
-            foreach (int amt in new[] { 1, 5, 10 })
+            foreach (int amt in new[] { 1, 5, 10, 32 })
             {
                 if (amt >= session.BankLevel) continue;
                 int a = amt;
@@ -607,13 +830,52 @@ public sealed class WcsMenuService
             menu.AddItem(updateLabel, (a, _) => OpenUpdatesMenu(a, menu));
         }
 
-        foreach (var p in Utilities.GetPlayers().Where(x => x != null && x.IsValid && !x.IsBot && x.Connected == PlayerConnectedState.Connected))
+        menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
+
+        var onlineHumans = Utilities.GetPlayers()
+            .Where(x => x != null && x.IsValid && !x.IsBot && x.Connected == PlayerConnectedState.Connected)
+            .ToList();
+
+        menu.AddItem($"All Online Players ({onlineHumans.Count})", (a, _) => OpenAdminAllPlayersActions(a, menu));
+
+        foreach (var p in onlineHumans)
         {
             int targetSlot = p.Slot;
             ulong targetSteamId = p.SteamID;
             var ts = _progression.GetTypedSession(p);
             menu.AddItem($"{p.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
         }
+        menu.Display(admin, 30);
+    }
+
+    private void OpenAdminSettingsMenu(CCSPlayerController admin, IMenu? prev = null)
+    {
+        if (!IsWcsAdmin(admin))
+        {
+            _effects.PrintChat(admin, "You do not have WCS admin permissions.");
+            return;
+        }
+
+        bool isChat = string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+        string currentLabel = isChat ? "CHAT" : "INFOBOX";
+
+        var menu = CreateMenu(admin, "WCS Admin Settings", prev);
+        menu.AddItem($"Ultimate Notifications: {currentLabel} (Toggle)", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            bool nowChat = !string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+            _config.UltimateNotifications = nowChat ? "chat" : "infobox";
+            string newLabel = nowChat ? "CHAT" : "INFOBOX";
+
+            string configDir = Path.Combine(_plugin.ModuleDirectory, "configs");
+            bool saved = _registry.SaveConfig(configDir, _config);
+            _effects.PrintChat(a, saved
+                ? $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (saved to wcs.json)."
+                : $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (warning: failed to save wcs.json).");
+
+            OpenAdminSettingsMenu(a, prev);
+        });
+
         menu.Display(admin, 30);
     }
 
@@ -687,6 +949,90 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
+    private List<(CCSPlayerController Player, PlayerSession Session)> GetLoadedOnlineHumans()
+    {
+        var list = new List<(CCSPlayerController, PlayerSession)>();
+        foreach (var p in Utilities.GetPlayers())
+        {
+            if (p == null || !p.IsValid || p.IsBot || p.Connected != PlayerConnectedState.Connected)
+                continue;
+            var s = _progression.GetTypedSession(p);
+            if (s != null && s.IsLoaded)
+                list.Add((p, s));
+        }
+        return list;
+    }
+
+    private void GrantBankLevelsToPlayer(CCSPlayerController admin, int targetSlot, ulong targetSteamId, int amount)
+    {
+        if (!IsWcsAdmin(admin)) return;
+        var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+        if (target == null) { _effects.PrintChat(admin, "Target player disconnected."); return; }
+        var s = _progression.GetTypedSession(target);
+        if (s != null && s.IsLoaded)
+        {
+            s.BankLevel += amount;
+            s.IsDirty = true;
+            _progression.SaveSession(s);
+            _effects.PrintChat(admin, $"Gave +{amount} bank levels to {target.PlayerName} (now {s.BankLevel}).");
+            if (target.Slot != admin.Slot)
+                _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
+        }
+    }
+
+    private void GrantBankLevelsToAll(CCSPlayerController admin, int amount)
+    {
+        if (!IsWcsAdmin(admin)) return;
+        var targets = GetLoadedOnlineHumans();
+        if (targets.Count == 0) { _effects.PrintChat(admin, "No loaded online players found."); return; }
+        foreach (var (p, s) in targets)
+        {
+            s.BankLevel += amount;
+            s.IsDirty = true;
+            _progression.SaveSession(s);
+            _effects.PrintChat(p, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
+        }
+        _effects.PrintChat(admin, $"Gave +{amount} bank levels to {targets.Count} online player(s).");
+    }
+
+    private void OpenAdminAllPlayersActions(CCSPlayerController admin, IMenu? prev)
+    {
+        if (!IsWcsAdmin(admin)) return;
+        var menu = CreateMenu(admin, "Admin: All Online Players", prev);
+
+        menu.AddItem("Give +100 XP (All)", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            var targets = GetLoadedOnlineHumans();
+            if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
+            foreach (var (p, _) in targets)
+                _progression.GiveXp(p, 100, "admin grant");
+            _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
+        });
+        menu.AddItem("Give +1 Level (All)", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            var targets = GetLoadedOnlineHumans();
+            if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
+            foreach (var (p, _) in targets)
+                _progression.GiveLevels(p, 1);
+            _effects.PrintChat(a, $"Gave +1 level to {targets.Count} online player(s).");
+        });
+        menu.AddItem("Give +5 Levels (All)", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            var targets = GetLoadedOnlineHumans();
+            if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
+            foreach (var (p, _) in targets)
+                _progression.GiveLevels(p, 5);
+            _effects.PrintChat(a, $"Gave +5 levels to {targets.Count} online player(s).");
+        });
+        menu.AddItem("Give +10 Bank Levels (All)", (a, _) => GrantBankLevelsToAll(a, 10));
+        menu.AddItem("Give +32 Bank Levels (All)", (a, _) => GrantBankLevelsToAll(a, 32));
+
+        menu.Display(admin, 30);
+    }
+
     private void OpenAdminPlayerActions(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
     {
         if (!IsWcsAdmin(admin)) return;
@@ -730,20 +1076,8 @@ public sealed class WcsMenuService
             _progression.GiveLevels(target, -1);
             _effects.PrintChat(a, $"Removed 1 level from {target.PlayerName}.");
         });
-        menu.AddItem("Give +10 Bank Levels", (a, _) =>
-        {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
-            var s = _progression.GetTypedSession(target);
-            if (s != null && s.IsLoaded)
-            {
-                s.BankLevel += 10;
-                s.IsDirty = true;
-                _progression.SaveSession(s);
-                _effects.PrintChat(a, $"Gave +10 bank levels to {target.PlayerName} (now {s.BankLevel}).");
-            }
-        });
+        menu.AddItem("Give +10 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 10));
+        menu.AddItem("Give +32 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 32));
         menu.AddItem("Force Change Race", (a, _) => OpenAdminForceRaceMenu(a, targetSlot, targetSteamId, menu));
         menu.AddItem("Reset Target Skills", (a, _) =>
         {

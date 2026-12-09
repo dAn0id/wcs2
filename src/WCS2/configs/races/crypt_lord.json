@@ -15,7 +15,7 @@
     {
       "key": "impale",
       "name": "Impale",
-      "description": "5-15% Chance to knock your enemy up in the air and shake them when attacking",
+      "description": "5-15% chance on hit to launch & shake the enemy.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -60,7 +60,7 @@
     {
       "key": "spiked_carapace",
       "name": "Spiked carapace",
-      "description": "Reduces incoming damage by 5-20% and reflects 3-7 mirror damage when attacked",
+      "description": "Absorb 5-20% incoming damage & reflect 3-7 damage.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -82,7 +82,7 @@
     {
       "key": "shadow_strike",
       "name": "Shadow strike",
-      "description": "Grants you 5-15% chance to deal an additional 12-17 damage when attacking",
+      "description": "5-15% chance on hit for +12-17 extra damage.",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -102,7 +102,7 @@
     {
       "key": "locust_swarm",
       "name": "Locust swarm",
-      "description": "Deals 35 damage to a random enemy; you receive 35 health and 5-40 armor (cap: 225 HP, 250 armor)",
+      "description": "35 dmg to random enemy; +35 HP & +5-40 armor (cap 225).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,

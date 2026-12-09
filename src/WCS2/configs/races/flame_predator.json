@@ -54,7 +54,7 @@
     {
       "key": "berserk",
       "name": "Berserk (You will need it)",
-      "description": "Inject yourself with adrenaline to gain 20-60% more speed and 10-50 more HP",
+      "description": "Gain +20-60% movement speed and +10-50 HP.",
       "trigger": "PlayerSpawn",
       "max_level": 5,
       "required_level": 0,
@@ -87,7 +87,7 @@
     {
       "key": "cloak_of_invisibility",
       "name": "Cloak of Invisibility",
-      "description": "Puts on your cloak to become 10-52% invisible",
+      "description": "Become 10-52% invisible on spawn.",
       "trigger": "PlayerSpawn",
       "max_level": 5,
       "required_level": 0,
@@ -111,7 +111,7 @@
     {
       "key": "fp_levitation",
       "name": "Levitation",
-      "description": "Reduces your gravity by 30-70%",
+      "description": "Reduces your gravity by 30-70%.",
       "trigger": "PlayerSpawn",
       "max_level": 5,
       "required_level": 0,
@@ -134,7 +134,7 @@
     {
       "key": "claw_attack",
       "name": "Claw Attack",
-      "description": "5-15% Chance on knife hit to force your foe to drop their primary weapon",
+      "description": "5-15% chance on knife hit to drop enemy's primary.",
       "trigger": "PlayerAttacker",
       "max_level": 5,
       "required_level": 0,
@@ -155,7 +155,7 @@
     {
       "key": "burning_blade",
       "name": "Burning Blade",
-      "description": "Striking an enemy with your knife deals an additional 8-35 damage",
+      "description": "Knife hits deal +8-35 bonus fire damage.",
       "trigger": "PlayerAttacker",
       "max_level": 5,
       "required_level": 0,
@@ -192,7 +192,7 @@
     {
       "key": "burning_inferno",
       "name": "Burning Inferno",
-      "description": "50% Chance to explode upon death dealing 90-135 damage to enemies within 255 range",
+      "description": "50% chance on death to explode for 90-135 AoE dmg.",
       "trigger": "PlayerDeath",
       "max_level": 5,
       "required_level": 8,

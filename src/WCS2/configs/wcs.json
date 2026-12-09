@@ -36,6 +36,7 @@
   "unlock_race_notification": true,
   "default_menu_type": "wasd",
   "allow_inspect_ultimate_bind": true,
+  "ultimate_notifications": "infobox",
   "use_native_trace": true,
   "bot_random_race": true,
   "bot_ability_chance": 0.15,

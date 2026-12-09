@@ -16,7 +16,7 @@
     {
       "key": "head_hunter",
       "name": "Head hunter",
-      "description": "2-10% Chance to deal 9-15 extra damage and collect a skull (capped at 5 skulls)",
+      "description": "2-10% on hit: +9-15 bonus dmg & collect skull (max 5).",
       "trigger": "PlayerAttacker",
       "max_level": 8,
       "required_level": 0,
@@ -26,7 +26,7 @@
     {
       "key": "incantation",
       "name": "Incantation",
-      "description": "15-100% Chance on spawn to receive 10-50 health and $150-$750 depending on skulls collected",
+      "description": "15-100% on spawn: +10-50 HP & $150-$750 per skull.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -36,7 +36,7 @@
     {
       "key": "tackle",
       "name": "Tackle",
-      "description": "Increases your jumping length",
+      "description": "Increases your jumping length.",
       "trigger": "PlayerSpawn",
       "max_level": 8,
       "required_level": 0,
@@ -57,7 +57,7 @@
     {
       "key": "transformation",
       "name": "Transformation",
-      "description": "Spend 1 skull to gain +25% speed (cap 200%), +25 HP (cap 200), and 50% gravity",
+      "description": "Spend 1 skull: +25% speed, +25 HP & 50% gravity.",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,
