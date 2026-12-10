@@ -27,19 +27,26 @@ public sealed class EffectsService : IEffectsService
     public void UpdateConfig(WcsConfig config) => _config = config;
     public void OnMapStart() => _activeBeamCount = 0;
 
-    public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
+    private static CBeam? CreateBeamEntity(Vector start, float endX, float endY, float endZ, Color color, float width)
     {
-        if (_activeBeamCount >= MaxConcurrentBeams) return;
         var beam = Utilities.CreateEntityByName<CBeam>("beam");
-        if (beam == null || !beam.IsValid) return;
+        if (beam == null || !beam.IsValid) return null;
 
         beam.Render = color;
         beam.Width = Math.Clamp(width, 0.5f, 15f);
         beam.Teleport(start, QAngle.Zero, Vector.Zero);
-        beam.EndPos.X = end.X;
-        beam.EndPos.Y = end.Y;
-        beam.EndPos.Z = end.Z;
+        beam.EndPos.X = endX;
+        beam.EndPos.Y = endY;
+        beam.EndPos.Z = endZ;
         beam.DispatchSpawn();
+        return beam;
+    }
+
+    public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
+    {
+        if (_activeBeamCount >= MaxConcurrentBeams) return;
+        var beam = CreateBeamEntity(start, end.X, end.Y, end.Z, color, width);
+        if (beam == null) return;
 
         _activeBeamCount++;
         float life = Math.Clamp(duration, 0.1f, 3.0f);
@@ -71,14 +78,38 @@ public sealed class EffectsService : IEffectsService
         float z = center.Z + zOffset;
         float step = (2f * MathF.PI) / segs;
 
-        Vector prev = new(center.X + MathF.Cos(0f) * radius, center.Y + MathF.Sin(0f) * radius, z);
+        var ringBeams = new List<CBeam>(segs);
+        var startVec = new Vector(center.X + radius, center.Y, z);
         for (int i = 1; i <= segs; i++)
         {
             float angle = i * step;
-            Vector next = new(center.X + MathF.Cos(angle) * radius, center.Y + MathF.Sin(angle) * radius, z);
-            DrawBeamPoints(prev, next, color, width, duration);
-            prev = next;
+            float nextX = center.X + MathF.Cos(angle) * radius;
+            float nextY = center.Y + MathF.Sin(angle) * radius;
+            var beam = CreateBeamEntity(startVec, nextX, nextY, z, color, width);
+            if (beam != null)
+                ringBeams.Add(beam);
+            startVec.X = nextX;
+            startVec.Y = nextY;
         }
+
+        if (ringBeams.Count == 0) return;
+
+        int spawnedCount = ringBeams.Count;
+        _activeBeamCount += spawnedCount;
+        float life = Math.Clamp(duration, 0.1f, 3.0f);
+        _plugin.AddTimer(life, () =>
+        {
+            _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
+            for (int i = 0; i < ringBeams.Count; i++)
+            {
+                try
+                {
+                    var beam = ringBeams[i];
+                    if (beam.IsValid) beam.Remove();
+                }
+                catch { /* already removed */ }
+            }
+        }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
     public void SpawnParticle(string effectName, Vector origin, float duration = 2f)

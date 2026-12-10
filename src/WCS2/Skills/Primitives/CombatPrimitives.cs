@@ -188,22 +188,23 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         Color beamColor = SkillHelpers.ReadColor(action, "beam_color", Color.FromArgb(255, 160, 160, 230));
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(255, 255, 120, 40));
 
-        // Sort closest first for deterministic targeting
-        candidates.Sort((a, b) =>
+        // Precompute squared distances once (avoid O(N log N) CloneOrigin allocations inside Sort)
+        var sortedCandidates = new List<(CCSPlayerController Enemy, float DistSq)>(candidates.Count);
+        for (int i = 0; i < candidates.Count; i++)
         {
-            var oa = SkillHelpers.CloneOrigin(a);
-            var ob = SkillHelpers.CloneOrigin(b);
-            float da = oa != null ? DistSq(origin, oa) : float.MaxValue;
-            float db = ob != null ? DistSq(origin, ob) : float.MaxValue;
-            return da.CompareTo(db);
-        });
+            var cand = candidates[i];
+            var candOrig = SkillHelpers.GetAnyPawn(cand)?.AbsOrigin;
+            float dSq = candOrig != null ? DistSq(origin, candOrig) : float.MaxValue;
+            sortedCandidates.Add((cand, dSq));
+        }
+        sortedCandidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
 
         int hitCount = 0;
         int immuneCount = 0;
         int totalDamageDealt = 0;
         var casterBeamPos = new Vector(origin.X, origin.Y, origin.Z + 38f);
 
-        foreach (var enemy in candidates)
+        foreach (var (enemy, _) in sortedCandidates)
         {
             if (hitCount >= maxTargets) break;
             if (centerOnVictim && enemy.Slot == centerPlayer.Slot) continue;
@@ -265,7 +266,16 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
 
         string centerMsg = action.GetString("center_message");
         if (!string.IsNullOrEmpty(centerMsg))
-            ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(centerMsg, ctx, hitCount.ToString(), totalDamageDealt.ToString()));
+        {
+            ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(
+                centerMsg,
+                ctx,
+                value: hitCount.ToString(),
+                count: hitCount.ToString(),
+                extra: totalDamageDealt.ToString(),
+                amount: totalDamageDealt.ToString(),
+                damage: totalDamageDealt.ToString()));
+        }
         else if (ctx.Trigger == SkillTrigger.PlayerUltimate)
             ctx.Services.Effects.PrintCenter(ctx.Owner, $"{ctx.Skill?.Name ?? "Ability"} struck {hitCount} enemy(s)!");
     }
@@ -303,7 +313,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
             return;
 
-        if (ctx.Services.State.IsBurnImmune(victim!))
+        bool ignoreBurnImmunity = action.GetBool("ignore_burn_immunity", false);
+        if (!ignoreBurnImmunity && ctx.Services.State.IsBurnImmune(victim!))
         {
             ctx.Activated = false;
             return;
@@ -324,8 +335,12 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         }
         float damagePerTick = action.GetLevelFloat("damage_per_tick", ctx.SkillLevel, 4.0f);
         float interval = Math.Max(0.25f, action.GetLevelFloat("interval", ctx.SkillLevel, 0.5f));
+        string weaponHint = action.GetString("weapon_hint", "inferno");
+        if (string.IsNullOrWhiteSpace(weaponHint))
+            weaponHint = "inferno";
         Color fxColor = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 232, 111, 0));
 
+        var services = ctx.Services;
         int victimSlot = victim!.Slot;
         ulong victimSteamId = victim.SteamID;
         bool victimIsBot = victim.IsBot;
@@ -336,13 +351,13 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(preventKey))
         {
             string guardTag = $"guard_{preventKey}";
-            ctx.Services.State.CancelPlayerTimers(victim, guardTag);
-            ctx.Services.State.SetCustomData(victim, preventKey, true);
-            ctx.Services.State.SchedulePlayerTimer(victim, duration, () =>
+            services.State.CancelPlayerTimersBySlot(victimSlot, guardTag);
+            services.State.SetCustomData(victim, preventKey, true);
+            services.State.SchedulePlayerTimer(victim, duration, () =>
             {
                 var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
                 if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
-                    ctx.Services.State.SetCustomData(liveVic, preventKey, false);
+                    services.State.SetCustomData(liveVic, preventKey, false);
             }, repeat: false, tag: guardTag);
         }
 
@@ -351,38 +366,48 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         var end = SkillHelpers.CloneOrigin(victim);
         if (start != null && end != null)
         {
-            ctx.Services.Effects.DrawBeamPoints(
+            services.Effects.DrawBeamPoints(
                 new Vector(start.X, start.Y, start.Z + 25f),
                 new Vector(end.X, end.Y, end.Z + 25f),
                 fxColor, 3.0f, 0.7f);
         }
 
-        int totalTicks = Math.Max(1, (int)Math.Round(duration / interval));
+        int ticksRemaining = Math.Max(1, (int)Math.Round(duration / interval));
         int capturedRound = _roundTracker.CurrentRoundId;
-        var services = ctx.Services;
+        string dotTag = $"dot_{ctx.Skill?.Key ?? "burn"}";
 
-        for (int i = 1; i <= totalTicks; i++)
+        services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
+        services.State.SchedulePlayerTimer(victim, interval, () =>
         {
-            float tickDelay = i * interval;
-            services.State.SchedulePlayerTimer(victim, tickDelay, () =>
+            if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive || ticksRemaining <= 0)
             {
-                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-                var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
-                if (!SkillHelpers.IsAlive(liveVic) || liveVic!.IsBot != victimIsBot || (!victimIsBot && liveVic.SteamID != victimSteamId))
-                    return;
+                services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
+                return;
+            }
 
-                CCSPlayerController? validAttacker = null;
-                var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
-                if (SkillHelpers.IsValidPlayer(candAtt) && candAtt!.IsBot == attackerIsBot && (attackerIsBot || candAtt.SteamID == attackerSteamId))
-                    validAttacker = candAtt;
+            var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
+            if (!SkillHelpers.IsAlive(liveVic) || liveVic!.IsBot != victimIsBot || (!victimIsBot && liveVic.SteamID != victimSteamId))
+            {
+                services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
+                return;
+            }
 
-                services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, "inferno", ignoreArmor: false, isSkillDamage: true);
+            ticksRemaining--;
 
-                var pos = SkillHelpers.CloneOrigin(liveVic);
-                if (pos != null && SkillHelpers.IsAlive(liveVic))
-                    services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
-            }, repeat: false, tag: $"dot_{ctx.Skill?.Key ?? "burn"}");
-        }
+            CCSPlayerController? validAttacker = null;
+            var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
+            if (SkillHelpers.IsValidPlayer(candAtt) && candAtt!.IsBot == attackerIsBot && (attackerIsBot || candAtt.SteamID == attackerSteamId))
+                validAttacker = candAtt;
+
+            services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, weaponHint, ignoreArmor: false, isSkillDamage: true);
+
+            var pos = SkillHelpers.CloneOrigin(liveVic);
+            if (pos != null && SkillHelpers.IsAlive(liveVic))
+                services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
+
+            if (ticksRemaining <= 0 || !SkillHelpers.IsAlive(liveVic))
+                services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
+        }, repeat: true, tag: dotTag);
 
         string attackerMsg = action.GetString("attacker_message");
         if (!string.IsNullOrEmpty(attackerMsg))
@@ -517,7 +542,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         var target = enemies[ctx.Services.Rng.Next(enemies.Count)];
         if (SkillHelpers.IsUltimateImmune(ctx.Services, target))
         {
-            ctx.Activated = false;
+            // Keep ctx.Activated = true so cooldown applies and caster cannot spam until rolling a non-immune target
             ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Locust Swarm!");
             ctx.Services.Effects.PrintChat(owner, $"{target.PlayerName} is immune to ultimates!");
             return;
@@ -529,7 +554,11 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         int armorBonus = action.GetLevelInt("armor", ctx.SkillLevel, 10);
         int armorCap = action.GetLevelInt("armor_cap", ctx.SkillLevel, 250);
 
-        ctx.Services.Combat.DealDamage(target, owner, damage, "world", ignoreArmor: false, isSkillDamage: true);
+        if (!ctx.Services.Combat.DealDamage(target, owner, damage, "world", ignoreArmor: false, isSkillDamage: true))
+        {
+            ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm was blocked by {target.PlayerName}!");
+            return;
+        }
 
         int oldHp = pawn.Health;
         int newHp = Math.Min(oldHp + heal, healthCap);
@@ -571,7 +600,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
     {
         var owner = ctx.Owner;
         var pawn = SkillHelpers.GetAlivePawn(owner);
-        if (pawn == null || ctx.DamageInfo == null || pawn.Health <= 0)
+        if (pawn == null || (ctx.DamageInfo == null && !ctx.IsLethalSavePhase) || pawn.Health <= 0)
         {
             ctx.Activated = false;
             return;
@@ -583,8 +612,11 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             return;
         }
 
-        float rawIncoming = MathF.Max(ctx.DamageDealt, ctx.DamageInfo.Damage);
-        float scaledIncoming = rawIncoming * MathF.Max(0f, ctx.DamageMultiplier);
+        // Prefer ctx.DamageDealt (WcsPlugin populates post-armor estimated HP damage on IsLethalSavePhase)
+        float incoming = ctx.DamageDealt > 0f
+            ? ctx.DamageDealt
+            : (ctx.DamageInfo != null ? ctx.DamageInfo.Damage : 0f);
+        float scaledIncoming = incoming * MathF.Max(0f, ctx.DamageMultiplier);
         if (scaledIncoming < pawn.Health)
         {
             ctx.Activated = false;
@@ -612,7 +644,10 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         float invulnDuration = MathF.Max(0f, action.GetLevelFloat("invuln_duration", ctx.SkillLevel, 0.35f));
 
         ctx.CancelDamage = true;
-        ctx.Services.State.SetHealth(owner, surviveHp, add: false, updateMaxHealth: false);
+        int targetHp = ctx.IsLethalSavePhase || surviveHp >= pawn.Health
+            ? surviveHp
+            : pawn.Health;
+        ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: false);
         if (invulnDuration > 0f)
         {
             ctx.Services.State.SetGodMode(owner, true, invulnDuration);
@@ -623,7 +658,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         string msg = action.GetString("message", "Cheat Death saved you with {value} HP!");
         if (!string.IsNullOrEmpty(msg))
         {
-            string hpStr = surviveHp.ToString();
+            string hpStr = targetHp.ToString();
             ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(msg, ctx, value: hpStr, amount: hpStr));
         }
 
@@ -868,7 +903,13 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(message))
         {
             string dmgStr = ((int)Math.Round(baseDamage)).ToString();
-            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(message, ctx, value: dmgStr, damage: dmgStr, count: hitCount.ToString()));
+            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(
+                message,
+                ctx,
+                value: dmgStr,
+                damage: dmgStr,
+                count: hitCount.ToString(),
+                victimName: bestTarget.PlayerName));
         }
 
         ctx.Activated = true;

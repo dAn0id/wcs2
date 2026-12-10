@@ -20,6 +20,7 @@ public sealed class TeleportService : ITeleportService
     private readonly IWeaponService _weapons;
     private readonly Source2TraceEngine _tracer;
     private readonly Random _rng;
+    private volatile bool _unloaded;
 
     public TeleportService(IWeaponService weapons, Source2TraceEngine tracer, Random rng)
     {
@@ -27,6 +28,8 @@ public sealed class TeleportService : ITeleportService
         _tracer = tracer;
         _rng = rng;
     }
+
+    public void MarkUnloaded() => _unloaded = true;
 
     private static bool IsFiniteVec(Vector? v)
         => v != null && float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
@@ -233,6 +236,7 @@ public sealed class TeleportService : ITeleportService
 
     public bool RespawnPlayer(CCSPlayerController player, Vector? atOrigin = null, IEnumerable<string>? restoreWeapons = null)
     {
+        if (_unloaded) return false;
         if (player == null || !player.IsValid || player.Connected != PlayerConnectedState.Connected) return false;
         if (player.Team != CsTeam.Terrorist && player.Team != CsTeam.CounterTerrorist) return false;
 
@@ -249,6 +253,7 @@ public sealed class TeleportService : ITeleportService
 
         Server.NextFrame(() =>
         {
+            if (_unloaded) return;
             var p = Utilities.GetPlayerFromSlot(slot);
             if (!PlayerStateManager.TryGetAlivePawn(p, out _)) return;
             if (p!.Connected != PlayerConnectedState.Connected || p.IsBot != isBot) return;

@@ -142,7 +142,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.3.4)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.3.5)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 16 races across 3 categories.`
   - `[WCS2] Loaded 9 shop items.`
@@ -156,8 +156,8 @@ Restart your CS2 server and verify in the server console / RCON:
 | --- | --- |
 | `!wcs`, `!wcsmenu` | Open WCS main menu |
 | `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds) |
-| `!changerace [name]` | Change your active race |
-| `!spendskills` | Spend unused skill points |
+| `!changerace [name]`, `!cr [name]` | Change your active race |
+| `!spendskills`, `!spend` | Spend unused skill points |
 | `!showskills`, `!myinfo` | Display current race skills & XP |
 | `!resetskills` | Reset skill points for your current race |
 | `!raceinfo [name]`, `!myraceinfo` | View race skill details |
@@ -165,7 +165,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!playerinfo` | Inspect online players' races & levels |
 | `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
 | `!wcstop` | Show WCS Top 10 leaderboard |
-| `!wcsbank`, `!levelbank` | Manage & withdraw banked levels |
+| `!wcsbank`, `!levelbank`, `!bank` | Manage & withdraw banked levels |
 | `!wcshelp` | Print command help |
 | `!wcsadmin` | Open WCS Admin menu (`@css/root` / `@wcs/admin` / `admin_steam_ids`) |
 

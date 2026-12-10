@@ -1,4 +1,5 @@
 using System.Drawing;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Skills.Primitives;
@@ -61,16 +62,41 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         services.State.SetHealth(owner, penalizedHp, add: false, updateMaxHealth: true);
 
         // 4. Give P250 at +0.1s and set 250-round mega-clip with 0 reserve at +0.5s
+        int ownerSlot = owner.Slot;
+        ulong ownerSteamId = owner.SteamID;
+        bool ownerIsBot = owner.IsBot;
+        string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
+
+        CCSPlayerController? ResolveLiveOwner()
+        {
+            if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
+                return null;
+            var live = Utilities.GetPlayerFromSlot(ownerSlot);
+            if (!SkillHelpers.IsAlive(live)
+                || live!.IsBot != ownerIsBot
+                || (!ownerIsBot && live.SteamID != ownerSteamId))
+                return null;
+            var liveSession = services.Sessions.GetSession(live);
+            if (liveSession == null || !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
+                return null;
+            return live;
+        }
+
+        services.State.CancelPlayerTimersBySlot(ownerSlot, "dd_give_p250");
+        services.State.CancelPlayerTimersBySlot(ownerSlot, "dd_p250_clip");
+
         services.State.SchedulePlayerTimer(owner, 0.1f, () =>
         {
-            if (capturedRound != _roundTracker.CurrentRoundId || !SkillHelpers.IsAlive(owner)) return;
-            services.Weapons.GiveWeapon(owner, "weapon_p250");
+            var liveOwner = ResolveLiveOwner();
+            if (liveOwner == null) return;
+            services.Weapons.GiveWeapon(liveOwner, "weapon_p250");
         }, repeat: false, tag: "dd_give_p250");
 
         services.State.SchedulePlayerTimer(owner, 0.5f, () =>
         {
-            if (capturedRound != _roundTracker.CurrentRoundId || !SkillHelpers.IsAlive(owner)) return;
-            services.Weapons.SetClipAndAmmo(owner, "weapon_p250", clip: 250, reserve: 0);
+            var liveOwner = ResolveLiveOwner();
+            if (liveOwner == null) return;
+            services.Weapons.SetClipAndAmmo(liveOwner, "weapon_p250", clip: 250, reserve: 0);
         }, repeat: false, tag: "dd_p250_clip");
 
         services.Effects.PrintChat(owner, "You are now a Barrel!");

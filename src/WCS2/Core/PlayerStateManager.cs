@@ -12,22 +12,77 @@ namespace WCS2.Core;
 
 public sealed class PlayerStateManager : IPlayerStateManager
 {
+    private readonly record struct InternalRewindSample(
+        float Timestamp,
+        System.Numerics.Vector3 Origin,
+        System.Numerics.Vector3 Angles,
+        int Health);
+
+    private sealed class RewindRingBuffer
+    {
+        private readonly InternalRewindSample[] _buffer = new InternalRewindSample[MaxRewindSnapshots];
+        private int _head;
+        private int _count;
+
+        public int Count => _count;
+
+        public void Clear()
+        {
+            _head = 0;
+            _count = 0;
+        }
+
+        public void Push(in InternalRewindSample sample)
+        {
+            _buffer[_head] = sample;
+            _head = (_head + 1) % MaxRewindSnapshots;
+            if (_count < MaxRewindSnapshots) _count++;
+        }
+
+        public bool TryGetClosest(float now, float targetTime, out InternalRewindSample best)
+        {
+            best = default;
+            if (_count == 0) return false;
+            int start = (_head - _count + MaxRewindSnapshots) % MaxRewindSnapshots;
+            best = _buffer[start];
+            float bestDiff = MathF.Abs(best.Timestamp - targetTime);
+            for (int i = 1; i < _count; i++)
+            {
+                ref readonly var s = ref _buffer[(start + i) % MaxRewindSnapshots];
+                float diff = MathF.Abs(s.Timestamp - targetTime);
+                if (diff < bestDiff)
+                {
+                    best = s;
+                    bestDiff = diff;
+                }
+            }
+            return now - best.Timestamp >= 0.25f;
+        }
+    }
+
     private sealed class TransientPlayerState
     {
         public float BaseSpeed { get; set; } = 1.0f;
         public float AdditiveSpeed { get; set; } = 0f;
+        public float EffectiveSpeed { get; set; } = 1.0f;
+        public bool HasCustomSpeed { get; set; }
         public Dictionary<string, (float Value, bool Additive)> TimedSpeedEffects { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, float> SpeedMultipliers { get; } = new(StringComparer.OrdinalIgnoreCase);
         public float BaseGravity { get; set; } = 1.0f;
+        public bool HasCustomGravity { get; set; }
         public Dictionary<string, float> TimedGravityOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, float> GravityMultipliers { get; } = new(StringComparer.OrdinalIgnoreCase);
         public float TargetGravity { get; set; } = 1.0f;
         public bool WasOnLadder { get; set; }
         public float LongjumpMultiplier { get; set; } = 1.0f;
         public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
-        public Color? TimedRenderColor { get; set; }
-        public Color RenderColor => TimedRenderColor ?? BaseRenderColor;
+        public Dictionary<string, (Color Color, long Order)> TimedRenderOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
+        public bool HasCustomRender { get; set; }
         public bool IsGlowing { get; set; }
+        public bool HasCustomFov { get; set; }
+        public bool HasCustomScale { get; set; }
+        public bool HasCustomMoveType { get; set; }
         public float TimedDamageMultiplier { get; set; } = 1.0f;
         public float TimedDamageAbsorb { get; set; } = 0f;
         public bool IsFrozen { get; set; }
@@ -37,6 +92,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool BurnImmune { get; set; }
         public bool FreezeImmune { get; set; }
         public bool SilentFootsteps { get; set; }
+        public uint SilentFootstepsPawnIndex { get; set; }
         public bool JetpackEnabled { get; set; }
         public float JetpackThrust { get; set; } = 320f;
         public bool NoBlockEnabled { get; set; }
@@ -44,6 +100,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public float? TimedAttackSpeedMultiplier { get; set; }
         public float AttackSpeedMultiplier => TimedAttackSpeedMultiplier ?? BaseAttackSpeedMultiplier;
         public bool NoRecoilEnabled { get; set; }
+        public nint CachedNoRecoilWeaponHandle { get; set; }
+        public CCSWeaponBase? CachedNoRecoilWeapon { get; set; }
+        public nint CachedMovementServicesHandle { get; set; }
+        public CCSPlayer_MovementServices? CachedMovementServices { get; set; }
         public float Scale { get; set; } = 1.0f;
         public float BaseScale { get; set; } = 1.0f;
         public float PassiveInfiniteAmmoChance { get; set; } = 0f;
@@ -60,11 +120,24 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool HiddenFromEnemies { get; set; }
         public CDynamicProp? DisguiseProp { get; set; }
         public uint DisguisePropIndex { get; set; }
+
+        // Fast typed victim passive state (avoids CustomData boxing on every bullet hit)
+        public float BaseEvasionChance { get; set; }
+        public float VictimEvasionChance { get; set; }
+        public int VictimEvasionCount { get; set; }
+        public bool VoodooActive { get; set; }
+        public int VoodooEvadedCount { get; set; }
+        public float VictimDamageAbsorb { get; set; }
+        public int VictimMirrorMin { get; set; }
+        public int VictimMirrorMax { get; set; }
+        public string VictimMirrorLabel { get; set; } = "Spiked Carapace";
+        public bool UltimateImmune { get; set; }
+        public bool HasLegacyVictimPassive { get; set; }
+
         public List<(string? Tag, CounterStrikeSharp.API.Modules.Timers.Timer Timer)> Timers { get; } = new();
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<RewindSnapshot> RewindHistory { get; } = new(48);
     }
 
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
@@ -72,7 +145,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     private readonly BasePlugin _plugin;
     private readonly Dictionary<int, TransientPlayerState> _states = new();
+    private readonly Dictionary<int, RewindRingBuffer> _rewindBuffers = new();
     private readonly Dictionary<uint, int> _entityHiddenFromSlot = new();
+    private readonly HashSet<int> _silentPawnIndices = new();
+    private readonly Vector _scratchVelocity = new(0f, 0f, 0f);
+    private int _hiddenFromEnemiesCount;
+    private int _activeDisguiseCount;
+    private int _silentFootstepsCount;
+    private int _silentUnindexedCount;
+    private long _renderOverrideSeq;
     private float _nextRewindSampleTime;
 
     public PlayerStateManager(BasePlugin plugin)
@@ -100,6 +181,33 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return true;
     }
 
+    private void SetHiddenFromEnemies(TransientPlayerState state, bool hidden)
+    {
+        if (state.HiddenFromEnemies == hidden) return;
+        state.HiddenFromEnemies = hidden;
+        if (hidden)
+            _hiddenFromEnemiesCount++;
+        else if (_hiddenFromEnemiesCount > 0)
+            _hiddenFromEnemiesCount--;
+    }
+
+    private void ClearSilentFootstepsInternal(TransientPlayerState state)
+    {
+        if (!state.SilentFootsteps) return;
+        state.SilentFootsteps = false;
+        if (_silentFootstepsCount > 0)
+            _silentFootstepsCount--;
+        if (state.SilentFootstepsPawnIndex > 0)
+        {
+            _silentPawnIndices.Remove((int)state.SilentFootstepsPawnIndex);
+            state.SilentFootstepsPawnIndex = 0;
+        }
+        else if (_silentUnindexedCount > 0)
+        {
+            _silentUnindexedCount--;
+        }
+    }
+
     public void ResetAllOnMapChange()
     {
         foreach (var state in _states.Values)
@@ -114,12 +222,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.DisguisePropIndex = 0;
         }
         _states.Clear();
+        _rewindBuffers.Clear();
         _entityHiddenFromSlot.Clear();
+        _silentPawnIndices.Clear();
+        _hiddenFromEnemiesCount = 0;
+        _activeDisguiseCount = 0;
+        _silentFootstepsCount = 0;
+        _silentUnindexedCount = 0;
         _nextRewindSampleTime = 0f;
     }
 
     public void ResetTransientStateBySlot(int slot)
     {
+        _rewindBuffers.Remove(slot);
         if (!_states.TryGetValue(slot, out var state)) return;
         foreach (var (_, timer) in state.Timers)
         {
@@ -138,6 +253,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         state.SpawnedEntities.Clear();
         ClearPropDisguiseInternal(state);
+        SetHiddenFromEnemies(state, false);
+        ClearSilentFootstepsInternal(state);
         _states.Remove(slot);
     }
 
@@ -145,12 +262,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (player == null || !player.IsValid) return;
         int slot = player.Slot;
+        _rewindBuffers.Remove(slot);
         if (!_states.TryGetValue(slot, out var state)) return;
 
         // 1. Kill all player-scoped timers
         foreach (var (_, timer) in state.Timers)
         {
-            timer.Kill();
+            try { timer.Kill(); } catch { }
         }
         state.Timers.Clear();
 
@@ -166,41 +284,63 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         state.SpawnedEntities.Clear();
 
-        // 3. Remove prop disguise
+        // 3. Remove prop disguise and update O(1) filter counters
         ClearPropDisguiseInternal(state);
+        SetHiddenFromEnemies(state, false);
+        ClearSilentFootstepsInternal(state);
 
-        // 4. Reset pawn properties if valid and alive
-        if (!isDisconnect && player.IsValid && player.PlayerPawn?.Value is { IsValid: true } pawn)
+        // 4. Reset modified properties only on valid (and for pawn properties, alive) pawns
+        if (!isDisconnect && player.IsValid)
         {
-            pawn.VelocityModifier = 1.0f;
-            Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
-
-            pawn.GravityScale = 1.0f;
-            pawn.ActualGravityScale = 1.0f;
-            Utilities.SetStateChanged(pawn, "CBaseEntity", "m_flGravityScale");
-
-            if (state.IsFrozen || pawn.MoveType == MoveType_t.MOVETYPE_NONE || pawn.MoveType == MoveType_t.MOVETYPE_FLY || pawn.MoveType == MoveType_t.MOVETYPE_NOCLIP)
+            if (state.HasCustomFov)
             {
-                ApplyMoveType(pawn, MoveType_t.MOVETYPE_WALK);
+                player.DesiredFOV = 90;
+                Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
             }
 
-            if (state.NoBlockEnabled && pawn.Collision != null)
+            if (player.PlayerPawn?.Value is { IsValid: true } pawn
+                && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE)
             {
-                pawn.Collision.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_PLAYER;
-                Utilities.SetStateChanged(pawn, "CBaseEntity", "m_Collision");
+                if (state.HasCustomSpeed)
+                {
+                    pawn.VelocityModifier = 1.0f;
+                    Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
+                }
+
+                if (state.HasCustomGravity)
+                {
+                    pawn.GravityScale = 1.0f;
+                    pawn.ActualGravityScale = 1.0f;
+                    Utilities.SetStateChanged(pawn, "CBaseEntity", "m_flGravityScale");
+                }
+
+                if (state.IsFrozen || state.HasCustomMoveType
+                    || pawn.MoveType == MoveType_t.MOVETYPE_NONE
+                    || pawn.MoveType == MoveType_t.MOVETYPE_FLY
+                    || pawn.MoveType == MoveType_t.MOVETYPE_NOCLIP)
+                {
+                    ApplyMoveType(pawn, MoveType_t.MOVETYPE_WALK);
+                }
+
+                if (state.NoBlockEnabled && pawn.Collision != null)
+                {
+                    pawn.Collision.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_PLAYER;
+                    Utilities.SetStateChanged(pawn, "CBaseEntity", "m_Collision");
+                }
+
+                if (state.HasCustomScale || MathF.Abs(state.Scale - 1.0f) > 0.001f)
+                {
+                    ApplyScale(pawn, 1.0f);
+                }
+
+                if (state.HasCustomRender)
+                {
+                    ApplyRenderToPlayerAndGear(pawn, Color.FromArgb(255, 255, 255, 255));
+                }
+
+                if (state.IsGlowing)
+                    ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
             }
-
-            if (MathF.Abs(state.Scale - 1.0f) > 0.001f)
-            {
-                ApplyScale(pawn, 1.0f);
-            }
-
-            ApplyRenderToPlayerAndGear(pawn, Color.FromArgb(255, 255, 255, 255));
-            if (state.IsGlowing)
-                ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
-
-            player.DesiredFOV = 90;
-            Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
         }
 
         if (isDisconnect)
@@ -211,17 +351,25 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             state.BaseSpeed = 1.0f;
             state.AdditiveSpeed = 0f;
+            state.EffectiveSpeed = 1.0f;
+            state.HasCustomSpeed = false;
             state.TimedSpeedEffects.Clear();
             state.SpeedMultipliers.Clear();
             state.BaseGravity = 1.0f;
+            state.HasCustomGravity = false;
             state.TimedGravityOverrides.Clear();
             state.GravityMultipliers.Clear();
             state.TargetGravity = 1.0f;
             state.WasOnLadder = false;
             state.LongjumpMultiplier = 1.0f;
             state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
-            state.TimedRenderColor = null;
+            state.TimedRenderOverrides.Clear();
+            state.RenderColor = Color.FromArgb(255, 255, 255, 255);
+            state.HasCustomRender = false;
             state.IsGlowing = false;
+            state.HasCustomFov = false;
+            state.HasCustomScale = false;
+            state.HasCustomMoveType = false;
             state.TimedDamageMultiplier = 1.0f;
             state.TimedDamageAbsorb = 0f;
             state.IsFrozen = false;
@@ -230,12 +378,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.HeadshotImmune = false;
             state.BurnImmune = false;
             state.FreezeImmune = false;
-            state.SilentFootsteps = false;
             state.JetpackEnabled = false;
             state.NoBlockEnabled = false;
             state.BaseAttackSpeedMultiplier = 1.0f;
             state.TimedAttackSpeedMultiplier = null;
             state.NoRecoilEnabled = false;
+            state.CachedNoRecoilWeaponHandle = 0;
+            state.CachedNoRecoilWeapon = null;
+            state.CachedMovementServicesHandle = 0;
+            state.CachedMovementServices = null;
             state.Scale = 1.0f;
             state.BaseScale = 1.0f;
             state.PassiveInfiniteAmmoChance = 0f;
@@ -249,10 +400,20 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.AirDashAirSince = -1f;
             state.AirDashArmedAt = 0f;
             state.AirDashNextReadyAt = 0f;
-            state.HiddenFromEnemies = false;
+            state.BaseEvasionChance = 0f;
+            state.VictimEvasionChance = 0f;
+            state.VictimEvasionCount = 0;
+            state.VoodooActive = false;
+            state.VoodooEvadedCount = 0;
+            state.VictimDamageAbsorb = 0f;
+            state.VictimMirrorMin = 0;
+            state.VictimMirrorMax = 0;
+            state.VictimMirrorLabel = "Spiked Carapace";
+            state.UltimateImmune = false;
+            state.HasLegacyVictimPassive = false;
             state.CustomData.Clear();
-            state.RoundProcCounts.Clear();
-            state.RewindHistory.Clear();
+            // Intentionally preserve state.RoundProcCounts across non-disconnect resets (revives/race-change/skill-reset);
+            // RoundProcCounts is cleared at EventRoundStart (ClearAllRoundProcCounts), map change, and disconnect.
         }
     }
 
@@ -385,7 +546,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     private static void ApplySpeed(CCSPlayerPawn pawn, TransientPlayerState state)
     {
-        pawn.VelocityModifier = ComputeEffectiveSpeed(state);
+        float effective = ComputeEffectiveSpeed(state);
+        state.EffectiveSpeed = effective;
+        state.HasCustomSpeed = true;
+        pawn.VelocityModifier = effective;
         Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
     }
 
@@ -399,6 +563,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         foreach (float mult in state.GravityMultipliers.Values)
             effective *= mult;
         state.TargetGravity = Math.Clamp(effective, 0.05f, 4.0f);
+        state.HasCustomGravity = true;
         ApplyGravity(pawn, state.TargetGravity);
     }
 
@@ -483,17 +648,45 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (state.LongjumpMultiplier <= 1.01f) return;
 
         var vel = pawn.AbsVelocity;
-        var boosted = new Vector(
-            vel.X * state.LongjumpMultiplier,
-            vel.Y * state.LongjumpMultiplier,
-            vel.Z);
-        pawn.Teleport(null, null, boosted);
+        _scratchVelocity.X = vel.X * state.LongjumpMultiplier;
+        _scratchVelocity.Y = vel.Y * state.LongjumpMultiplier;
+        _scratchVelocity.Z = vel.Z;
+        pawn.Teleport(null, null, _scratchVelocity);
     }
 
-    public void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f)
-        => SetColor(player, r, g, b, alpha, duration);
+    public void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f, string? source = null)
+        => SetColor(player, r, g, b, alpha, duration, source ?? "invis_temp");
 
-    public void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f)
+    private static Color ComputeEffectiveRenderColor(TransientPlayerState state)
+    {
+        int minAlpha = state.BaseRenderColor.A;
+        Color tint = state.BaseRenderColor;
+        long latestOrder = -1;
+
+        foreach (var (c, order) in state.TimedRenderOverrides.Values)
+        {
+            if (c.A < minAlpha)
+                minAlpha = c.A;
+            if (order > latestOrder)
+            {
+                latestOrder = order;
+                tint = c;
+            }
+        }
+
+        return Color.FromArgb(minAlpha, tint.R, tint.G, tint.B);
+    }
+
+    private void UpdateEffectiveRender(TransientPlayerState state, CCSPlayerPawn? pawn)
+    {
+        state.RenderColor = ComputeEffectiveRenderColor(state);
+        state.HasCustomRender = true;
+        SetHiddenFromEnemies(state, state.RenderColor.A == 0 && state.DisguiseProp == null);
+        if (pawn != null && pawn.IsValid && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE)
+            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+    }
+
+    public void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f, string? source = null)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
         var state = GetOrCreate(player.Slot);
@@ -503,31 +696,30 @@ public sealed class PlayerStateManager : IPlayerStateManager
             Math.Clamp(g, 0, 255),
             Math.Clamp(b, 0, 255));
 
-        CancelPlayerTimers(player, "render_temp");
+        string key = string.IsNullOrWhiteSpace(source) ? "render_temp" : source;
 
         if (duration > 0f)
         {
-            state.TimedRenderColor = color;
-            state.HiddenFromEnemies = state.RenderColor.A == 0 && state.DisguiseProp == null;
-            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+            CancelPlayerTimers(player, key);
+            state.TimedRenderOverrides[key] = (color, ++_renderOverrideSeq);
+            UpdateEffectiveRender(state, pawn);
 
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
-                st.TimedRenderColor = null;
-                st.HiddenFromEnemies = st.RenderColor.A == 0 && st.DisguiseProp == null;
+                if (!st.TimedRenderOverrides.Remove(key)) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
-                    ApplyRenderToPlayerAndGear(livePawn, st.RenderColor);
-            }, repeat: false, tag: "render_temp");
+                TryGetAlivePawn(p, out var livePawn);
+                UpdateEffectiveRender(st, livePawn);
+            }, repeat: false, tag: key);
         }
         else
         {
             state.BaseRenderColor = color;
-            state.TimedRenderColor = null;
-            state.HiddenFromEnemies = state.RenderColor.A == 0 && state.DisguiseProp == null;
-            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+            if (state.TimedRenderOverrides.Remove(key))
+                CancelPlayerTimers(player, key);
+            UpdateEffectiveRender(state, pawn);
         }
     }
 
@@ -625,11 +817,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
         if (!_states.TryGetValue(player.Slot, out var state)) return;
-        if (state.RenderColor.A < 255 || state.RenderColor.R < 255 || state.RenderColor.G < 255 || state.RenderColor.B < 255)
+        if (state.HasCustomRender && (state.RenderColor.A < 255 || state.RenderColor.R < 255 || state.RenderColor.G < 255 || state.RenderColor.B < 255))
         {
             ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
         }
-        ApplySpeed(pawn, state);
+        if (state.HasCustomSpeed)
+        {
+            ApplySpeed(pawn, state);
+        }
     }
 
     private static void ApplyRenderToPlayerAndGear(CCSPlayerPawn pawn, Color color)
@@ -694,6 +889,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetMoveType(CCSPlayerController player, MoveType_t moveType)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
+        GetOrCreate(player.Slot).HasCustomMoveType = true;
         ApplyMoveType(pawn, moveType);
     }
 
@@ -783,16 +979,68 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetSilentFootsteps(CCSPlayerController player, bool enabled)
     {
         if (!player.IsValid) return;
-        GetOrCreate(player.Slot).SilentFootsteps = enabled;
+        var state = GetOrCreate(player.Slot);
+        if (!enabled)
+        {
+            ClearSilentFootstepsInternal(state);
+            return;
+        }
+
+        uint pawnIdx = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn.Index : 0u;
+        if (!state.SilentFootsteps)
+        {
+            state.SilentFootsteps = true;
+            _silentFootstepsCount++;
+            state.SilentFootstepsPawnIndex = pawnIdx;
+            if (pawnIdx > 0)
+                _silentPawnIndices.Add((int)pawnIdx);
+            else
+                _silentUnindexedCount++;
+        }
+        else if (pawnIdx > 0 && state.SilentFootstepsPawnIndex != pawnIdx)
+        {
+            if (state.SilentFootstepsPawnIndex > 0)
+                _silentPawnIndices.Remove((int)state.SilentFootstepsPawnIndex);
+            else if (_silentUnindexedCount > 0)
+                _silentUnindexedCount--;
+            state.SilentFootstepsPawnIndex = pawnIdx;
+            _silentPawnIndices.Add((int)pawnIdx);
+        }
     }
 
     public bool IsSilentFootsteps(int slot)
         => _states.TryGetValue(slot, out var st) && st.SilentFootsteps;
 
-    public bool HasAnySilentFootsteps()
+    public bool HasAnySilentFootsteps() => _silentFootstepsCount > 0;
+
+    /// <summary>
+    /// O(1) check whether a UserMessage 208 source_entity_index belongs to an active silent-footsteps pawn.
+    /// Avoids entity marshaling for non-silent players.
+    /// </summary>
+    public bool IsSilentFootstepsEntity(int entityIndex)
     {
-        foreach (var st in _states.Values)
-            if (st.SilentFootsteps) return true;
+        if (_silentFootstepsCount <= 0 || entityIndex <= 0)
+            return false;
+
+        if (_silentPawnIndices.Contains(entityIndex))
+            return true;
+
+        if (_silentUnindexedCount <= 0)
+            return false;
+
+        // Rare fallback if SetSilentFootsteps(true) was called before the player's pawn was initialized
+        foreach (var (slot, st) in _states)
+        {
+            if (!st.SilentFootsteps || st.SilentFootstepsPawnIndex > 0) continue;
+            var p = Utilities.GetPlayerFromSlot(slot);
+            if (p != null && p.IsValid && p.PlayerPawn?.Value is { IsValid: true } pawn && pawn.Index > 0)
+            {
+                st.SilentFootstepsPawnIndex = pawn.Index;
+                _silentPawnIndices.Add((int)pawn.Index);
+                if (_silentUnindexedCount > 0) _silentUnindexedCount--;
+                if ((int)pawn.Index == entityIndex) return true;
+            }
+        }
         return false;
     }
 
@@ -860,7 +1108,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetFov(CCSPlayerController player, uint fov, float duration = 0f)
     {
         if (!player.IsValid) return;
+        var state = GetOrCreate(player.Slot);
         CancelPlayerTimers(player, "fov_temp");
+        state.HasCustomFov = fov != 90;
         player.DesiredFOV = fov;
         Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
 
@@ -869,6 +1119,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             int slot = player.Slot;
             SchedulePlayerTimer(player, duration, () =>
             {
+                if (_states.TryGetValue(slot, out var st))
+                    st.HasCustomFov = false;
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (p != null && p.IsValid)
                 {
@@ -887,6 +1139,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "scale_temp");
         state.Scale = clamped;
+        state.HasCustomScale = true;
         if (durationSeconds <= 0f)
         {
             state.BaseScale = clamped;
@@ -901,6 +1154,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 if (!_states.TryGetValue(slot, out var st)) return;
                 float restore = st.BaseScale;
                 st.Scale = restore;
+                if (MathF.Abs(restore - 1.0f) <= 0.001f)
+                    st.HasCustomScale = false;
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (TryGetAlivePawn(p, out var livePawn))
                 {
@@ -1065,15 +1320,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
         prop.DispatchSpawn();
         prop.AcceptInput("SetParent", pawn, prop, "!activator");
 
-        CancelPlayerTimers(player, "render_temp");
+        CancelAllTimedRenderOverrides(player, state);
         state.DisguiseProp = prop;
         state.DisguisePropIndex = prop.Index;
         _entityHiddenFromSlot[prop.Index] = player.Slot;
+        _activeDisguiseCount++;
 
         state.BaseRenderColor = Color.FromArgb(0, 255, 255, 255);
-        state.TimedRenderColor = null;
-        state.HiddenFromEnemies = false;
-        ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+        UpdateEffectiveRender(state, pawn);
     }
 
     public void ClearPropDisguise(CCSPlayerController player)
@@ -1082,15 +1336,22 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!_states.TryGetValue(player.Slot, out var state)) return;
         ClearPropDisguiseInternal(state);
 
-        CancelPlayerTimers(player, "render_temp");
+        CancelAllTimedRenderOverrides(player, state);
         state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
-        state.TimedRenderColor = null;
-        state.HiddenFromEnemies = false;
+        TryGetAlivePawn(player, out var pawn);
+        UpdateEffectiveRender(state, pawn);
+    }
 
-        if (TryGetAlivePawn(player, out var pawn))
+    private void CancelAllTimedRenderOverrides(CCSPlayerController player, TransientPlayerState state)
+    {
+        if (state.TimedRenderOverrides.Count > 0)
         {
-            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+            foreach (var key in state.TimedRenderOverrides.Keys)
+                CancelPlayerTimers(player, key);
+            state.TimedRenderOverrides.Clear();
         }
+        CancelPlayerTimers(player, "render_temp");
+        CancelPlayerTimers(player, "invis_temp");
     }
 
     private void ClearPropDisguiseInternal(TransientPlayerState state)
@@ -1102,6 +1363,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         if (state.DisguiseProp != null)
         {
+            if (_activeDisguiseCount > 0)
+                _activeDisguiseCount--;
             try
             {
                 if (state.DisguiseProp.IsValid)
@@ -1151,7 +1414,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             if (tag == null || string.Equals(state.Timers[i].Tag, tag, StringComparison.OrdinalIgnoreCase))
             {
-                state.Timers[i].Timer.Kill();
+                try { state.Timers[i].Timer.Kill(); } catch { }
                 state.Timers.RemoveAt(i);
             }
         }
@@ -1160,7 +1423,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetCustomData<T>(CCSPlayerController player, string key, T value)
     {
         if (!player.IsValid) return;
-        GetOrCreate(player.Slot).CustomData[key] = value;
+        var st = GetOrCreate(player.Slot);
+        st.CustomData[key] = value;
+        if (string.Equals(key, "evasion_chance", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "damage_absorb", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "spiked_carapace_max", StringComparison.OrdinalIgnoreCase))
+        {
+            st.HasLegacyVictimPassive = true;
+        }
     }
 
     public T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default)
@@ -1171,6 +1441,106 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return defaultValue;
     }
 
+    public bool HasAnyVictimPassives(int slot)
+    {
+        if (!_states.TryGetValue(slot, out var st)) return false;
+        return st.VictimEvasionChance > 0f
+            || st.VictimDamageAbsorb > 0f
+            || st.TimedDamageAbsorb > 0f
+            || st.VictimMirrorMax > 0
+            || st.HasLegacyVictimPassive;
+    }
+
+    public float GetBaseEvasionChance(int slot)
+        => _states.TryGetValue(slot, out var st) ? st.BaseEvasionChance : 0f;
+
+    public void SetBaseEvasionChance(CCSPlayerController player, float chance)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).BaseEvasionChance = Math.Clamp(chance, 0f, 100f);
+    }
+
+    public float GetVictimEvasionChance(int slot)
+        => _states.TryGetValue(slot, out var st) ? st.VictimEvasionChance : 0f;
+
+    public void SetVictimEvasionChance(CCSPlayerController player, float chance)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).VictimEvasionChance = Math.Clamp(chance, 0f, 100f);
+    }
+
+    public int GetVictimEvasionCount(int slot)
+        => _states.TryGetValue(slot, out var st) ? st.VictimEvasionCount : 0;
+
+    public int IncrementVictimEvasionCount(int slot)
+        => ++GetOrCreate(slot).VictimEvasionCount;
+
+    public void ResetVictimEvasionCount(CCSPlayerController player)
+    {
+        if (!player.IsValid) return;
+        if (_states.TryGetValue(player.Slot, out var st))
+            st.VictimEvasionCount = 0;
+    }
+
+    public bool IsVoodooActive(int slot)
+        => _states.TryGetValue(slot, out var st) && st.VoodooActive;
+
+    public void SetVoodooActive(CCSPlayerController player, bool active)
+    {
+        if (!player.IsValid) return;
+        var st = GetOrCreate(player.Slot);
+        st.VoodooActive = active;
+        if (active)
+            st.VoodooEvadedCount = 0;
+    }
+
+    public int GetVoodooEvadedCount(int slot)
+        => _states.TryGetValue(slot, out var st) ? st.VoodooEvadedCount : 0;
+
+    public int IncrementVoodooEvadedCount(int slot)
+        => ++GetOrCreate(slot).VoodooEvadedCount;
+
+    public float GetVictimDamageAbsorb(int slot)
+        => _states.TryGetValue(slot, out var st) ? st.VictimDamageAbsorb : 0f;
+
+    public void SetVictimDamageAbsorb(CCSPlayerController player, float absorb)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).VictimDamageAbsorb = Math.Clamp(absorb, 0f, 0.95f);
+    }
+
+    public void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label)
+    {
+        if (_states.TryGetValue(slot, out var st))
+        {
+            minDamage = st.VictimMirrorMin;
+            maxDamage = st.VictimMirrorMax;
+            label = st.VictimMirrorLabel;
+            return;
+        }
+        minDamage = 0;
+        maxDamage = 0;
+        label = "Spiked Carapace";
+    }
+
+    public void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label)
+    {
+        if (!player.IsValid) return;
+        var st = GetOrCreate(player.Slot);
+        st.VictimMirrorMin = Math.Max(0, minDamage);
+        st.VictimMirrorMax = Math.Max(0, maxDamage);
+        st.VictimMirrorLabel = string.IsNullOrWhiteSpace(label) ? "Spiked Carapace" : label;
+    }
+
+    public bool IsUltimateImmune(int slot)
+        => _states.TryGetValue(slot, out var st) && st.UltimateImmune;
+
+    public void SetUltimateImmune(CCSPlayerController player, bool immune)
+    {
+        if (!player.IsValid) return;
+        GetOrCreate(player.Slot).UltimateImmune = immune;
+    }
+
     public bool IsPlayerHiddenFromEnemies(int slot)
         => _states.TryGetValue(slot, out var st) && st.HiddenFromEnemies;
 
@@ -1178,22 +1548,67 @@ public sealed class PlayerStateManager : IPlayerStateManager
         => _entityHiddenFromSlot.TryGetValue(entityIndex, out var hiddenSlot) && hiddenSlot == viewerSlot;
 
     public bool HasAnyCheckTransmitFilters()
+        => _hiddenFromEnemiesCount > 0 || _activeDisguiseCount > 0;
+
+    public void FillHiddenFromEnemySlots(List<int> target)
     {
-        if (_entityHiddenFromSlot.Count > 0) return true;
-        foreach (var st in _states.Values)
-            if (st.HiddenFromEnemies) return true;
-        return false;
+        target.Clear();
+        if (_hiddenFromEnemiesCount <= 0) return;
+        foreach (var (slot, st) in _states)
+        {
+            if (st.HiddenFromEnemies)
+                target.Add(slot);
+        }
+    }
+
+    public void FillActiveDisguiseProps(List<(int OwnerSlot, CDynamicProp Prop)> target)
+    {
+        target.Clear();
+        if (_activeDisguiseCount <= 0) return;
+        foreach (var (slot, st) in _states)
+        {
+            if (st.DisguiseProp == null) continue;
+            if (st.DisguiseProp.IsValid)
+            {
+                target.Add((slot, st.DisguiseProp));
+            }
+            else
+            {
+                // Prune externally destroyed disguise props so _entityHiddenFromSlot & filters don't stay stuck
+                ClearPropDisguiseInternal(st);
+            }
+        }
     }
 
     public List<(int OwnerSlot, CDynamicProp Prop)> GetActiveDisguiseProps()
     {
         var list = new List<(int, CDynamicProp)>();
-        foreach (var (slot, st) in _states)
-        {
-            if (st.DisguiseProp != null && st.DisguiseProp.IsValid)
-                list.Add((slot, st.DisguiseProp));
-        }
+        FillActiveDisguiseProps(list);
         return list;
+    }
+
+    private static CCSWeaponBase GetCachedWeaponBase(TransientPlayerState state, CBasePlayerWeapon weapon)
+    {
+        nint handle = weapon.Handle;
+        if (state.CachedNoRecoilWeapon != null && state.CachedNoRecoilWeaponHandle == handle)
+            return state.CachedNoRecoilWeapon;
+        var csWeapon = new CCSWeaponBase(handle);
+        state.CachedNoRecoilWeaponHandle = handle;
+        state.CachedNoRecoilWeapon = csWeapon;
+        return csWeapon;
+    }
+
+    private static CCSPlayer_MovementServices? GetCachedMovementServices(TransientPlayerState state, CCSPlayerPawn pawn)
+    {
+        var raw = pawn.MovementServices;
+        if (raw == null) return null;
+        nint handle = raw.Handle;
+        if (state.CachedMovementServices != null && state.CachedMovementServicesHandle == handle)
+            return state.CachedMovementServices;
+        var typed = new CCSPlayer_MovementServices(handle);
+        state.CachedMovementServicesHandle = handle;
+        state.CachedMovementServices = typed;
+        return typed;
     }
 
     public void OnWeaponFire(CCSPlayerController player)
@@ -1201,22 +1616,38 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!TryGetAlivePawn(player, out var pawn)) return;
         if (!_states.TryGetValue(player.Slot, out var state)) return;
 
-        if (state.NoRecoilEnabled && pawn.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } rw)
+        var activeWeapon = pawn.WeaponServices?.ActiveWeapon?.Value;
+        if (activeWeapon == null || !activeWeapon.IsValid) return;
+
+        if (state.NoRecoilEnabled)
         {
-            var csWeapon = new CCSWeaponBase(rw.Handle);
+            var csWeapon = GetCachedWeaponBase(state, activeWeapon);
             csWeapon.AccuracyPenalty = 0f;
             Utilities.SetStateChanged(csWeapon, "CCSWeaponBase", "m_fAccuracyPenalty");
         }
 
-        if (state.AttackSpeedMultiplier > 1.01f && pawn.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } weapon)
+        if (state.AttackSpeedMultiplier > 1.01f)
         {
             int now = Server.TickCount;
-            int delta = weapon.NextPrimaryAttackTick - now;
+            int delta = activeWeapon.NextPrimaryAttackTick - now;
             if (delta > 2)
             {
-                weapon.NextPrimaryAttackTick = now + Math.Max(2, (int)(delta / state.AttackSpeedMultiplier));
-                Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_nNextPrimaryAttackTick");
+                activeWeapon.NextPrimaryAttackTick = now + Math.Max(2, (int)(delta / state.AttackSpeedMultiplier));
+                Utilities.SetStateChanged(activeWeapon, "CBasePlayerWeapon", "m_nNextPrimaryAttackTick");
             }
+        }
+    }
+
+    public void SetRewindTracking(int slot, bool enabled)
+    {
+        if (enabled)
+        {
+            if (!_rewindBuffers.ContainsKey(slot))
+                _rewindBuffers[slot] = new RewindRingBuffer();
+        }
+        else
+        {
+            _rewindBuffers.Remove(slot);
         }
     }
 
@@ -1224,60 +1655,51 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         snapshot = default;
         if (player == null || !player.IsValid) return false;
-        if (!_states.TryGetValue(player.Slot, out var st) || st.RewindHistory.Count == 0)
+        if (!_rewindBuffers.TryGetValue(player.Slot, out var buf) || buf.Count == 0)
             return false;
 
         float now = Server.CurrentTime;
         float clampedSec = Math.Clamp(secondsAgo, 0.25f, 12.0f);
         float targetTime = now - clampedSec;
 
-        RewindSnapshot best = st.RewindHistory[0];
-        float bestDiff = MathF.Abs(best.Timestamp - targetTime);
-        for (int i = 1; i < st.RewindHistory.Count; i++)
-        {
-            var s = st.RewindHistory[i];
-            float diff = MathF.Abs(s.Timestamp - targetTime);
-            if (diff < bestDiff)
-            {
-                best = s;
-                bestDiff = diff;
-            }
-        }
-
-        // Require at least 0.25s of elapsed history so rewinding immediately on spawn refunds cleanly
-        if (now - best.Timestamp < 0.25f)
+        if (!buf.TryGetClosest(now, targetTime, out var best))
             return false;
 
-        snapshot = best;
+        snapshot = new RewindSnapshot(
+            best.Timestamp,
+            new Vector(best.Origin.X, best.Origin.Y, best.Origin.Z),
+            new QAngle(best.Angles.X, best.Angles.Y, best.Angles.Z),
+            best.Health);
         return true;
     }
 
     public void ClearRewindHistory(CCSPlayerController player)
     {
-        if (player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st))
-            st.RewindHistory.Clear();
+        if (player != null && player.IsValid && _rewindBuffers.TryGetValue(player.Slot, out var buf))
+            buf.Clear();
     }
 
     public void OnTick()
     {
-        float sampleNow = Server.CurrentTime;
-        if (sampleNow >= _nextRewindSampleTime)
+        if (_rewindBuffers.Count > 0)
         {
-            _nextRewindSampleTime = sampleNow + RewindSampleInterval;
-            foreach (var p in Utilities.GetPlayers())
+            float sampleNow = Server.CurrentTime;
+            if (sampleNow >= _nextRewindSampleTime)
             {
-                if (!TryGetAlivePawn(p, out var livePawn)) continue;
-                var orig = livePawn.AbsOrigin;
-                if (orig == null) continue;
-                var st = GetOrCreate(p!.Slot);
-                var eye = livePawn.EyeAngles;
-                if (st.RewindHistory.Count >= MaxRewindSnapshots)
-                    st.RewindHistory.RemoveAt(0);
-                st.RewindHistory.Add(new RewindSnapshot(
-                    sampleNow,
-                    new Vector(orig.X, orig.Y, orig.Z),
-                    new QAngle(eye.X, eye.Y, eye.Z),
-                    livePawn.Health));
+                _nextRewindSampleTime = sampleNow + RewindSampleInterval;
+                foreach (var (slot, buf) in _rewindBuffers)
+                {
+                    var p = Utilities.GetPlayerFromSlot(slot);
+                    if (!TryGetAlivePawn(p, out var livePawn)) continue;
+                    var orig = livePawn.AbsOrigin;
+                    if (orig == null) continue;
+                    var eye = livePawn.EyeAngles;
+                    buf.Push(new InternalRewindSample(
+                        sampleNow,
+                        new System.Numerics.Vector3(orig.X, orig.Y, orig.Z),
+                        new System.Numerics.Vector3(eye.X, eye.Y, eye.Z),
+                        livePawn.Health));
+                }
             }
         }
 
@@ -1297,10 +1719,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
             // Keep active timed slows/speed multipliers from being eroded by CS2's VelocityModifier recovery toward 1.0
             if (needsSpeedEnforce)
             {
-                float desired = ComputeEffectiveSpeed(state);
+                float desired = state.EffectiveSpeed;
                 if (pawn.VelocityModifier > desired + 0.02f || (desired > 1.0f && pawn.VelocityModifier < desired - 0.02f))
                 {
-                    ApplySpeed(pawn, state);
+                    pawn.VelocityModifier = desired;
+                    Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
                 }
             }
 
@@ -1319,19 +1742,22 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (state.JetpackEnabled && (player!.Buttons & PlayerButtons.Jump) != 0)
             {
                 var vel = pawn.AbsVelocity;
-                pawn.Teleport(null, null, new Vector(vel.X, vel.Y, Math.Max(vel.Z, state.JetpackThrust)));
+                _scratchVelocity.X = vel.X;
+                _scratchVelocity.Y = vel.Y;
+                _scratchVelocity.Z = Math.Max(vel.Z, state.JetpackThrust);
+                pawn.Teleport(null, null, _scratchVelocity);
             }
 
             if (state.NoRecoilEnabled && pawn.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } rw)
             {
-                var csWeapon = new CCSWeaponBase(rw.Handle);
+                var csWeapon = GetCachedWeaponBase(state, rw);
                 csWeapon.AccuracyPenalty = 0f;
             }
 
             // Passive midair double-jump directional dash (air_dash)
             if (airDashCfg != null)
             {
-                var buttons = pawn.MovementServices?.As<CCSPlayer_MovementServices>()?.Buttons;
+                var buttons = GetCachedMovementServices(state, pawn)?.Buttons;
                 if (buttons != null && buttons.ButtonStates.Length > 0)
                 {
                     ulong currentButtons = buttons.ButtonStates[0];
@@ -1371,7 +1797,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
                         float dz = -MathF.Sin(pitchRad);
                         if (dz < airDashCfg.MinZ) dz = airDashCfg.MinZ;
 
-                        pawn.Teleport(null, null, new Vector(dx * airDashCfg.Force, dy * airDashCfg.Force, dz * airDashCfg.Force));
+                        _scratchVelocity.X = dx * airDashCfg.Force;
+                        _scratchVelocity.Y = dy * airDashCfg.Force;
+                        _scratchVelocity.Z = dz * airDashCfg.Force;
+                        pawn.Teleport(null, null, _scratchVelocity);
 
                         state.AirDashJumpedOff = false;
                         state.AirDashNextReadyAt = now + airDashCfg.Cooldown;

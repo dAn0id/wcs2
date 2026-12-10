@@ -1,4 +1,5 @@
 using System.Drawing;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -22,7 +23,9 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     {
         public int Id;
         public required ISkillServices Services;
-        public required CCSPlayerController Owner;
+        public int OwnerSlot;
+        public ulong OwnerSteamId;
+        public bool OwnerIsBot;
         public ulong OwnerKey;
         public CsTeam OwnerTeam;
         public required Vector Origin;
@@ -118,7 +121,9 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         {
             Id = _nextWardId++,
             Services = ctx.Services,
-            Owner = owner,
+            OwnerSlot = owner.Slot,
+            OwnerSteamId = owner.SteamID,
+            OwnerIsBot = owner.IsBot,
             OwnerKey = GetOwnerKey(owner),
             OwnerTeam = owner.Team,
             Origin = origin,
@@ -145,7 +150,11 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             return;
         }
 
-        if (!SkillHelpers.IsValidPlayer(ward.Owner) || ward.Owner.Team != ward.OwnerTeam)
+        var liveOwner = Utilities.GetPlayerFromSlot(ward.OwnerSlot);
+        if (!SkillHelpers.IsValidPlayer(liveOwner)
+            || liveOwner!.IsBot != ward.OwnerIsBot
+            || (!ward.OwnerIsBot && liveOwner.SteamID != ward.OwnerSteamId)
+            || liveOwner.Team != ward.OwnerTeam)
         {
             DestroyWard(ward);
             return;
@@ -162,7 +171,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
         bool ffa = ward.Services.Sessions.IsFriendlyFireAllowed();
         CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(ward.OwnerTeam);
-        var enemies = ward.Services.Combat.GetPlayersInRadius(ward.Origin, ward.Radius, teamFilter: enemyTeam, exclude: ward.Owner, aliveOnly: true);
+        var enemies = ward.Services.Combat.GetPlayersInRadius(ward.Origin, ward.Radius, teamFilter: enemyTeam, exclude: liveOwner, aliveOnly: true);
 
         string slowSource = $"serpent_ward_{ward.Id}";
         bool isDamageTick = (ward.TickCounter % 4) == 0; // Every 1.0s
@@ -182,7 +191,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
             if (isDamageTick)
             {
-                ward.Services.Combat.DealDamage(enemy, ward.Owner, ward.Damage, "world", ignoreArmor: false, isSkillDamage: true);
+                ward.Services.Combat.DealDamage(enemy, liveOwner, ward.Damage, "world", ignoreArmor: false, isSkillDamage: true);
                 var enemyPos = SkillHelpers.CloneOrigin(enemy);
                 if (enemyPos != null)
                 {

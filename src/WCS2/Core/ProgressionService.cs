@@ -18,6 +18,7 @@ public sealed class ProgressionService : ISessionProvider
     private readonly ILogger _logger;
     private readonly Dictionary<int, PlayerSession> _sessionsBySlot = new();
     private readonly Dictionary<ulong, PlayerSession> _sessionsBySteam = new();
+    private volatile bool _unloaded;
 
     public ProgressionService(
         BasePlugin plugin,
@@ -33,6 +34,74 @@ public sealed class ProgressionService : ISessionProvider
         _repo = repo;
         _effects = effects;
         _logger = logger;
+
+        if (_repo is SqliteWcsRepository sqliteRepo)
+        {
+            sqliteRepo.OnSaveFailed += HandleSaveFailed;
+        }
+    }
+
+    public void MarkUnloaded() => _unloaded = true;
+
+    private void HandleSaveFailed(ulong steamId, IReadOnlyList<string> failedRaceKeys)
+    {
+        if (_unloaded) return;
+        Server.NextFrame(() =>
+        {
+            if (_unloaded) return;
+            if (_sessionsBySteam.TryGetValue(steamId, out var session))
+            {
+                session.MarkRacesDirty(failedRaceKeys);
+            }
+        });
+    }
+
+    public void OnMapChange()
+    {
+        foreach (var session in _sessionsBySlot.Values)
+        {
+            session.ResetAllCooldowns();
+            session.ClearItems();
+            session.LastDeathOrigin = null;
+            session.LastDeathWeapons.Clear();
+            session.LastSafeOrigin = null;
+            session.UltimateBlocked = false;
+            session.SkillsDisabled = false;
+            session.LastBotRandomizedRound = -1;
+        }
+    }
+
+    public void ValidateSessionRacesAfterReload()
+    {
+        string fallbackKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
+        foreach (var session in _sessionsBySlot.Values)
+        {
+            if (!string.IsNullOrEmpty(session.PendingRaceKey) && _registry.GetRace(session.PendingRaceKey) == null)
+            {
+                session.PendingRaceKey = null;
+            }
+
+            if (_registry.GetRace(session.CurrentRaceKey) == null && !string.IsNullOrEmpty(fallbackKey))
+            {
+                session.CurrentRaceKey = fallbackKey;
+                session.GetOrCreateRaceProgress(fallbackKey);
+                session.ResetAllCooldowns();
+                if (!session.IsBot && session.IsLoaded)
+                {
+                    session.MarkRaceDirty(fallbackKey);
+                    SaveSession(session);
+                }
+
+                var player = Utilities.GetPlayerFromSlot(session.Slot);
+                if (player != null && player.IsValid)
+                {
+                    ApplyClanTag(player, session);
+                    var fallbackRace = _registry.GetRace(fallbackKey);
+                    if (fallbackRace != null)
+                        OnRaceChanged?.Invoke(player, session, fallbackRace);
+                }
+            }
+        }
     }
 
     public void UpdateConfig(WcsConfig config) => _config = config;
@@ -138,7 +207,8 @@ public sealed class ProgressionService : ISessionProvider
             IsBot = isBot,
             CurrentRaceKey = defaultRace,
             MenuType = _config.DefaultMenuType,
-            LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            SpawnedBeforeDbLoad = !isBot && player.PawnIsAlive
         };
         session.GetOrCreateRaceProgress(defaultRace);
 
@@ -156,6 +226,7 @@ public sealed class ProgressionService : ISessionProvider
 
     private void LoadHumanFromDb(CCSPlayerController player, PlayerSession session, int attempt)
     {
+        if (_unloaded) return;
         ulong steamId = session.SteamId;
         int slot = session.Slot;
         string playerName = session.PlayerName;
@@ -166,14 +237,12 @@ public sealed class ProgressionService : ISessionProvider
             try
             {
                 var data = await _repo.LoadPlayerAsync(steamId);
-                (int rank, int totalPlayers, int _) = (0, 0, 0);
-                if (data.Player != null && _config.TopAnnouncementEnable)
-                {
-                    (rank, totalPlayers, _) = await _repo.GetPlayerRankAsync(steamId);
-                }
+                if (_unloaded) return;
 
+                // Hydrate session immediately before running optional rank query so spawn skills are never delayed
                 Server.NextFrame(() =>
                 {
+                    if (_unloaded) return;
                     if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
                         return;
 
@@ -190,7 +259,8 @@ public sealed class ProgressionService : ISessionProvider
                         cur.CurrentRaceKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
                         cur.IsLoaded = true;
-                        cur.IsDirty = true;
+                        cur.SpawnedBeforeDbLoad = false;
+                        cur.MarkRaceDirty(cur.CurrentRaceKey);
                         SaveSession(cur);
 
                         if (_config.NewPlayerBankBonus > 0)
@@ -226,6 +296,7 @@ public sealed class ProgressionService : ISessionProvider
                             var rp = cur.GetOrCreateRaceProgress(s.RaceKey, initializeAtLevelOne: false);
                             rp.Skills[s.SkillKey] = s.Level;
                         }
+                        bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
 
                         // Offline Rested XP accrual (up to 7 days)
@@ -243,14 +314,15 @@ public sealed class ProgressionService : ISessionProvider
 
                         cur.LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                         cur.IsLoaded = true;
+                        if (createdCurrentRace)
+                            cur.MarkRaceDirty(cur.CurrentRaceKey);
 
-                        if (_config.TopAnnouncementEnable && rank > 0 && rank <= _config.TopAnnouncementLimit)
-                        {
-                            Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{cur.PlayerName} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
-                        }
+                        bool spawnedBeforeLoad = cur.SpawnedBeforeDbLoad;
+                        cur.SpawnedBeforeDbLoad = false;
 
-                        // If the player spawned before DB hydration finished, re-apply their actual race
-                        if (p.PawnIsAlive && !cur.CurrentRaceKey.Equals(placeholderRace, StringComparison.OrdinalIgnoreCase))
+                        // If the player spawned before DB hydration finished (even if their saved race equals the default race),
+                        // re-apply their real race skills, lifecycle actions, and shop items now.
+                        if (p.PawnIsAlive && (spawnedBeforeLoad || !cur.CurrentRaceKey.Equals(placeholderRace, StringComparison.OrdinalIgnoreCase)))
                         {
                             var loadedRace = _registry.GetRace(cur.CurrentRaceKey);
                             if (loadedRace != null)
@@ -260,6 +332,34 @@ public sealed class ProgressionService : ISessionProvider
 
                     ApplyClanTag(p, cur);
                 });
+
+                // Run rank query AFTER session hydration so connect storms never stall gameplay hydration
+                if (data.Player != null && _config.TopAnnouncementEnable && !_unloaded)
+                {
+                    try
+                    {
+                        var (rank, totalPlayers, _) = await _repo.GetPlayerRankAsync(steamId);
+                        if (_unloaded) return;
+                        if (rank > 0 && rank <= _config.TopAnnouncementLimit)
+                        {
+                            Server.NextFrame(() =>
+                            {
+                                if (_unloaded) return;
+                                if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
+                                    return;
+                                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{cur.PlayerName} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
+                            });
+                        }
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Plugin unloading
+                    }
+                    catch (Exception rankEx)
+                    {
+                        _logger.LogWarning(rankEx, "[WCS2] Failed fetching rank announcement for {SteamId}.", steamId);
+                    }
+                }
             }
             catch (ObjectDisposedException)
             {
@@ -267,12 +367,15 @@ public sealed class ProgressionService : ISessionProvider
             }
             catch (Exception ex)
             {
+                if (_unloaded) return;
                 _logger.LogError(ex, "[WCS2] Failed loading player {SteamId} (attempt {Attempt})", steamId, attempt + 1);
                 if (attempt < 1)
                 {
                     await Task.Delay(2000);
+                    if (_unloaded) return;
                     Server.NextFrame(() =>
                     {
+                        if (_unloaded) return;
                         if (_sessionsBySlot.TryGetValue(slot, out var cur) && ReferenceEquals(cur, session) && !cur.IsLoaded)
                         {
                             var p = Utilities.GetPlayerFromSlot(slot);
@@ -285,6 +388,7 @@ public sealed class ProgressionService : ISessionProvider
                 {
                     Server.NextFrame(() =>
                     {
+                        if (_unloaded) return;
                         var p = Utilities.GetPlayerFromSlot(slot);
                         if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
                             _effects.PrintChat(p, $"{ChatColors.LightRed}Warning: Failed to load your WCS2 profile from the database. Please reconnect.");
@@ -297,9 +401,10 @@ public sealed class ProgressionService : ISessionProvider
     public void SaveSession(PlayerSession session)
     {
         if (session.IsBot || session.SteamId == 0 || !session.IsLoaded) return;
-        var (p, r, s) = session.ToDbRecords();
-        _repo.EnqueueSavePlayer(p, r, s);
+        var (p, r, s) = session.ToDbRecords(dirtyRacesOnly: true);
+        session.ClearDirtyRaces();
         session.IsDirty = false;
+        _repo.EnqueueSavePlayer(p, r, s);
     }
 
     public void SaveAllDirty()
@@ -378,7 +483,7 @@ public sealed class ProgressionService : ISessionProvider
         int totalGain = baseXp + bonusRested;
         int oldTotalLevel = session.TotalLevel;
         prog.Xp += totalGain;
-        session.IsDirty = true;
+        session.MarkRaceDirty(prog.RaceKey);
 
         int levelsGained = 0;
         while (maxLevel == 0 || prog.Level < maxLevel)
@@ -426,7 +531,7 @@ public sealed class ProgressionService : ISessionProvider
             prog.Level += add;
             prog.Unused += add;
             if (maxLevel > 0 && prog.Level >= maxLevel) prog.Xp = 0;
-            session.IsDirty = true;
+            session.MarkRaceDirty(prog.RaceKey);
             if (!session.IsBot)
                 OnLevelUp(player, session, race, add, oldTotal);
         }
@@ -446,7 +551,7 @@ public sealed class ProgressionService : ISessionProvider
             {
                 prog.Unused = newLevel - spent;
             }
-            session.IsDirty = true;
+            session.MarkRaceDirty(prog.RaceKey);
         }
 
         SaveSession(session);
@@ -535,16 +640,17 @@ public sealed class ProgressionService : ISessionProvider
         ApplySkillResetNow(player, session);
     }
 
-    public void ApplySkillResetNow(CCSPlayerController player, PlayerSession session)
+    public void ApplySkillResetNow(CCSPlayerController player, PlayerSession session, bool fireEvent = true)
     {
         if (!session.IsBot && !session.IsLoaded) return;
         var prog = session.CurrentProgress;
         prog.Skills.Clear();
         prog.Unused = prog.Level;
         session.PendingSkillReset = false;
-        session.IsDirty = true;
+        session.MarkRaceDirty(prog.RaceKey);
         SaveSession(session);
-        OnSkillsReset?.Invoke(player, session);
+        if (fireEvent)
+            OnSkillsReset?.Invoke(player, session);
         _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{prog.Unused}{ChatColors.Default} skill points to spend (!spendskills).");
     }
 
@@ -650,20 +756,21 @@ public sealed class ProgressionService : ISessionProvider
             return;
         }
 
-        ApplyRaceChangeNow(player, session, targetRace);
+        ApplyRaceChangeNow(player, session, targetRace, fireEvent: false);
     }
 
-    public void ApplyRaceChangeNow(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace)
+    public void ApplyRaceChangeNow(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace, bool fireEvent = true)
     {
         session.PendingRaceKey = null;
         session.CurrentRaceKey = targetRace.Key;
         session.GetOrCreateRaceProgress(targetRace.Key);
         session.ResetAllCooldowns();
-        session.IsDirty = true;
+        session.MarkRaceDirty(targetRace.Key);
 
         ApplyClanTag(player, session);
         SaveSession(session);
-        OnRaceChanged?.Invoke(player, session, targetRace);
+        if (fireEvent)
+            OnRaceChanged?.Invoke(player, session, targetRace);
     }
 
     public bool TryWithdrawBankLevels(CCSPlayerController player, int amount, out string feedback)

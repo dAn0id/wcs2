@@ -73,6 +73,9 @@
             "duration": 4.0,
             "damage_per_tick": 4,
             "interval": 1.0,
+            "prevent_stack_key": "warden_poison",
+            "ignore_burn_immunity": true,
+            "weapon_hint": "world",
             "color": [25, 255, 20],
             "attacker_message": "Shadow strike - You poisoned {victim} for 4 seconds.",
             "victim_message": "Shadow strike - You have been poisoned by {attacker} for 4 seconds!"

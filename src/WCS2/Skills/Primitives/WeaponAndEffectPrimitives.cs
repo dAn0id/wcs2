@@ -49,7 +49,7 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
         }
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -181,7 +181,7 @@ public sealed class MessagePrimitive : ISkillPrimitive
         string formatted = SkillHelpers.FormatMessage(text, ctx);
         if (action.GetBool("center", false))
             ctx.Services.Effects.PrintCenter(target!, formatted);
-        else
+        else if (!ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, formatted);
     }
 }
@@ -207,6 +207,14 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         }
 
         var services = ctx.Services;
+        int ownerSlot = owner.Slot;
+        ulong ownerSteamId = owner.SteamID;
+        bool ownerIsBot = owner.IsBot;
+        string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
+        bool isRaceSkill = ctx.Skill != null;
+        string skillKey = ctx.Skill?.Key ?? "item";
+        bool suppressInitialChat = ctx.SuppressGenericSpawnChat;
+
         string rawWeapon = action.GetString("weapon", "weapon_hegrenade");
         if (string.IsNullOrWhiteSpace(rawWeapon))
             rawWeapon = "weapon_hegrenade";
@@ -221,10 +229,11 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         string msg = action.GetString("message");
         string targetSelector = string.IsNullOrWhiteSpace(action.Target) ? "self" : action.Target;
 
-        int GrantOnce()
+        int GrantOnce(CCSPlayerController liveOwner, bool suppressChat)
         {
-            var targets = SkillHelpers.ResolveTargets(ctx, targetSelector, radius);
+            var targets = SkillHelpers.ResolveTargets(services, liveOwner, targetSelector, radius);
             int granted = 0;
+            string liveOwnerName = SkillHelpers.IsValidPlayer(liveOwner) ? liveOwner.PlayerName : string.Empty;
             foreach (var target in targets)
             {
                 if (!SkillHelpers.IsAlive(target))
@@ -235,9 +244,9 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                 services.Weapons.GiveWeapon(target, weapon);
                 granted++;
 
-                if (!string.IsNullOrEmpty(msg))
+                if (!string.IsNullOrEmpty(msg) && !suppressChat)
                 {
-                    services.Effects.PrintChat(target, SkillHelpers.FormatMessage(msg, ctx, value: weapon));
+                    services.Effects.PrintChat(target, SkillHelpers.FormatMessageNames(msg, liveOwnerName, value: weapon));
                 }
             }
             return granted;
@@ -246,7 +255,7 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         // One-shot mode (interval <= 0): grant immediately once with no repeating timer
         if (interval <= 0f)
         {
-            int granted = GrantOnce();
+            int granted = GrantOnce(owner, suppressInitialChat);
             if (granted == 0 && (ctx.Trigger == SkillTrigger.PlayerUltimate || ctx.Trigger == SkillTrigger.PlayerAbility))
             {
                 ctx.Activated = false;
@@ -257,18 +266,18 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
 
         // Repeating restock timer mode
         float safeInterval = MathF.Max(0.5f, interval);
-        string tag = $"restock_{ctx.Skill?.Key ?? "item"}_{weapon}";
+        string tag = $"restock_{skillKey}_{weapon}";
         int capturedRound = _roundTracker.CurrentRoundId;
         int grantsSoFar = 0;
         float elapsed = 0f;
         bool stopped = false;
 
         // Replace any previous restock timer with the same tag on this player
-        services.State.CancelPlayerTimers(owner, tag);
+        services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
 
         if (immediate)
         {
-            if (GrantOnce() > 0)
+            if (GrantOnce(owner, suppressInitialChat) > 0)
                 grantsSoFar++;
 
             if (maxGrants > 0 && grantsSoFar >= maxGrants)
@@ -283,13 +292,23 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                 return;
 
             elapsed += safeInterval;
+            var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
+            bool ownerValid = SkillHelpers.IsAlive(liveOwner)
+                && liveOwner!.IsBot == ownerIsBot
+                && (ownerIsBot || liveOwner.SteamID == ownerSteamId);
+            if (ownerValid && isRaceSkill)
+            {
+                var liveSession = services.Sessions.GetSession(liveOwner!);
+                if (liveSession == null || !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
+                    ownerValid = false;
+            }
+
             if (capturedRound != _roundTracker.CurrentRoundId
                 || !_roundTracker.IsRoundActive
-                || !SkillHelpers.IsAlive(owner))
+                || !ownerValid)
             {
                 stopped = true;
-                if (SkillHelpers.IsValidPlayer(owner))
-                    services.State.CancelPlayerTimers(owner, tag);
+                services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
                 return;
             }
 
@@ -297,18 +316,19 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                 || (maxGrants > 0 && grantsSoFar >= maxGrants))
             {
                 stopped = true;
-                services.State.CancelPlayerTimers(owner, tag);
+                services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
                 return;
             }
 
-            if (GrantOnce() > 0)
+            // Mid-round restocks are never suppressed by initial spawn chat suppression
+            if (GrantOnce(liveOwner!, suppressChat: false) > 0)
                 grantsSoFar++;
 
             if ((maxGrants > 0 && grantsSoFar >= maxGrants)
                 || (duration > 0f && elapsed >= duration))
             {
                 stopped = true;
-                services.State.CancelPlayerTimers(owner, tag);
+                services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
             }
         }, repeat: true, tag: tag);
     }
@@ -356,7 +376,7 @@ public sealed class ExplosiveMolotovPrimitive : ISkillPrimitive
         ctx.Services.State.SetExplosiveMolotov(target!, cfg, duration);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string dmgStr = ((int)Math.Round(baseDamage)).ToString();
             string durStr = duration.ToString("0.#");

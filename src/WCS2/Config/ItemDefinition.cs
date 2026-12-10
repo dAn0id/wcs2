@@ -55,4 +55,30 @@ public sealed class ItemDefinition
 
     [JsonPropertyName("actions")]
     public List<SkillActionConfig> Actions { get; set; } = new();
+
+    [JsonIgnore]
+    public bool HasCheatDeath { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasRewind { get; internal set; }
+
+    internal void PrecomputeMetadata()
+    {
+        bool hasCheatDeath = false;
+        bool hasRewind = false;
+        if (Actions != null)
+        {
+            for (int i = 0; i < Actions.Count; i++)
+            {
+                var a = Actions[i];
+                if (a == null) continue;
+                if (string.Equals(a.Type, "cheat_death", StringComparison.OrdinalIgnoreCase))
+                    hasCheatDeath = true;
+                else if (string.Equals(a.Type, "rewind", StringComparison.OrdinalIgnoreCase))
+                    hasRewind = true;
+            }
+        }
+        HasCheatDeath = hasCheatDeath;
+        HasRewind = hasRewind;
+    }
 }

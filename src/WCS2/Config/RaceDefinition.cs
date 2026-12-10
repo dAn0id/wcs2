@@ -65,10 +65,111 @@ public sealed class RaceDefinition
 
     [JsonIgnore]
     public int ComputedMaxLevel => MaxLevel > 0 ? MaxLevel : Skills.Sum(s => s.MaxLevel);
+
+    [JsonIgnore]
+    public bool HasAttackerSkills { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasVictimSkills { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasNonLethalVictimSkills { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasCheatDeathSkill { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasRewindSkill { get; internal set; }
+
+    internal void PrecomputeMetadata()
+    {
+        bool hasAttacker = false;
+        bool hasVictim = false;
+        bool hasNonLethalVictim = false;
+        bool hasCheatDeath = false;
+        bool hasRewind = false;
+
+        foreach (var skill in Skills)
+        {
+            if (skill == null) continue;
+            skill.PrecomputeMetadata();
+
+            if (skill.Trigger == SkillTrigger.PlayerAttacker)
+                hasAttacker = true;
+            else if (skill.Trigger == SkillTrigger.PlayerVictim)
+            {
+                hasVictim = true;
+                if (skill.HasCheatDeath)
+                    hasCheatDeath = true;
+                else
+                    hasNonLethalVictim = true;
+            }
+
+            if (skill.HasRewind)
+                hasRewind = true;
+        }
+
+        if (!hasRewind)
+        {
+            hasRewind = ContainsActionType(SpawnActions, "rewind")
+                        || ContainsActionType(DeathActions, "rewind")
+                        || ContainsActionType(RoundStartActions, "rewind")
+                        || ContainsActionType(RoundEndActions, "rewind");
+        }
+
+        HasAttackerSkills = hasAttacker;
+        HasVictimSkills = hasVictim;
+        HasNonLethalVictimSkills = hasNonLethalVictim;
+        HasCheatDeathSkill = hasCheatDeath;
+        HasRewindSkill = hasRewind;
+    }
+
+    private static bool ContainsActionType(List<SkillActionConfig>? actions, string type)
+    {
+        if (actions == null) return false;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            if (actions[i] != null && string.Equals(actions[i].Type, type, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 }
 
 public sealed class SkillDefinition
 {
+    private static readonly Dictionary<string, string> LegacyWeaponAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["scout"] = "weapon_ssg08",
+        ["weapon_scout"] = "weapon_ssg08",
+        ["sg552"] = "weapon_sg556",
+        ["weapon_sg552"] = "weapon_sg556",
+        ["m3"] = "weapon_nova",
+        ["weapon_m3"] = "weapon_nova",
+        ["tmp"] = "weapon_mp9",
+        ["weapon_tmp"] = "weapon_mp9",
+        ["galil"] = "weapon_galilar",
+        ["weapon_galil"] = "weapon_galilar",
+        ["mp5navy"] = "weapon_mp5sd",
+        ["weapon_mp5navy"] = "weapon_mp5sd",
+        ["p228"] = "weapon_p250",
+        ["weapon_p228"] = "weapon_p250",
+        ["usp"] = "weapon_usp_silencer",
+        ["weapon_usp"] = "weapon_usp_silencer",
+        ["m4a1_silencer"] = "weapon_m4a1_silencer",
+        ["knife_t"] = "weapon_knife",
+        ["weapon_knife_t"] = "weapon_knife",
+        ["hegrenade_projectile"] = "weapon_hegrenade",
+        ["weapon_hegrenade_projectile"] = "weapon_hegrenade",
+        ["flashbang_projectile"] = "weapon_flashbang",
+        ["weapon_flashbang_projectile"] = "weapon_flashbang",
+        ["smokegrenade_projectile"] = "weapon_smokegrenade",
+        ["weapon_smokegrenade_projectile"] = "weapon_smokegrenade",
+        ["molotov_projectile"] = "weapon_molotov",
+        ["weapon_molotov_projectile"] = "weapon_molotov",
+        ["inferno"] = "weapon_molotov"
+    };
+
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
@@ -114,6 +215,136 @@ public sealed class SkillDefinition
 
     [JsonPropertyName("actions")]
     public List<SkillActionConfig> Actions { get; set; } = new();
+
+    [JsonIgnore]
+    public bool HasCheatDeath { get; internal set; }
+
+    [JsonIgnore]
+    public bool HasRewind { get; internal set; }
+
+    [JsonIgnore]
+    public string[] NormalizedWeapons { get; internal set; } = Array.Empty<string>();
+
+    [JsonIgnore]
+    public string[] NormalizedShortWeapons { get; internal set; } = Array.Empty<string>();
+
+    [JsonIgnore]
+    public bool MatchesAnyKnife { get; internal set; }
+
+    internal void PrecomputeMetadata()
+    {
+        bool hasCheatDeath = false;
+        bool hasRewind = false;
+        if (Actions != null)
+        {
+            for (int i = 0; i < Actions.Count; i++)
+            {
+                var a = Actions[i];
+                if (a == null) continue;
+                if (string.Equals(a.Type, "cheat_death", StringComparison.OrdinalIgnoreCase))
+                    hasCheatDeath = true;
+                else if (string.Equals(a.Type, "rewind", StringComparison.OrdinalIgnoreCase))
+                    hasRewind = true;
+            }
+        }
+        HasCheatDeath = hasCheatDeath;
+        HasRewind = hasRewind;
+
+        if (Weapons == null || Weapons.Count == 0)
+        {
+            NormalizedWeapons = Array.Empty<string>();
+            NormalizedShortWeapons = Array.Empty<string>();
+            MatchesAnyKnife = false;
+            return;
+        }
+
+        var full = new List<string>(Weapons.Count);
+        var shortNames = new List<string>(Weapons.Count);
+        bool matchesKnife = false;
+
+        for (int i = 0; i < Weapons.Count; i++)
+        {
+            var raw = Weapons[i];
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string norm = NormalizeWeaponFilterEntry(raw);
+            if (string.IsNullOrEmpty(norm)) continue;
+
+            if (IsKnifeSpan(norm.AsSpan()))
+                matchesKnife = true;
+
+            full.Add(norm);
+            shortNames.Add(norm.StartsWith("weapon_", StringComparison.Ordinal) ? norm[7..] : norm);
+        }
+
+        NormalizedWeapons = full.Count > 0 ? full.ToArray() : Array.Empty<string>();
+        NormalizedShortWeapons = shortNames.Count > 0 ? shortNames.ToArray() : Array.Empty<string>();
+        MatchesAnyKnife = matchesKnife;
+    }
+
+    public bool MatchesWeapon(string? actualWeapon)
+    {
+        var full = NormalizedWeapons;
+        if (full.Length == 0)
+            return true;
+
+        if (string.IsNullOrWhiteSpace(actualWeapon))
+            return false;
+
+        ReadOnlySpan<char> rawSpan = actualWeapon.AsSpan().Trim();
+        if (MatchesAnyKnife && IsKnifeSpan(rawSpan))
+            return true;
+
+        ReadOnlySpan<char> shortSpan = rawSpan.StartsWith("weapon_", StringComparison.OrdinalIgnoreCase)
+            ? rawSpan[7..]
+            : rawSpan;
+
+        var shortNames = NormalizedShortWeapons;
+        for (int i = 0; i < full.Length; i++)
+        {
+            if (rawSpan.Equals(full[i].AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || shortSpan.Equals(shortNames[i].AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        // Fallback for legacy/projectile aliases (e.g., "inferno", "hegrenade_projectile") without allocating in the common path
+        if (LegacyWeaponAliases.TryGetValue(actualWeapon.Trim(), out var aliased))
+        {
+            ReadOnlySpan<char> aliasSpan = aliased.AsSpan();
+            ReadOnlySpan<char> aliasShort = aliasSpan.StartsWith("weapon_", StringComparison.Ordinal)
+                ? aliasSpan[7..]
+                : aliasSpan;
+            for (int i = 0; i < full.Length; i++)
+            {
+                if (aliasSpan.Equals(full[i].AsSpan(), StringComparison.OrdinalIgnoreCase)
+                    || aliasShort.Equals(shortNames[i].AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string NormalizeWeaponFilterEntry(string weaponName)
+    {
+        var clean = weaponName.Trim().ToLowerInvariant();
+        if (LegacyWeaponAliases.TryGetValue(clean, out var mapped))
+            return mapped;
+        if (!clean.StartsWith("weapon_", StringComparison.Ordinal) && !clean.StartsWith("item_", StringComparison.Ordinal))
+            clean = "weapon_" + clean;
+        return LegacyWeaponAliases.TryGetValue(clean, out var mapped2) ? mapped2 : clean;
+    }
+
+    private static bool IsKnifeSpan(ReadOnlySpan<char> w)
+    {
+        return w.Contains("knife", StringComparison.OrdinalIgnoreCase)
+               || w.Contains("bayonet", StringComparison.OrdinalIgnoreCase)
+               || w.Equals("weapon_melee", StringComparison.OrdinalIgnoreCase)
+               || w.Equals("melee", StringComparison.OrdinalIgnoreCase);
+    }
 
     public float GetCooldown(int skillLevel)
     {

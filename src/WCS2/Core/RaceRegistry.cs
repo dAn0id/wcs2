@@ -329,15 +329,37 @@ public sealed class RaceRegistry
                 if (string.IsNullOrWhiteSpace(race.Name))
                     race.Name = race.Key;
 
-                race.Skills ??= new List<SkillDefinition>();
+                race.Author ??= string.Empty;
+                race.Description ??= string.Empty;
                 race.Categories ??= new List<string>();
+                race.AllowedWeapons ??= new List<string>();
+                race.RestrictedWeapons ??= new List<string>();
+                race.SpawnActions ??= new List<SkillActionConfig>();
+                race.DeathActions ??= new List<SkillActionConfig>();
+                race.RoundStartActions ??= new List<SkillActionConfig>();
+                race.RoundEndActions ??= new List<SkillActionConfig>();
+                race.Skills ??= new List<SkillDefinition>();
+                race.Skills.RemoveAll(s => s == null);
+
+                SanitizeActions(race.SpawnActions);
+                SanitizeActions(race.DeathActions);
+                SanitizeActions(race.RoundStartActions);
+                SanitizeActions(race.RoundEndActions);
 
                 foreach (var skill in race.Skills)
                 {
-                    if (skill == null) continue;
                     if (string.IsNullOrWhiteSpace(skill.Key))
                         skill.Key = (skill.Name ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_');
+                    skill.Name ??= skill.Key;
+                    skill.Description ??= string.Empty;
+                    skill.Cooldowns ??= new List<float>();
+                    skill.Chances ??= new List<float>();
+                    skill.Weapons ??= new List<string>();
+                    skill.Actions ??= new List<SkillActionConfig>();
+                    SanitizeActions(skill.Actions);
                 }
+
+                race.PrecomputeMetadata();
 
                 if (newRaces.ContainsKey(race.Key))
                 {
@@ -421,6 +443,12 @@ public sealed class RaceRegistry
             {
                 if (item == null || string.IsNullOrWhiteSpace(item.Key)) continue;
                 item.Key = item.Key.Trim().ToLowerInvariant();
+                item.Name = string.IsNullOrWhiteSpace(item.Name) ? item.Key : item.Name;
+                item.Description ??= string.Empty;
+                item.Category = string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category;
+                item.Actions ??= new List<SkillActionConfig>();
+                SanitizeActions(item.Actions);
+                item.PrecomputeMetadata();
                 if (newItems.ContainsKey(item.Key))
                 {
                     _logger.LogWarning("[WCS2] Duplicate shop item key '{Key}' in {Path}; overwriting previous definition.", item.Key, itemsPath);
@@ -463,5 +491,18 @@ public sealed class RaceRegistry
     {
         if (string.IsNullOrWhiteSpace(key)) return null;
         return _items.TryGetValue(key.Trim(), out var i) ? i : null;
+    }
+
+    private static void SanitizeActions(List<SkillActionConfig> actions)
+    {
+        actions.RemoveAll(a => a == null);
+        for (int i = 0; i < actions.Count; i++)
+        {
+            var a = actions[i];
+            a.Type ??= string.Empty;
+            a.Target = string.IsNullOrWhiteSpace(a.Target) ? "self" : a.Target;
+            a.LevelValues ??= new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
+            a.Params ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        }
     }
 }

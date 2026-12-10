@@ -12,7 +12,6 @@ namespace WCS2.Skills;
 public sealed class SkillExecutionEngine : ISkillExecutionEngine
 {
     private readonly ISkillServices _services;
-    private readonly ISkillServices _quietServices;
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
     private readonly Dictionary<string, ISkillPrimitive> _primitives = new(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +25,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public SkillExecutionEngine(ISkillServices services)
     {
         _services = services;
-        _quietServices = new QuietSkillServices(services);
 
         // Register all composable Phase 1 skill primitives
         RegisterPrimitive(new HealthPrimitive());
@@ -149,32 +147,24 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 return;
         }
 
-        if (trigger == SkillTrigger.PlayerVictim && ctx.IsSkillDamage)
+        if (trigger == SkillTrigger.PlayerVictim && ctx.IsSkillDamage && !ctx.IsLethalSavePhase)
         {
-            // Prevent infinite reflection loops on skill-sourced damage
+            // Prevent infinite reflection loops on skill-sourced damage (still allow lethal-save phase)
             return;
         }
 
         if (trigger == SkillTrigger.PlayerSpawn && !SkillHelpers.IsAlive(ctx.Owner))
             return;
 
-        // Suppress per-skill chat spam during PlayerSpawn; active skills are collected into ctx.SpawnSummaryEntries
-        var execCtx = trigger == SkillTrigger.PlayerSpawn
-            ? new SkillContext
-            {
-                Services = _quietServices,
-                Owner = ctx.Owner,
-                OwnerSession = ctx.OwnerSession,
-                Race = ctx.Race,
-                Trigger = trigger,
-                SpawnSummaryEntries = ctx.SpawnSummaryEntries
-            }
-            : ctx;
+        // Suppress generic per-skill chat spam during PlayerSpawn while preserving explicit status/timer chat
+        if (trigger == SkillTrigger.PlayerSpawn)
+            ctx.SuppressGenericSpawnChat = true;
+        var execCtx = ctx;
 
         if (trigger == SkillTrigger.PlayerDeath)
         {
             // Save evasion count in engine-owned history so ResetTransientState doesn't wipe it before next spawn
-            int evaded = _services.State.GetCustomData<int>(ctx.Owner, SkillStateKeys.EvasionCount);
+            int evaded = _services.State.GetVictimEvasionCount(ctx.Owner.Slot);
             _evasionHistory.Record(ctx.Owner, ctx.OwnerSession, evaded);
         }
 
@@ -186,20 +176,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 if (skill.Trigger != trigger)
                     continue;
 
-                if (trigger == SkillTrigger.PlayerVictim)
-                {
-                    bool isLethalSaveSkill = skill.Actions.Any(a =>
-                        string.Equals(a.Type, "cheat_death", StringComparison.OrdinalIgnoreCase));
-                    if (execCtx.IsLethalSavePhase != isLethalSaveSkill)
-                        continue;
-                }
+                if (trigger == SkillTrigger.PlayerVictim && execCtx.IsLethalSavePhase != skill.HasCheatDeath)
+                    continue;
 
                 int level = execCtx.OwnerSession.GetSkillLevel(skill.Key);
                 if (level <= 0)
                     continue;
 
-                // Weapon filter check (e.g. knife, hegrenade)
-                if (skill.Weapons.Count > 0 && !SkillHelpers.MatchesWeaponFilter(_services.Weapons, skill.Weapons, execCtx.WeaponName))
+                // Weapon filter check (e.g. knife, hegrenade) — zero-alloc precomputed match
+                if (skill.Weapons.Count > 0 && !skill.MatchesWeapon(execCtx.WeaponName))
                     continue;
 
                 // Cooldown check
@@ -255,14 +240,18 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (trigger != SkillTrigger.PlayerSpawn
             && trigger != SkillTrigger.PlayerBuy
             && !ctx.OwnerSession.SkillsDisabled
-            && ctx.OwnerSession.ActiveItems.Count > 0
-            && !(trigger == SkillTrigger.PlayerVictim && (ctx.IsLethalSavePhase || ctx.CancelDamage)))
+            && ctx.OwnerSession.HasActiveItems
+            && !(trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage))
         {
-            foreach (var (itemKey, count) in ctx.OwnerSession.ActiveItems)
+            int activeItemCount = ctx.OwnerSession.ActiveItemCount;
+            for (int itemIdx = 0; itemIdx < activeItemCount; itemIdx++)
             {
+                var (itemKey, count) = ctx.OwnerSession.GetActiveItemAt(itemIdx);
                 if (count <= 0) continue;
                 var item = _services.Sessions.GetItem(itemKey);
                 if (item == null || item.Trigger != trigger || item.Actions.Count == 0) continue;
+                if (trigger == SkillTrigger.PlayerVictim && ctx.IsLethalSavePhase != item.HasCheatDeath)
+                    continue;
 
                 ctx.Skill = null;
                 ctx.SkillLevel = 1;
@@ -318,7 +307,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         else if (trigger == SkillTrigger.PlayerRoundEnd && SkillHelpers.IsAlive(player))
         {
             // Record round evasion count for survivors as well so next spawn reflects their actual round
-            int evaded = _services.State.GetCustomData<int>(player, SkillStateKeys.EvasionCount);
+            int evaded = _services.State.GetVictimEvasionCount(player.Slot);
             _evasionHistory.Record(player, session, evaded);
         }
 
@@ -333,13 +322,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
-            Services = trigger == SkillTrigger.PlayerSpawn ? _quietServices : _services,
+            Services = _services,
             Owner = player,
             OwnerSession = session,
             Race = race,
             Skill = null,
             SkillLevel = 1,
-            Trigger = trigger
+            Trigger = trigger,
+            SuppressGenericSpawnChat = trigger == SkillTrigger.PlayerSpawn
         };
 
         if (actions is { Count: > 0 })
@@ -377,13 +367,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
-            Services = suppressChat ? _quietServices : _services,
+            Services = _services,
             Owner = player,
             OwnerSession = session,
             Race = race,
             Skill = null,
             SkillLevel = 1,
-            Trigger = item.Trigger
+            Trigger = item.Trigger,
+            SuppressGenericSpawnChat = suppressChat
         };
 
         ExecuteActionList(ctx, item.Actions);
@@ -542,13 +533,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     public void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        if (player == null) return;
-
-        if (isDisconnect || SkillHelpers.IsAlive(player))
+        if (isDisconnect)
         {
-            if (player.IsValid)
-                _roundTracker.ClearPendingRespawn(player.Slot);
+            _roundTracker.ClearPendingRespawn(session.Slot);
         }
+        else if (player != null && SkillHelpers.IsAlive(player))
+        {
+            _roundTracker.ClearPendingRespawn(player.Slot);
+        }
+
+        if (player == null) return;
 
         var race = _services.Sessions.GetRace(session.CurrentRaceKey);
         bool raceHasEvasion = race != null && race.Skills.Any(s =>
@@ -597,19 +591,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (ctx.DamageInfo == null)
             return false;
 
+        int victimSlot = victim.Slot;
+
         // 1. Evasion (Night Elves passive Evasion & Shadow Hunter Big Bad Voodoo 75%)
-        float evasionChance = _services.State.GetCustomData<float>(victim, SkillStateKeys.EvasionChance);
+        float evasionChance = _services.State.GetVictimEvasionChance(victimSlot);
         if (evasionChance > 0f && !ctx.IsSkillDamage && SkillHelpers.RollChance(_services.Rng, evasionChance))
         {
             ctx.CancelDamage = true;
 
-            int count = _services.State.GetCustomData<int>(victim, SkillStateKeys.EvasionCount) + 1;
-            _services.State.SetCustomData(victim, SkillStateKeys.EvasionCount, count);
+            _services.State.IncrementVictimEvasionCount(victimSlot);
 
-            if (_services.State.GetCustomData<bool>(victim, SkillStateKeys.VoodooActive))
+            if (_services.State.IsVoodooActive(victimSlot))
             {
-                int vCount = _services.State.GetCustomData<int>(victim, SkillStateKeys.VoodooEvaded) + 1;
-                _services.State.SetCustomData(victim, SkillStateKeys.VoodooEvaded, vCount);
+                _services.State.IncrementVoodooEvadedCount(victimSlot);
             }
 
             _services.Effects.PrintCenter(victim, "Evaded attack!");
@@ -617,7 +611,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
 
         // 2. Damage absorption (passive Spiked Carapace / Frost Armor + timed Archon form)
-        float passiveAbsorb = _services.State.GetCustomData<float>(victim, SkillStateKeys.DamageAbsorb);
+        float passiveAbsorb = _services.State.GetVictimDamageAbsorb(victimSlot);
         float timedAbsorb = _services.State.GetTimedDamageAbsorb(victim);
         float absorb = MathF.Max(passiveAbsorb, timedAbsorb);
         if (absorb > 0f)
@@ -626,14 +620,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
 
         // 3. Spiked Carapace passive mirror damage (3..7 damage back to attacker)
-        if (!ctx.IsSkillDamage && ctx.Attacker != null && SkillHelpers.IsAlive(ctx.Attacker) && ctx.Attacker.Slot != victim.Slot)
+        if (!ctx.IsSkillDamage && ctx.Attacker != null && SkillHelpers.IsAlive(ctx.Attacker) && ctx.Attacker.Slot != victimSlot)
         {
-            int mirrorMin = _services.State.GetCustomData<int>(victim, SkillStateKeys.SpikedCarapaceMin);
-            int mirrorMax = _services.State.GetCustomData<int>(victim, SkillStateKeys.SpikedCarapaceMax);
+            _services.State.GetVictimMirror(victimSlot, out int mirrorMin, out int mirrorMax, out string reflectLabel);
             if (mirrorMax > 0)
             {
                 int mirrorDmg = SkillHelpers.RollInclusive(_services.Rng, Math.Max(1, mirrorMin), mirrorMax);
-                string reflectLabel = _services.State.GetCustomData<string>(victim, SkillStateKeys.DamageAbsorbLabel) ?? "Spiked Carapace";
                 _services.Combat.DealDamage(ctx.Attacker, victim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true);
                 _services.Effects.PrintCenter(ctx.Attacker, $"{reflectLabel} reflected {mirrorDmg} damage!");
             }
@@ -679,51 +671,104 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         int ownerSlot = ctx.Owner.Slot;
         ulong ownerSteamId = ctx.Owner.SteamID;
         bool ownerIsBot = ctx.Owner.IsBot;
+        string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
+        var capturedServices = ctx.Services;
+        var capturedRace = ctx.Race;
+        var capturedTrigger = ctx.Trigger;
+        float capturedDamageDealt = ctx.DamageDealt;
+        string capturedWeaponName = ctx.WeaponName;
+        bool capturedIsHeadshot = ctx.IsHeadshot;
+        bool capturedIsSkillDamage = ctx.IsSkillDamage;
+        bool capturedSuppressChat = ctx.SuppressGenericSpawnChat;
+
+        bool hasAttacker = ctx.Attacker != null && SkillHelpers.IsValidPlayer(ctx.Attacker);
+        int attackerSlot = hasAttacker ? ctx.Attacker!.Slot : -1;
+        ulong attackerSteamId = hasAttacker ? ctx.Attacker!.SteamID : 0;
+        bool attackerIsBot = hasAttacker && ctx.Attacker!.IsBot;
+
+        bool hasVictim = ctx.Victim != null && SkillHelpers.IsValidPlayer(ctx.Victim);
+        int victimSlot = hasVictim ? ctx.Victim!.Slot : -1;
+        ulong victimSteamId = hasVictim ? ctx.Victim!.SteamID : 0;
+        bool victimIsBot = hasVictim && ctx.Victim!.IsBot;
+
+        var scheduleOwner = ctx.Owner;
 
         foreach (var (capturedAction, capturedPrimitive) in pendingDelayed)
         {
             var capturedSkill = ctx.Skill;
             int capturedLevel = ctx.SkillLevel;
-            var owner = ctx.Owner;
 
             void RunDelayed()
             {
                 if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                     return;
+
                 var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
                 if (!SkillHelpers.IsValidPlayer(liveOwner)
                     || liveOwner!.IsBot != ownerIsBot
                     || (!ownerIsBot && liveOwner.SteamID != ownerSteamId))
                     return;
 
+                if (capturedTrigger != SkillTrigger.PlayerDeath && !SkillHelpers.IsAlive(liveOwner))
+                    return;
+
+                var liveSession = _services.Sessions.GetSession(liveOwner);
+                if (liveSession == null)
+                    return;
+
+                if (capturedSkill != null
+                    && !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                CCSPlayerController? liveAttacker = null;
+                if (hasAttacker)
+                {
+                    var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
+                    if (SkillHelpers.IsValidPlayer(candAtt)
+                        && candAtt!.IsBot == attackerIsBot
+                        && (attackerIsBot || candAtt.SteamID == attackerSteamId))
+                        liveAttacker = candAtt;
+                }
+
+                CCSPlayerController? liveVictim = null;
+                if (hasVictim)
+                {
+                    var candVic = Utilities.GetPlayerFromSlot(victimSlot);
+                    if (SkillHelpers.IsValidPlayer(candVic)
+                        && candVic!.IsBot == victimIsBot
+                        && (victimIsBot || candVic.SteamID == victimSteamId))
+                        liveVictim = candVic;
+                }
+
                 var delayedCtx = new SkillContext
                 {
-                    Services = ctx.Services,
+                    Services = capturedServices,
                     Owner = liveOwner,
-                    OwnerSession = ctx.OwnerSession,
-                    Race = ctx.Race,
+                    OwnerSession = liveSession,
+                    Race = capturedRace,
                     Skill = capturedSkill,
                     SkillLevel = capturedLevel,
-                    Trigger = ctx.Trigger,
-                    Attacker = ctx.Attacker,
-                    Victim = ctx.Victim,
-                    DamageDealt = ctx.DamageDealt,
-                    WeaponName = ctx.WeaponName,
-                    IsHeadshot = ctx.IsHeadshot,
-                    IsSkillDamage = ctx.IsSkillDamage
+                    Trigger = capturedTrigger,
+                    Attacker = liveAttacker,
+                    Victim = liveVictim,
+                    DamageDealt = capturedDamageDealt,
+                    WeaponName = capturedWeaponName,
+                    IsHeadshot = capturedIsHeadshot,
+                    IsSkillDamage = capturedIsSkillDamage,
+                    SuppressGenericSpawnChat = capturedSuppressChat
                 };
 
                 capturedPrimitive.Execute(delayedCtx, capturedAction);
             }
 
-            if (ctx.Trigger == SkillTrigger.PlayerDeath)
+            if (capturedTrigger == SkillTrigger.PlayerDeath)
             {
                 // PlayerDeath is followed immediately by ResetTransientState, so use a round-guarded plugin timer
                 _services.AddTimer(capturedAction.Delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
             }
             else
             {
-                _services.State.SchedulePlayerTimer(owner, capturedAction.Delay, RunDelayed,
+                _services.State.SchedulePlayerTimer(scheduleOwner, capturedAction.Delay, RunDelayed,
                     repeat: false, tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }
@@ -861,49 +906,5 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             };
         }
         return ChatColors.Default;
-    }
-
-    private sealed class QuietEffectsService(IEffectsService inner) : IEffectsService
-    {
-        public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
-            => inner.DrawBeamPoints(start, end, color, width, duration);
-        public void DrawBeamRing(Vector center, float radius, Color color, float width = 2f, float duration = 1f, int segments = 16, float zOffset = 10f)
-            => inner.DrawBeamRing(center, radius, color, width, duration, segments, zOffset);
-        public void SpawnParticle(string effectName, Vector origin, float duration = 2f)
-            => inner.SpawnParticle(effectName, origin, duration);
-        public void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null)
-            => inner.SpawnParticle(origin, particlePath, durationSeconds, parent);
-        public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
-            => inner.SendFade(player, color, durationMs, holdTimeMs, flags);
-        public void SendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
-            => inner.SendShake(player, amplitude, frequency, duration);
-        public void PlaySound(CCSPlayerController player, string soundEvent)
-            => inner.PlaySound(player, soundEvent);
-        public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
-            => inner.EmitSound(player, soundEvent, volume);
-        public void PlaySoundAll(string soundEvent)
-            => inner.PlaySoundAll(soundEvent);
-        public CBreakableProp? SpawnPhysicsProp(Vector origin, QAngle angles, string modelPath, bool explosive = false, float explosionDamage = 90f, float explosionRadius = 220f, CCSPlayerController? owner = null, float lifetime = 30f)
-            => inner.SpawnPhysicsProp(origin, angles, modelPath, explosive, explosionDamage, explosionRadius, owner, lifetime);
-        public void PrintChat(CCSPlayerController player, string message) { /* suppressed during consolidated spawn summary */ }
-        public void PrintCenter(CCSPlayerController player, string message)
-            => inner.PrintCenter(player, message);
-    }
-
-    private sealed class QuietSkillServices(ISkillServices inner) : ISkillServices
-    {
-        private readonly IEffectsService _quietEffects = new QuietEffectsService(inner.Effects);
-
-        public WcsConfig Config => inner.Config;
-        public IPlayerStateManager State => inner.State;
-        public ICombatService Combat => inner.Combat;
-        public IWeaponService Weapons => inner.Weapons;
-        public IEffectsService Effects => _quietEffects;
-        public ITeleportService Teleport => inner.Teleport;
-        public ISessionProvider Sessions => inner.Sessions;
-        public Random Rng => inner.Rng;
-        public CounterStrikeSharp.API.Modules.Timers.Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null)
-            => inner.AddTimer(delaySeconds, callback, flags);
-        public void RunNextFrame(Action action) => inner.RunNextFrame(action);
     }
 }

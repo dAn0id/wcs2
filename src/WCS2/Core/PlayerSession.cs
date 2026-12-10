@@ -17,8 +17,10 @@ public sealed class RaceProgress
 public sealed class PlayerSession : IPlayerSession
 {
     private readonly Dictionary<string, RaceProgress> _races = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _dirtyRaces = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, float> _cooldownExpiresAt = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _activeItems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(string ItemKey, int Count)> _activeItemsList = new();
 
     public ulong SteamId { get; set; }
     public int Slot { get; set; }
@@ -26,6 +28,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool IsBot { get; set; }
     public bool IsLoaded { get; set; }
     public bool IsDirty { get; set; }
+    public bool SpawnedBeforeDbLoad { get; set; }
 
     public string CurrentRaceKey { get; set; } = "undead_scourge";
     public string? PendingRaceKey { get; set; }
@@ -50,8 +53,34 @@ public sealed class PlayerSession : IPlayerSession
 
     public IReadOnlyDictionary<string, RaceProgress> AllRaces => _races;
     public IReadOnlyDictionary<string, int> ActiveItems => _activeItems;
+    public bool HasActiveItems => _activeItemsList.Count > 0;
+    public int ActiveItemCount => _activeItemsList.Count;
+    public (string ItemKey, int Count) GetActiveItemAt(int index) => _activeItemsList[index];
 
-    public void ClearRaces() => _races.Clear();
+    public void ClearRaces()
+    {
+        _races.Clear();
+        _dirtyRaces.Clear();
+    }
+
+    public void MarkRaceDirty(string raceKey)
+    {
+        if (!string.IsNullOrWhiteSpace(raceKey))
+            _dirtyRaces.Add(raceKey);
+        IsDirty = true;
+    }
+
+    public void MarkRacesDirty(IEnumerable<string> raceKeys)
+    {
+        foreach (var k in raceKeys)
+        {
+            if (!string.IsNullOrWhiteSpace(k))
+                _dirtyRaces.Add(k);
+        }
+        IsDirty = true;
+    }
+
+    public void ClearDirtyRaces() => _dirtyRaces.Clear();
 
     public RaceProgress GetOrCreateRaceProgress(string raceKey, bool initializeAtLevelOne = true)
     {
@@ -64,6 +93,8 @@ public sealed class PlayerSession : IPlayerSession
                 Unused = initializeAtLevelOne ? 1 : 0
             };
             _races[raceKey] = prog;
+            if (IsLoaded && !IsBot)
+                _dirtyRaces.Add(raceKey);
         }
         return prog;
     }
@@ -84,8 +115,9 @@ public sealed class PlayerSession : IPlayerSession
 
     public void SetSkillLevel(string skillKey, int level)
     {
-        CurrentProgress.Skills[skillKey] = Math.Max(0, level);
-        IsDirty = true;
+        var prog = CurrentProgress;
+        prog.Skills[skillKey] = Math.Max(0, level);
+        MarkRaceDirty(prog.RaceKey);
     }
 
     public bool IsOnCooldown(string skillKey, out float remainingSeconds)
@@ -121,7 +153,31 @@ public sealed class PlayerSession : IPlayerSession
 
     public void AddItemCount(string itemKey, int delta = 1)
     {
-        _activeItems[itemKey] = GetItemCount(itemKey) + delta;
+        int next = GetItemCount(itemKey) + delta;
+        if (next <= 0)
+        {
+            _activeItems.Remove(itemKey);
+            for (int i = _activeItemsList.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(_activeItemsList[i].ItemKey, itemKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _activeItemsList.RemoveAt(i);
+                    break;
+                }
+            }
+            return;
+        }
+
+        _activeItems[itemKey] = next;
+        for (int i = 0; i < _activeItemsList.Count; i++)
+        {
+            if (string.Equals(_activeItemsList[i].ItemKey, itemKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeItemsList[i] = (itemKey, next);
+                return;
+            }
+        }
+        _activeItemsList.Add((itemKey, next));
     }
 
     public void ClearItems(Func<string, bool>? predicate = null)
@@ -129,13 +185,21 @@ public sealed class PlayerSession : IPlayerSession
         if (predicate == null)
         {
             _activeItems.Clear();
+            _activeItemsList.Clear();
             return;
         }
-        var toRemove = _activeItems.Keys.Where(predicate).ToList();
-        foreach (var k in toRemove) _activeItems.Remove(k);
+        for (int i = _activeItemsList.Count - 1; i >= 0; i--)
+        {
+            string k = _activeItemsList[i].ItemKey;
+            if (predicate(k))
+            {
+                _activeItems.Remove(k);
+                _activeItemsList.RemoveAt(i);
+            }
+        }
     }
 
-    public (PlayerRecord Player, List<RaceRecord> Races, List<SkillRecord> Skills) ToDbRecords()
+    public (PlayerRecord Player, List<RaceRecord> Races, List<SkillRecord> Skills) ToDbRecords(bool dirtyRacesOnly = false)
     {
         var p = new PlayerRecord
         {
@@ -152,29 +216,46 @@ public sealed class PlayerSession : IPlayerSession
             UltimateSounds = UltimateSounds
         };
 
-        var raceRecs = new List<RaceRecord>(_races.Count);
+        var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);
         var skillRecs = new List<SkillRecord>();
-        foreach (var rp in _races.Values)
+
+        if (dirtyRacesOnly)
         {
-            raceRecs.Add(new RaceRecord
+            foreach (var raceKey in _dirtyRaces)
             {
-                SteamId = SteamId,
-                RaceKey = rp.RaceKey,
-                Xp = rp.Xp,
-                Level = rp.Level,
-                Unused = rp.Unused
-            });
-            foreach (var (sk, lvl) in rp.Skills)
+                if (!_races.TryGetValue(raceKey, out var rp)) continue;
+                AppendRaceRecords(rp, raceRecs, skillRecs);
+            }
+        }
+        else
+        {
+            foreach (var rp in _races.Values)
             {
-                skillRecs.Add(new SkillRecord
-                {
-                    SteamId = SteamId,
-                    RaceKey = rp.RaceKey,
-                    SkillKey = sk,
-                    Level = lvl
-                });
+                AppendRaceRecords(rp, raceRecs, skillRecs);
             }
         }
         return (p, raceRecs, skillRecs);
+    }
+
+    private void AppendRaceRecords(RaceProgress rp, List<RaceRecord> raceRecs, List<SkillRecord> skillRecs)
+    {
+        raceRecs.Add(new RaceRecord
+        {
+            SteamId = SteamId,
+            RaceKey = rp.RaceKey,
+            Xp = rp.Xp,
+            Level = rp.Level,
+            Unused = rp.Unused
+        });
+        foreach (var (sk, lvl) in rp.Skills)
+        {
+            skillRecs.Add(new SkillRecord
+            {
+                SteamId = SteamId,
+                RaceKey = rp.RaceKey,
+                SkillKey = sk,
+                Level = lvl
+            });
+        }
     }
 }

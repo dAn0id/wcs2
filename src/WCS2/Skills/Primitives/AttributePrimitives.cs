@@ -46,7 +46,7 @@ public sealed class HealthPrimitive : ISkillPrimitive
         }
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string amtStr = Math.Abs(amount).ToString();
             ctx.Services.Effects.PrintChat(target, SkillHelpers.FormatMessage(msg, ctx, value: amtStr, amount: amtStr));
@@ -90,12 +90,24 @@ public sealed class SpeedPrimitive : ISkillPrimitive
 
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
-            ctx.Services.State.SetCustomData(target!, preventKey, true);
-            ctx.Services.State.SchedulePlayerTimer(target!, duration, () =>
+            int targetSlot = target!.Slot;
+            ulong targetSteamId = target.SteamID;
+            bool targetIsBot = target.IsBot;
+            var services = ctx.Services;
+            string guardTag = $"guard_{preventKey}";
+
+            services.State.CancelPlayerTimersBySlot(targetSlot, guardTag);
+            services.State.SetCustomData(target, preventKey, true);
+            services.State.SchedulePlayerTimer(target, duration, () =>
             {
-                if (SkillHelpers.IsValidPlayer(target))
-                    ctx.Services.State.SetCustomData(target!, preventKey, false);
-            }, repeat: false, tag: $"guard_{preventKey}");
+                var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+                if (SkillHelpers.IsValidPlayer(liveTarget)
+                    && liveTarget!.IsBot == targetIsBot
+                    && (targetIsBot || liveTarget.SteamID == targetSteamId))
+                {
+                    services.State.SetCustomData(liveTarget, preventKey, false);
+                }
+            }, repeat: false, tag: guardTag);
         }
 
         string pctVal = additive
@@ -108,9 +120,14 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(msg) && SkillHelpers.IsValidPlayer(ctx.Owner))
         {
             if (target!.Slot == ctx.Owner.Slot)
-                ctx.Services.Effects.PrintChat(ctx.Owner, SkillHelpers.FormatMessage(msg, ctx, value: rawVal, pct: pctVal, duration: durStr));
+            {
+                if (!ctx.SuppressGenericSpawnChat)
+                    ctx.Services.Effects.PrintChat(ctx.Owner, SkillHelpers.FormatMessage(msg, ctx, value: rawVal, pct: pctVal, duration: durStr));
+            }
             else
+            {
                 ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(msg, ctx, value: rawVal, pct: pctVal, duration: durStr));
+            }
         }
 
         string victimMsg = action.GetString("victim_message");
@@ -150,7 +167,7 @@ public sealed class GravityPrimitive : ISkillPrimitive
         }
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string pctStr = ((int)Math.Round(scale * 100)).ToString();
             string valStr = scale.ToString("0.##");
@@ -171,12 +188,12 @@ public sealed class LongjumpPrimitive : ISkillPrimitive
         float mult = action.GetLevelFloat("multiplier", ctx.SkillLevel, 1.0f);
         string mode = action.GetString("mode", "add").ToLowerInvariant();
 
-        // Clamp sensibly for CS2 physics so extreme legacy values remain playable
-        float clamped = Math.Clamp(mult, 0.1f, 2.5f);
+        // Clamp sensibly for CS2 physics so every configured skill level scales cleanly
+        float clamped = Math.Clamp(mult, 0.1f, 3.0f);
         ctx.Services.State.SetLongjump(target!, clamped, additive: mode == "add");
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             int pct = (int)Math.Round(mult * 100);
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, pct.ToString()));
@@ -202,7 +219,7 @@ public sealed class InvisibilityPrimitive : ISkillPrimitive
         ctx.Services.State.SetInvisibility(target!, alpha, r, g, b, duration);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             int invisPct = (int)Math.Round((255 - alpha) / 2.55);
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, invisPct.ToString()));
@@ -236,30 +253,30 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         {
             // Passive spawn evasion (e.g. Night Elves Evasion or Talisman of Evasion)
             string evasionMode = action.GetString("mode", "set").ToLowerInvariant();
-            float existingBase = ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.BaseEvasionChance);
+            float existingBase = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
             float newBase = evasionMode == "add"
                 ? Math.Clamp(existingBase + chance, 0f, 85f)
                 : chance;
 
-            int lastCount = evasionMode == "add" ? 0 : _evasionHistory.ConsumeOrRead(target!, ctx.OwnerSession);
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.BaseEvasionChance, newBase);
-            float effectiveChance = ctx.Services.State.GetCustomData<bool>(target!, SkillStateKeys.VoodooActive)
-                ? Math.Max(newBase, ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.EvasionChance))
+            int lastCount = evasionMode == "add" ? 0 : _evasionHistory.ConsumeOrRead(target, ctx.OwnerSession);
+            ctx.Services.State.SetBaseEvasionChance(target, newBase);
+            float effectiveChance = ctx.Services.State.IsVoodooActive(target.Slot)
+                ? Math.Max(newBase, ctx.Services.State.GetVictimEvasionChance(target.Slot))
                 : newBase;
-            ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, effectiveChance);
+            ctx.Services.State.SetVictimEvasionChance(target, effectiveChance);
             if (evasionMode != "add")
-                ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionCount, 0);
+                ctx.Services.State.ResetVictimEvasionCount(target);
 
             if (lastCount > 0)
             {
-                ctx.Services.Effects.PrintChat(target!, $"Evasion - Last round you evaded {lastCount} attack(s).");
+                ctx.Services.Effects.PrintChat(target, $"Evasion - Last round you evaded {lastCount} attack(s).");
             }
 
             string msg = action.GetString("message");
-            if (!string.IsNullOrEmpty(msg))
+            if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             {
                 string chanceStr = ((int)Math.Round(newBase)).ToString();
-                ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: chanceStr, chance: chanceStr, extra: lastCount.ToString(), count: lastCount.ToString()));
+                ctx.Services.Effects.PrintChat(target, SkillHelpers.FormatMessage(msg, ctx, value: chanceStr, chance: chanceStr, extra: lastCount.ToString(), count: lastCount.ToString()));
             }
             return;
         }
@@ -268,19 +285,18 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         ctx.Services.State.CancelPlayerTimers(target!, "evasion_warn");
         ctx.Services.State.CancelPlayerTimers(target!, "evasion_end");
 
-        float baseChance = ctx.Services.State.GetCustomData<float>(target!, SkillStateKeys.BaseEvasionChance);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.EvasionChance, Math.Max(baseChance, chance));
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.VoodooActive, true);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.VoodooEvaded, 0);
+        float baseChance = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
+        ctx.Services.State.SetVictimEvasionChance(target, Math.Max(baseChance, chance));
+        ctx.Services.State.SetVoodooActive(target, true);
 
         string durStr = duration.ToString("0.#");
         string actMsg = action.GetString("message");
-        if (!string.IsNullOrEmpty(actMsg))
-            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(actMsg, ctx, value: durStr, duration: durStr));
+        if (!string.IsNullOrEmpty(actMsg) && !ctx.SuppressGenericSpawnChat)
+            ctx.Services.Effects.PrintChat(target, SkillHelpers.FormatMessage(actMsg, ctx, value: durStr, duration: durStr));
 
         string centerMsg = action.GetString("center_message");
         if (!string.IsNullOrEmpty(centerMsg))
-            ctx.Services.Effects.PrintCenter(target!, SkillHelpers.FormatMessage(centerMsg, ctx, value: durStr, duration: durStr));
+            ctx.Services.Effects.PrintCenter(target, SkillHelpers.FormatMessage(centerMsg, ctx, value: durStr, duration: durStr));
 
         bool hasExplicitRing = ctx.Skill?.Actions.Any(a => string.Equals(a.Type, "beam_ring", StringComparison.OrdinalIgnoreCase)) == true;
         if (!hasExplicitRing)
@@ -292,40 +308,46 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             }
         }
 
+        var services = ctx.Services;
         int capturedRound = _roundTracker.CurrentRoundId;
-        int targetSlot = target!.Slot;
+        int targetSlot = target.Slot;
         ulong targetSteamId = target.SteamID;
         bool targetIsBot = target.IsBot;
+        string ownerName = SkillHelpers.IsValidPlayer(ctx.Owner) ? ctx.Owner.PlayerName : string.Empty;
 
         string fadingMsg = action.GetString("fading_message");
         if (warnBeforeEnd > 0f && duration > warnBeforeEnd && !string.IsNullOrEmpty(fadingMsg))
         {
-            ctx.Services.State.SchedulePlayerTimer(target, duration - warnBeforeEnd, () =>
+            services.State.SchedulePlayerTimer(target, duration - warnBeforeEnd, () =>
             {
                 if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
                 var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
                 if (!SkillHelpers.IsAlive(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
                     return;
-                if (ctx.Services.State.GetCustomData<bool>(liveTarget, SkillStateKeys.VoodooActive))
-                    ctx.Services.Effects.PrintChat(liveTarget, fadingMsg);
+                if (services.State.IsVoodooActive(liveTarget.Slot))
+                    services.Effects.PrintChat(liveTarget, fadingMsg);
             }, repeat: false, tag: "evasion_warn");
         }
 
         string endedMsg = action.GetString("ended_message");
-        ctx.Services.State.SchedulePlayerTimer(target, duration, () =>
+        services.State.SchedulePlayerTimer(target, duration, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
             var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
             if (!SkillHelpers.IsValidPlayer(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
                 return;
 
-            int evaded = ctx.Services.State.GetCustomData<int>(liveTarget, SkillStateKeys.VoodooEvaded);
-            float restoreChance = ctx.Services.State.GetCustomData<float>(liveTarget, SkillStateKeys.BaseEvasionChance);
-            ctx.Services.State.SetCustomData(liveTarget, SkillStateKeys.VoodooActive, false);
-            ctx.Services.State.SetCustomData(liveTarget, SkillStateKeys.EvasionChance, restoreChance);
+            int evaded = services.State.GetVoodooEvadedCount(liveTarget.Slot);
+            float restoreChance = services.State.GetBaseEvasionChance(liveTarget.Slot);
+            services.State.SetVoodooActive(liveTarget, false);
+            services.State.SetVictimEvasionChance(liveTarget, restoreChance);
 
             if (!string.IsNullOrEmpty(endedMsg) && SkillHelpers.IsAlive(liveTarget))
-                ctx.Services.Effects.PrintChat(liveTarget, SkillHelpers.FormatMessage(endedMsg, ctx, value: evaded.ToString(), count: evaded.ToString()));
+            {
+                services.Effects.PrintChat(
+                    liveTarget,
+                    SkillHelpers.FormatMessageNames(endedMsg, ownerName, value: evaded.ToString(), count: evaded.ToString()));
+            }
         }, repeat: false, tag: "evasion_end");
     }
 }
@@ -340,20 +362,30 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
         if (!SkillHelpers.IsAlive(target)) return;
 
         float absorb = Math.Clamp(action.GetLevelFloat("absorb", ctx.SkillLevel, 0f), 0f, 0.95f);
-        int mirrorMin = action.GetLevelInt("mirror_min", ctx.SkillLevel, 0);
-        int mirrorMax = action.GetLevelInt("mirror_max", ctx.SkillLevel, 0);
+        int mirrorMin = Math.Max(0, action.GetLevelInt("mirror_min", ctx.SkillLevel, 0));
+        int mirrorMax = Math.Max(0, action.GetLevelInt("mirror_max", ctx.SkillLevel, 0));
         string reflectLabel = action.GetString("reflect_label", "Spiked Carapace");
 
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.DamageAbsorb, absorb);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.DamageAbsorbLabel, reflectLabel);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.SpikedCarapaceMin, mirrorMin);
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.SpikedCarapaceMax, mirrorMax);
+        float existingAbsorb = ctx.Services.State.GetVictimDamageAbsorb(target!.Slot);
+        if (absorb > existingAbsorb)
+            ctx.Services.State.SetVictimDamageAbsorb(target, absorb);
+
+        ctx.Services.State.GetVictimMirror(target.Slot, out int existingMirrorMin, out int existingMirrorMax, out string existingLabel);
+        int mergedMin = Math.Max(existingMirrorMin, mirrorMin);
+        int mergedMax = Math.Max(existingMirrorMax, mirrorMax);
+        if (mergedMax > 0)
+        {
+            string mergedLabel = mirrorMax >= existingMirrorMax && !string.IsNullOrWhiteSpace(reflectLabel)
+                ? reflectLabel
+                : existingLabel;
+            ctx.Services.State.SetVictimMirror(target, mergedMin, mergedMax, mergedLabel);
+        }
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             int pct = (int)Math.Round(absorb * 100);
-            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, pct.ToString()));
+            ctx.Services.Effects.PrintChat(target, SkillHelpers.FormatMessage(msg, ctx, pct.ToString()));
         }
     }
 }
@@ -367,10 +399,10 @@ public sealed class UltimateImmunityPrimitive : ISkillPrimitive
         var target = ctx.ResolveSingleTarget(action.Target);
         if (!SkillHelpers.IsAlive(target)) return;
 
-        ctx.Services.State.SetCustomData(target!, SkillStateKeys.UltimateImmunity, true);
+        ctx.Services.State.SetUltimateImmune(target!, true);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -387,7 +419,7 @@ public sealed class BurnImmunityPrimitive : ISkillPrimitive
         ctx.Services.State.SetBurnImmune(target!, true);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -404,7 +436,7 @@ public sealed class FreezeImmunityPrimitive : ISkillPrimitive
         ctx.Services.State.SetFreezeImmune(target!, true);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -421,7 +453,7 @@ public sealed class SilentFootstepsPrimitive : ISkillPrimitive
         ctx.Services.State.SetSilentFootsteps(target!, true);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -438,7 +470,7 @@ public sealed class FallDmgImmunityPrimitive : ISkillPrimitive
         ctx.Services.State.SetFallDamageImmune(target!, true);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
     }
 }
@@ -576,7 +608,7 @@ public sealed class GiveLevelsPrimitive : ISkillPrimitive
         {
             ctx.Services.Sessions.GiveLevels(target!, granted);
             string msg = action.GetString("message");
-            if (!string.IsNullOrEmpty(msg))
+            if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
                 ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, granted.ToString()));
         }
     }
@@ -601,7 +633,7 @@ public sealed class PlayerScalePrimitive : ISkillPrimitive
         ctx.Services.State.SetScale(target!, scale, duration);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string valStr = scale.ToString("0.##");
             string pctStr = ((int)Math.Round(scale * 100f)).ToString();
@@ -630,7 +662,7 @@ public sealed class InfiniteAmmoPrimitive : ISkillPrimitive
         ctx.Services.State.SetInfiniteAmmo(target!, chance, duration);
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string chanceStr = ((int)Math.Round(chance)).ToString();
             string durStr = duration.ToString("0.#");
@@ -682,15 +714,20 @@ public sealed class AuraPrimitive : ISkillPrimitive
         float particleDuration = Math.Clamp(action.GetLevelFloat("particle_duration", ctx.SkillLevel, 2.5f), 0.2f, 15f);
 
         var services = ctx.Services;
+        int casterSlot = caster.Slot;
+        ulong casterSteamId = caster.SteamID;
+        bool casterIsBot = caster.IsBot;
+        string casterRaceKey = ctx.OwnerSession.CurrentRaceKey;
+        bool isRaceSkill = ctx.Skill != null;
         string skillKey = ctx.Skill?.Key ?? "item";
         string effectTag = $"aura_{skillKey}_{effect}";
         string fxTag = $"aura_fx_{skillKey}_{effect}";
-        string slowSourceKey = $"aura_slow_{caster.Slot}_{skillKey}";
+        string slowSourceKey = $"aura_slow_{casterSlot}_{skillKey}";
         string slowSlotsDataKey = $"aura_slow_slots_{skillKey}";
         int capturedRound = _roundTracker.CurrentRoundId;
 
-        services.State.CancelPlayerTimers(caster, effectTag);
-        services.State.CancelPlayerTimers(caster, fxTag);
+        services.State.CancelPlayerTimersBySlot(casterSlot, effectTag);
+        services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
 
         // If re-activating a slow aura before the previous instance ended, immediately restore any previously slowed players
         if (effect == "slow")
@@ -709,7 +746,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         }
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg))
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
         {
             string valStr = value.ToString("0.##");
             string chanceStr = ((int)Math.Round(chance)).ToString();
@@ -717,6 +754,23 @@ public sealed class AuraPrimitive : ISkillPrimitive
             services.Effects.PrintChat(
                 caster,
                 SkillHelpers.FormatMessage(msg, ctx, value: valStr, amount: valStr, damage: valStr, chance: chanceStr, duration: durStr));
+        }
+
+        CCSPlayerController? ResolveLiveCaster()
+        {
+            var live = Utilities.GetPlayerFromSlot(casterSlot);
+            if (!SkillHelpers.IsAlive(live)
+                || live!.IsBot != casterIsBot
+                || (!casterIsBot && live.SteamID != casterSteamId))
+                return null;
+
+            if (isRaceSkill)
+            {
+                var liveSession = services.Sessions.GetSession(live);
+                if (liveSession == null || !liveSession.CurrentRaceKey.Equals(casterRaceKey, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+            return live;
         }
 
         // Visual ground ripple timer (independent of gameplay pulse interval)
@@ -738,24 +792,24 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     return;
 
                 fxElapsed += safeFxInterval;
+                var liveCaster = ResolveLiveCaster();
                 if (capturedRound != _roundTracker.CurrentRoundId
                     || !_roundTracker.IsRoundActive
-                    || !SkillHelpers.IsAlive(caster))
+                    || liveCaster == null)
                 {
                     fxStopped = true;
-                    if (SkillHelpers.IsValidPlayer(caster))
-                        services.State.CancelPlayerTimers(caster, fxTag);
+                    services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
                     return;
                 }
 
                 if (duration > 0f && fxElapsed > duration + 0.01f)
                 {
                     fxStopped = true;
-                    services.State.CancelPlayerTimers(caster, fxTag);
+                    services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
                     return;
                 }
 
-                var liveOrigin = SkillHelpers.CloneOrigin(caster);
+                var liveOrigin = SkillHelpers.CloneOrigin(liveCaster);
                 if (liveOrigin != null)
                 {
                     services.Effects.SpawnParticle(liveOrigin, particle, particleDuration);
@@ -764,7 +818,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 if (duration > 0f && fxElapsed >= duration)
                 {
                     fxStopped = true;
-                    services.State.CancelPlayerTimers(caster, fxTag);
+                    services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
                 }
             }, repeat: true, tag: fxTag);
         }
@@ -796,17 +850,15 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 return;
 
             elapsed += interval;
+            var liveCaster = ResolveLiveCaster();
             if (capturedRound != _roundTracker.CurrentRoundId
                 || !_roundTracker.IsRoundActive
-                || !SkillHelpers.IsAlive(caster))
+                || liveCaster == null)
             {
                 stopped = true;
                 ClearAllSlowed();
-                if (SkillHelpers.IsValidPlayer(caster))
-                {
-                    services.State.CancelPlayerTimers(caster, effectTag);
-                    services.State.CancelPlayerTimers(caster, fxTag);
-                }
+                services.State.CancelPlayerTimersBySlot(casterSlot, effectTag);
+                services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
                 return;
             }
 
@@ -814,16 +866,16 @@ public sealed class AuraPrimitive : ISkillPrimitive
             {
                 stopped = true;
                 ClearAllSlowed();
-                services.State.CancelPlayerTimers(caster, effectTag);
-                services.State.CancelPlayerTimers(caster, fxTag);
+                services.State.CancelPlayerTimersBySlot(casterSlot, effectTag);
+                services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
                 return;
             }
 
-            var origin = SkillHelpers.CloneOrigin(caster);
+            var origin = SkillHelpers.CloneOrigin(liveCaster);
             if (origin == null)
                 return;
 
-            var targets = ResolveAuraTargets(services, caster, origin, radius, targetMode, includeSelf);
+            var targets = ResolveAuraTargets(services, liveCaster, origin, radius, targetMode, includeSelf);
 
             if (effect == "slow")
             {
@@ -878,7 +930,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     if (!SkillHelpers.RollChance(services.Rng, chance))
                         continue;
 
-                    ApplyAuraEffect(services, caster, t, effect, value, overheal);
+                    ApplyAuraEffect(services, liveCaster, t, effect, value, overheal);
                 }
             }
 
@@ -886,8 +938,8 @@ public sealed class AuraPrimitive : ISkillPrimitive
             {
                 stopped = true;
                 ClearAllSlowed();
-                services.State.CancelPlayerTimers(caster, effectTag);
-                services.State.CancelPlayerTimers(caster, fxTag);
+                services.State.CancelPlayerTimersBySlot(casterSlot, effectTag);
+                services.State.CancelPlayerTimersBySlot(casterSlot, fxTag);
             }
         }, repeat: true, tag: effectTag);
 
@@ -1005,10 +1057,27 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
             case "freeze":
             {
-                if (!services.State.IsFreezeImmune(target))
+                if (!services.State.IsFreezeImmune(target)
+                    && !services.State.GetCustomData<bool>(target, SkillStateKeys.IsFrozen))
                 {
                     float freezeDur = Math.Clamp(value, 0.2f, 5.0f);
+                    int targetSlot = target.Slot;
+                    ulong targetSteamId = target.SteamID;
+                    bool targetIsBot = target.IsBot;
+
+                    services.State.CancelPlayerTimersBySlot(targetSlot, "guard_is_frozen");
+                    services.State.SetCustomData(target, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(target, true, freezeDur);
+                    services.State.SchedulePlayerTimer(target, freezeDur, () =>
+                    {
+                        var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+                        if (SkillHelpers.IsValidPlayer(liveTarget)
+                            && liveTarget!.IsBot == targetIsBot
+                            && (targetIsBot || liveTarget.SteamID == targetSteamId))
+                        {
+                            services.State.SetCustomData(liveTarget, SkillStateKeys.IsFrozen, false);
+                        }
+                    }, repeat: false, tag: "guard_is_frozen");
                     services.Effects.SendFade(target, Color.FromArgb(55, 120, 200, 255), 400, 0);
                 }
                 break;
@@ -1167,8 +1236,7 @@ public sealed class ArchonPrimitive : ISkillPrimitive
                 || (!ownerIsBot && live.SteamID != ownerSteamId)
                 || fxElapsed >= duration - 0.1f)
             {
-                if (SkillHelpers.IsValidPlayer(live))
-                    state.CancelPlayerTimers(live!, "archon_fx");
+                state.CancelPlayerTimersBySlot(ownerSlot, "archon_fx");
                 return;
             }
 

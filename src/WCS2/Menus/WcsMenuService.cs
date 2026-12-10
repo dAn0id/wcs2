@@ -52,6 +52,51 @@ public sealed class WcsMenuService
 
     public void UpdateConfig(WcsConfig config) => _config = config;
 
+    public void ClearPlayerState(ulong steamId)
+    {
+        if (_lastSpendSkillByPlayer.Count == 0) return;
+        List<(ulong SteamId, string RaceKey)>? toRemove = null;
+        foreach (var key in _lastSpendSkillByPlayer.Keys)
+        {
+            if (key.SteamId == steamId)
+            {
+                toRemove ??= new List<(ulong, string)>();
+                toRemove.Add(key);
+            }
+        }
+        if (toRemove != null)
+        {
+            foreach (var key in toRemove)
+                _lastSpendSkillByPlayer.Remove(key);
+        }
+    }
+
+    public void ClearAllTransientState() => _lastSpendSkillByPlayer.Clear();
+
+    private static void MoveWasdCursor(WasdMenuInstance wasd, int fallbackCurrentIndex, int targetIndex)
+    {
+        int count = wasd.Menu.ItemOptions.Count;
+        if (count == 0) return;
+        targetIndex = Math.Clamp(targetIndex, 0, count - 1);
+
+        int currentIndex = WcsDescriptionWasdMenuInstance.TryGetChoiceIndex(wasd, out int actualIdx)
+            ? Math.Clamp(actualIdx, 0, count - 1)
+            : Math.Clamp(fallbackCurrentIndex, 0, count - 1);
+
+        if (targetIndex > currentIndex)
+        {
+            int steps = targetIndex - currentIndex;
+            for (int i = 0; i < steps; i++)
+                wasd.ScrollDown();
+        }
+        else if (targetIndex < currentIndex)
+        {
+            int steps = currentIndex - targetIndex;
+            for (int i = 0; i < steps; i++)
+                wasd.ScrollUp();
+        }
+    }
+
     private static CCSPlayerController? ResolveVerifiedTarget(int slot, ulong steamId, bool isBot)
     {
         var p = Utilities.GetPlayerFromSlot(slot);
@@ -275,6 +320,47 @@ public sealed class WcsMenuService
                             AddPart($"Dmg {FmtNum(curVal)} → {FmtNum(nextVal)}");
                         break;
                     }
+                    case "archon" when k == "damage_multiplier":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart($"Dmg +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "archon" when k == "speed_multiplier":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart($"Speed +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "archon" when k == "attack_speed":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart($"RoF +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "archon" when k == "damage_absorb":
+                    {
+                        AddPart($"Absorb {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "archon" when k == "blast_damage":
+                    {
+                        AddPart($"Blast {FmtNum(curVal)} → {FmtNum(nextVal)} dmg");
+                        break;
+                    }
+                    case "cheat_death" when k == "survive_hp":
+                    {
+                        AddPart($"Survive {FmtNum(curVal)} → {FmtNum(nextVal)} HP");
+                        break;
+                    }
+                    case "cheat_death" when k == "invuln_duration":
+                    {
+                        AddPart($"Invuln {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
                     default:
                     {
                         string formatted = k switch
@@ -287,12 +373,22 @@ public sealed class WcsMenuService
                             "damage_per_tick" => $"Burn {FmtNum(curVal)} → {FmtNum(nextVal)}/t",
                             "duration" => $"{FmtNum(curVal)}s → {FmtNum(nextVal)}s",
                             "interval" => isFirst ? $"Interval {FmtNum(nextVal)}s" : $"Interval {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "cooldown" => isFirst ? $"CD {FmtNum(nextVal)}s" : $"CD {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "chance" => $"Chance {FmtNum(curVal)}% → {FmtNum(nextVal)}%",
+                            "percent" => type == "splash_damage" ? $"Splash {FmtNum(curVal)}% → {FmtNum(nextVal)}%" : $"{FmtNum(curVal)}% → {FmtNum(nextVal)}%",
                             "radius" => $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "range" => $"Range {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "max_targets" => $"Targets {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "multiplier" when type == "longjump" => $"Jump {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
                             "force" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "scale" => $"Scale {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
+                            "damage_multiplier" => $"Dmg +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
+                            "speed_multiplier" => $"Speed +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
+                            "attack_speed" => $"RoF +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
+                            "damage_absorb" => $"Absorb {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%",
+                            "blast_damage" => $"Blast {FmtNum(curVal)} → {FmtNum(nextVal)} dmg",
+                            "survive_hp" => $"Survive {FmtNum(curVal)} → {FmtNum(nextVal)} HP",
+                            "invuln_duration" => $"Invuln {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
                             _ => $"{key} {FmtNum(curVal)} → {FmtNum(nextVal)}"
                         };
                         AddPart(formatted);
@@ -443,6 +539,7 @@ public sealed class WcsMenuService
             return;
         }
 
+        string openedRaceKey = race.Key;
         var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev);
         var skillOptions = new List<(SkillDefinition Skill, ItemOption Option)>(race.Skills.Count);
 
@@ -464,25 +561,50 @@ public sealed class WcsMenuService
 
             var itemOpt = menu.AddItem(label, (p, _) =>
             {
+                // Re-resolve current race on click so a race change while menu was open cannot spend/refresh against stale race
+                var curSession = _progression.GetTypedSession(p);
+                var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
+                if (curSession == null || curRace == null)
+                {
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                if (!curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (curSession.UnusedPoints > 0 && HasAnyUpgradableSkill(curRace, curSession))
+                        OpenSpendSkillsMenu(p, prev);
+                    else
+                        MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
                 _progression.TrySpendSkill(p, sk.Key, out var feedback);
                 _effects.PrintChat(p, feedback);
-                _lastSpendSkillByPlayer[(p.SteamID, race.Key)] = sk.Key;
+                _lastSpendSkillByPlayer[(p.SteamID, curRace.Key)] = sk.Key;
 
                 var s2 = _progression.GetTypedSession(p);
-                if (s2 == null || s2.UnusedPoints <= 0 || !HasAnyUpgradableSkill(race, s2))
+                var r2 = s2 != null ? _registry.GetRace(s2.CurrentRaceKey) : null;
+                if (s2 == null || r2 == null || s2.UnusedPoints <= 0 || !HasAnyUpgradableSkill(r2, s2))
                 {
-                    if (s2 != null && race.Skills.All(sDef => s2.GetSkillLevel(sDef.Key) >= sDef.MaxLevel))
+                    if (s2 != null && r2 != null && r2.Skills.All(sDef => s2.GetSkillLevel(sDef.Key) >= sDef.MaxLevel))
                     {
-                        _effects.PrintChat(p, $"All skills for {ChatColors.Green}{race.Name}{ChatColors.Default} are now maxed out!");
+                        _effects.PrintChat(p, $"All skills for {ChatColors.Green}{r2.Name}{ChatColors.Default} are now maxed out!");
                     }
                     MenuManager.CloseActiveMenu(p);
                     return;
                 }
 
-                // Keep WasdMenu open in-place so the cursor stays on the same skill (press F repeatedly without pressing S)
-                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd)
+                if (!r2.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase) || !ReferenceEquals(r2, race))
                 {
-                    menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {race.Name}";
+                    OpenSpendSkillsMenu(p, prev);
+                    return;
+                }
+
+                // Keep WasdMenu open in-place so the cursor stays on the same skill (press F repeatedly without pressing S)
+                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
+                {
+                    menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {r2.Name}";
                     foreach (var (sDef, opt) in skillOptions)
                     {
                         var (newLbl, newDis) = FormatSkillOption(sDef, s2);
@@ -491,17 +613,16 @@ public sealed class WcsMenuService
                         SetOptionDescription(menu, opt, sDef.Description, FormatNextLevelEffect(sDef, s2.GetSkillLevel(sDef.Key)));
                     }
 
-                    // If this skill just hit MAX, automatically advance cursor to the next upgradable skill
-                    if (s2.GetSkillLevel(sk.Key) >= sk.MaxLevel && skillOptions.Count > 1)
+                    // If this skill just became disabled (e.g. hit MAX), advance cursor cleanly to the next upgradable skill (handles wrap-around)
+                    if (skillOptions[itemIndex].Option.DisableOption != DisableOption.None && skillOptions.Count > 1)
                     {
                         for (int step = 1; step < skillOptions.Count; step++)
                         {
                             int nextIdx = (itemIndex + step) % skillOptions.Count;
                             if (skillOptions[nextIdx].Option.DisableOption == DisableOption.None)
                             {
-                                _lastSpendSkillByPlayer[(p.SteamID, race.Key)] = skillOptions[nextIdx].Skill.Key;
-                                for (int d = 0; d < step; d++)
-                                    activeWasd.ScrollDown();
+                                _lastSpendSkillByPlayer[(p.SteamID, r2.Key)] = skillOptions[nextIdx].Skill.Key;
+                                MoveWasdCursor(activeWasd, itemIndex, nextIdx);
                                 break;
                             }
                         }
@@ -509,7 +630,7 @@ public sealed class WcsMenuService
 
                     activeWasd.Display();
                 }
-                else
+                else if (menu is not WasdMenu)
                 {
                     OpenSpendSkillsMenu(p, prev);
                 }
@@ -523,7 +644,9 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
 
         // Position WasdMenu cursor on the last spent skill (if still upgradable) or the first non-maxed skill
-        if (MenuManager.GetActiveMenu(player) is WasdMenuInstance openedWasd && skillOptions.Count > 0)
+        if (MenuManager.GetActiveMenu(player) is WasdMenuInstance openedWasd
+            && ReferenceEquals(openedWasd.Menu, menu)
+            && skillOptions.Count > 0)
         {
             int startIndex = -1;
             if (_lastSpendSkillByPlayer.TryGetValue((player.SteamID, race.Key), out var lastKey))
@@ -551,10 +674,9 @@ public sealed class WcsMenuService
                 }
             }
 
-            if (startIndex > 0)
+            if (startIndex >= 0)
             {
-                for (int i = 0; i < startIndex; i++)
-                    openedWasd.ScrollDown();
+                MoveWasdCursor(openedWasd, fallbackCurrentIndex: 0, targetIndex: startIndex);
             }
         }
     }
@@ -593,7 +715,7 @@ public sealed class WcsMenuService
                 var s2 = _progression.GetTypedSession(p);
 
                 // Keep WasdMenu open in-place so players can buy multiple items without reopening !shopmenu
-                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd)
+                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
                     menu.Title = $"WCS Shop (${newMoney})";
                     foreach (var (itemDef, opt) in shopOptions)
@@ -603,7 +725,7 @@ public sealed class WcsMenuService
                         opt.DisableOption = newDis;
                     }
 
-                    // If this item is now owned or unaffordable, advance cursor to the next buyable item
+                    // If this item is now owned or unaffordable, advance cursor cleanly to the next buyable item (handles wrap-around)
                     if (shopOptions[itemIndex].Option.DisableOption != DisableOption.None && shopOptions.Count > 1)
                     {
                         for (int step = 1; step < shopOptions.Count; step++)
@@ -611,8 +733,7 @@ public sealed class WcsMenuService
                             int nextIdx = (itemIndex + step) % shopOptions.Count;
                             if (shopOptions[nextIdx].Option.DisableOption == DisableOption.None)
                             {
-                                for (int d = 0; d < step; d++)
-                                    activeWasd.ScrollDown();
+                                MoveWasdCursor(activeWasd, itemIndex, nextIdx);
                                 break;
                             }
                         }
@@ -620,7 +741,7 @@ public sealed class WcsMenuService
 
                     activeWasd.Display();
                 }
-                else
+                else if (menu is not WasdMenu)
                 {
                     OpenShopMenu(p, prev);
                 }
@@ -793,7 +914,8 @@ public sealed class WcsMenuService
             s.IsDirty = true;
             _progression.SaveSession(s);
             _effects.PrintChat(p, $"Menu style changed to {ChatColors.Green}{s.MenuType.ToUpperInvariant()}{ChatColors.Default}.");
-            OpenSettingsMenu(p, prev);
+            // Drop old-type prev chain so Back doesn't re-open a menu of the previous MenuType
+            OpenSettingsMenu(p, prev: null);
         });
         SetOptionDescription(menu, styleOpt, "Switch menu display style (WASD / HTML / CHAT).");
 
@@ -805,6 +927,8 @@ public sealed class WcsMenuService
             s.MenuSelectKey = string.Equals(s.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "F" : "E";
             s.IsDirty = true;
             _progression.SaveSession(s);
+            if (prev is WcsDescriptionWasdMenu prevWasd)
+                prevWasd.SetPlayerSelectKey(s.MenuSelectKey);
             string keyDesc = s.MenuSelectKey == "F" ? "F (Inspect)" : "E (Use)";
             _effects.PrintChat(p, $"Menu confirm key changed to {ChatColors.Green}{keyDesc}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
@@ -943,7 +1067,7 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
-        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace, !spendskills, !resetskills, !showskills, !shopmenu, !raceinfo, !playerinfo, !wcsbank, !wcstop, !wcsrank");
+        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend), !resetskills, !showskills, !shopmenu, !raceinfo, !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
         _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 
@@ -1154,7 +1278,7 @@ public sealed class WcsMenuService
             if (!_updater.IsRootAdmin(a)) return;
             _updater.TriggerInstallUpdate(a);
         });
-        menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev));
+        menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev?.PrevMenu));
 
         menu.Display(admin, 30);
     }

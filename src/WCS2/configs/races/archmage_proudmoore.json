@@ -101,10 +101,10 @@
           "target": "self",
           "delay": 0.25,
           "params": {
-            "weapons": ["weapon_deagle", "weapon_m4a1"],
+            "weapons": ["weapon_deagle", "weapon_m4a1_silencer"],
             "strip_primary": true,
             "strip_secondary": true,
-            "message": "Weapon of the sorcerer - Gave you a Deagle and an M4A1."
+            "message": "Weapon of the sorcerer - Gave you a Deagle and an M4A1-S."
           }
         }
       ]

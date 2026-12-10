@@ -177,6 +177,8 @@ public sealed unsafe class Source2TraceEngine
     private string _gtmSource = "unresolved";
     private string _vtableSource = "unresolved";
     private bool _initialized;
+    private bool _lastEnabled;
+    private string? _lastGamedataFingerprint;
 
     public bool IsEnabled { get; private set; }
     public bool IsAvailable => IsEnabled && _initialized;
@@ -186,6 +188,8 @@ public sealed unsafe class Source2TraceEngine
         _logger = logger;
         _gamedata = gamedata ?? new GamedataConfig();
         IsEnabled = enabled;
+        _lastEnabled = enabled;
+        _lastGamedataFingerprint = ComputeGamedataFingerprint(_gamedata);
 
         if (!enabled)
         {
@@ -198,8 +202,22 @@ public sealed unsafe class Source2TraceEngine
 
     public void Reload(bool enabled, GamedataConfig gamedata)
     {
-        _gamedata = gamedata ?? new GamedataConfig();
+        var nextGamedata = gamedata ?? new GamedataConfig();
+        string nextFingerprint = ComputeGamedataFingerprint(nextGamedata);
+
+        if (enabled && _lastEnabled && _initialized
+            && string.Equals(_lastGamedataFingerprint, nextFingerprint, StringComparison.Ordinal))
+        {
+            _gamedata = nextGamedata;
+            IsEnabled = true;
+            _logger.LogInformation("[WCS2] Source2TraceEngine config unchanged on reload; reusing cached native trace symbols.");
+            return;
+        }
+
+        _gamedata = nextGamedata;
         IsEnabled = enabled;
+        _lastEnabled = enabled;
+        _lastGamedataFingerprint = nextFingerprint;
 
         if (!enabled)
         {
@@ -216,6 +234,24 @@ public sealed unsafe class Source2TraceEngine
         }
 
         EnsureInitialized(forceReinitialize: true);
+    }
+
+    private static string ComputeGamedataFingerprint(GamedataConfig gd)
+    {
+        static string FormatSig(SignatureEntry? entry)
+            => entry == null ? string.Empty : $"{entry.Pattern}|{entry.RipOffset}|{entry.InstrSize}";
+
+        string mode = (gd.ResolutionMode ?? "auto").Trim().ToLowerInvariant();
+        string vprof = gd.Dynamic?.TraceShapeVprofString ?? string.Empty;
+        string rtti = gd.Dynamic?.TraceFilterRttiName ?? string.Empty;
+        var sigs = gd.LinuxSignatures;
+        return string.Join('\n',
+            mode,
+            vprof,
+            rtti,
+            FormatSig(sigs?.TraceShape),
+            FormatSig(sigs?.GameTraceManager),
+            FormatSig(sigs?.TraceFilterVtable));
     }
 
     private bool EnsureInitialized(bool forceReinitialize = false)
@@ -453,53 +489,48 @@ public sealed unsafe class Source2TraceEngine
             hierarchyId = ignorePawn.Collision?.CollisionAttribute?.HierarchyId ?? 0;
         }
 
-        // Allocate a single 32-byte-aligned unmanaged slab so CGameTrace (0x30 CTransform movaps!),
-        // CTraceFilter, Ray, and start/end vectors are ALL guaranteed >= 16-byte aligned and never moved by GC.
+        // Use a single 32-byte-aligned stackalloc slab so CGameTrace (0x30 CTransform movaps!),
+        // CTraceFilter, Ray, and start/end vectors are ALL guaranteed >= 16-byte aligned, never moved by GC,
+        // and incur zero native heap alloc/free overhead per trace.
         // Layout: [0x000] NativeGameTrace (0x100) | [0x100] NativeTraceFilter (0x50) | [0x150] NativeRay (0x30) | [0x180] start (0x10) | [0x190] end (0x10)
-        const nuint SlabSize = 0x1A0;
-        byte* slab = (byte*)NativeMemory.AlignedAlloc(SlabSize, 32);
-        try
+        const int SlabSize = 0x1A0;
+        byte* rawSlab = stackalloc byte[SlabSize + 32];
+        byte* slab = (byte*)(((nuint)rawSlab + 31u) & ~(nuint)31u);
+        NativeMemory.Clear(slab, (nuint)SlabSize);
+
+        NativeGameTrace* pTrace = (NativeGameTrace*)(slab + 0x000);
+        NativeTraceFilter* pFilter = (NativeTraceFilter*)(slab + 0x100);
+        NativeRay* pRay = (NativeRay*)(slab + 0x150);
+        Vector3* pStart = (Vector3*)(slab + 0x180);
+        Vector3* pEnd = (Vector3*)(slab + 0x190);
+
+        *pTrace = NativeGameTrace.Initialized();
+        *pFilter = NativeTraceFilter.Create(_traceFilterVtable, interactsWith, skipId, hierarchyId);
+        *pRay = ray;
+        *pStart = start;
+        *pEnd = end;
+
+        _traceShape(gameTraceManager, pRay, pStart, pEnd, pFilter, pTrace);
+
+        NativeGameTrace trace = *pTrace;
+
+        // Guard against NaN/invalid outputs from engine
+        if (!float.IsFinite(trace.Fraction) || !float.IsFinite(trace.EndPos.X) ||
+            !float.IsFinite(trace.EndPos.Y) || !float.IsFinite(trace.EndPos.Z))
         {
-            NativeMemory.Clear(slab, SlabSize);
-
-            NativeGameTrace* pTrace = (NativeGameTrace*)(slab + 0x000);
-            NativeTraceFilter* pFilter = (NativeTraceFilter*)(slab + 0x100);
-            NativeRay* pRay = (NativeRay*)(slab + 0x150);
-            Vector3* pStart = (Vector3*)(slab + 0x180);
-            Vector3* pEnd = (Vector3*)(slab + 0x190);
-
-            *pTrace = NativeGameTrace.Initialized();
-            *pFilter = NativeTraceFilter.Create(_traceFilterVtable, interactsWith, skipId, hierarchyId);
-            *pRay = ray;
-            *pStart = start;
-            *pEnd = end;
-
-            _traceShape(gameTraceManager, pRay, pStart, pEnd, pFilter, pTrace);
-
-            NativeGameTrace trace = *pTrace;
-
-            // Guard against NaN/invalid outputs from engine
-            if (!float.IsFinite(trace.Fraction) || !float.IsFinite(trace.EndPos.X) ||
-                !float.IsFinite(trace.EndPos.Y) || !float.IsFinite(trace.EndPos.Z))
-            {
-                return false;
-            }
-
-            result = new TraceHitResult
-            {
-                StartPos = trace.StartPos,
-                EndPos = trace.EndPos,
-                Normal = trace.Normal,
-                HitPosition = trace.HitPosition,
-                Fraction = Math.Clamp(trace.Fraction, 0f, 1f),
-                StartInSolid = trace.StartInSolid != 0,
-                HitEntity = trace.HitEntity
-            };
-            return true;
+            return false;
         }
-        finally
+
+        result = new TraceHitResult
         {
-            NativeMemory.AlignedFree(slab);
-        }
+            StartPos = trace.StartPos,
+            EndPos = trace.EndPos,
+            Normal = trace.Normal,
+            HitPosition = trace.HitPosition,
+            Fraction = Math.Clamp(trace.Fraction, 0f, 1f),
+            StartInSolid = trace.StartInSolid != 0,
+            HitEntity = trace.HitEntity
+        };
+        return true;
     }
 }

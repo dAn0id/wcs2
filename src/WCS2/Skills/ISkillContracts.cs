@@ -36,6 +36,9 @@ public interface IPlayerSession
     int RestedXp { get; }
     IReadOnlyDictionary<string, int> SkillLevels { get; }
     IReadOnlyDictionary<string, int> ActiveItems { get; }
+    bool HasActiveItems { get; }
+    int ActiveItemCount { get; }
+    (string ItemKey, int Count) GetActiveItemAt(int index);
     bool UltimateBlocked { get; set; }
     bool SkillsDisabled { get; set; }
     string UltimateNotifications { get; }
@@ -98,6 +101,12 @@ public sealed class SkillContext
     /// Optional collector populated during PlayerSpawn when skills activate, used for consolidated spawn chat summaries.
     /// </summary>
     public List<string>? SpawnSummaryEntries { get; set; }
+
+    /// <summary>
+    /// When true (during PlayerSpawn), primitives should suppress generic per-skill "message" chat lines
+    /// while still allowing explicit status messages (e.g. last-round evasion history, skull/phoenix counts).
+    /// </summary>
+    public bool SuppressGenericSpawnChat { get; set; }
 
     public CCSPlayerController? ResolveSingleTarget(string targetSelector)
     {
@@ -194,8 +203,8 @@ public interface IPlayerStateManager
     void SetGravity(CCSPlayerController player, float scale, float duration = 0f, string? source = null);
     void SetGravityMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f);
     void SetLongjump(CCSPlayerController player, float multiplier, bool additive = false);
-    void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f);
-    void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f);
+    void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f, string? source = null);
+    void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f, string? source = null);
     void SetGlow(CCSPlayerController player, Color color, float duration = 0f);
     void ClearGlow(CCSPlayerController player);
     void ReapplyRenderState(CCSPlayerController player);
@@ -231,6 +240,7 @@ public interface IPlayerStateManager
     void SetExplosiveMolotov(CCSPlayerController player, ExplosiveMolotovConfig config, float durationSeconds = 0f);
     bool TryGetExplosiveMolotov(int slot, out ExplosiveMolotovConfig config);
     void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f);
+    void SetRewindTracking(int slot, bool enabled);
     bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot);
     void ClearRewindHistory(CCSPlayerController player);
     void SetPropDisguise(CCSPlayerController player, string modelPath);
@@ -241,6 +251,24 @@ public interface IPlayerStateManager
     void CancelPlayerTimersBySlot(int slot, string? tag = null);
     void SetCustomData<T>(CCSPlayerController player, string key, T value);
     T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default);
+    bool HasAnyVictimPassives(int slot);
+    float GetBaseEvasionChance(int slot);
+    void SetBaseEvasionChance(CCSPlayerController player, float chance);
+    float GetVictimEvasionChance(int slot);
+    void SetVictimEvasionChance(CCSPlayerController player, float chance);
+    int GetVictimEvasionCount(int slot);
+    int IncrementVictimEvasionCount(int slot);
+    void ResetVictimEvasionCount(CCSPlayerController player);
+    bool IsVoodooActive(int slot);
+    void SetVoodooActive(CCSPlayerController player, bool active);
+    int GetVoodooEvadedCount(int slot);
+    int IncrementVoodooEvadedCount(int slot);
+    float GetVictimDamageAbsorb(int slot);
+    void SetVictimDamageAbsorb(CCSPlayerController player, float absorb);
+    void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label);
+    void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label);
+    bool IsUltimateImmune(int slot);
+    void SetUltimateImmune(CCSPlayerController player, bool immune);
     bool IsPlayerHiddenFromEnemies(int slot);
     bool IsEntityHiddenFromPlayer(uint entityIndex, int viewerSlot);
 }

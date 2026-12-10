@@ -4,6 +4,7 @@ using CounterStrikeSharp.API.Core;
 using CS2MenuManager.API.Class;
 using CS2MenuManager.API.Interface;
 using CS2MenuManager.API.Menu;
+using Microsoft.Extensions.Logging;
 
 namespace WCS2.Menus;
 
@@ -15,6 +16,7 @@ public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : Wa
 {
     private static readonly FieldInfo? SelectKeyBackingField =
         typeof(BaseMenu).GetField("_wasdMenuSelectKey", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static int _loggedMissingSelectKeyField;
 
     internal Dictionary<ItemOption, (string? Description, string? Detail)> Details { get; } = new();
 
@@ -25,7 +27,15 @@ public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : Wa
     {
         string normalized = string.Equals(key, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
         WasdMenu_SelectKey = normalized;
-        SelectKeyBackingField?.SetValue(this, normalized);
+        if (SelectKeyBackingField != null)
+        {
+            SelectKeyBackingField.SetValue(this, normalized);
+        }
+        else if (Interlocked.Exchange(ref _loggedMissingSelectKeyField, 1) == 0)
+        {
+            Plugin.Logger.LogWarning(
+                "[WCS2] WcsDescriptionWasdMenu: CS2MenuManager field 'BaseMenu._wasdMenuSelectKey' was not found via reflection; per-player select key override may be ignored when ForceConfigSettings=true.");
+        }
     }
 
     public void SetDescription(ItemOption option, string? description, string? detail = null)
@@ -59,6 +69,28 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
 
     private static readonly FieldInfo? ChoiceIndexField =
         typeof(BaseMenuInstance).GetField("CurrentChoiceIndex", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static int _loggedMissingChoiceIndexField;
+
+    internal static bool TryGetChoiceIndex(WasdMenuInstance instance, out int choiceIndex)
+    {
+        if (ChoiceIndexField != null && ChoiceIndexField.GetValue(instance) is int idx)
+        {
+            choiceIndex = idx;
+            return true;
+        }
+
+        if (ChoiceIndexField == null && Interlocked.Exchange(ref _loggedMissingChoiceIndexField, 1) == 0)
+        {
+            if (instance.Menu is BaseMenu baseMenu)
+            {
+                baseMenu.Plugin.Logger.LogWarning(
+                    "[WCS2] WcsDescriptionWasdMenuInstance: CS2MenuManager field 'BaseMenuInstance.CurrentChoiceIndex' was not found via reflection; WASD menu descriptions and cursor positioning will fall back to CurrentOffset.");
+            }
+        }
+
+        choiceIndex = instance.CurrentOffset;
+        return false;
+    }
 
     private static string TruncateAndEncode(string text)
     {
@@ -75,7 +107,7 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
         if (Menu is not WcsDescriptionWasdMenu descMenu || descMenu.Details.Count == 0)
             return;
 
-        int choiceIdx = ChoiceIndexField?.GetValue(this) is int idx ? idx : CurrentOffset;
+        int choiceIdx = TryGetChoiceIndex(this, out int idx) ? idx : CurrentOffset;
         if (choiceIdx < 0 || choiceIdx >= Menu.ItemOptions.Count)
             return;
 

@@ -266,6 +266,10 @@ public sealed class WeaponService : IWeaponService
 
     public void ClearAllRestrictions() => _rules.Clear();
 
+    public bool HasAnyRestrictions => _rules.Count > 0;
+
+    public bool HasRestrictions(int slot) => _rules.ContainsKey(slot);
+
     public bool IsWeaponAllowed(CCSPlayerController player, string weaponName)
     {
         if (player == null || !player.IsValid) return true;
@@ -277,6 +281,11 @@ public sealed class WeaponService : IWeaponService
 
         if (rule.Blocked.Contains(norm))
             return false;
+
+        // Allow non-weapon gear (item_kevlar, item_assaultsuit, item_defuser, etc.)
+        // under RestrictAllExcept unless explicitly listed in rule.Blocked.
+        if (norm.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
+            return true;
 
         if (rule.RestrictAllExceptAllowed)
             return rule.Allowed.Contains(norm);

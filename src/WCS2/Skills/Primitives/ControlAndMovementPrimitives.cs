@@ -30,18 +30,20 @@ public sealed class FreezePrimitive : ISkillPrimitive
         }
 
         float duration = Math.Max(0.1f, action.GetLevelFloat("duration", ctx.SkillLevel, 1.0f));
-        ctx.Services.State.CancelPlayerTimers(victim!, "guard_is_frozen");
-        ctx.Services.State.SetCustomData(victim!, SkillStateKeys.IsFrozen, true);
-        ctx.Services.State.SetFreeze(victim!, true, duration);
-
+        var services = ctx.Services;
         int victimSlot = victim!.Slot;
         ulong victimSteamId = victim.SteamID;
         bool victimIsBot = victim.IsBot;
-        ctx.Services.State.SchedulePlayerTimer(victim, duration, () =>
+
+        services.State.CancelPlayerTimersBySlot(victimSlot, "guard_is_frozen");
+        services.State.SetCustomData(victim, SkillStateKeys.IsFrozen, true);
+        services.State.SetFreeze(victim, true, duration);
+
+        services.State.SchedulePlayerTimer(victim, duration, () =>
         {
             var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
             if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
-                ctx.Services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
+                services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
         }, repeat: false, tag: "guard_is_frozen");
 
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
@@ -152,18 +154,19 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                 }
                 else
                 {
-                    ctx.Services.State.CancelPlayerTimers(enemy, "guard_is_frozen");
-                    ctx.Services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
-                    ctx.Services.State.SetFreeze(enemy, true, duration);
-
+                    var services = ctx.Services;
                     int enemySlot = enemy.Slot;
                     ulong enemySteamId = enemy.SteamID;
                     bool enemyIsBot = enemy.IsBot;
-                    ctx.Services.State.SchedulePlayerTimer(enemy, duration, () =>
+                    services.State.CancelPlayerTimersBySlot(enemySlot, "guard_is_frozen");
+                    services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
+                    services.State.SetFreeze(enemy, true, duration);
+
+                    services.State.SchedulePlayerTimer(enemy, duration, () =>
                     {
                         var liveEnemy = Utilities.GetPlayerFromSlot(enemySlot);
                         if (SkillHelpers.IsValidPlayer(liveEnemy) && liveEnemy!.IsBot == enemyIsBot && (enemyIsBot || liveEnemy.SteamID == enemySteamId))
-                            ctx.Services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
+                            services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
                     }, repeat: false, tag: "guard_is_frozen");
 
                     string vMsg = !string.IsNullOrEmpty(victimMsgTemplate)
@@ -287,7 +290,7 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         else
         {
             // Safe hull-traced teleport toward crosshair up to range
-            success = ctx.Services.Teleport.TeleportToCrosshair(owner, Math.Min(range, 2500f));
+            success = ctx.Services.Teleport.TeleportToCrosshair(owner, Math.Min(range, 5000f));
         }
 
         if (!success)
@@ -533,6 +536,13 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             return;
         }
 
+        if (ctx.Services.Sessions.IsFriendlyFireAllowed())
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintChat(owner, "Cannot revive teammates in FFA mode!");
+            return;
+        }
+
         var deadMates = Utilities.GetPlayers()
             .Where(p => p is { IsValid: true }
                 && p.Connected == PlayerConnectedState.Connected
@@ -575,11 +585,21 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             revived++;
             if (spawnHp > 0)
             {
-                var targetMate = mate;
+                int mateSlot = mate.Slot;
+                ulong mateSteamId = mate.SteamID;
+                bool mateIsBot = mate.IsBot;
+                int capturedRound = _roundTracker.CurrentRoundId;
                 services.RunNextFrame(() =>
                 {
-                    if (SkillHelpers.IsAlive(targetMate))
-                        services.State.SetHealth(targetMate, spawnHp, add: false, updateMaxHealth: true);
+                    if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
+                        return;
+                    var liveMate = Utilities.GetPlayerFromSlot(mateSlot);
+                    if (SkillHelpers.IsAlive(liveMate)
+                        && liveMate!.IsBot == mateIsBot
+                        && (mateIsBot || liveMate.SteamID == mateSteamId))
+                    {
+                        services.State.SetHealth(liveMate, spawnHp, add: false, updateMaxHealth: true);
+                    }
                 });
             }
 
@@ -797,16 +817,25 @@ public sealed class VortexPrimitive : ISkillPrimitive
             return;
         }
 
-        int PullPulse(Vector pullCenter)
+        var services = ctx.Services;
+        int ownerSlot = owner.Slot;
+        ulong ownerSteamId = owner.SteamID;
+        bool ownerIsBot = owner.IsBot;
+        string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
+        bool isRaceSkill = ctx.Skill != null;
+        var notifiedImmuneSlots = new HashSet<int>();
+
+        int PullPulse(CCSPlayerController liveOwner, Vector pullCenter)
         {
-            var enemies = ctx.Services.Combat.GetPlayersInRadius(pullCenter, radius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
+            var enemies = services.Combat.GetPlayersInRadius(pullCenter, radius, teamFilter: enemyTeam, exclude: liveOwner, aliveOnly: true);
             int pulled = 0;
             foreach (var enemy in enemies)
             {
                 if (!SkillHelpers.IsAlive(enemy)) continue;
-                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+                if (respectImmunity && SkillHelpers.IsUltimateImmune(services, enemy))
                 {
-                    ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked Vortex!");
+                    if (notifiedImmuneSlots.Add(enemy.Slot))
+                        services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked Vortex!");
                     continue;
                 }
 
@@ -829,52 +858,75 @@ public sealed class VortexPrimitive : ISkillPrimitive
                     ePawn.Teleport(null, null, pullVel);
                 }
 
-                if (damagePerPulse > 0f && SkillHelpers.IsAlive(owner))
+                if (damagePerPulse > 0f && SkillHelpers.IsAlive(liveOwner))
                 {
-                    ctx.Services.Combat.DealDamage(enemy, owner, damagePerPulse, "world", ignoreArmor: false, isSkillDamage: true);
+                    services.Combat.DealDamage(enemy, liveOwner, damagePerPulse, "world", ignoreArmor: false, isSkillDamage: true);
                 }
                 pulled++;
             }
 
-            ctx.Services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius, 255f), ringColor, 3.0f, MathF.Max(0.45f, interval + 0.15f), 16, 20f);
-            ctx.Services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius * 0.45f, 120f), ringColor, 2.5f, MathF.Max(0.45f, interval + 0.15f), 12, 35f);
+            services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius, 255f), ringColor, 3.0f, MathF.Max(0.45f, interval + 0.15f), 16, 20f);
+            services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius * 0.45f, 120f), ringColor, 2.5f, MathF.Max(0.45f, interval + 0.15f), 12, 35f);
             return pulled;
         }
 
-        int initialPulled = PullPulse(center);
+        int initialPulled = PullPulse(owner, center);
         if (duration <= 0.01f && initialPulled == 0)
         {
             ctx.Activated = false;
-            ctx.Services.Effects.PrintCenter(owner, "No enemies within Vortex radius.");
+            services.Effects.PrintCenter(owner, "No enemies within Vortex radius.");
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(particle))
-            ctx.Services.Effects.SpawnParticle(center, particle, MathF.Max(1.5f, duration));
+            services.Effects.SpawnParticle(center, particle, MathF.Max(1.5f, duration));
         if (!string.IsNullOrEmpty(sound))
-            ctx.Services.Effects.PlaySound(owner, sound);
+            services.Effects.PlaySound(owner, sound);
 
         if (duration > 0.01f)
         {
             int capturedRound = _roundTracker.CurrentRoundId;
             float elapsed = 0f;
+            bool stopped = false;
             string tag = $"vortex_{ctx.Skill?.Key ?? "item"}";
             var fixedCenter = new Vector(center.X, center.Y, center.Z);
-            var services = ctx.Services;
 
-            services.State.CancelPlayerTimers(owner, tag);
+            services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
             services.State.SchedulePlayerTimer(owner, interval, () =>
             {
+                if (stopped)
+                    return;
+
                 elapsed += interval;
-                if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive || elapsed > duration + 0.01f)
+                var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
+                bool ownerValid = SkillHelpers.IsAlive(liveOwner)
+                    && liveOwner!.IsBot == ownerIsBot
+                    && (ownerIsBot || liveOwner.SteamID == ownerSteamId);
+                if (ownerValid && isRaceSkill)
                 {
-                    if (SkillHelpers.IsValidPlayer(owner))
-                        services.State.CancelPlayerTimers(owner, tag);
+                    var liveSession = services.Sessions.GetSession(liveOwner!);
+                    if (liveSession == null || !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
+                        ownerValid = false;
+                }
+
+                if (capturedRound != _roundTracker.CurrentRoundId
+                    || !_roundTracker.IsRoundActive
+                    || !ownerValid
+                    || elapsed > duration + 0.01f)
+                {
+                    stopped = true;
+                    services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
                     return;
                 }
 
-                Vector liveCenter = mode == "self" ? (SkillHelpers.CloneOrigin(owner) ?? fixedCenter) : fixedCenter;
-                PullPulse(liveCenter);
+                Vector liveCenter = mode == "self" ? (SkillHelpers.CloneOrigin(liveOwner) ?? fixedCenter) : fixedCenter;
+                PullPulse(liveOwner!, liveCenter);
+
+                if (elapsed >= duration)
+                {
+                    stopped = true;
+                    services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
+                }
             }, repeat: true, tag: tag);
         }
 
@@ -1021,13 +1073,14 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);
 
+        string targetName = bestTarget.PlayerName;
         string msg = action.GetString("message");
         ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
-            ? SkillHelpers.FormatMessage(msg, ctx)
-            : $"Shadow Stepped behind {bestTarget.PlayerName}!");
+            ? SkillHelpers.FormatMessage(msg, ctx, victimName: targetName)
+            : $"Shadow Stepped behind {targetName}!");
 
         string victimMsg = action.GetString("victim_message");
         if (!string.IsNullOrEmpty(victimMsg))
-            ctx.Services.Effects.PrintCenter(bestTarget, SkillHelpers.FormatMessage(victimMsg, ctx));
+            ctx.Services.Effects.PrintCenter(bestTarget, SkillHelpers.FormatMessage(victimMsg, ctx, victimName: targetName));
     }
 }

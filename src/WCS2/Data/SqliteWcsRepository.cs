@@ -16,6 +16,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+    /// <summary>
+    /// Fired on a background thread if a queued player save fails after transient retries,
+    /// passing the player's SteamID and the race keys whose updates were not persisted.
+    /// </summary>
+    public event Action<ulong, IReadOnlyList<string>>? OnSaveFailed;
+
     public SqliteWcsRepository(string databasePath, ILogger logger)
     {
         _logger = logger;
@@ -223,7 +229,46 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Level = s.Level
         }).ToList();
 
-        _writeChannel.Writer.TryWrite(() => SavePlayerInternalAsync(pCopy, rCopy, sCopy));
+        _writeChannel.Writer.TryWrite(async () =>
+        {
+            try
+            {
+                await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[WCS2] SQLite save failed for SteamID {SteamId} after retries; re-marking session dirty.", pCopy.SteamId);
+                var failedRaces = rCopy.Count > 0
+                    ? rCopy.Select(r => r.RaceKey).ToList()
+                    : (IReadOnlyList<string>)Array.Empty<string>();
+                try
+                {
+                    OnSaveFailed?.Invoke(pCopy.SteamId, failedRaces);
+                }
+                catch { /* ignore callback failure */ }
+            }
+        });
+    }
+
+    private async Task SavePlayerWithRetryAsync(PlayerRecord player, List<RaceRecord> races, List<SkillRecord> skills)
+    {
+        const int maxAttempts = 4;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
+            {
+                await SavePlayerInternalAsync(player, races, skills);
+                return;
+            }
+            catch (SqliteException ex) when (attempt < maxAttempts && (ex.SqliteErrorCode == 5 || ex.SqliteErrorCode == 6))
+            {
+                // Transient SQLITE_BUSY (5) or SQLITE_LOCKED (6) — brief backoff and retry
+                int delayMs = attempt * 100;
+                _logger.LogWarning("[WCS2] Transient SQLite error ({Code}) saving {SteamId}; retry {Attempt}/{Max} in {Delay}ms.",
+                    ex.SqliteErrorCode, player.SteamId, attempt, maxAttempts - 1, delayMs);
+                await Task.Delay(delayMs);
+            }
+        }
     }
 
     private async Task SavePlayerInternalAsync(PlayerRecord player, List<RaceRecord> races, List<SkillRecord> skills)
@@ -389,7 +434,14 @@ public sealed class SqliteWcsRepository : IWcsRepository
             return Task.CompletedTask;
         }))
         {
-            await Task.WhenAny(tcs.Task, Task.Delay(5000));
+            try
+            {
+                await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogWarning("[WCS2] SQLite FlushAsync timed out after 5s.");
+            }
         }
     }
 

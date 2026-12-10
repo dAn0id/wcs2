@@ -193,7 +193,7 @@ internal static class SkillHelpers
     public static bool IsUltimateImmune(ISkillServices services, CCSPlayerController target)
     {
         return IsValidPlayer(target)
-            && services.State.GetCustomData<bool>(target, SkillStateKeys.UltimateImmunity);
+            && services.State.IsUltimateImmune(target.Slot);
     }
 
     public static bool MatchesWeaponFilter(IWeaponService weapons, IReadOnlyList<string> allowedWeapons, string actualWeapon)
@@ -290,14 +290,57 @@ internal static class SkillHelpers
         string? heal = null,
         string? duration = null,
         string? chance = null,
+        string? count = null,
+        string? victimName = null)
+    {
+        if (string.IsNullOrEmpty(template))
+            return string.Empty;
+        if (!template.Contains('{'))
+            return template;
+
+        string ownerName = IsValidPlayer(ctx.Owner) ? ctx.Owner.PlayerName : string.Empty;
+        string attackerName = IsValidPlayer(ctx.Attacker) ? ctx.Attacker!.PlayerName : ownerName;
+        string resolvedVictim = victimName ?? (IsValidPlayer(ctx.Victim) ? ctx.Victim!.PlayerName : string.Empty);
+
+        return FormatMessageNames(
+            template,
+            ownerName,
+            attackerName,
+            resolvedVictim,
+            value: value,
+            extra: extra,
+            pct: pct,
+            amount: amount,
+            damage: damage,
+            heal: heal,
+            duration: duration,
+            chance: chance,
+            count: count);
+    }
+
+    public static string FormatMessageNames(
+        string template,
+        string ownerName,
+        string? attackerName = null,
+        string? victimName = null,
+        string? value = null,
+        string? extra = null,
+        string? pct = null,
+        string? amount = null,
+        string? damage = null,
+        string? heal = null,
+        string? duration = null,
+        string? chance = null,
         string? count = null)
     {
         if (string.IsNullOrEmpty(template))
             return string.Empty;
+        if (!template.Contains('{'))
+            return template;
 
-        string ownerName = IsValidPlayer(ctx.Owner) ? ctx.Owner.PlayerName : string.Empty;
-        string attackerName = IsValidPlayer(ctx.Attacker) ? ctx.Attacker!.PlayerName : ownerName;
-        string victimName = IsValidPlayer(ctx.Victim) ? ctx.Victim!.PlayerName : string.Empty;
+        string resolvedOwner = ownerName ?? string.Empty;
+        string resolvedAttacker = attackerName ?? resolvedOwner;
+        string resolvedVictim = victimName ?? string.Empty;
         string primary = value ?? amount ?? damage ?? heal ?? pct ?? duration ?? chance ?? count ?? string.Empty;
 
         return template
@@ -310,15 +353,23 @@ internal static class SkillHelpers
             .Replace("{duration}", duration ?? extra ?? primary, StringComparison.OrdinalIgnoreCase)
             .Replace("{chance}", chance ?? primary, StringComparison.OrdinalIgnoreCase)
             .Replace("{count}", count ?? primary, StringComparison.OrdinalIgnoreCase)
-            .Replace("{owner}", ownerName, StringComparison.OrdinalIgnoreCase)
-            .Replace("{attacker}", attackerName, StringComparison.OrdinalIgnoreCase)
-            .Replace("{victim}", victimName, StringComparison.OrdinalIgnoreCase);
+            .Replace("{owner}", resolvedOwner, StringComparison.OrdinalIgnoreCase)
+            .Replace("{attacker}", resolvedAttacker, StringComparison.OrdinalIgnoreCase)
+            .Replace("{victim}", resolvedVictim, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool HasKey(SkillActionConfig action, string key)
         => action.LevelValues.ContainsKey(key) || action.Params.ContainsKey(key);
 
     public static List<CCSPlayerController> ResolveTargets(SkillContext ctx, string targetSelector, float radius = 300f)
+        => ResolveTargets(ctx.Services, ctx.Owner, targetSelector, radius, ctx);
+
+    public static List<CCSPlayerController> ResolveTargets(
+        ISkillServices services,
+        CCSPlayerController owner,
+        string targetSelector,
+        float radius = 300f,
+        SkillContext? ctx = null)
     {
         var result = new List<CCSPlayerController>();
         string sel = string.IsNullOrWhiteSpace(targetSelector) ? "self" : targetSelector.Trim().ToLowerInvariant();
@@ -328,15 +379,15 @@ internal static class SkillHelpers
             case "nearby_teammates":
             case "nearby_allies":
             {
-                if (!IsAlive(ctx.Owner) || !IsPlayableTeam(ctx.Owner.Team))
+                if (!IsAlive(owner) || !IsPlayableTeam(owner.Team))
                     return result;
-                var origin = CloneOrigin(ctx.Owner);
+                var origin = CloneOrigin(owner);
                 if (origin == null)
                     return result;
-                var mates = ctx.Services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: ctx.Owner.Team, exclude: ctx.Owner, aliveOnly: true);
+                var mates = services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: owner.Team, exclude: owner, aliveOnly: true);
                 foreach (var m in mates)
                 {
-                    if (IsAlive(m) && m.Slot != ctx.Owner.Slot)
+                    if (IsAlive(m) && m.Slot != owner.Slot)
                         result.Add(m);
                 }
                 return result;
@@ -345,11 +396,11 @@ internal static class SkillHelpers
             case "all_teammates":
             case "all_allies":
             {
-                if (!IsValidPlayer(ctx.Owner) || !IsPlayableTeam(ctx.Owner.Team))
+                if (!IsValidPlayer(owner) || !IsPlayableTeam(owner.Team))
                     return result;
-                foreach (var m in ctx.Services.Sessions.GetAlivePlayers(ctx.Owner.Team))
+                foreach (var m in services.Sessions.GetAlivePlayers(owner.Team))
                 {
-                    if (IsAlive(m) && m.Slot != ctx.Owner.Slot)
+                    if (IsAlive(m) && m.Slot != owner.Slot)
                         result.Add(m);
                 }
                 return result;
@@ -357,18 +408,18 @@ internal static class SkillHelpers
 
             case "nearby_enemies":
             {
-                if (!IsValidPlayer(ctx.Owner))
+                if (!IsValidPlayer(owner))
                     return result;
-                var origin = CloneOrigin(ctx.Owner);
+                var origin = CloneOrigin(owner);
                 if (origin == null)
                     return result;
-                bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-                CsTeam? enemyTeam = ffa ? null : GetEnemyTeam(ctx.Owner.Team);
+                bool ffa = services.Config.FfaEnabled || services.Sessions.IsFriendlyFireAllowed();
+                CsTeam? enemyTeam = ffa ? null : GetEnemyTeam(owner.Team);
                 if (!ffa && enemyTeam == null)
                     return result;
-                foreach (var e in ctx.Services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: enemyTeam, exclude: ctx.Owner, aliveOnly: true))
+                foreach (var e in services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: enemyTeam, exclude: owner, aliveOnly: true))
                 {
-                    if (IsAlive(e) && e.Slot != ctx.Owner.Slot)
+                    if (IsAlive(e) && e.Slot != owner.Slot)
                         result.Add(e);
                 }
                 return result;
@@ -376,7 +427,7 @@ internal static class SkillHelpers
 
             case "all":
             {
-                foreach (var p in ctx.Services.Sessions.GetAlivePlayers(null))
+                foreach (var p in services.Sessions.GetAlivePlayers(null))
                 {
                     if (IsAlive(p))
                         result.Add(p);
@@ -386,7 +437,7 @@ internal static class SkillHelpers
 
             default:
             {
-                var single = ctx.ResolveSingleTarget(sel);
+                var single = ctx != null ? ctx.ResolveSingleTarget(sel) : owner;
                 if (IsAlive(single))
                     result.Add(single!);
                 return result;

@@ -4,6 +4,36 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.5] - 2026-12-10 — Short Commands, Bugfixes & Hot-Path Optimizations
+
+### Added
+- **Short Command Aliases (`WcsPlugin`, `README.md`):** Added short chat and console aliases `!bank` (`css_bank`), `!cr [name]` (`css_cr`), and `!spend` (`css_spend`).
+- **`burn_dot` Options (`CombatPrimitives`, `wcs2-race-builder.html`):** Added `ignore_burn_immunity` (`false` default) for non-fire DoTs such as poison and `weapon_hint` (`"inferno"` default) for custom killfeed/damage attribution.
+
+### Fixed
+- **Spawn, Session & Reset Lifecycle (`WcsPlugin`, `ProgressionService`, `PlayerStateManager`):**
+  - Fixed double-spawn behavior on pending race change / skill reset and preserved `RoundProcCounts` across non-disconnect resets.
+  - Applied spawn skills after async DB hydration for default-race players and added `_unloaded` guards across async callbacks.
+  - Replaced `_quietServices` spawn chat suppression with `SuppressGenericSpawnChat` so spawn summaries stay accurate without losing service state.
+  - Fixed stale player captures and added `CancelPlayerTimersBySlot` cleanup across repeating/delayed timers, plus full session cleanup on map change.
+  - `!resetskills` now re-applies active spawn passives and shop items cleanly; `wcs_reload` validates active sessions when a race is removed.
+- **Combat, Skills & Weapon Restrictions (`SkillExecutionEngine`, `CombatPrimitives`, `ControlAndMovementPrimitives`, `WeaponService`, `WcsPlugin`):**
+  - Improved `cheat_death` with post-armor lethality estimation and lethal-save support for skill and shop damage.
+  - Fixed Molotov fireball tracking to use `EntityHandle.Raw` and added smoke-extinguish safety checks.
+  - Allowed `item_*` gear (e.g. Kevlar/defuser) under `WeaponService` `allowed_weapons` restrictions.
+  - Fixed `{amount}` placeholder in Exploding Palm and `{victim}` placeholder in `ShadowStep` / `AimExplosion`.
+  - Added FFA guard to `ReviveTeammate`, deduplicated `Vortex` immunity chat messages, and handled immune/GodMode edge cases in `RandomEnemyDrain`.
+  - Raised `longjump` and `teleport` level-scaling clamps and fixed `warden.json` poison (`ignore_burn_immunity`) and `archmage_proudmoore.json` (`weapon_m4a1_silencer`).
+- **Menus (`WcsMenuService`, `WcsDescriptionWasdMenu`):** Fixed cursor positioning, wrap-around, back-navigation, stale-race references, and menu cache cleanup, and improved `archon` and `cheat_death` next-level previews.
+
+### Performance
+- **64Hz Tick & Hot-Path Allocations (`WcsPlugin`, `PlayerStateManager`, `SkillExecutionEngine`):**
+  - Replaced `OnTick()` rewind history with a circular `Vector3` buffer for tracked slots only, and cached speed modifiers and service wrappers.
+  - Eliminated per-tick/per-hit heap allocations in `OnCheckTransmit`, `OnCanAcquire`, UserMessage 208 footstep filtering, and `SkillExecutionEngine` hit dispatch.
+- **Database, Effects & Tracing (`SqliteWcsRepository`, `EffectsService`, `Source2TraceEngine`):**
+  - Added incremental dirty-race saves, SQLite busy retry handling, and leak-free `FlushAsync()`.
+  - Consolidated `DrawBeamRing` cleanup onto a single timer, switched `Source2TraceEngine` to 32-byte-aligned `stackalloc`, and skipped redundant `libserver.so` rescans on `wcs_reload` when the binary is unchanged.
+
 ## [1.3.4] - 2026-12-09 — Reload WCS Mod in Admin Menu
 
 ### Added
