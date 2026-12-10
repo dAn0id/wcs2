@@ -9,6 +9,10 @@ using WCS2.Skills;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Spawns and manages temporary visual, audio, screen, and physics effects for WCS2 skills
+/// (budget-capped beam lines/rings, particles, Fade/Shake user messages, sounds, and breakable props).
+/// </summary>
 public sealed class EffectsService : IEffectsService
 {
     private readonly BasePlugin _plugin;
@@ -26,6 +30,8 @@ public sealed class EffectsService : IEffectsService
 
     public void UpdateConfig(WcsConfig config) => _config = config;
     public void OnMapStart() => _activeBeamCount = 0;
+
+    // --- Beam Rendering (Budget-Capped) ---
 
     private static CBeam? CreateBeamEntity(Vector start, float endX, float endY, float endZ, Color color, float width)
     {
@@ -70,6 +76,7 @@ public sealed class EffectsService : IEffectsService
         int segments = 16,
         float zOffset = 10f)
     {
+        // Clamp ring segment count to the remaining beam budget (minimum 6 segments to form a recognizable ring).
         int segs = Math.Clamp(segments, 6, 16);
         if (_activeBeamCount + segs > MaxConcurrentBeams)
             segs = Math.Max(0, MaxConcurrentBeams - _activeBeamCount);
@@ -112,6 +119,8 @@ public sealed class EffectsService : IEffectsService
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
+    // --- Particle Systems ---
+
     public void SpawnParticle(string effectName, Vector origin, float duration = 2f)
         => SpawnParticle(origin, effectName, duration);
 
@@ -145,6 +154,8 @@ public sealed class EffectsService : IEffectsService
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
+    // --- Screen Effects (Fade & Shake) ---
+
     public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
     {
         if (player == null || !player.IsValid || player.IsBot) return;
@@ -155,6 +166,7 @@ public sealed class EffectsService : IEffectsService
             msg.SetInt("duration", Math.Max(0, durationMs));
             msg.SetInt("hold_time", Math.Max(0, holdTimeMs));
             msg.SetInt("flags", flags);
+            // Pack RGBA into a little-endian 32-bit int as expected by the Source 2 Fade user message.
             msg.SetInt("clr", (color.R) | (color.G << 8) | (color.B << 16) | (color.A << 24));
             msg.Send(player);
         }
@@ -177,12 +189,16 @@ public sealed class EffectsService : IEffectsService
         catch { /* ignore if message unavailable */ }
     }
 
+    // --- Audio Playback ---
+
+    // Plays a sound event locally on a single client via console command.
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
         if (player == null || !player.IsValid || player.IsBot || string.IsNullOrWhiteSpace(soundEvent)) return;
         player.ExecuteClientCommand($"play {soundEvent}");
     }
 
+    // Emits a spatialized world sound from the player's pawn (falling back to the controller).
     public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
     {
         if (player == null || !player.IsValid || string.IsNullOrWhiteSpace(soundEvent)) return;
@@ -204,6 +220,8 @@ public sealed class EffectsService : IEffectsService
                 p.ExecuteClientCommand($"play {soundEvent}");
         }
     }
+
+    // --- Physics Props & Player HUD Messages ---
 
     public CBreakableProp? SpawnPhysicsProp(
         Vector origin,
@@ -237,6 +255,7 @@ public sealed class EffectsService : IEffectsService
             Utilities.SetStateChanged(prop, "CBaseEntity", "m_iMaxHealth");
         }
 
+        // Bind prop ownership to the spawning pawn so subsequent explosion damage/kills attribute correctly.
         if (owner != null && owner.IsValid && owner.PlayerPawn?.Value is { IsValid: true } ownerPawn)
         {
             prop.OwnerEntity.Raw = ownerPawn.EntityHandle.Raw;

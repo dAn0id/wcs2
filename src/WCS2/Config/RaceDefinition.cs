@@ -4,8 +4,14 @@ using WCS2.Skills;
 
 namespace WCS2.Config;
 
+/// <summary>
+/// Declarative schema for a playable WCS race loaded from JSON, including access constraints,
+/// weapon allow/deny lists, lifecycle actions, and skill definitions.
+/// </summary>
 public sealed class RaceDefinition
 {
+    // --- Identity & Access Constraints ---
+
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
@@ -32,6 +38,8 @@ public sealed class RaceDefinition
 
     [JsonPropertyName("categories")]
     public List<string> Categories { get; set; } = new() { "All races" };
+
+    // --- Weapon Restrictions & Lifecycle Actions ---
 
     /// <summary>
     /// If non-empty, restricts ALL weapons except these (e.g. ["weapon_p250"] or ["weapon_knife"]).
@@ -63,6 +71,8 @@ public sealed class RaceDefinition
     [JsonPropertyName("skills")]
     public List<SkillDefinition> Skills { get; set; } = new();
 
+    // --- Precomputed Hot-Path Metadata ---
+
     [JsonIgnore]
     public int ComputedMaxLevel => MaxLevel > 0 ? MaxLevel : Skills.Sum(s => s.MaxLevel);
 
@@ -81,6 +91,10 @@ public sealed class RaceDefinition
     [JsonIgnore]
     public bool HasRewindSkill { get; internal set; }
 
+    /// <summary>
+    /// Precomputes skill metadata and aggregate trigger flags at config load time so damage hooks
+    /// can skip races with no relevant combat skills without iterating skill lists per hit.
+    /// </summary>
     internal void PrecomputeMetadata()
     {
         bool hasAttacker = false;
@@ -136,8 +150,13 @@ public sealed class RaceDefinition
     }
 }
 
+/// <summary>
+/// Declarative schema for a single race skill, defining its trigger, level scaling curves,
+/// optional weapon filters, and either composable primitive actions or a bespoke custom handler.
+/// </summary>
 public sealed class SkillDefinition
 {
+    // Maps legacy CS:S/CS:GO weapon names and projectile classnames to canonical CS2 weapon_* keys
     private static readonly Dictionary<string, string> LegacyWeaponAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["scout"] = "weapon_ssg08",
@@ -169,6 +188,8 @@ public sealed class SkillDefinition
         ["weapon_molotov_projectile"] = "weapon_molotov",
         ["inferno"] = "weapon_molotov"
     };
+
+    // --- Core Definition & Scaling ---
 
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
@@ -216,6 +237,8 @@ public sealed class SkillDefinition
     [JsonPropertyName("actions")]
     public List<SkillActionConfig> Actions { get; set; } = new();
 
+    // --- Precomputed Hot-Path Metadata ---
+
     [JsonIgnore]
     public bool HasCheatDeath { get; internal set; }
 
@@ -231,6 +254,10 @@ public sealed class SkillDefinition
     [JsonIgnore]
     public bool MatchesAnyKnife { get; internal set; }
 
+    /// <summary>
+    /// Precomputes action flags and normalized full/short weapon filter arrays at load time
+    /// so <see cref="MatchesWeapon"/> stays allocation-free on combat hot paths.
+    /// </summary>
     internal void PrecomputeMetadata()
     {
         bool hasCheatDeath = false;
@@ -281,6 +308,12 @@ public sealed class SkillDefinition
         MatchesAnyKnife = matchesKnife;
     }
 
+    // --- Weapon Matching & Level Lookups ---
+
+    /// <summary>
+    /// Checks whether an incoming weapon classname matches this skill's weapon filter using
+    /// span comparisons (with knife-variant matching and legacy alias fallback).
+    /// </summary>
     public bool MatchesWeapon(string? actualWeapon)
     {
         var full = NormalizedWeapons;
@@ -361,8 +394,13 @@ public sealed class SkillDefinition
     }
 }
 
+/// <summary>
+/// Single declarative primitive step inside a skill, race lifecycle hook, or shop item action list.
+/// </summary>
 public sealed class SkillActionConfig
 {
+    // --- Action Schema ---
+
     /// <summary>
     /// Primitive type key (e.g. "health", "speed", "gravity", "invisibility", "bonus_damage", "vampiric",
     /// "freeze", "teleport", "beam_ring", "sound", "message", etc.).
@@ -394,6 +432,12 @@ public sealed class SkillActionConfig
     [JsonPropertyName("params")]
     public Dictionary<string, JsonElement> Params { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // --- Level-Scaled & Typed Parameter Accessors ---
+
+    /// <summary>
+    /// Resolves a numeric parameter for the given 1-based skill level (clamped to array bounds),
+    /// falling back to a flat numeric entry in <see cref="Params"/> and then <paramref name="defaultValue"/>.
+    /// </summary>
     public double GetLevelDouble(string key, int skillLevel, double defaultValue = 0.0)
     {
         if (LevelValues.TryGetValue(key, out var list) && list.Count > 0)

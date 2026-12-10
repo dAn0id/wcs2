@@ -8,6 +8,10 @@ using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Handles crosshair raycasts, line-of-sight checks, hull-validated anti-stuck teleportation,
+/// safe player respawning, and a physics-dash fallback when native Source 2 tracing is unavailable.
+/// </summary>
 public sealed class TeleportService : ITeleportService
 {
     private const float PlayerHalfWidth = 16.0f;
@@ -36,6 +40,8 @@ public sealed class TeleportService : ITeleportService
 
     private static bool IsFiniteAngles(QAngle? a)
         => a != null && float.IsFinite(a.X) && float.IsFinite(a.Y) && float.IsFinite(a.Z);
+
+    // --- Crosshair & Line-of-Sight Queries ---
 
     public Vector? GetCrosshairPoint(CCSPlayerController player, float maxDistance = 1500f)
     {
@@ -84,6 +90,8 @@ public sealed class TeleportService : ITeleportService
         // Allow hit on the target player's own hull/hitbox within 48 units of their center
         return Vector3.Distance(hit.EndPos, target) <= 48f;
     }
+
+    // --- Crosshair & Destination Teleportation ---
 
     public bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f)
     {
@@ -192,6 +200,7 @@ public sealed class TeleportService : ITeleportService
             var checkMins = new Vector3(-(PlayerHalfWidth + HullMargin), -(PlayerHalfWidth + HullMargin), HullMargin);
             var checkMaxs = new Vector3(PlayerHalfWidth + HullMargin, PlayerHalfWidth + HullMargin, hullHeight + HullMargin);
 
+            // Probe a small spiral of vertical and horizontal nudges around destination to clear minor obstructions.
             Vector3[] offsets =
             {
                 Vector3.Zero,
@@ -234,6 +243,8 @@ public sealed class TeleportService : ITeleportService
         return true;
     }
 
+    // --- Respawn & Team Spawn Selection ---
+
     public bool RespawnPlayer(CCSPlayerController player, Vector? atOrigin = null, IEnumerable<string>? restoreWeapons = null)
     {
         if (_unloaded) return false;
@@ -251,6 +262,7 @@ public sealed class TeleportService : ITeleportService
 
         player.Respawn();
 
+        // Defer relocation and weapon restoration by one frame so the newly respawned pawn is fully initialized.
         Server.NextFrame(() =>
         {
             if (_unloaded) return;
@@ -300,6 +312,8 @@ public sealed class TeleportService : ITeleportService
             ? new Vector(pick.AbsOrigin.X, pick.AbsOrigin.Y, pick.AbsOrigin.Z + 10f)
             : null;
     }
+
+    // --- Hull Validation, Geometry Math & Managed Fallback ---
 
     private bool TryResolveSafeLanding(
         Vector3 candidate,
@@ -390,6 +404,7 @@ public sealed class TeleportService : ITeleportService
         return hitPoint + horizNormal * (PlayerHalfWidth + 6.0f) - new Vector3(0f, 0f, hullHeight * 0.45f);
     }
 
+    // Returns eye position in world space, falling back to standard Source 2 crouch/stand eye heights if ViewOffset is unset.
     private static Vector3 GetEyePosition(CCSPlayerPawn pawn)
     {
         var origin = pawn.AbsOrigin!;
@@ -400,6 +415,7 @@ public sealed class TeleportService : ITeleportService
         return new Vector3(origin.X, origin.Y, origin.Z + viewZ);
     }
 
+    // Converts Source engine Euler angles (pitch down = +X, yaw CCW = +Y) into a unit forward vector.
     private static Vector3 GetAimDirection(QAngle angles)
     {
         float pitchRad = angles.X * (MathF.PI / 180f);

@@ -7,6 +7,11 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Custom handler for Shadow Hunter Serpent Wards: grants per-round charges on spawn, spawns
+/// stationary ward zones on ability press that slow enemies every 0.25s and zap them every 1.0s,
+/// and keeps placed wards alive across owner death until expiry, race change, disconnect, or round end.
+/// </summary>
 public sealed class ShadowHunterWardHandler : ISkillHandler
 {
     private static readonly float[] DefaultDurations = { 10f, 12f, 13f, 14f, 15f };
@@ -44,6 +49,8 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     }
 
     public string Key => "shadow_hunter_ward";
+
+    // --- Charge Initialization & Placement ---
 
     internal static int ResolveConfiguredCharges(WCS2.Config.RaceDefinition race, IPlayerSession session)
     {
@@ -102,6 +109,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         remaining--;
         ctx.Services.State.SetCustomData(owner, SkillStateKeys.WardCharges, remaining);
 
+        // Resolve level-scaled ward stats with fallback to built-in defaults
         int lvlIdx = Math.Clamp(Math.Max(1, ctx.SkillLevel) - 1, 0, DefaultDurations.Length - 1);
         var action = ctx.Skill?.Actions.FirstOrDefault();
 
@@ -142,8 +150,11 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         ctx.Activated = true;
     }
 
+    // --- Active Ward Tick Loop & Visuals ---
+
     private void TickWard(ActiveWard ward)
     {
+        // Abort and remove ward if the round ended or the owner disconnected/swapped teams
         if (ward.RoundId != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
         {
             DestroyWard(ward);
@@ -222,6 +233,8 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         ward.Timer = null;
         _activeWards.Remove(ward);
     }
+
+    // --- Cleanup & Round Lifecycle ---
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {

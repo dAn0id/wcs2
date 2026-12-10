@@ -5,6 +5,7 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+// Manages bot race assignment, starter level/skill allocation on spawn, and periodic ability activation.
 public sealed class BotRaceService
 {
     private WcsConfig _config;
@@ -35,6 +36,7 @@ public sealed class BotRaceService
         // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
         if (_config.BotRandomRace && _registry.Races.Count > 0 && session.LastBotRandomizedRound != _roundCounter)
         {
+            // Prefer races matching both level and team constraints; fall back to team-only if none qualify
             var eligible = _registry.Races
                 .Where(r => (_config.BotIgnoreLevelRequirement || r.RequiredLevel == 0)
                             && _progression.CheckTeamConstraintsForBot(bot, r))
@@ -58,6 +60,7 @@ public sealed class BotRaceService
             }
         }
 
+        // Resolve the active race (falling back to default if removed by hot-reload) and ensure progress exists
         var activeRace = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
         if (activeRace == null) return;
         session.CurrentRaceKey = activeRace.Key;
@@ -78,6 +81,7 @@ public sealed class BotRaceService
         _progression.ApplyClanTag(bot, session);
     }
 
+    // Distribute unspent points randomly across eligible skills; guard caps iterations if points remain unspendable
     private void AutoSpendBotSkills(PlayerSession session, RaceDefinition race)
     {
         var prog = session.CurrentProgress;
@@ -94,6 +98,7 @@ public sealed class BotRaceService
         }
     }
 
+    // Periodically rolls alive bots to trigger their ultimate (70%) or secondary ability (30%)
     public void TryTriggerBotAbilities()
     {
         if (_engine == null || _config.BotAbilityChance <= 0f) return;

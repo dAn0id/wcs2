@@ -6,6 +6,9 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// --- Core Stat & Visibility Primitives ---
+
+// Adds to or sets a target's HP ("amount", "mode": "add"|"set", "min_hp", "max_cap", "update_max_health").
 public sealed class HealthPrimitive : ISkillPrimitive
 {
     public string Type => "health";
@@ -54,6 +57,8 @@ public sealed class HealthPrimitive : ISkillPrimitive
     }
 }
 
+// Modifies movement speed permanently or for "duration" ("value", "mode": "set"|"add"|"multiply", "source"),
+// with an optional non-stacking guard ("prevent_stack_key") cleared by a slot/SteamID-checked timer.
 public sealed class SpeedPrimitive : ISkillPrimitive
 {
     public string Type => "speed";
@@ -88,6 +93,7 @@ public sealed class SpeedPrimitive : ISkillPrimitive
             ctx.Services.State.SetSpeed(target!, value, additive: additive, duration: duration, source: source);
         }
 
+        // Optional stack guard: prevent re-applying the same timed speed buff/debuff while active
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
             int targetSlot = target!.Slot;
@@ -138,6 +144,7 @@ public sealed class SpeedPrimitive : ISkillPrimitive
     }
 }
 
+// Sets, subtracts, or multiplies target gravity ("value", "mode", "duration", "source"), clamped to [0.1, 2.0].
 public sealed class GravityPrimitive : ISkillPrimitive
 {
     public string Type => "gravity";
@@ -176,6 +183,7 @@ public sealed class GravityPrimitive : ISkillPrimitive
     }
 }
 
+// Grants an additive or absolute horizontal longjump boost ("multiplier", "mode").
 public sealed class LongjumpPrimitive : ISkillPrimitive
 {
     public string Type => "longjump";
@@ -201,6 +209,7 @@ public sealed class LongjumpPrimitive : ISkillPrimitive
     }
 }
 
+// Sets a target's render opacity and RGB tint ("alpha", "r", "g", "b", "duration").
 public sealed class InvisibilityPrimitive : ISkillPrimitive
 {
     public string Type => "invisibility";
@@ -227,6 +236,10 @@ public sealed class InvisibilityPrimitive : ISkillPrimitive
     }
 }
 
+// --- Defensive, Evasion & Immunity Primitives ---
+
+// Applies either passive evasion (duration <= 0, supporting additive stacking up to 85% and last-round
+// dodge reporting via EvasionHistory) or timed active evasion ("chance", "duration", "warn_before_end").
 public sealed class EvasionPrimitive : ISkillPrimitive
 {
     private readonly EvasionHistory _evasionHistory;
@@ -308,6 +321,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             }
         }
 
+        // Schedule optional fade warning and expiry restore (reverting to passive base evasion on end)
         var services = ctx.Services;
         int capturedRound = _roundTracker.CurrentRoundId;
         int targetSlot = target.Slot;
@@ -352,6 +366,8 @@ public sealed class EvasionPrimitive : ISkillPrimitive
     }
 }
 
+// Grants passive incoming damage absorption ("absorb", up to 0.95) and optional damage mirror
+// ("mirror_min", "mirror_max", "reflect_label"), merging by max so weaker sources never downgrade stronger ones.
 public sealed class DamageAbsorbPrimitive : ISkillPrimitive
 {
     public string Type => "damage_absorb";
@@ -390,6 +406,7 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
     }
 }
 
+// Grants immunity to enemy ultimate primitives for the current life.
 public sealed class UltimateImmunityPrimitive : ISkillPrimitive
 {
     public string Type => "ultimate_immunity";
@@ -407,6 +424,7 @@ public sealed class UltimateImmunityPrimitive : ISkillPrimitive
     }
 }
 
+// Grants immunity to burn damage-over-time and burn auras.
 public sealed class BurnImmunityPrimitive : ISkillPrimitive
 {
     public string Type => "burn_immunity";
@@ -424,6 +442,7 @@ public sealed class BurnImmunityPrimitive : ISkillPrimitive
     }
 }
 
+// Grants immunity to freeze and entangle crowd-control effects.
 public sealed class FreezeImmunityPrimitive : ISkillPrimitive
 {
     public string Type => "freeze_immunity";
@@ -441,6 +460,7 @@ public sealed class FreezeImmunityPrimitive : ISkillPrimitive
     }
 }
 
+// Silences the target's footstep audio.
 public sealed class SilentFootstepsPrimitive : ISkillPrimitive
 {
     public string Type => "silent_footsteps";
@@ -458,6 +478,7 @@ public sealed class SilentFootstepsPrimitive : ISkillPrimitive
     }
 }
 
+// Grants immunity to fall damage.
 public sealed class FallDmgImmunityPrimitive : ISkillPrimitive
 {
     public string Type => "fall_dmg_immunity";
@@ -475,6 +496,10 @@ public sealed class FallDmgImmunityPrimitive : ISkillPrimitive
     }
 }
 
+// --- Regeneration, Cooldown, Progression & Utility Buffs ---
+
+// Starts a round-tracked periodic heal timer ("amount" or "min_heal"/"max_heal", "interval" or
+// "min_interval"/"max_interval", "max_cap", "radius"), healing self or nearby allies (self-only in FFA).
 public sealed class RegenPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -570,6 +595,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
     }
 }
 
+// Places an explicit cooldown ("seconds") on the owner's race ultimate (e.g., round-start lockout).
 public sealed class SetUltimateCooldownPrimitive : ISkillPrimitive
 {
     public string Type => "set_ultimate_cooldown";
@@ -587,6 +613,7 @@ public sealed class SetUltimateCooldownPrimitive : ISkillPrimitive
     }
 }
 
+// Grants race levels ("levels", with optional "bonus_chance" to award "bonus_levels" instead).
 public sealed class GiveLevelsPrimitive : ISkillPrimitive
 {
     public string Type => "give_levels";
@@ -614,6 +641,7 @@ public sealed class GiveLevelsPrimitive : ISkillPrimitive
     }
 }
 
+// Scales the target's player model ("scale" clamped to [0.4, 2.0], optional "duration").
 public sealed class PlayerScalePrimitive : ISkillPrimitive
 {
     public string Type => "player_scale";
@@ -643,6 +671,7 @@ public sealed class PlayerScalePrimitive : ISkillPrimitive
     }
 }
 
+// Grants a per-shot chance ("chance", optional "duration") to refund clip ammo on weapon fire.
 public sealed class InfiniteAmmoPrimitive : ISkillPrimitive
 {
     public string Type => "infinite_ammo";
@@ -671,6 +700,10 @@ public sealed class InfiniteAmmoPrimitive : ISkillPrimitive
     }
 }
 
+// --- Persistent Aura & Transformation Primitives ---
+
+// Runs a round-safe pulsing aura around the caster ("effect": burn|poison|freeze|heal|slow,
+// "radius", "interval", "duration", "chance", "overheal", "include_self") with an independent particle timer.
 public sealed class AuraPrimitive : ISkillPrimitive
 {
     public const string DefaultParticle = "particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf";
@@ -756,6 +789,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 SkillHelpers.FormatMessage(msg, ctx, value: valStr, amount: valStr, damage: valStr, chance: chanceStr, duration: durStr));
         }
 
+        // Re-validates caster life, slot identity, and active race (for race skills) on every timer tick
         CCSPlayerController? ResolveLiveCaster()
         {
             var live = Utilities.GetPlayerFromSlot(casterSlot);
@@ -830,6 +864,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         if (effect == "slow")
             services.State.SetCustomData(caster, slowSlotsDataKey, currentlySlowedSlots);
 
+        // Clears this aura's speed multiplier from every currently tracked victim when the aura stops
         void ClearAllSlowed()
         {
             if (currentlySlowedSlots.Count == 0)
@@ -946,6 +981,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         ctx.Activated = true;
     }
 
+    // Resolves the aura's magnitude from generic "value" first, then effect-specific aliases ("damage", "amount", etc.)
     private static float ResolveEffectValue(SkillActionConfig action, int skillLevel, string effect)
     {
         if (HasNumericKey(action, "value"))
@@ -1029,6 +1065,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         return results;
     }
 
+    // Dispatches non-slow aura effects (burn respects burn immunity; poison ignores armor; freeze guards IsFrozen)
     private static void ApplyAuraEffect(
         ISkillServices services,
         CCSPlayerController caster,
@@ -1103,6 +1140,8 @@ public sealed class AuraPrimitive : ISkillPrimitive
     }
 }
 
+// Timed Archon transformation ("duration"): applies silhouette/glow/scale, combat/mobility buffs,
+// optional activation AoE blast, and temporary or permanent "bonus_hp", reverting cleanly on expiry.
 public sealed class ArchonPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -1259,6 +1298,7 @@ public sealed class ArchonPrimitive : ISkillPrimitive
             {
                 if (temporaryBonusHp && bonusHp > 0)
                 {
+                    // Subtract temporary bonus HP on expiry, clamped to >= 1 HP so fading out can never kill the caster
                     var livePawn = SkillHelpers.GetAlivePawn(live);
                     if (livePawn != null)
                     {

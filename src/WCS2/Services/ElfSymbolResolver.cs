@@ -5,6 +5,9 @@ using Microsoft.Extensions.Logging;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Resolved virtual offsets and runtime load bias for Source 2 trace symbols inside libserver.so.
+/// </summary>
 public sealed class ElfResolvedSymbols
 {
     public IntPtr RuntimeBase { get; init; }
@@ -50,6 +53,9 @@ public static class ElfSymbolResolver
         public bool ContainsVaddr(ulong addr) => Size > 0 && addr >= Vaddr && addr < Vaddr + Size;
     }
 
+    // --- Runtime Base Discovery (/proc/self/maps) ---
+
+    // Computes ASLR load bias (mapStart - firstLoadVaddr) from the file-offset-0 mapping, preferring an exact path match.
     public static IntPtr FindModuleRuntimeBase(string modulePath, ulong firstLoadVaddr = 0)
     {
         try
@@ -97,6 +103,8 @@ public static class ElfSymbolResolver
             return IntPtr.Zero;
         }
     }
+
+    // --- Top-Level Resolution Orchestrator ---
 
     public static ElfResolvedSymbols Resolve(
         string serverPath,
@@ -181,6 +189,8 @@ public static class ElfSymbolResolver
         };
     }
 
+    // --- ELF64 Header & Section Table Parsing ---
+
     private static bool TryParseElf64(
         byte[] data,
         out ulong firstLoadVaddr,
@@ -241,6 +251,7 @@ public static class ElfSymbolResolver
         ulong strTabSize = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(shstrHeaderOff + 32), 8));
         if (strTabFileOff > dataLen || strTabSize > dataLen - strTabFileOff) return false;
 
+        // Index section headers by name via the section string table; SHT_NOBITS (.bss) occupies no file bytes.
         for (int i = 0; i < shnum; i++)
         {
             ulong hdrDelta = (ulong)i * shentsize;
@@ -317,6 +328,8 @@ public static class ElfSymbolResolver
 
         return matches;
     }
+
+    // --- CTraceFilter Vtable Resolution (Itanium RTTI) ---
 
     /// <summary>
     /// Resolves C++ primary vtable pointer (vtable_start + 0x10) for a given Itanium RTTI mangled name
@@ -459,6 +472,8 @@ public static class ElfSymbolResolver
         return validVtables[0];
     }
 
+    // --- TraceShape Function Resolution (VProf Xref & Unwind Table) ---
+
     /// <summary>
     /// Resolves TraceShape function start by finding the unique RIP-relative LEA in .text
     /// referencing the VProf string, then locating the enclosing function via .eh_frame_hdr
@@ -481,6 +496,7 @@ public static class ElfSymbolResolver
         }
         ulong strVaddr = strMatches[0];
 
+        // Scan .text for 7-byte RIP-relative LEA instructions (REX.W 0x48/0x4C, opcode 0x8D, ModRM 00_xxx_101).
         var xrefs = new List<ulong>();
         int textBase = (int)textSec.FileOffset;
         int textLen = (int)textSec.Size;
@@ -579,6 +595,7 @@ public static class ElfSymbolResolver
         if (fdeCount == 0 || 12UL + (ulong)fdeCount * 8UL > (ulong)len)
             return false;
 
+        // Binary-search the sorted (initial_loc, fde_ptr) table for the greatest function start <= targetVaddr.
         int tableStart = off + 12;
         int lo = 0;
         int hi = (int)fdeCount - 1;
@@ -606,6 +623,8 @@ public static class ElfSymbolResolver
         funcStart = unchecked(ehHdr.Vaddr + (ulong)(long)bestRel);
         return true;
     }
+
+    // --- GameTraceManager Resolution (Caller Consensus) ---
 
     /// <summary>
     /// Resolves &amp;g_pGameTraceManager by scanning all .text call sites of TraceShape

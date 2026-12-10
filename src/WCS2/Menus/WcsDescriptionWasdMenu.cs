@@ -14,6 +14,7 @@ namespace WCS2.Menus;
 /// </summary>
 public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : WasdMenu(title, plugin)
 {
+    // CS2MenuManager enforces config.toml's select key when ForceConfigSettings=true unless its private backing field is updated directly
     private static readonly FieldInfo? SelectKeyBackingField =
         typeof(BaseMenu).GetField("_wasdMenuSelectKey", BindingFlags.Instance | BindingFlags.NonPublic);
     private static int _loggedMissingSelectKeyField;
@@ -63,10 +64,12 @@ public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : Wa
     }
 }
 
+// Custom WasdMenuInstance that splices the highlighted option's description and preview HTML above the footer bar.
 internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player, IMenu menu) : WasdMenuInstance(player, menu)
 {
     private const int MaxLineLength = 72;
 
+    // CS2MenuManager does not expose the highlighted option index publicly; reflect once and fall back to CurrentOffset if renamed upstream
     private static readonly FieldInfo? ChoiceIndexField =
         typeof(BaseMenuInstance).GetField("CurrentChoiceIndex", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
     private static int _loggedMissingChoiceIndexField;
@@ -92,6 +95,7 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
         return false;
     }
 
+    // Clamp line width and HTML-encode text so dynamic skill/item descriptions stay compact and safe in center-HTML HUDs
     private static string TruncateAndEncode(string text)
     {
         string compact = text.Length > MaxLineLength
@@ -102,6 +106,7 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
 
     public override void Display()
     {
+        // Let WasdMenuInstance build DisplayString first, then splice extra lines for the active cursor row
         base.Display();
 
         if (Menu is not WcsDescriptionWasdMenu descMenu || descMenu.Details.Count == 0)
@@ -124,6 +129,7 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
         if (extraBlock.Length == 0)
             return;
 
+        // Insert right after the final <br> (immediately above the keybind footer line)
         int lastBr = DisplayString.LastIndexOf("<br>", StringComparison.Ordinal);
         if (lastBr >= 0)
         {

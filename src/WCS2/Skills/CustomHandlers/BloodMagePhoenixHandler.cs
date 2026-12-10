@@ -7,6 +7,11 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Custom handler for Blood Mage Phoenix resurrection.
+/// In team mode, each Blood Mage rolls once per round on spawn to add a shared revival charge to
+/// their team's pool; in FFA mode, it rolls a self-revive flag for death-spot resurrection.
+/// </summary>
 public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
 {
     private static readonly float[] DefaultChances = { 15f, 30f, 45f, 60f, 75f, 90f };
@@ -21,6 +26,8 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
     }
 
     public string Key => "blood_mage_phoenix";
+
+    // --- Spawn Charge Roll ---
 
     public void Execute(SkillContext ctx)
     {
@@ -44,6 +51,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
         if (ffa)
         {
+            // FFA mode: compound roll (skill chance + 1/3 self-revive gate) stored on the player
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.PhoenixFfa, false);
             if (SkillHelpers.RollChance(ctx.Services.Rng, chance) && ctx.Services.Rng.Next(0, 3) == 0)
             {
@@ -78,6 +86,8 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             ctx.Activated = false;
         }
     }
+
+    // --- Death Consumption & Countdown Revival ---
 
     /// <summary>
     /// Called by SkillExecutionEngine on EVERY player death so a Blood Mage's team Phoenix pool
@@ -131,6 +141,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             services.Effects.DrawBeamRing(deathOrigin, 120f, Color.FromArgb(200, 10, 213, 255), 3.0f, 3.0f, 18, 15f);
         }
 
+        // Revalidate slot, SteamID, team, and dead state on every countdown tick to ignore reconnects or mid-round respawns
         CCSPlayerController? ResolveEligible()
         {
             var live = Utilities.GetPlayerFromSlot(playerSlot);
@@ -171,6 +182,8 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
+
+    // --- Round Lifecycle ---
 
     public void OnRoundStart()
     {

@@ -6,6 +6,7 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+// Handles WCS2 shop purchases, spawn re-application of persistent items, and death/round item expiry.
 public sealed class ShopService
 {
     private readonly RaceRegistry _registry;
@@ -38,6 +39,7 @@ public sealed class ShopService
             return false;
         }
 
+        // Validate profile hydration, level gate, alive/dead buy mode, and per-item stack cap
         if (!session.IsBot && !session.IsLoaded)
         {
             feedback = "Your profile is still loading, please try again in a moment.";
@@ -69,6 +71,7 @@ public sealed class ShopService
             return false;
         }
 
+        // Verify funds and deduct purchase cost from CS2 economy state
         var moneyServices = player.InGameMoneyServices;
         if (moneyServices == null || moneyServices.Account < item.Cost)
         {
@@ -80,6 +83,7 @@ public sealed class ShopService
         moneyServices.Account -= item.Cost;
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
 
+        // Persist non-instant items in the session so spawn/passive hooks and expiry logic can track them
         if (item.Duration != ItemDuration.Instant)
         {
             session.AddItemCount(item.Key, 1);
@@ -96,6 +100,7 @@ public sealed class ShopService
         return true;
     }
 
+    // Re-executes owned PlayerSpawn items once per stack when a player spawns or changes race
     public void ReapplySpawnItems(CCSPlayerController player, PlayerSession session)
     {
         if (_engine == null || session.ActiveItems.Count == 0) return;
@@ -130,6 +135,7 @@ public sealed class ShopService
         return list;
     }
 
+    // Evicts UntilDeath items (and any keys orphaned by a config reload) on player death
     public void OnPlayerDeath(PlayerSession session)
     {
         session.ClearItems(key =>
@@ -139,6 +145,7 @@ public sealed class ShopService
         });
     }
 
+    // Evicts round-scoped items (and orphaned keys) across all active sessions at round end
     public void OnRoundEnd(IEnumerable<PlayerSession> sessions)
     {
         foreach (var s in sessions)

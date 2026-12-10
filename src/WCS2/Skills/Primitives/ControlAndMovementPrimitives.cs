@@ -7,6 +7,10 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// --- Crowd Control & Knockback Primitives ---
+
+// Immobilizes a target (defaulting to victim) for "duration", respecting freeze immunity
+// and guarding against stacking ("prevent_stack") via a slot/SteamID-validated expiry timer.
 public sealed class FreezePrimitive : ISkillPrimitive
 {
     public string Type => "freeze";
@@ -67,6 +71,8 @@ public sealed class FreezePrimitive : ISkillPrimitive
     }
 }
 
+// Roots (and optionally damages) up to "max_targets" enemies within "radius" of the caster;
+// checks Ultimate Immunity and freeze immunity per target and refunds activation if none are affected.
 public sealed class AoEFreezePrimitive : ISkillPrimitive
 {
     public string Type => "aoe_freeze";
@@ -120,6 +126,8 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         string durStr = duration.ToString("0.#");
         string dmgStr = ((int)Math.Round(damage)).ToString();
 
+        // Process nearby enemies: apply optional damage before checking freeze immunity so freeze-immune
+        // targets can still take damage, and track immunity counts for accurate refund feedback.
         foreach (var enemy in enemies)
         {
             if (affected >= maxTargets) break;
@@ -218,6 +226,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
     }
 }
 
+// Applies a velocity impulse ("vx", "vy", "vz", "additive") to launch or knock back a target.
 public sealed class PushPrimitive : ISkillPrimitive
 {
     public string Type => "push";
@@ -242,6 +251,10 @@ public sealed class PushPrimitive : ISkillPrimitive
     }
 }
 
+// --- Teleport & Dash Primitives ---
+
+// Moves the caster toward their crosshair up to "range" via hull-traced teleport ("mode": "safe")
+// or velocity launch ("mode": "push", "push_factor"); refunds activation if no valid destination exists.
 public sealed class TeleportPrimitive : ISkillPrimitive
 {
     public string Type => "teleport";
@@ -309,6 +322,8 @@ public sealed class TeleportPrimitive : ISkillPrimitive
     }
 }
 
+// Launches the caster along their eye forward vector ("force", "z_boost") while preserving
+// existing upward momentum and spawning launch-origin particle effects.
 public sealed class TeleportDashPrimitive : ISkillPrimitive
 {
     public const string DefaultSound = "UIPanorama.equip_musicKit";
@@ -383,6 +398,8 @@ public sealed class TeleportDashPrimitive : ISkillPrimitive
     }
 }
 
+// Equips a mid-air jump-triggered dash buff ("force", "cooldown", "min_z", "air_delay",
+// "grace_period", "duration") on the target's transient player state.
 public sealed class AirDashPrimitive : ISkillPrimitive
 {
     public const string DefaultSound = "Default.WalkJump";
@@ -426,6 +443,10 @@ public sealed class AirDashPrimitive : ISkillPrimitive
     }
 }
 
+// --- Respawn & Revival Primitives ---
+
+// Schedules a delayed self-reincarnation ("delay", "at_death_origin", "restore_weapons", "countdown"),
+// deduplicated via RoundTracker and guarded against round transitions, disconnects, and team swaps.
 public sealed class RespawnPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -453,6 +474,7 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         bool countdown = action.GetBool("countdown", true);
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 71, 36));
 
+        // Snapshot player identity, team, death location, and weapon loadout before scheduling timers
         int ownerSlot = owner.Slot;
         ulong ownerSteamId = owner.SteamID;
         bool ownerIsBot = owner.IsBot;
@@ -495,6 +517,7 @@ public sealed class RespawnPrimitive : ISkillPrimitive
             }
         }
 
+        // Final respawn timer: clear pending slot and re-verify round, death state, identity, and team
         services.AddTimer(delay, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
@@ -516,6 +539,8 @@ public sealed class RespawnPrimitive : ISkillPrimitive
     }
 }
 
+// Revives up to "count" randomly chosen dead teammates (disabled in FFA), optionally spawning them
+// at the caster ("at_caster") with a custom post-spawn HP override ("health").
 public sealed class ReviveTeammatePrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -585,6 +610,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             revived++;
             if (spawnHp > 0)
             {
+                // Defer HP override by one frame so engine respawn initialization does not clobber it
                 int mateSlot = mate.Slot;
                 ulong mateSteamId = mate.SteamID;
                 bool mateIsBot = mate.IsBot;
@@ -625,6 +651,9 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
     }
 }
 
+// --- Disorientation & Advanced Spatial Primitives ---
+
+// Applies a camera screen-shake effect ("amplitude", "frequency", "duration") to a target.
 public sealed class ShakePrimitive : ISkillPrimitive
 {
     public string Type => "shake";
@@ -650,6 +679,7 @@ public sealed class ShakePrimitive : ISkillPrimitive
     }
 }
 
+// Sends a colored screen fade ("color", "duration", "hold_ratio") with optional paired screen shake.
 public sealed class FadePrimitive : ISkillPrimitive
 {
     public string Type => "fade";
@@ -684,6 +714,8 @@ public sealed class FadePrimitive : ISkillPrimitive
     }
 }
 
+// Teleports the caster back to their recorded position/angles "seconds" ago, optionally restoring
+// health ("restore_health", "only_higher_health", "max_health_restore") and clearing rewind history.
 public sealed class RewindPrimitive : ISkillPrimitive
 {
     public string Type => "rewind";
@@ -721,6 +753,7 @@ public sealed class RewindPrimitive : ISkillPrimitive
             return;
         }
 
+        // Restore recorded HP (only_higher_health prevents rewinding to a lower HP than current)
         int healedHp = 0;
         if (restoreHealth && snap.Health > 0)
         {
@@ -736,6 +769,7 @@ public sealed class RewindPrimitive : ISkillPrimitive
             }
         }
 
+        // Wipe history after a successful rewind so consecutive casts cannot jump back to stale positions
         ctx.Services.State.ClearRewindHistory(owner);
 
         if (fromOrigin != null)
@@ -765,6 +799,8 @@ public sealed class RewindPrimitive : ISkillPrimitive
     }
 }
 
+// Creates an instant or sustained ("duration", "interval") gravity well at crosshair or caster ("mode")
+// that pulls enemies inward ("radius", "force", "z_lift") and optionally deals pulse "damage".
 public sealed class VortexPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -825,6 +861,8 @@ public sealed class VortexPrimitive : ISkillPrimitive
         bool isRaceSkill = ctx.Skill != null;
         var notifiedImmuneSlots = new HashSet<int>();
 
+        // Executes one pull + damage pulse; uses a 24-unit center deadzone to prevent target jitter
+        // and deduplicates immunity chat warnings across ticks via notifiedImmuneSlots.
         int PullPulse(CCSPlayerController liveOwner, Vector pullCenter)
         {
             var enemies = services.Combat.GetPlayersInRadius(pullCenter, radius, teamFilter: enemyTeam, exclude: liveOwner, aliveOnly: true);
@@ -883,6 +921,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(sound))
             services.Effects.PlaySound(owner, sound);
 
+        // Sustained vortex: repeat pulses until duration expires or round/owner/race state becomes invalid
         if (duration > 0.01f)
         {
             int capturedRound = _roundTracker.CurrentRoundId;
@@ -938,6 +977,8 @@ public sealed class VortexPrimitive : ISkillPrimitive
     }
 }
 
+// Locks onto the enemy closest to the caster's crosshair ("aim_cone_degrees", "max_distance", "require_los")
+// and safely teleports behind (or flanking) them facing their back ("back_distance", "respect_immunity").
 public sealed class ShadowStepPrimitive : ISkillPrimitive
 {
     public string Type => "shadow_step";
@@ -1045,6 +1086,7 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
             new Vector(targetOrigin.X - tFwdX * (backDistance * 0.75f) - tRightX * 42f, targetOrigin.Y - tFwdY * (backDistance * 0.75f) - tRightY * 42f, targetOrigin.Z + 4f)
         ];
 
+        // Try direct rear spot first, then left/right flanks, rotating caster yaw to face the target
         var fromOrigin = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z);
         Vector? landed = null;
         foreach (var pos in candidates)

@@ -8,6 +8,8 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+// Coordinates player session caching, async database hydration/persistence, XP and rested-XP
+// progression, level-bank withdrawals, skill spending/resets, and race-change validation.
 public sealed class ProgressionService : ISessionProvider
 {
     private readonly BasePlugin _plugin;
@@ -41,8 +43,11 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
+    // --- Lifecycle & Reload Maintenance ---
+
     public void MarkUnloaded() => _unloaded = true;
 
+    // Re-marks failed race writes dirty on the game thread so the next save pass retries them
     private void HandleSaveFailed(ulong steamId, IReadOnlyList<string> failedRaceKeys)
     {
         if (_unloaded) return;
@@ -71,6 +76,7 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
+    // Reconciles active sessions after a config hot-reload, migrating players off removed races onto the default race
     public void ValidateSessionRacesAfterReload()
     {
         string fallbackKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
@@ -109,9 +115,12 @@ public sealed class ProgressionService : ISessionProvider
     public event Action<CCSPlayerController, PlayerSession, RaceDefinition>? OnRaceChanged;
     public event Action<CCSPlayerController, PlayerSession>? OnSkillsReset;
 
+    // --- Session Lookup & Queries ---
+
     public PlayerSession? GetSessionBySlot(int slot)
         => _sessionsBySlot.TryGetValue(slot, out var s) ? s : null;
 
+    // Resolves a player's session by slot (verifying identity) or falls back to SteamID and rebinds if the slot shifted
     public PlayerSession? GetTypedSession(CCSPlayerController? player)
     {
         if (player == null || !player.IsValid) return null;
@@ -164,6 +173,9 @@ public sealed class ProgressionService : ISessionProvider
         return interval * Math.Max(1, currentLevel);
     }
 
+    // --- Session Creation, DB Hydration & Persistence ---
+
+    // Ensures a valid session exists for the player, evicting stale slot occupants or triggering async DB hydration
     public void EnsureSession(CCSPlayerController player)
     {
         if (player == null || !player.IsValid) return;
@@ -188,6 +200,7 @@ public sealed class ProgressionService : ISessionProvider
             _sessionsBySlot.Remove(slot);
         }
 
+        // Reattach an existing human session if the player reconnected or moved to a different server slot
         if (!isBot && steamId > 0 && _sessionsBySteam.TryGetValue(steamId, out var existingSteam))
         {
             if (existingSteam.Slot != slot && _sessionsBySlot.TryGetValue(existingSteam.Slot, out var oldRef) && ReferenceEquals(oldRef, existingSteam))
@@ -198,6 +211,7 @@ public sealed class ProgressionService : ISessionProvider
             return;
         }
 
+        // Allocate a placeholder session immediately; humans start unloaded until async DB hydration completes
         var defaultRace = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
         var session = new PlayerSession
         {
@@ -224,6 +238,7 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
+    // Loads a human player's profile asynchronously, hydrates the live session on the game thread, and retries once on failure
     private void LoadHumanFromDb(CCSPlayerController player, PlayerSession session, int attempt)
     {
         if (_unloaded) return;
@@ -270,6 +285,7 @@ public sealed class ProgressionService : ISessionProvider
                     }
                     else
                     {
+                        // Returning player: hydrate preferences, race levels, and skill allocations from DB records
                         var validRace = _registry.GetRace(data.Player.CurrentRace)?.Key
                                         ?? _registry.GetDefaultRace(_config.DefaultRace)?.Key
                                         ?? _config.DefaultRace;
@@ -369,6 +385,7 @@ public sealed class ProgressionService : ISessionProvider
             {
                 if (_unloaded) return;
                 _logger.LogError(ex, "[WCS2] Failed loading player {SteamId} (attempt {Attempt})", steamId, attempt + 1);
+                // Retry once after 2s for transient DB errors before alerting the player
                 if (attempt < 1)
                 {
                     await Task.Delay(2000);
@@ -398,6 +415,7 @@ public sealed class ProgressionService : ISessionProvider
         });
     }
 
+    // Enqueues an incremental DB save for dirty races only; failed writes are re-marked dirty via HandleSaveFailed
     public void SaveSession(PlayerSession session)
     {
         if (session.IsBot || session.SteamId == 0 || !session.IsLoaded) return;
@@ -435,6 +453,8 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
+    // --- XP, Rested XP & Level Progression ---
+
     public void TickOnlineRestedXp()
     {
         if (!_config.RestedXpEnabled) return;
@@ -470,6 +490,7 @@ public sealed class ProgressionService : ISessionProvider
         var prog = session.CurrentProgress;
         if (maxLevel > 0 && prog.Level >= maxLevel) return;
 
+        // Draw down rested XP pool (flat base + percentage of remainder) for human players
         int bonusRested = 0;
         if (_config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
         {
@@ -485,6 +506,7 @@ public sealed class ProgressionService : ISessionProvider
         prog.Xp += totalGain;
         session.MarkRaceDirty(prog.RaceKey);
 
+        // Roll over surplus XP across multiple level-ups until below threshold or race cap is reached
         int levelsGained = 0;
         while (maxLevel == 0 || prog.Level < maxLevel)
         {
@@ -582,6 +604,8 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
     }
 
+    // --- Skill Allocation & Reset ---
+
     public bool TrySpendSkill(CCSPlayerController player, string skillKey, out string feedback)
     {
         var session = GetTypedSession(player);
@@ -654,6 +678,8 @@ public sealed class ProgressionService : ISessionProvider
         _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{prog.Unused}{ChatColors.Default} skill points to spend (!spendskills).");
     }
 
+    // --- Race Constraints & Race Switching ---
+
     public bool CheckTeamConstraintsForBot(CCSPlayerController bot, RaceDefinition targetRace)
     {
         if (targetRace.RestrictTeam > 0 && (int)bot.Team == targetRace.RestrictTeam)
@@ -663,6 +689,7 @@ public sealed class ProgressionService : ISessionProvider
         return true;
     }
 
+    // Counts teammates currently playing or queued (PendingRaceKey) for a race so team limits cannot be bypassed
     private int CountSameTeamUsingRace(CCSPlayerController player, string raceKey)
     {
         return _sessionsBySlot.Values.Count(s =>
@@ -773,6 +800,9 @@ public sealed class ProgressionService : ISessionProvider
             OnRaceChanged?.Invoke(player, session, targetRace);
     }
 
+    // --- Level Bank & Kill XP ---
+
+    // Withdraws levels from the shared bank into the active race, clamped to remaining headroom before MaxLevel
     public bool TryWithdrawBankLevels(CCSPlayerController player, int amount, out string feedback)
     {
         var session = GetTypedSession(player);
@@ -804,6 +834,7 @@ public sealed class ProgressionService : ISessionProvider
         return true;
     }
 
+    // Computes base kill/bot XP plus knife, headshot, and level-difference underdog bonuses
     public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
     {
         if (!attacker.IsValid || !victim.IsValid || attacker.Slot == victim.Slot) return;

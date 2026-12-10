@@ -44,6 +44,9 @@ public enum Cs2InteractionLayers : ulong
     MaskPlayerSolid = Solid | Window | PassBullets | PlayerClip | NpcClip | Player | Npc | PhysicsProp
 }
 
+/// <summary>
+/// Managed projection of a Source 2 CGameTrace result returned by line or hull traces.
+/// </summary>
 public readonly struct TraceHitResult
 {
     public Vector3 StartPos { get; init; }
@@ -64,6 +67,8 @@ public readonly struct TraceHitResult
 /// </summary>
 public sealed unsafe class Source2TraceEngine
 {
+    // --- Native Source 2 Trace ABI Structs ---
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
     private delegate bool TraceShapeDelegate(
@@ -166,6 +171,8 @@ public sealed unsafe class Source2TraceEngine
         };
     }
 
+    // --- Lifecycle & Configuration Reload ---
+
     private readonly ILogger _logger;
     private GamedataConfig _gamedata;
     private TraceShapeDelegate? _traceShape;
@@ -205,6 +212,7 @@ public sealed unsafe class Source2TraceEngine
         var nextGamedata = gamedata ?? new GamedataConfig();
         string nextFingerprint = ComputeGamedataFingerprint(nextGamedata);
 
+        // Skip re-parsing libserver.so when native tracing stays enabled and the gamedata config has not changed.
         if (enabled && _lastEnabled && _initialized
             && string.Equals(_lastGamedataFingerprint, nextFingerprint, StringComparison.Ordinal))
         {
@@ -253,6 +261,8 @@ public sealed unsafe class Source2TraceEngine
             FormatSig(sigs?.GameTraceManager),
             FormatSig(sigs?.TraceFilterVtable));
     }
+
+    // --- Symbol Resolution (Dynamic ELF64 + Gamedata Fallback) ---
 
     private bool EnsureInitialized(bool forceReinitialize = false)
     {
@@ -392,12 +402,15 @@ public sealed unsafe class Source2TraceEngine
         return diff >= 0 ? $"+0x{diff:x}" : $"-0x{-diff:x}";
     }
 
+    // Resolves an x86_64 RIP-relative displacement from the address immediately following the instruction.
     private static IntPtr ResolveRipRelative(IntPtr instructionAddress, int relOffset, int instructionSize)
     {
         if (instructionAddress == IntPtr.Zero) return IntPtr.Zero;
         int rel = *(int*)(instructionAddress + relOffset);
         return instructionAddress + rel + instructionSize;
     }
+
+    // --- Public Tracing & Diagnostics API ---
 
     /// <summary>
     /// Diagnostic self-test invoked ONLY via explicit server console/admin command `wcs_tracetest`.
@@ -457,6 +470,8 @@ public sealed unsafe class Source2TraceEngine
         return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, bypassEnabledCheck: false, out result);
     }
 
+    // --- Aligned Native Trace Invocation ---
+
     private static bool IsFiniteVec3(Vector3 v)
         => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
@@ -476,10 +491,12 @@ public sealed unsafe class Source2TraceEngine
         if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))
             return false;
 
+        // Dereference the global g_pGameTraceManager pointer; may still be null during early startup/map transitions.
         IntPtr gameTraceManager = *(IntPtr*)_gameTraceManagerPtrAddr;
         if (gameTraceManager == IntPtr.Zero)
             return false;
 
+        // Resolve collision entity/hierarchy IDs so the trace filter ignores the originating player pawn.
         uint skipId = 0xFFFFFFFFu;
         ushort hierarchyId = 0;
         if (ignorePawn != null && ignorePawn.IsValid)

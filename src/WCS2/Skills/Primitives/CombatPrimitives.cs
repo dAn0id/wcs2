@@ -6,6 +6,10 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// --- Direct, Reflected & Lifesteal Primitives ---
+
+// Deals flat or rolled ("damage", "min_damage"/"max_damage") bonus damage to a victim,
+// folding into DamageInfo when armor applies or dispatching separate skill damage otherwise.
 public sealed class BonusDamagePrimitive : ISkillPrimitive
 {
     public string Type => "bonus_damage";
@@ -55,6 +59,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
     }
 }
 
+// Reflects flat or rolled skill damage back to the attacker ("damage", "min_damage"/"max_damage", "ignore_armor").
 public sealed class ReflectDamagePrimitive : ISkillPrimitive
 {
     public string Type => "reflect_damage";
@@ -84,6 +89,8 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
     }
 }
 
+// Heals the owner on hit via % of DamageDealt ("percent", "damage_cap"), rolled range
+// ("min_heal"/"max_heal"), or flat "amount", capped by "max_cap" or pawn MaxHealth ("cap_to_max_health").
 public sealed class VampiricPrimitive : ISkillPrimitive
 {
     public string Type => "vampiric";
@@ -108,6 +115,7 @@ public sealed class VampiricPrimitive : ISkillPrimitive
             return;
         }
 
+        // Resolve heal amount by priority: % of dealt damage -> rolled range -> flat amount
         int heal;
         if (SkillHelpers.HasKey(action, "percent"))
         {
@@ -141,6 +149,10 @@ public sealed class VampiricPrimitive : ISkillPrimitive
     }
 }
 
+// --- Area-of-Effect & Damage-Over-Time Primitives ---
+
+// Damages up to "max_targets" enemies within "radius" around owner or victim ("center"), sorted nearest-first;
+// respects Ultimate Immunity and refunds active-skill cooldowns when no valid target is struck.
 public sealed class AoEDamagePrimitive : ISkillPrimitive
 {
     public string Type => "aoe_damage";
@@ -199,6 +211,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         }
         sortedCandidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
 
+        // Apply damage nearest-first up to maxTargets; skip primary victim when splash is centered on them
         int hitCount = 0;
         int immuneCount = 0;
         int totalDamageDealt = 0;
@@ -296,6 +309,8 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
     }
 }
 
+// Applies a timed damage-over-time burn/poison effect ("damage_per_tick", "interval", "duration",
+// "weapon_hint") with optional burn-immunity bypass ("ignore_burn_immunity") and stack guard ("prevent_stack_key").
 public sealed class BurnDotPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -348,6 +363,7 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         ulong attackerSteamId = ctx.Owner.SteamID;
         bool attackerIsBot = ctx.Owner.IsBot;
 
+        // Optional non-stacking guard: mark victim for duration and clear safely on expiry
         if (!string.IsNullOrEmpty(preventKey))
         {
             string guardTag = $"guard_{preventKey}";
@@ -372,6 +388,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
                 fxColor, 3.0f, 0.7f);
         }
 
+        // Schedule repeating DoT ticks; cancel cleanly on round end, victim death, or slot reuse,
+        // and re-validate attacker identity each tick for accurate kill attribution.
         int ticksRemaining = Math.Max(1, (int)Math.Round(duration / interval));
         int capturedRound = _roundTracker.CurrentRoundId;
         string dotTag = $"dot_{ctx.Skill?.Key ?? "burn"}";
@@ -419,6 +437,9 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
     }
 }
 
+// --- Economy, Drain & Survival Primitives ---
+
+// Transfers up to "amount" in-game cash from victim to owner (clamped to victim's balance).
 public sealed class StealCashPrimitive : ISkillPrimitive
 {
     public string Type => "steal_cash";
@@ -459,6 +480,8 @@ public sealed class StealCashPrimitive : ISkillPrimitive
     }
 }
 
+// Converts "cost" cash into "amount" HP when the caster is at or below "max_hp_threshold";
+// refunds activation if the caster is over the threshold or lacks funds.
 public sealed class CashToHealthPrimitive : ISkillPrimitive
 {
     public string Type => "cash_to_health";
@@ -506,6 +529,8 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
     }
 }
 
+// Strikes one random living enemy map-wide for "damage", healing the caster ("heal", "health_cap")
+// and granting bonus armor ("armor", "armor_cap") if the hit lands.
 public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
 {
     public string Type => "random_enemy_drain";
@@ -592,6 +617,8 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
     }
 }
 
+// Intercepts lethal incoming damage, cancels the blow, sets health to "survive_hp", and grants
+// brief godmode ("invuln_duration") up to "max_per_round" times per round.
 public sealed class CheatDeathPrimitive : ISkillPrimitive
 {
     public string Type => "cheat_death";
@@ -640,6 +667,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             }
         }
 
+        // Cancel the lethal blow, clamp HP to survive_hp, and apply brief invulnerability against same-tick follow-up hits
         int surviveHp = Math.Clamp(action.GetLevelInt("survive_hp", ctx.SkillLevel, 1), 1, Math.Max(1, pawn.MaxHealth));
         float invulnDuration = MathF.Max(0f, action.GetLevelFloat("invuln_duration", ctx.SkillLevel, 0.35f));
 
@@ -672,6 +700,10 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
     }
 }
 
+// --- Cleave & Aimed Explosion Primitives ---
+
+// Deals a percentage ("percent", clamped by "min_damage"/"max_damage") of weapon DamageDealt
+// to nearby enemies around the primary victim ("radius", optional linear "falloff"); ignores skill damage to prevent recursion.
 public sealed class SplashDamagePrimitive : ISkillPrimitive
 {
     public string Type => "splash_damage";
@@ -745,6 +777,8 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
     }
 }
 
+// Acquires the enemy closest to the caster's crosshair within "aim_cone_degrees" and "max_distance"
+// (with optional LOS and Ultimate Immunity checks) and detonates a distance-falloff AoE blast on them.
 public sealed class AimExplosionPrimitive : ISkillPrimitive
 {
     public const string DefaultImpactParticle1 = "particles/survival_fx/gas_cannister_impact.vpcf";
@@ -779,6 +813,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         bool requireLos = action.GetBool("require_los", true);
         bool respectImmunity = action.GetBool("respect_immunity", true);
 
+        // Compute caster eye origin and unit forward vector for crosshair cone selection
         float eyeZ = pawn.ViewOffset.Z > 1f ? pawn.ViewOffset.Z : 64f;
         var eye = new Vector(pawn.AbsOrigin.X, pawn.AbsOrigin.Y, pawn.AbsOrigin.Z + eyeZ);
 
@@ -856,6 +891,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             return;
         }
 
+        // Detonate around the locked target with linear radial falloff down to minDamage
         var enemies = ctx.Services.Combat.GetPlayersInRadius(targetOrigin, radius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
         int hitCount = 0;
         foreach (var enemy in enemies)

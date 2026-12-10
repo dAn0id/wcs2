@@ -4,6 +4,8 @@ using WCS2.Config;
 
 namespace WCS2.Core;
 
+// Loads, normalizes, and indexes WCS2 JSON configs (wcs.json, races, shop items),
+// and handles seeding and diffing live configs against bundled defaults.
 public sealed class RaceRegistry
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -33,6 +35,8 @@ public sealed class RaceRegistry
     public IReadOnlyList<RaceDefinition> Races => _orderedRaces;
     public IReadOnlyList<ItemDefinition> Items => _orderedItems;
     public IReadOnlyDictionary<string, List<RaceDefinition>> Categories => _categories;
+
+    // --- Default Config Seeding & Diffing ---
 
     /// <summary>
     /// Copies missing default config files from defaults/configs/ into configs/ without
@@ -64,6 +68,7 @@ public sealed class RaceRegistry
 
                     if (exists)
                     {
+                        // Never clobber existing admin JSON configs; only refresh bundled tooling when bytes differ
                         if (!isBundledTool)
                             continue;
 
@@ -77,6 +82,7 @@ public sealed class RaceRegistry
 
                     if (exists)
                     {
+                        // Atomic swap via temp file so concurrent readers never observe a truncated tool file
                         string tmpPath = destPath + ".tmp";
                         File.Copy(srcPath, tmpPath, overwrite: true);
                         ApplyBundledToolPermissions(tmpPath, isPythonScript, isHtmlTool);
@@ -112,6 +118,7 @@ public sealed class RaceRegistry
         }
     }
 
+    // Restores Unix permissions on Linux (0755 for helper scripts, 0644 for HTML tools)
     private static void ApplyBundledToolPermissions(string path, bool isPythonScript, bool isHtmlTool)
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -143,6 +150,7 @@ public sealed class RaceRegistry
     private static string NormalizeConfigText(string path)
         => File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd();
 
+    // Compares bundled defaults/configs against live configs using newline-normalized text to flag new or modified files
     public List<DefaultConfigDiff> GetDefaultConfigDiffs(string moduleDir)
     {
         var diffs = new List<DefaultConfigDiff>();
@@ -189,6 +197,7 @@ public sealed class RaceRegistry
         return diffs;
     }
 
+    // Copies a default config atomically via .tmp + rename with standard 0644 permissions on Linux
     private static void CopyDefaultConfigFile(string sourcePath, string targetPath)
     {
         string? dir = Path.GetDirectoryName(targetPath);
@@ -252,6 +261,8 @@ public sealed class RaceRegistry
         return installed;
     }
 
+    // --- Core Config Persistence (wcs.json) ---
+
     public WcsConfig LoadConfig(string configDir, WcsConfig? fallback = null)
     {
         var path = Path.Combine(configDir, "wcs.json");
@@ -278,6 +289,7 @@ public sealed class RaceRegistry
         }
     }
 
+    // Persists wcs.json atomically via temp file + rename to avoid corruption on mid-write crashes
     public bool SaveConfig(string configDir, WcsConfig config)
     {
         try
@@ -296,6 +308,8 @@ public sealed class RaceRegistry
             return false;
         }
     }
+
+    // --- Race & Shop Item Loading ---
 
     public void LoadAll(string configDir)
     {
@@ -325,6 +339,7 @@ public sealed class RaceRegistry
                     continue;
                 }
 
+                // Normalize keys, default nullable collections, and precompute action/level metadata
                 race.Key = race.Key.Trim().ToLowerInvariant();
                 if (string.IsNullOrWhiteSpace(race.Name))
                     race.Name = race.Key;
@@ -373,12 +388,14 @@ public sealed class RaceRegistry
             }
         }
 
+        // Preserve existing registry if a hot-reload finds no valid race definitions
         if (newRaces.Count == 0 && _races.Count > 0)
         {
             _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
             return;
         }
 
+        // Sort races by required level then name, and build category indices (guaranteeing inclusion in "All races")
         var newOrdered = newRaces.Values.ToList();
         newOrdered.Sort((a, b) =>
         {
@@ -414,6 +431,7 @@ public sealed class RaceRegistry
             }
         }
 
+        // Atomically swap rebuilt race tables into the live registry
         _races.Clear();
         foreach (var kv in newRaces) _races[kv.Key] = kv.Value;
         _orderedRaces.Clear();
@@ -435,6 +453,7 @@ public sealed class RaceRegistry
 
         try
         {
+            // Stage parsed items in declaration order before swapping so malformed JSON keeps prior items intact
             var json = File.ReadAllText(itemsPath);
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
             var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -475,6 +494,8 @@ public sealed class RaceRegistry
             _logger.LogError(ex, "[WCS2] Error loading {Path}; keeping {Count} previously loaded items.", itemsPath, _orderedItems.Count);
         }
     }
+
+    // --- Lookups & Action Sanitization ---
 
     public RaceDefinition? GetRace(string? key)
     {

@@ -10,6 +10,9 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+// Owns all per-player transient gameplay state (layered speed/gravity/render/scale overrides,
+// combat immunities, prop disguises, victim passives, timers, and rewind history) and enforces
+// tick-level CS2 physics and movement invariants on the 64Hz server tick.
 public sealed class PlayerStateManager : IPlayerStateManager
 {
     private readonly record struct InternalRewindSample(
@@ -18,6 +21,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         System.Numerics.Vector3 Angles,
         int Health);
 
+    // Fixed-capacity circular buffer holding up to 12s of 0.25s position/angle/HP samples per player
     private sealed class RewindRingBuffer
     {
         private readonly InternalRewindSample[] _buffer = new InternalRewindSample[MaxRewindSnapshots];
@@ -39,6 +43,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (_count < MaxRewindSnapshots) _count++;
         }
 
+        // Returns the sample closest to targetTime, requiring at least 0.25s of elapsed history
         public bool TryGetClosest(float now, float targetTime, out InternalRewindSample best)
         {
             best = default;
@@ -60,8 +65,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // Per-slot mutable container for all active buffs, overrides, immunities, and tracked resources
     private sealed class TransientPlayerState
     {
+        // Layered speed, gravity, and jump overrides
         public float BaseSpeed { get; set; } = 1.0f;
         public float AdditiveSpeed { get; set; } = 0f;
         public float EffectiveSpeed { get; set; } = 1.0f;
@@ -75,6 +82,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public float TargetGravity { get; set; } = 1.0f;
         public bool WasOnLadder { get; set; }
         public float LongjumpMultiplier { get; set; } = 1.0f;
+
+        // Visual, FOV, scale, and movetype overrides
         public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
         public Dictionary<string, (Color Color, long Order)> TimedRenderOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
@@ -83,6 +92,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool HasCustomFov { get; set; }
         public bool HasCustomScale { get; set; }
         public bool HasCustomMoveType { get; set; }
+
+        // Combat modifiers, status immunities, footsteps, and weapon handling
         public float TimedDamageMultiplier { get; set; } = 1.0f;
         public float TimedDamageAbsorb { get; set; } = 0f;
         public bool IsFrozen { get; set; }
@@ -104,6 +115,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public CCSWeaponBase? CachedNoRecoilWeapon { get; set; }
         public nint CachedMovementServicesHandle { get; set; }
         public CCSPlayer_MovementServices? CachedMovementServices { get; set; }
+
+        // Scale, ammo, special abilities, and visibility/disguise state
         public float Scale { get; set; } = 1.0f;
         public float BaseScale { get; set; } = 1.0f;
         public float PassiveInfiniteAmmoChance { get; set; } = 0f;
@@ -148,7 +161,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     private readonly Dictionary<int, RewindRingBuffer> _rewindBuffers = new();
     private readonly Dictionary<uint, int> _entityHiddenFromSlot = new();
     private readonly HashSet<int> _silentPawnIndices = new();
+    // Reused scratch vector to avoid managed allocations on jump, jetpack, and air-dash ticks
     private readonly Vector _scratchVelocity = new(0f, 0f, 0f);
+    // O(1) active-feature counters allow CheckTransmit and sound-filter hooks to short-circuit when unused
     private int _hiddenFromEnemiesCount;
     private int _activeDisguiseCount;
     private int _silentFootstepsCount;
@@ -160,6 +175,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         _plugin = plugin;
     }
+
+    // --- State Access & Lifecycle Resets ---
 
     private TransientPlayerState GetOrCreate(int slot)
     {
@@ -349,6 +366,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         else
         {
+            // Reset fields in place to reuse the slot's TransientPlayerState and its collections
             state.BaseSpeed = 1.0f;
             state.AdditiveSpeed = 0f;
             state.EffectiveSpeed = 1.0f;
@@ -417,6 +435,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // --- Health & Armor ---
+
     public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -445,6 +465,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_pItemServices");
         }
     }
+
+    // --- Layered Speed & Gravity Overrides ---
 
     public void SetSpeed(CCSPlayerController player, float value, bool additive = false, float duration = 0f, string? source = null)
     {
@@ -515,6 +537,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             ApplySpeed(pawn, state);
     }
 
+    // Resolves layered speed: (lowest timed absolute set OR base+additive) + timed additives, then all named multipliers
     private static float ComputeEffectiveSpeed(TransientPlayerState state)
     {
         float speed = state.BaseSpeed + state.AdditiveSpeed;
@@ -553,6 +576,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_flVelocityModifier");
     }
 
+    // Resolves layered gravity: lowest active timed override (or BaseGravity) scaled by all named multipliers
     private static void RecomputeAndApplyGravity(CCSPlayerPawn pawn, TransientPlayerState state)
     {
         float effective = state.BaseGravity;
@@ -632,6 +656,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_flGravityScale");
     }
 
+    // --- Longjump ---
+
     public void SetLongjump(CCSPlayerController player, float multiplier, bool additive = false)
     {
         if (!player.IsValid) return;
@@ -654,9 +680,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
         pawn.Teleport(null, null, _scratchVelocity);
     }
 
+    // --- Render Color, Invisibility & Glow ---
+
     public void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f, string? source = null)
         => SetColor(player, r, g, b, alpha, duration, source ?? "invis_temp");
 
+    // Combines the lowest alpha (strongest invisibility) with the RGB tint of the most recent timed override
     private static Color ComputeEffectiveRenderColor(TransientPlayerState state)
     {
         int minAlpha = state.BaseRenderColor.A;
@@ -677,6 +706,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return Color.FromArgb(minAlpha, tint.R, tint.G, tint.B);
     }
 
+    // Recomputes render color, toggles enemy CheckTransmit hiding at alpha == 0 (when undisguised), and updates pawn + gear
     private void UpdateEffectiveRender(TransientPlayerState state, CCSPlayerPawn? pawn)
     {
         state.RenderColor = ComputeEffectiveRenderColor(state);
@@ -773,6 +803,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
     }
 
+    // --- Timed Damage Modifiers & Render Re-application ---
+
     public void SetTimedDamageMultiplier(CCSPlayerController player, float multiplier, float duration)
     {
         if (player == null || !player.IsValid || duration <= 0f) return;
@@ -813,6 +845,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             ? st.TimedDamageAbsorb
             : 0f;
 
+    // Re-syncs custom render color (including newly equipped weapons/wearables) and speed after spawn/equip events
     public void ReapplyRenderState(CCSPlayerController player)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -860,6 +893,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         Utilities.SetStateChanged(entity, "CBaseModelEntity", "m_clrRender");
     }
 
+    // --- Movement, Freeze, GodMode & Immunities ---
+
     public void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -893,6 +928,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         ApplyMoveType(pawn, moveType);
     }
 
+    // Updates both MoveType and CS2's m_nActualMoveType schema field so freeze/fly/noclip transitions take effect immediately
     private static void ApplyMoveType(CCSPlayerPawn pawn, MoveType_t moveType)
     {
         pawn.MoveType = moveType;
@@ -976,6 +1012,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public bool IsFreezeImmune(CCSPlayerController player)
         => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.FreezeImmune;
 
+    // --- Silent Footsteps, Cash, Collision & Weapon Modifiers ---
+
+    // Indexes the player's pawn entity index for O(1) footstep sound suppression (or defers indexing if pawn isn't spawned yet)
     public void SetSilentFootsteps(CCSPlayerController player, bool enabled)
     {
         if (!player.IsValid) return;
@@ -1165,6 +1204,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // Applies model and skeleton scale, notifying m_CBodyComponent on both current and next frame for reliable client sync
     private static void ApplyScale(CCSPlayerPawn pawn, float scale)
     {
         pawn.AcceptInput("SetScale", null, null, scale.ToString(CultureInfo.InvariantCulture));
@@ -1180,6 +1220,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 Utilities.SetStateChanged(pawn, "CBaseEntity", "m_CBodyComponent");
         });
     }
+
+    // --- Infinite Ammo, Round Proc Counters & Special Abilities ---
 
     public void SetInfiniteAmmo(CCSPlayerController player, float chancePercent, float durationSeconds = 0f)
     {
@@ -1270,6 +1312,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return false;
     }
 
+    // Arms passive or timed air-dash and snapshots current buttons so holding Jump at activation doesn't misfire
     public void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f)
     {
         if (!player.IsValid || config == null) return;
@@ -1305,6 +1348,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }, repeat: false, tag: "air_dash_temp");
     }
 
+    // --- Prop Disguise ---
+
     public void SetPropDisguise(CCSPlayerController player, string modelPath)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -1320,6 +1365,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         prop.DispatchSpawn();
         prop.AcceptInput("SetParent", pawn, prop, "!activator");
 
+        // Hide the attached prop from the wearer via CheckTransmit so it doesn't obstruct first-person view, then hide the player model
         CancelAllTimedRenderOverrides(player, state);
         state.DisguiseProp = prop;
         state.DisguisePropIndex = prop.Index;
@@ -1375,12 +1421,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // --- Spawned Entities, Scoped Timers & Custom Data ---
+
     public void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity)
     {
         if (!player.IsValid || entity == null || !entity.IsValid) return;
         GetOrCreate(player.Slot).SpawnedEntities.Add(entity);
     }
 
+    // Schedules a map-change-safe, player-scoped timer that self-removes from state.Timers on one-shot completion
     public void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null)
     {
         if (!player.IsValid || delaySeconds <= 0f) return;
@@ -1441,6 +1490,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return defaultValue;
     }
 
+    // --- Typed Victim Passives & CheckTransmit Queries ---
+
+    // Fast gate used by damage hooks to skip victim passive evaluation when none are configured
     public bool HasAnyVictimPassives(int slot)
     {
         if (!_states.TryGetValue(slot, out var st)) return false;
@@ -1541,6 +1593,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         GetOrCreate(player.Slot).UltimateImmune = immune;
     }
 
+    // Zero-allocation CheckTransmit filter queries for hidden players and active prop disguises
     public bool IsPlayerHiddenFromEnemies(int slot)
         => _states.TryGetValue(slot, out var st) && st.HiddenFromEnemies;
 
@@ -1587,6 +1640,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return list;
     }
 
+    // --- Weapon Fire & Rewind History ---
+
+    // Caches typed native wrappers per pointer handle to avoid per-tick/per-shot wrapper allocations
     private static CCSWeaponBase GetCachedWeaponBase(TransientPlayerState state, CBasePlayerWeapon weapon)
     {
         nint handle = weapon.Handle;
@@ -1611,6 +1667,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return typed;
     }
 
+    // Applies no-recoil accuracy reset and compresses NextPrimaryAttackTick for active attack-speed boosts
     public void OnWeaponFire(CCSPlayerController player)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -1679,8 +1736,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
             buf.Clear();
     }
 
+    // --- 64Hz Tick Loop ---
+
     public void OnTick()
     {
+        // Sample position/angles/HP every 0.25s for players with active rewind tracking
         if (_rewindBuffers.Count > 0)
         {
             float sampleNow = Server.CurrentTime;
@@ -1777,6 +1837,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                         state.AirDashJumpedOff = state.AirDashJumpedOff || jumpDown;
                     }
 
+                    // Detect rising-edge Jump press midair after grace/delay/cooldown windows, then launch along WASD-offset eye vector
                     if (!onGround
                         && state.AirDashJumpedOff
                         && jumpPressed

@@ -19,10 +19,13 @@ using WCS2.Skills;
 
 namespace WCS2;
 
+// Main CounterStrikeSharp entry point and composition root for WCS2.
+// Wires services, Source 2 listeners, game events, native hooks, user messages, commands, and timers,
+// and implements ISkillServices as the runtime facade passed into the skill execution engine.
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.3.6";
+    public override string ModuleVersion => "1.3.7";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -50,8 +53,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     }
 
     private readonly Random _rng = new();
+    // Per-slot tracking correlating explosive molotov/fireball throws with their detonation events
     private readonly HashSet<uint> _processedFireballs = new();
     private readonly Dictionary<int, List<TrackedFireballThrow>> _activeFireballThrows = new();
+    // Pre-allocated per-tick buffers reused inside OnCheckTransmit to keep visibility filtering allocation-free
     private readonly List<int> _ctHiddenSlots = new(8);
     private readonly List<(int Slot, CsTeam Team, int StartIdx, int Count)> _ctHiddenEntries = new(8);
     private readonly List<int> _ctHiddenEntityIndices = new(64);
@@ -72,8 +77,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         => AddTimer(delaySeconds, callback, flags);
     void ISkillServices.RunNextFrame(Action action) => Server.NextFrame(action);
 
+    // --- Plugin Lifecycle (Load / Unload) ---
+
     public override void Load(bool hotReload)
     {
+        // Seed missing defaults, load wcs.json + race/item definitions, and initialize SQLite schema synchronously
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry = new RaceRegistry(Logger);
         _registry.EnsureConfigsSeeded(ModuleDirectory);
@@ -84,6 +92,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _repo = new SqliteWcsRepository(dbPath, Logger);
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
+        // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
         _weapons = new WeaponService();
         _state = new PlayerStateManager(this);
@@ -112,6 +121,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Hook(OnCanAcquire, HookMode.Pre);
 
+        // On hot reload, hydrate active player sessions immediately; on cold start, defer sv_tags until startup configs run
         if (hotReload)
         {
             foreach (var p in Utilities.GetPlayers())
@@ -132,12 +142,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     public override void Unload(bool hotReload)
     {
+        // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
         _progression?.MarkUnloaded();
         _teleport?.MarkUnloaded();
         try { _restedXpTimer?.Kill(); } catch { }
         _restedXpTimer = null;
 
+        // Release native hooks and background resources before restoring online players
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
         try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
         _updater?.Dispose();
@@ -159,6 +171,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _progression.SaveAllDirty();
         }
 
+        // Synchronously drain queued SQLite writes before closing the connection
         if (_repo != null)
         {
             try { _repo.FlushAsync().GetAwaiter().GetResult(); } catch { }
@@ -166,8 +179,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    // --- Engine Listeners ---
+
     private void RegisterListeners()
     {
+        // Precache disguise models and skill/fireball particles so clients never render missing-asset errors
         RegisterListener<Listeners.OnServerPrecacheResources>(manifest =>
         {
             if (!string.IsNullOrWhiteSpace(_config.DefaultBarrelModel))
@@ -185,6 +201,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             manifest.AddResource("particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf");
         });
 
+        // Core per-frame, combat pre-damage, visibility filtering, and footstep audio suppression hooks
         RegisterListener<Listeners.OnTick>(() => _state.OnTick());
 
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
@@ -193,6 +210,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
 
+        // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
             _processedFireballs.Clear();
@@ -222,6 +240,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _progression.SaveAllDirty();
         });
 
+        // Slot-based disconnect fallback in case EventPlayerDisconnect fires after controller invalidation or is skipped
         RegisterListener<Listeners.OnClientDisconnect>(slot =>
         {
             _activeFireballThrows.Remove(slot);
@@ -242,8 +261,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
     }
 
+    // --- Game Events ---
+
     private void RegisterGameEvents()
     {
+        // Connection, disconnect, and team-change session lifecycle hooks
         RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
             var player = ev.Userid;
@@ -280,6 +302,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _state.ResetTransientState(player, isDisconnect: false);
                 _weapons.ClearRestrictions(player);
 
+                // Notify root admins of pending GitHub updates once they settle onto a playing team
                 if (!player.IsBot && (ev.Team == (int)CsTeam.Terrorist || ev.Team == (int)CsTeam.CounterTerrorist))
                 {
                     int slot = player.Slot;
@@ -316,15 +339,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var session = _progression.GetTypedSession(p);
                 if (session == null) return;
 
+                // Mark early spawns so ProgressionService can re-apply DB-loaded race/skills once async load completes
                 if (!session.IsBot && !session.IsLoaded)
                     session.SpawnedBeforeDbLoad = true;
 
+                // Clear prior life's transient effects/restrictions before applying the current spawn loadout
                 _engine.CleanupPlayer(p!, session);
                 _state.ResetTransientState(p!, isDisconnect: false);
                 _weapons.ClearRestrictions(p!);
                 session.UltimateBlocked = false;
                 session.SkillsDisabled = false;
 
+                // Assign bot race/skills or apply any deferred human race switch / skill reset queued during the last round
                 if (session.IsBot)
                 {
                     _bots.SetupBotOnSpawn(p!, session);
@@ -421,6 +447,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var attacker = ev.Attacker;
             var assister = ev.Assister;
 
+            // Victim death handling: record death origin for resurrection skills, run death triggers, and clear transient state
             if (victim != null && victim.IsValid)
             {
                 _activeFireballThrows.Remove(victim.Slot);
@@ -460,6 +487,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _weapons.ClearRestrictions(victim);
             }
 
+            // Killer XP and on-kill skill triggers (respecting FFA toggle and excluding suicides)
             if (attacker != null && attacker.IsValid && victim != null && victim.IsValid
                 && attacker.Slot != victim.Slot
                 && (_config.FfaEnabled || attacker.Team != victim.Team))
@@ -510,6 +538,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 _state.OnWeaponFire(player);
 
+                // Roll infinite-ammo clip refund for firearms (excluding melee, throwables, utility, and taser)
                 float infChance = _state.GetInfiniteAmmoChance(player.Slot);
                 if (infChance > 0f && PlayerStateManager.TryGetAlivePawn(player, out var firePawn))
                 {
@@ -545,6 +574,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Re-sync invisibility alpha on newly picked-up/equipped weapons and refresh Reincarnation weapon snapshots
         RegisterEventHandler<EventItemPickup>((ev, _) =>
         {
             var player = ev.Userid;
@@ -624,6 +654,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Explosive molotov / fireball launch: track throw per slot, then resolve the projectile entity next frame to apply speed and VFX
         RegisterEventHandler<EventGrenadeThrown>((ev, _) =>
         {
             var player = ev.Userid;
@@ -693,6 +724,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                 if (tracked.IsExcluded) return;
 
+                // Override launch vector from eye position along aim direction when custom fireball speed is configured
                 if (activeCfg.LaunchSpeed > 0f && pawn.AbsOrigin is { } pawnOrigin)
                 {
                     float eyeZ = pawn.CameraServices?.OldPlayerViewOffsetZ > 0f
@@ -735,6 +767,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Explosive molotov / fireball detonation: match back to tracked throw, deal radial falloff damage, and spawn impact VFX
         RegisterEventHandler<EventMolotovDetonate>((ev, _) =>
         {
             var player = ev.Userid;
@@ -831,6 +864,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
         RegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
             if (ev.Userid != null && ev.Userid.IsValid && _config.BombPlantXp > 0)
@@ -860,9 +894,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
     }
 
+    // --- Combat Damage Pipeline ---
+
+    // Pre-damage pipeline: re-entrancy guard -> immunities -> PvP resolution -> victim passives -> attacker skills -> post-armor lethal-save
     private HookResult OnPlayerTakeDamagePre(CCSPlayerPawn victimPawn, CTakeDamageInfo info)
     {
         if (victimPawn == null || !victimPawn.IsValid) return HookResult.Continue;
+        // Skip recursive re-entry when WCS2 itself deals synthetic skill damage
         if (_combat.IsApplyingSkillDamage) return HookResult.Continue;
 
         var victim = victimPawn.OriginalController?.Value;
@@ -943,6 +981,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var aSession = _progression.GetTypedSession(attacker!);
         var aRace = aSession != null ? _registry.GetRace(aSession.CurrentRaceKey) : null;
 
+        // Pre-check whether either side has relevant skills/items so standard gunfights avoid SkillContext allocations and weapon lookups
         bool needsVictimTrigger = vSession != null && vRace != null && !vSession.SkillsDisabled
             && (vRace.HasNonLethalVictimSkills || vSession.HasActiveItems || _state.HasAnyVictimPassives(victim.Slot));
         bool needsAttackerTrigger = aSession != null && aRace != null && !aSession.SkillsDisabled
@@ -1061,6 +1100,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return modified ? HookResult.Changed : HookResult.Continue;
     }
 
+    // Approximates CS2's post-armor HP loss so lethal-save skills (e.g. cheat_death) only trigger when a hit would actually kill
     private static float EstimatePostArmorDamage(CCSPlayerPawn victimPawn, CCSPlayerController attacker, CTakeDamageInfo info, bool isHeadshot)
     {
         float damage = info.Damage;
@@ -1121,6 +1161,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return MathF.Max(0f, flNew);
     }
 
+    // --- Visibility & Weapon Acquisition Hooks ---
+
+    // Hot-path per-tick transmit filter: hides alpha==0 invisible players from enemies and hides disguise props from their wearer
     private void OnCheckTransmit(CCheckTransmitInfoList infoList)
     {
         if (!_state.HasAnyCheckTransmitFilters()) return;
@@ -1199,6 +1242,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    // Virtual hook on CCSPlayer_ItemServices::CanAcquire enforcing per-race weapon allowlists and blocklists on buy/pickup
     private HookResult OnCanAcquire(DynamicHook hook)
     {
         if (!_weapons.HasAnyRestrictions) return HookResult.Continue;
@@ -1223,6 +1267,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
         return HookResult.Continue;
     }
+
+    // --- Commands & Default Config Sync ---
 
     private void RegisterCommands()
     {
@@ -1327,10 +1373,60 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (p != null)
                 _effects.PrintChat(p, "Checking GitHub for WCS2 updates...");
             else
+            {
                 Logger.LogInformation("[WCS2] Checking GitHub for updates...");
+                Server.PrintToConsole("[WCS2] Checking GitHub for updates...");
+            }
 
             _updater.TriggerManualCheck(p);
         });
+
+        // Root-Admin / console / RCON command to check (if needed) and install the latest WCS2 GitHub release
+        void UpdateInstallCmd(CCSPlayerController? p, CommandInfo info)
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                const string denied = "Only Root Admins (@css/root or admin_steam_ids) can install updates.";
+                _effects.PrintChat(p, denied);
+                info.ReplyToCommand($"[WCS2] {denied}");
+                return;
+            }
+
+            if (_updater.IsUpdating)
+            {
+                const string busy = "An update is already in progress.";
+                if (p != null)
+                {
+                    _effects.PrintChat(p, busy);
+                    info.ReplyToCommand($"[WCS2] {busy}");
+                }
+                else
+                {
+                    Logger.LogWarning("[WCS2] {Msg}", busy);
+                    Server.PrintToConsole($"[WCS2] {busy}");
+                }
+                return;
+            }
+
+            const string starting = "Starting WCS2 update check/install...";
+            if (p != null)
+            {
+                _effects.PrintChat(p, starting);
+                info.ReplyToCommand($"[WCS2] {starting}");
+            }
+            else
+            {
+                Logger.LogInformation("[WCS2] {Msg}", starting);
+                Server.PrintToConsole($"[WCS2] {starting}");
+            }
+
+            _updater.TriggerInstallUpdate(p);
+        }
+        AddCommand("wcs_update", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
+        AddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
+
+        // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
+        AddCommand("wcs_sync_defaults", "List or install default configs from defaults/configs/ (console/root-admin only)", HandleSyncDefaultsCommand);
 
         // Diagnostic command (server console or WCS admin) to safely verify aligned Source2TraceEngine live
         AddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/admin only)", (p, _) =>
@@ -1364,46 +1460,274 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
     }
 
+    private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
+
+    // Handles 'wcs_sync_defaults [list|all|<name>]' for root admins and server console/RCON
+    private void HandleSyncDefaultsCommand(CCSPlayerController? p, CommandInfo info)
+    {
+        void Reply(string message, bool isWarning = false)
+        {
+            if (p != null)
+            {
+                _effects.PrintChat(p, message);
+                info.ReplyToCommand($"[WCS2] {message}");
+            }
+            else
+            {
+                if (isWarning)
+                    Logger.LogWarning("[WCS2] {Msg}", message);
+                else
+                    Logger.LogInformation("[WCS2] {Msg}", message);
+                Server.PrintToConsole($"[WCS2] {message}");
+            }
+        }
+
+        if (p != null && !_updater.IsRootAdmin(p))
+        {
+            Reply("Only Root Admins (@css/root or admin_steam_ids) can sync default configs.", isWarning: true);
+            return;
+        }
+
+        string arg = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+
+        if (string.IsNullOrEmpty(arg) || arg.Equals("list", StringComparison.OrdinalIgnoreCase))
+        {
+            var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
+            if (diffs.Count == 0)
+            {
+                Reply("All default configs are up to date.");
+                return;
+            }
+
+            Reply($"Pending default configs ({diffs.Count}):");
+            foreach (var diff in diffs)
+            {
+                string tag = diff.IsNew ? "[NEW]" : "[UPDATED]";
+                string relNorm = diff.RelativePath.Replace('\\', '/');
+                string label = string.Equals(diff.DisplayName, Path.GetFileName(relNorm), StringComparison.OrdinalIgnoreCase)
+                    ? relNorm
+                    : diff.DisplayName.StartsWith(relNorm, StringComparison.OrdinalIgnoreCase)
+                        ? diff.DisplayName
+                        : $"{relNorm} ({diff.DisplayName})";
+                Reply($"  {tag} {label}");
+            }
+            Reply("Use 'wcs_sync_defaults all' or 'wcs_sync_defaults <name>' to install and reload.");
+            return;
+        }
+
+        if (arg.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
+            if (diffs.Count == 0)
+            {
+                Reply("All default configs are up to date.");
+                return;
+            }
+
+            int installed = _registry.InstallAllDefaultConfigs(ModuleDirectory);
+            if (installed == 0)
+            {
+                Reply("Failed to install default configs (check server logs).", isWarning: true);
+                return;
+            }
+
+            ReloadWcs(p);
+            Reply($"Installed {installed} default config(s) and reloaded WCS2 ({_registry.Races.Count} races, {_registry.Items.Count} items).");
+            return;
+        }
+
+        if (!IsSafeDefaultConfigQuery(arg))
+        {
+            Reply($"Invalid config name '{arg}' (path traversal and rooted paths are not allowed).", isWarning: true);
+            return;
+        }
+
+        var pendingDiffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
+        var match = FindMatchingDefaultConfig(arg, pendingDiffs)
+                    ?? FindMatchingDefaultConfig(arg, EnumerateSyncableDefaultConfigs());
+
+        if (match == null)
+        {
+            Reply($"No default config matched '{arg}'. Run 'wcs_sync_defaults list' to see pending defaults.", isWarning: true);
+            return;
+        }
+
+        bool ok = _registry.InstallDefaultConfig(ModuleDirectory, match);
+        if (!ok)
+        {
+            Reply($"Failed installing default config '{match.RelativePath.Replace('\\', '/')}'. Check server logs.", isWarning: true);
+            return;
+        }
+
+        ReloadWcs(p);
+        Reply($"Installed default config '{match.RelativePath.Replace('\\', '/')}' and reloaded WCS2 ({_registry.Races.Count} races, {_registry.Items.Count} items).");
+    }
+
+    // Rejects rooted paths, drive specifiers, null bytes, and relative traversal segments in user config queries
+    private static bool IsSafeDefaultConfigQuery(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return false;
+        if (query.Contains('\0') || query.Contains(':')) return false;
+        if (Path.IsPathRooted(query)) return false;
+
+        string norm = query.Replace('\\', '/');
+        if (norm.StartsWith('/') || norm.EndsWith('/')) return false;
+
+        foreach (string seg in norm.Split('/'))
+        {
+            if (string.IsNullOrEmpty(seg) || seg == "." || seg == "..")
+                return false;
+        }
+        return true;
+    }
+
+    private static RaceRegistry.DefaultConfigDiff? FindMatchingDefaultConfig(
+        string query,
+        IReadOnlyList<RaceRegistry.DefaultConfigDiff> candidates)
+    {
+        string q = query.Replace('\\', '/').Trim();
+        string qWithJson = q.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? q : q + ".json";
+
+        // 1. Exact relative path match (e.g. "races/barbarian.json", "races/barbarian", "items.json")
+        foreach (var c in candidates)
+        {
+            string rel = c.RelativePath.Replace('\\', '/');
+            if (rel.Equals(q, StringComparison.OrdinalIgnoreCase)
+                || rel.Equals(qWithJson, StringComparison.OrdinalIgnoreCase))
+            {
+                return c;
+            }
+        }
+
+        // 2. Filename or stem / race-key match (e.g. "barbarian.json", "barbarian", "items")
+        foreach (var c in candidates)
+        {
+            string rel = c.RelativePath.Replace('\\', '/');
+            string fileName = Path.GetFileName(rel);
+            string stem = Path.GetFileNameWithoutExtension(rel);
+            if (fileName.Equals(q, StringComparison.OrdinalIgnoreCase)
+                || stem.Equals(q, StringComparison.OrdinalIgnoreCase))
+            {
+                return c;
+            }
+        }
+
+        return null;
+    }
+
+    // Enumerates all installable default configs under defaults/configs/ so already-matching files can still be force-restored by name
+    private List<RaceRegistry.DefaultConfigDiff> EnumerateSyncableDefaultConfigs()
+    {
+        var list = new List<RaceRegistry.DefaultConfigDiff>();
+        string defaultsDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "defaults", "configs"));
+        string liveDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "configs"));
+        if (!Directory.Exists(defaultsDir))
+            return list;
+
+        string defaultsRoot = defaultsDir.EndsWith(Path.DirectorySeparatorChar) ? defaultsDir : defaultsDir + Path.DirectorySeparatorChar;
+        string liveRoot = liveDir.EndsWith(Path.DirectorySeparatorChar) ? liveDir : liveDir + Path.DirectorySeparatorChar;
+
+        void AddIfValid(string relPath, string displayName)
+        {
+            string src = Path.GetFullPath(Path.Combine(defaultsDir, relPath));
+            string dst = Path.GetFullPath(Path.Combine(liveDir, relPath));
+            if (!src.StartsWith(defaultsRoot, StringComparison.Ordinal) || !dst.StartsWith(liveRoot, StringComparison.Ordinal))
+                return;
+            if (!File.Exists(src))
+                return;
+            list.Add(new RaceRegistry.DefaultConfigDiff(relPath, displayName, src, dst, IsNew: !File.Exists(dst)));
+        }
+
+        AddIfValid("items.json", "items.json (Shop Items)");
+
+        string defaultRacesDir = Path.Combine(defaultsDir, "races");
+        if (Directory.Exists(defaultRacesDir))
+        {
+            foreach (string srcFile in Directory.GetFiles(defaultRacesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            {
+                string fileName = Path.GetFileName(srcFile);
+                AddIfValid(Path.Combine("races", fileName), fileName);
+            }
+        }
+
+        return list;
+    }
+
+    // --- Server Tags, Reload & Timers ---
+
+    // Merges required ("wcs", "wcs2") and configured tags into sv_tags without duplicating existing tags
     private void EnsureServerTag()
     {
         try
         {
             string rawTag = _config.ServerTag ?? string.Empty;
-            string tag = rawTag
-                .Replace("\"", string.Empty)
-                .Replace(";", string.Empty)
-                .Replace(",", string.Empty)
-                .Replace("\r", string.Empty)
-                .Replace("\n", string.Empty)
-                .Trim();
-
-            if (string.IsNullOrEmpty(tag))
+            if (string.IsNullOrWhiteSpace(rawTag))
                 return;
+
+            var configuredTags = new List<string>();
+            foreach (string part in rawTag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string clean = SanitizeServerTag(part);
+                if (!string.IsNullOrEmpty(clean)
+                    && !configuredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
+                {
+                    configuredTags.Add(clean);
+                }
+            }
+
+            if (configuredTags.Count == 0)
+                return;
+
+            var desiredTags = new List<string>();
+            void AddDesired(string candidate)
+            {
+                string clean = SanitizeServerTag(candidate);
+                if (!string.IsNullOrEmpty(clean)
+                    && !desiredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
+                {
+                    desiredTags.Add(clean);
+                }
+            }
+
+            foreach (string req in RequiredServerTags)
+                AddDesired(req);
+            foreach (string cfgTag in configuredTags)
+                AddDesired(cfgTag);
 
             var svTags = ConVar<string>.Find("sv_tags");
             if (svTags == null)
             {
-                Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tag}'.", tag);
+                Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tags}'.", string.Join(",", desiredTags));
                 return;
             }
 
             string current = svTags.Value ?? string.Empty;
-            var tags = current
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(t => !string.IsNullOrWhiteSpace(t))
-                .ToList();
+            var tags = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string part in current.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string clean = SanitizeServerTag(part);
+                if (!string.IsNullOrEmpty(clean) && seen.Add(clean))
+                    tags.Add(clean);
+            }
 
-            if (tags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))
+            var added = new List<string>();
+            foreach (string tag in desiredTags)
+            {
+                if (seen.Add(tag))
+                {
+                    tags.Add(tag);
+                    added.Add(tag);
+                }
+            }
+
+            if (added.Count == 0)
                 return;
 
-            tags.Add(tag);
-            string updated = string.Join(",", tags)
-                .Replace("\"", string.Empty)
-                .Replace("\r", string.Empty)
-                .Replace("\n", string.Empty);
+            string updated = string.Join(",", tags);
             // Execute via server console so Source 2 triggers the sv_tags change callback / Steam master update
             Server.ExecuteCommand($"sv_tags \"{updated}\"");
-            Logger.LogInformation("[WCS2] Added '{Tag}' to sv_tags (now: '{Tags}').", tag, updated);
+            Logger.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
         }
         catch (Exception ex)
         {
@@ -1411,6 +1735,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    private static string SanitizeServerTag(string raw)
+        => raw
+            .Replace("\"", string.Empty)
+            .Replace(";", string.Empty)
+            .Replace(",", string.Empty)
+            .Replace("\r", string.Empty)
+            .Replace("\n", string.Empty)
+            .Trim();
+
+    // Hot-reloads configs, races, items, gamedata, native tracer, CS2MenuManager config, sv_tags, and rested-XP timer
     internal void ReloadWcs(CCSPlayerController? caller = null)
     {
         if (caller != null && !_menus.IsWcsAdmin(caller)) return;
@@ -1471,6 +1805,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddTimer(8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
     }
 
+    // --- Race/Skill Lifecycle & Audio Hooks ---
+
+    // Enables per-tick position history recording only when the player's race or active shop items use rewind
     private void UpdateRewindTracking(CCSPlayerController player, PlayerSession session, RaceDefinition? race)
     {
         bool needsRewind = race?.HasRewindSkill == true;
@@ -1489,6 +1826,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _state.SetRewindTracking(player.Slot, needsRewind);
     }
 
+    // Tears down the previous race's effects and immediately applies the new race if the player is currently alive
     private void HandleRaceChanged(CCSPlayerController player, PlayerSession session, RaceDefinition newRace)
     {
         if (!player.IsValid) return;
@@ -1524,6 +1862,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    // Consolidates spawn-time active skills and shop items into at most two debounced chat lines
     private void ScheduleSpawnSummary(CCSPlayerController player, PlayerSession session, List<string> activeSkills)
     {
         if (player.IsBot || !player.IsValid) return;
@@ -1595,6 +1934,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         3099536373, 1440734007, 1409986305, 1939055066, 782454593, 4074593561, 1540837791, 3257325156
     ];
 
+    // Intercepts UserMessage 208 (soundevent) and drops footstep audio packets emitted by silent-footstep players
     private HookResult OnFootstepSoundMessage(UserMessage um)
     {
         if (!_state.HasAnySilentFootsteps())

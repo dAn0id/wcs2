@@ -9,6 +9,11 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills;
 
+/// <summary>
+/// Core skill execution runtime that wires declarative primitives and stateful custom handlers
+/// to game triggers, manages pre-damage victim passives and lethal-save partitioning, dispatches
+/// event-driven shop items, and handles active ultimate/ability activation and cooldown notifications.
+/// </summary>
 public sealed class SkillExecutionEngine : ISkillExecutionEngine
 {
     private readonly ISkillServices _services;
@@ -21,6 +26,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     private readonly ShadowHunterWardHandler _wardHandler;
     private readonly SuccubusSkullsHandler _succubusHandler;
     private readonly DefiladedDestructorHandler _destructorHandler;
+
+    // --- Registration & Initialization ---
 
     public SkillExecutionEngine(ISkillServices services)
     {
@@ -110,6 +117,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _handlers[handler.Key] = handler;
     }
 
+    // --- Event & Lifecycle Dispatch ---
+
+    /// <summary>
+    /// Evaluates passive defenses, matching race skills, event-driven shop items, and cross-race
+    /// death hooks (e.g. Blood Mage team Phoenix) for a single gameplay trigger.
+    /// </summary>
     public void TriggerEvent(SkillTrigger trigger, SkillContext ctx)
     {
         if (!SkillHelpers.IsValidPlayer(ctx.Owner))
@@ -176,6 +189,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 if (skill.Trigger != trigger)
                     continue;
 
+                // Partition PlayerVictim between regular pre-damage skills and lethal-save (cheat_death) skills
                 if (trigger == SkillTrigger.PlayerVictim && execCtx.IsLethalSavePhase != skill.HasCheatDeath)
                     continue;
 
@@ -276,6 +290,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
     }
 
+    /// <summary>
+    /// Executes race-wide lifecycle effects (weapon restrictions, spawn/death/round actions, and
+    /// race-level custom handlers) independent of individual skill point allocations.
+    /// </summary>
     public void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race)
     {
         if (!SkillHelpers.IsValidPlayer(player))
@@ -380,6 +398,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         ExecuteActionList(ctx, item.Actions);
     }
 
+    // --- Active Skills (Ultimates & Abilities) & Notifications ---
+
     public bool TryActivateUltimate(CCSPlayerController player, IPlayerSession session)
         => TryActivateActiveSkill(player, session, SkillTrigger.PlayerUltimate, "ultimate");
 
@@ -413,6 +433,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
     }
 
+    /// <summary>
+    /// Schedules a guarded ready toast/sound when an active skill's cooldown expires, verifying round,
+    /// player identity, active race, and cooldown state at fire time to suppress stale notifications.
+    /// </summary>
     private void ScheduleCooldownReadyNotification(CCSPlayerController player, IPlayerSession session, SkillDefinition skill, float cooldown)
     {
         if (player.IsBot || cooldown <= 0f)
@@ -531,6 +555,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         return ctx.Activated;
     }
 
+    // --- Player & Round Lifecycle ---
+
     public void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
         if (isDisconnect)
@@ -576,6 +602,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             handler.OnRoundEnd();
         }
     }
+
+    // --- Victim Passives & Action Pipeline ---
 
     /// <summary>
     /// Processes passive victim modifiers (Evasion, Damage Absorb, Spiked Carapace mirror) during OnPlayerTakeDamagePre.
@@ -634,6 +662,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         return false;
     }
 
+    /// <summary>
+    /// Runs immediate primitives in order (aborting early if a primary action sets <c>ctx.Activated = false</c>)
+    /// and schedules any delayed actions with captured slot/SteamID validation so stale controllers are never touched.
+    /// </summary>
     private void ExecuteActionList(SkillContext ctx, IReadOnlyList<SkillActionConfig> actions)
     {
         if (actions.Count == 0)
@@ -668,6 +700,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (pendingDelayed == null || !ctx.Activated)
             return;
 
+        // Capture value-type identities so delayed callbacks re-resolve live player handles safely
         int ownerSlot = ctx.Owner.Slot;
         ulong ownerSteamId = ctx.Owner.SteamID;
         bool ownerIsBot = ctx.Owner.IsBot;
@@ -780,6 +813,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         return SkillHelpers.IsEnemy(attacker, victim, ffa);
     }
 
+    // --- Spawn Chat Summary Formatting ---
+
+    /// <summary>
+    /// Builds a compact color-coded summary tag (e.g. "Unholy Aura (+20% Speed)") for consolidated spawn chat output.
+    /// </summary>
     private static string FormatSpawnSkillSummary(SkillDefinition skill, int level)
     {
         var tags = new List<string>(2);

@@ -6,6 +6,11 @@ using WCS2.Config;
 
 namespace WCS2.Skills;
 
+// --- Core Skill Triggers, Sessions & Execution Context ---
+
+/// <summary>
+/// Gameplay events and player commands that can invoke declarative skills, race actions, or shop items.
+/// </summary>
 public enum SkillTrigger
 {
     PlayerSpawn,
@@ -20,6 +25,9 @@ public enum SkillTrigger
     PlayerBuy
 }
 
+/// <summary>
+/// Read/control view over a connected player's WCS progression, active shop items, cooldowns, and preferences.
+/// </summary>
 public interface IPlayerSession
 {
     ulong SteamId { get; }
@@ -51,6 +59,10 @@ public interface IPlayerSession
     void ResetAllCooldowns();
 }
 
+/// <summary>
+/// Per-event invocation state passed to primitives and custom handlers, carrying combat metadata
+/// and mutable pre-damage outputs (cancellation, multipliers, bonus damage, and activation status).
+/// </summary>
 public sealed class SkillContext
 {
     public required ISkillServices Services { get; init; }
@@ -121,12 +133,20 @@ public sealed class SkillContext
     }
 }
 
+// --- Skill Engine & Extensibility Contracts ---
+
+/// <summary>
+/// Reusable declarative action primitive (e.g. "health", "vampiric", "teleport") referenced by JSON configs.
+/// </summary>
 public interface ISkillPrimitive
 {
     string Type { get; }
     void Execute(SkillContext ctx, SkillActionConfig action);
 }
 
+/// <summary>
+/// Stateful C# handler for race mechanics that cannot be expressed solely through stateless primitives.
+/// </summary>
 public interface ISkillHandler
 {
     string Key { get; }
@@ -136,6 +156,9 @@ public interface ISkillHandler
     void OnRoundEnd() { }
 }
 
+/// <summary>
+/// Central dispatcher that evaluates skill triggers, race lifecycle actions, shop items, and active abilities.
+/// </summary>
 public interface ISkillExecutionEngine
 {
     void TriggerEvent(SkillTrigger trigger, SkillContext ctx);
@@ -150,6 +173,9 @@ public interface ISkillExecutionEngine
     IReadOnlyCollection<string> RegisteredHandlers { get; }
 }
 
+/// <summary>
+/// Facade aggregating all runtime services exposed to primitives and custom skill handlers.
+/// </summary>
 public interface ISkillServices
 {
     WcsConfig Config { get; }
@@ -164,6 +190,11 @@ public interface ISkillServices
     void RunNextFrame(Action action);
 }
 
+// --- Value Records for Specialized Mechanics ---
+
+/// <summary>
+/// Parameters for the explosive molotov / fireball projectile modifier.
+/// </summary>
 public sealed record ExplosiveMolotovConfig(
     float BaseDamage = 80f,
     float MinDamage = 5f,
@@ -176,6 +207,9 @@ public sealed record ExplosiveMolotovConfig(
     string ImpactParticle2 = "particles/ui/ui_electric_exp_glow.vpcf",
     string FireballModel = "models/weapons/w_muzzlefireshape.vmdl");
 
+/// <summary>
+/// Parameters for mid-air jump-triggered dash propulsion.
+/// </summary>
 public sealed record AirDashConfig(
     float Force = 800f,
     float Cooldown = 4.0f,
@@ -186,14 +220,24 @@ public sealed record AirDashConfig(
     float SoundVolume = 0.5f,
     string Message = "");
 
+/// <summary>
+/// Point-in-time spatial and health sample recorded for time-rewind skills.
+/// </summary>
 public readonly record struct RewindSnapshot(
     float Timestamp,
     Vector Origin,
     QAngle Angles,
     int Health);
 
+// --- Runtime Subsystem Service Interfaces ---
+
+/// <summary>
+/// Manages per-player transient gameplay modifiers (stats, immunities, visuals, timers, and passive defense state)
+/// that reset cleanly across deaths, race changes, and disconnects.
+/// </summary>
 public interface IPlayerStateManager
 {
+    // Core stats, movement & rendering
     void ResetTransientState(CCSPlayerController player, bool isDisconnect = false);
     void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false);
     void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false);
@@ -208,6 +252,7 @@ public interface IPlayerStateManager
     void SetGlow(CCSPlayerController player, Color color, float duration = 0f);
     void ClearGlow(CCSPlayerController player);
     void ReapplyRenderState(CCSPlayerController player);
+    // Crowd control, god-mode & immunities
     void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f);
     void SetGodMode(CCSPlayerController player, bool enabled, float duration = 0f);
     bool IsGodMode(CCSPlayerController player);
@@ -223,6 +268,7 @@ public interface IPlayerStateManager
     void SetSilentFootsteps(CCSPlayerController player, bool enabled);
     bool IsSilentFootsteps(int slot);
     bool HasAnySilentFootsteps();
+    // Combat buffs, weapon handling, specialized abilities & disguises
     void SetCash(CCSPlayerController player, int amount, bool add = true);
     void SetNoBlock(CCSPlayerController player, bool enabled);
     void SetAttackSpeed(CCSPlayerController player, float multiplier, float duration = 0f);
@@ -245,12 +291,15 @@ public interface IPlayerStateManager
     void ClearRewindHistory(CCSPlayerController player);
     void SetPropDisguise(CCSPlayerController player, string modelPath);
     void ClearPropDisguise(CCSPlayerController player);
+    // Owned entities, player-scoped timers & custom handler state
     void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity);
     void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null);
     void CancelPlayerTimers(CCSPlayerController player, string? tag = null);
     void CancelPlayerTimersBySlot(int slot, string? tag = null);
     void SetCustomData<T>(CCSPlayerController player, string key, T value);
     T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default);
+
+    // Hot-path victim passives, ultimate immunity & visibility culling
     bool HasAnyVictimPassives(int slot);
     float GetBaseEvasionChance(int slot);
     void SetBaseEvasionChance(CCSPlayerController player, float chance);
@@ -273,6 +322,9 @@ public interface IPlayerStateManager
     bool IsEntityHiddenFromPlayer(uint entityIndex, int viewerSlot);
 }
 
+/// <summary>
+/// Applies skill-sourced direct/AoE damage, DoTs, healing/regeneration, knockback, and radius queries.
+/// </summary>
 public interface ICombatService
 {
     bool DealDamage(CCSPlayerController victim, CCSPlayerController? attacker, float damage, string weaponHint = "world", bool ignoreArmor = false, bool isSkillDamage = true, bool allowFriendlyFire = false);
@@ -285,6 +337,9 @@ public interface ICombatService
     List<CCSPlayerController> GetPlayersInRadius(Vector origin, float radius, CsTeam? teamFilter = null, CCSPlayerController? exclude = null, bool aliveOnly = true);
 }
 
+/// <summary>
+/// Handles weapon spawning, stripping, ammo adjustments, weapon allow/deny restrictions, and loadout snapshots.
+/// </summary>
 public interface IWeaponService
 {
     string NormalizeWeaponName(string weaponName);
@@ -302,6 +357,9 @@ public interface IWeaponService
     void RestoreWeapons(CCSPlayerController player, IEnumerable<string> weapons);
 }
 
+/// <summary>
+/// Renders visual/audio feedback (beams, particles, screen fades/shakes, sounds, physics props, and HUD/chat text).
+/// </summary>
 public interface IEffectsService
 {
     void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f);
@@ -318,6 +376,9 @@ public interface IEffectsService
     void PrintCenter(CCSPlayerController player, string message);
 }
 
+/// <summary>
+/// Provides safe hull-checked teleportation, crosshair/LOS raycasts, respawning, and team spawn lookup.
+/// </summary>
 public interface ITeleportService
 {
     bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f);
@@ -328,6 +389,9 @@ public interface ITeleportService
     Vector? GetRandomTeamSpawn(CsTeam team);
 }
 
+/// <summary>
+/// Provides read/progression access to active player sessions, race/item catalogs, and FFA state.
+/// </summary>
 public interface ISessionProvider
 {
     IPlayerSession? GetSession(CCSPlayerController player);

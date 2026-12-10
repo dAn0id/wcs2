@@ -4,6 +4,10 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Active healing handler for Warden Restoration that rolls an inverse-HP heal amount
+/// (stronger heals at lower health, blocked at >= 175 HP, and capped at 100 HP for the 1-9 HP tier).
+/// </summary>
 public sealed class WardenRestorationHandler : ISkillHandler
 {
     public string Key => "warden_restoration";
@@ -18,6 +22,7 @@ public sealed class WardenRestorationHandler : ISkillHandler
             return;
         }
 
+        // Reject activation when already at or above the health threshold so cooldown is not wasted
         int hp = pawn.Health;
         if (hp >= 175)
         {
@@ -58,6 +63,7 @@ public sealed class WardenRestorationHandler : ISkillHandler
         ctx.Activated = true;
     }
 
+    // Inverse-health healing brackets: lower current HP yields wider, larger heal rolls
     private static (int Min, int Max) GetHealRange(int hp) => hp switch
     {
         >= 150 => (2, 8),

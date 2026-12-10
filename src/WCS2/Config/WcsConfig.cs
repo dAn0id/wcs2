@@ -2,8 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace WCS2.Config;
 
+/// <summary>
+/// Root plugin configuration schema deserialized from `configs/wcs.json`, covering XP rates,
+/// rested XP, gameplay/UI preferences, bot behavior, admin access, auto-updater, and stock asset paths.
+/// </summary>
 public sealed class WcsConfig
 {
+    // --- Core & Server Identity ---
+
     [JsonPropertyName("default_race")]
     public string DefaultRace { get; set; } = "undead_scourge";
 
@@ -17,7 +23,8 @@ public sealed class WcsConfig
     [JsonPropertyName("server_tag")]
     public string ServerTag { get; set; } = "wcs2";
 
-    // XP & Leveling (matches legacy cfg/source-python/wcs/config.cfg)
+    // --- XP & Leveling (matches legacy cfg/source-python/wcs/config.cfg) ---
+
     [JsonPropertyName("xp_interval")]
     public int XpInterval { get; set; } = 80;
 
@@ -60,7 +67,8 @@ public sealed class WcsConfig
     [JsonPropertyName("hostage_rescue_xp")]
     public int HostageRescueXp { get; set; } = 10;
 
-    // Rested XP & Level Bank
+    // --- Rested XP & Level Bank ---
+
     [JsonPropertyName("rested_xp_enabled")]
     public bool RestedXpEnabled { get; set; } = true;
 
@@ -82,7 +90,8 @@ public sealed class WcsConfig
     [JsonPropertyName("new_player_bank_bonus")]
     public int NewPlayerBankBonus { get; set; } = 15;
 
-    // Gameplay & UX
+    // --- Gameplay, UI & Physics ---
+
     [JsonPropertyName("ffa_enabled")]
     public bool FfaEnabled { get; set; } = false;
 
@@ -127,7 +136,8 @@ public sealed class WcsConfig
     [JsonPropertyName("use_native_trace")]
     public bool UseNativeTrace { get; set; } = true;
 
-    // Bots
+    // --- Bots ---
+
     [JsonPropertyName("bot_random_race")]
     public bool BotRandomRace { get; set; } = true;
 
@@ -137,12 +147,15 @@ public sealed class WcsConfig
     [JsonPropertyName("bot_ignore_level_requirement")]
     public bool BotIgnoreLevelRequirement { get; set; } = false;
 
+    // --- Administration ---
+
     // Admin SteamID64 list — 17-digit SteamID64 integers (e.g. 76561197960265728UL).
     // Also checks CounterStrikeSharp @css/root and @wcs/admin flags from admins.json.
     [JsonPropertyName("admin_steam_ids")]
     public List<ulong> AdminSteamIds { get; set; } = new();
 
-    // In-Game GitHub Release Updater
+    // --- In-Game GitHub Release Updater ---
+
     [JsonPropertyName("update_check_enabled")]
     public bool UpdateCheckEnabled { get; set; } = true;
 
@@ -153,7 +166,8 @@ public sealed class WcsConfig
     [JsonPropertyName("github_token")]
     public string GitHubToken { get; set; } = string.Empty;
 
-    // Stock CS2 model paths used by prop disguises / mole / spawned props
+    // --- Stock CS2 Model Paths (prop disguises / mole / spawned props) ---
+
     [JsonPropertyName("default_barrel_model")]
     public string DefaultBarrelModel { get; set; } = "models/props/containers/barrels/steel_drum_barrel_01a.vmdl";
 

@@ -1,5 +1,8 @@
 namespace WCS2.Data;
 
+/// <summary>
+/// Persisted top-level player profile, progression bank, and UI/notification preferences.
+/// </summary>
 public sealed class PlayerRecord
 {
     public ulong SteamId { get; set; }
@@ -15,6 +18,9 @@ public sealed class PlayerRecord
     public bool UltimateSounds { get; set; } = true;
 }
 
+/// <summary>
+/// Persisted XP, level, and unspent skill points for one (player, race) pair.
+/// </summary>
 public sealed class RaceRecord
 {
     public ulong SteamId { get; set; }
@@ -24,6 +30,9 @@ public sealed class RaceRecord
     public int Unused { get; set; }
 }
 
+/// <summary>
+/// Persisted point allocation for a single skill within a player's race.
+/// </summary>
 public sealed class SkillRecord
 {
     public ulong SteamId { get; set; }
@@ -32,6 +41,9 @@ public sealed class SkillRecord
     public int Level { get; set; }
 }
 
+/// <summary>
+/// Leaderboard projection aggregating a player's total level across all races.
+/// </summary>
 public sealed class TopPlayerEntry
 {
     public ulong SteamId { get; set; }
@@ -40,6 +52,9 @@ public sealed class TopPlayerEntry
     public int TotalLevel { get; set; }
 }
 
+/// <summary>
+/// Composite hydration payload returned when loading a player's full profile from storage.
+/// </summary>
 public sealed class LoadedPlayerData
 {
     public PlayerRecord? Player { get; init; }
@@ -47,6 +62,10 @@ public sealed class LoadedPlayerData
     public List<SkillRecord> Skills { get; init; } = new();
 }
 
+/// <summary>
+/// Persistence abstraction for player progression, skill allocations, and leaderboard queries.
+/// Writes are queued asynchronously via <see cref="EnqueueSavePlayer"/> to avoid blocking the game thread.
+/// </summary>
 public interface IWcsRepository : IDisposable
 {
     Task InitializeAsync();

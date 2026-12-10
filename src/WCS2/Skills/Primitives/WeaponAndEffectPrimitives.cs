@@ -6,6 +6,9 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// --- Weapon & Inventory Primitives ---
+
+// Grants one or more weapons ("weapon"/"weapons"), optionally stripping primary/secondary slots first.
 public sealed class GiveWeaponPrimitive : ISkillPrimitive
 {
     public string Type => "give_weapon";
@@ -24,6 +27,8 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
 
         if (stripPrimary || stripSecondary)
         {
+            // Delay grants slightly after stripping so CS2 slot removal finishes before equipping replacements;
+            // re-check slot/SteamID/bot identity to guard against disconnect or slot reuse during the delay.
             ctx.Services.Weapons.StripSlotWeapons(target!, stripPrimary, stripSecondary);
             if (weapons.Count > 0)
             {
@@ -54,6 +59,7 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
     }
 }
 
+// Forces a target (defaulting to victim) to drop their weapon ("primary_only").
 public sealed class DropWeaponPrimitive : ISkillPrimitive
 {
     public string Type => "drop_weapon";
@@ -76,6 +82,7 @@ public sealed class DropWeaponPrimitive : ISkillPrimitive
     }
 }
 
+// Overrides clip and/or reserve ammo on a target's matching weapon slot ("weapon", "clip", "reserve").
 public sealed class SetClipAmmoPrimitive : ISkillPrimitive
 {
     public string Type => "set_clip_ammo";
@@ -93,6 +100,9 @@ public sealed class SetClipAmmoPrimitive : ISkillPrimitive
     }
 }
 
+// --- Visual, Audio & Messaging Primitives ---
+
+// Draws a point-to-point beam between two resolved players ("from", "to", "color", "width", "duration", "z_offset").
 public sealed class BeamPrimitive : ISkillPrimitive
 {
     public string Type => "beam";
@@ -120,6 +130,7 @@ public sealed class BeamPrimitive : ISkillPrimitive
     }
 }
 
+// Draws one or more vertically stacked beam rings around a target ("radius", "count", "z_offset", "z_step", "color").
 public sealed class BeamRingPrimitive : ISkillPrimitive
 {
     public string Type => "beam_ring";
@@ -145,6 +156,7 @@ public sealed class BeamRingPrimitive : ISkillPrimitive
     }
 }
 
+// Plays a sound event ("sound_event") globally when target is "all", or for a single resolved player.
 public sealed class SoundPrimitive : ISkillPrimitive
 {
     public string Type => "sound";
@@ -166,6 +178,7 @@ public sealed class SoundPrimitive : ISkillPrimitive
     }
 }
 
+// Sends a formatted chat or center-screen message ("text", "center"), respecting spawn-chat suppression.
 public sealed class MessagePrimitive : ISkillPrimitive
 {
     public string Type => "message";
@@ -186,6 +199,10 @@ public sealed class MessagePrimitive : ISkillPrimitive
     }
 }
 
+// --- Restock & Special Projectile Primitives ---
+
+// Grants a weapon or grenade once (interval <= 0) or on a repeating timer ("weapon", "interval",
+// "duration", "max_grants", "only_if_missing", "immediate", "radius") across resolved targets.
 public sealed class InstantRestockPrimitive : ISkillPrimitive
 {
     private readonly RoundTracker _roundTracker;
@@ -206,6 +223,7 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
             return;
         }
 
+        // Capture owner identity and race so repeating ticks self-cancel on disconnect, slot reuse, or race change
         var services = ctx.Services;
         int ownerSlot = owner.Slot;
         ulong ownerSteamId = owner.SteamID;
@@ -229,6 +247,7 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         string msg = action.GetString("message");
         string targetSelector = string.IsNullOrWhiteSpace(action.Target) ? "self" : action.Target;
 
+        // Resolves live targets and grants the weapon to eligible players, returning how many received one
         int GrantOnce(CCSPlayerController liveOwner, bool suppressChat)
         {
             var targets = SkillHelpers.ResolveTargets(services, liveOwner, targetSelector, radius);
@@ -334,6 +353,8 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
     }
 }
 
+// Configures a player's thrown molotovs (and optionally incendiaries) as explosive fireballs
+// ("damage", "min_damage", "radius", "speed", "duration", "include_incendiary", "fireball_visuals").
 public sealed class ExplosiveMolotovPrimitive : ISkillPrimitive
 {
     public string Type => "explosive_molotov";

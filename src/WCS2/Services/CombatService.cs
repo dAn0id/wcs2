@@ -7,6 +7,10 @@ using WCS2.Skills;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Implements WCS2's skill combat pipeline: direct and AoE damage with armor absorption,
+/// friendly-fire/immunity checks, lethal skill-kill attribution, burn/regen timers, knockback, and radius queries.
+/// </summary>
 public sealed class CombatService : ICombatService
 {
     public readonly record struct PendingSkillKill(
@@ -32,6 +36,8 @@ public sealed class CombatService : ICombatService
         _sessions = sessions;
     }
 
+    // --- Pending Skill Kill Attribution ---
+
     public bool TryConsumePendingSkillKill(int victimSlot, out PendingSkillKill kill)
     {
         if (_pendingSkillKills.Remove(victimSlot, out kill))
@@ -45,6 +51,8 @@ public sealed class CombatService : ICombatService
     }
 
     public void ClearPendingSkillKills() => _pendingSkillKills.Clear();
+
+    // --- Direct & Area Damage Pipeline ---
 
     public bool DealDamage(
         CCSPlayerController victim,
@@ -83,6 +91,7 @@ public sealed class CombatService : ICombatService
             dmgInt = Math.Max(1, dmgInt - armorAbsorb);
         }
 
+        // Non-lethal hits subtract health directly and replicate m_iHealth.
         int remainingHp = victimPawn.Health - dmgInt;
         if (remainingHp > 0)
         {
@@ -133,6 +142,7 @@ public sealed class CombatService : ICombatService
     {
         if (radius <= 0f || damage <= 0f || !attacker.IsValid) return 0;
 
+        // Restrict AoE targets to the opposing team unless friendly fire or explicit ally-hit is enabled.
         CsTeam? teamFilter;
         if (hitAllies || _sessions.IsFriendlyFireAllowed())
         {
@@ -164,6 +174,8 @@ public sealed class CombatService : ICombatService
         return hits;
     }
 
+    // --- Periodic Effects (Burn & Regeneration) ---
+
     public void ApplyBurn(
         CCSPlayerController victim,
         CCSPlayerController attacker,
@@ -175,6 +187,7 @@ public sealed class CombatService : ICombatService
         if (_state.IsBurnImmune(victim)) return;
         if (duration <= 0f || interval <= 0.1f) return;
 
+        // Snapshot slot/SteamID/bot identity so repeating ticks safely cancel if a slot is reused.
         int victimSlot = victim.Slot;
         ulong victimSteamId = victim.SteamID;
         bool victimIsBot = victim.IsBot;
@@ -242,6 +255,7 @@ public sealed class CombatService : ICombatService
         string timerTag = tag ?? "regen";
         float endTime = duration > 0f ? Server.CurrentTime + duration : float.MaxValue;
 
+        // Replace any existing regen timer under the same tag; ticks stop on death, slot change, or duration expiry.
         _state.CancelPlayerTimers(player, timerTag);
         _state.SchedulePlayerTimer(player, interval, () =>
         {
@@ -271,6 +285,8 @@ public sealed class CombatService : ICombatService
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
     }
 
+    // --- Knockback & Spatial Queries ---
+
     public void PushPlayer(CCSPlayerController target, Vector velocity, bool additive = false)
     {
         if (!PlayerStateManager.TryGetAlivePawn(target, out var pawn)) return;
@@ -289,6 +305,7 @@ public sealed class CombatService : ICombatService
         float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (len < 0.001f) len = 1f;
 
+        // Normalize displacement from fromOrigin (inverted when pulling) and enforce a minimum upward lift.
         float sign = pull ? -1f : 1f;
         var vel = new Vector(
             (dx / len) * force * sign,

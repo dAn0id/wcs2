@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.7] - 2026-12-10 — Console Updater, Default Config Sync & Code Documentation
+
+### Added
+- **Console / RCON / Root-Admin Update Commands (`WcsPlugin`, `UpdateService`, `README.md`):** Added `wcs_update` and `wcs_update_install` console commands (Root Admin `@css/root` / `admin_steam_ids` / server console / RCON) that automatically query GitHub when no fresh update check is cached, then download, SHA256-verify, atomically install the latest release, and trigger hot-reload.
+- **Console / RCON / Root-Admin Default Config Sync (`WcsPlugin`, `RaceRegistry`, `README.md`):** Added `wcs_sync_defaults [list|all|<name>]` to list pending `[NEW]`/`[UPDATED]` default configs or install all / individual default races and `items.json` from `defaults/configs/` with path-traversal protection and immediate live reload.
+
+### Changed
+- **Extended `sv_tags` Server Discovery (`WcsPlugin`, `README.md`):** Updated `EnsureServerTag()` to register both `wcs` and `wcs2` (plus any custom `server_tag` entries) in `sv_tags` while deduplicating, sanitizing, and preserving existing server tags.
+- **Codebase Documentation (`src/WCS2/**/*.cs`):** Added concise English block and section comments across all 35 C# source files to clarify architecture, lifecycle, and service responsibilities.
+
 ## [1.3.6] - 2026-12-10 — Additional Short Command Aliases
 
 ### Added

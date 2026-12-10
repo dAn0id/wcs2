@@ -5,6 +5,11 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Custom handler for the Succubus Hunter skull state machine (0..5 skulls persisted across rounds):
+/// Head Hunter collects skulls on attack procs, death rolls a 33% chance to lose a skull,
+/// Incantation converts current skulls into spawn HP/cash, and Transformation spends a skull for capped round buffs.
+/// </summary>
 public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 {
     private const int MaxSkulls = 5;
@@ -21,6 +26,8 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     }
 
     public string Key => "succubus_skulls";
+
+    // --- Dispatch & Race Lifecycle Hooks ---
 
     public void Execute(SkillContext ctx)
     {
@@ -77,6 +84,8 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
             ctx.Services.Effects.PrintChat(ctx.Owner, $"You lost a skull on death! ({skulls} / {MaxSkulls} remaining)");
         }
     }
+
+    // --- Skill Handlers (Head Hunter, Incantation, Transformation) ---
 
     private void HandleHeadHunter(SkillContext ctx)
     {
@@ -250,6 +259,8 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 
         ctx.Activated = true;
     }
+
+    // --- Cleanup & Skull Storage ---
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {

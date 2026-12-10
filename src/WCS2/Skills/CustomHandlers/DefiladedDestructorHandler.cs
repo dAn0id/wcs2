@@ -6,6 +6,11 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Custom handler for Defiladed Destructor: disguises the player as a barrel on spawn with a
+/// restricted P250 mega-clip loadout and HP penalty, and provides an ultimate that spawns explosive
+/// physics barrels in front of the player with wall/LOS safety checks and per-round entity caps.
+/// </summary>
 public sealed class DefiladedDestructorHandler : ISkillHandler
 {
     private const int DefaultMaxBarrelsPerRound = 10;
@@ -36,6 +41,8 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
             HandleBuildBarrel(ctx);
         }
     }
+
+    // --- Spawn Loadout & Barrel Disguise ---
 
     public void HandleSpawn(SkillContext ctx)
     {
@@ -101,6 +108,8 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
 
         services.Effects.PrintChat(owner, "You are now a Barrel!");
     }
+
+    // --- Ultimate: Explosive Barrel Placement ---
 
     private void HandleBuildBarrel(SkillContext ctx)
     {
@@ -234,6 +243,8 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         ctx.Services.Effects.PrintChat(owner, $"Oil barrel spawned! ({list.Count}/{maxBarrels})");
         ctx.Activated = true;
     }
+
+    // --- Cleanup & Round Lifecycle ---
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {

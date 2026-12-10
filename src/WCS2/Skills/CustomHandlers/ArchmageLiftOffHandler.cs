@@ -4,8 +4,17 @@ using WCS2.Skills.Primitives;
 
 namespace WCS2.Skills.CustomHandlers;
 
+/// <summary>
+/// Marker interface for custom handlers that evaluate their own proc probability and state guards,
+/// instructing <see cref="SkillExecutionEngine"/> to skip its generic skill chance roll.
+/// </summary>
 internal interface IHandlesOwnChance { }
 
+/// <summary>
+/// Stateful toggle ultimate for Archmage Lift Off: activating enables jetpack flight and temporary
+/// bonus HP while deferring cooldown (`Activated = false`); pressing again lands, removes the bonus HP,
+/// and starts the skill cooldown.
+/// </summary>
 public sealed class ArchmageLiftOffHandler : ISkillHandler
 {
     private static readonly int[] DefaultBonusHp = { 5, 9, 12, 15, 18, 20 };

@@ -13,6 +13,9 @@ using WCS2.Config;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Immutable snapshot of a GitHub release version check and its resolved download/checksum assets.
+/// </summary>
 public sealed record UpdateCheckResult(
     bool Success,
     bool UpdateAvailable,
@@ -27,6 +30,10 @@ public sealed record UpdateCheckResult(
     string StatusMessage,
     DateTimeOffset CheckedAtUtc);
 
+/// <summary>
+/// Checks GitHub Releases for newer WCS2 builds and performs atomic, checksum-verified
+/// self-updates with zip-slip protection, config/data preservation, and CSSharp hot-reload.
+/// </summary>
 public sealed class UpdateService : IDisposable
 {
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
@@ -65,6 +72,7 @@ public sealed class UpdateService : IDisposable
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             AllowAutoRedirect = true
         };
+        // Per-request timeouts are enforced via linked CancellationTokenSources rather than HttpClient.Timeout.
         _http = new HttpClient(handler, disposeHandler: true)
         {
             Timeout = Timeout.InfiniteTimeSpan
@@ -83,6 +91,8 @@ public sealed class UpdateService : IDisposable
         }
     }
 
+    // --- Configuration & Admin Notifications ---
+
     public void UpdateConfig(WcsConfig config)
     {
         var previous = _config;
@@ -93,6 +103,7 @@ public sealed class UpdateService : IDisposable
                              || previous.UpdateCheckEnabled != config.UpdateCheckEnabled;
         if (configChanged)
         {
+            // Bump generation so any in-flight check against the old repo/token cannot repopulate the cache.
             lock (_cacheLock)
             {
                 _configGeneration++;
@@ -211,6 +222,7 @@ public sealed class UpdateService : IDisposable
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "[WCS2] Manual update check encountered an unexpected error.");
+                NotifyRequester(slot, steamId, $"Update check failed: {ex.Message}", isError: true);
             }
         });
     }
@@ -247,12 +259,15 @@ public sealed class UpdateService : IDisposable
         return Task.Run(() => InstallLatestUpdateCoreAsync(slot, steamId));
     }
 
+    // --- GitHub Release Lookup ---
+
     public async Task<UpdateCheckResult> CheckLatestAsync(bool forceRefresh = false)
     {
         var now = DateTimeOffset.UtcNow;
         var cfg = _config;
         int configGen;
 
+        // Return cached lookup within CacheDuration unless caller explicitly forced a refresh.
         lock (_cacheLock)
         {
             configGen = _configGeneration;
@@ -343,6 +358,7 @@ public sealed class UpdateService : IDisposable
                 return CacheResult(MakeError(msg, now), configGen);
             }
 
+            // Parse release tag and locate the linux-x64 release zip plus optional SHA256SUMS.txt asset.
             string json = await resp.Content.ReadAsStringAsync(cts.Token);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
@@ -435,11 +451,14 @@ public sealed class UpdateService : IDisposable
         }
     }
 
+    // --- Atomic Update Installation Pipeline ---
+
     private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId)
     {
         if (!TryAcquireOp())
             return;
 
+        // Single-flight guard prevents concurrent update installations from racing on staging files.
         if (Interlocked.CompareExchange(ref _isUpdating, 1, 0) != 0)
         {
             ReleaseOp();
@@ -450,8 +469,34 @@ public sealed class UpdateService : IDisposable
         string tmpDir = Path.Combine(_plugin.ModuleDirectory, ".update_tmp");
         try
         {
-            NotifyRequester(requesterSlot, requesterSteamId, "Checking GitHub for the latest WCS2 release...");
-            var check = await CheckLatestAsync(forceRefresh: true);
+            // Reuse a recent successful check that already identified a downloadable update; otherwise re-query GitHub.
+            UpdateCheckResult? check = null;
+            lock (_cacheLock)
+            {
+                if (_cachedResult != null
+                    && (DateTimeOffset.UtcNow - _lastCheckUtc) < CacheDuration
+                    && _cachedResult.Success
+                    && _cachedResult.UpdateAvailable
+                    && !string.IsNullOrWhiteSpace(_cachedResult.LatestVersion)
+                    && !string.IsNullOrWhiteSpace(_cachedResult.AssetName)
+                    && (!string.IsNullOrWhiteSpace(_cachedResult.BrowserDownloadUrl)
+                        || !string.IsNullOrWhiteSpace(_cachedResult.ApiAssetUrl)))
+                {
+                    check = _cachedResult;
+                }
+            }
+
+            if (check == null)
+            {
+                NotifyRequester(requesterSlot, requesterSteamId, "Checking GitHub for the latest WCS2 release...");
+                check = await CheckLatestAsync(forceRefresh: true);
+            }
+            else
+            {
+                NotifyRequester(requesterSlot, requesterSteamId,
+                    $"Update available: v{check.CurrentVersion} -> v{check.LatestVersion} ({check.AssetName}).");
+            }
+
             if (!check.Success)
             {
                 NotifyRequester(requesterSlot, requesterSteamId, check.StatusMessage, isError: true);
@@ -460,7 +505,7 @@ public sealed class UpdateService : IDisposable
 
             if (!check.UpdateAvailable || string.IsNullOrWhiteSpace(check.LatestVersion))
             {
-                NotifyRequester(requesterSlot, requesterSteamId, check.StatusMessage);
+                NotifyRequester(requesterSlot, requesterSteamId, $"WCS2 is already up to date (v{CurrentVersion}).");
                 return;
             }
 
@@ -550,22 +595,8 @@ public sealed class UpdateService : IDisposable
             }
 
             string installedVersion = check.LatestVersion;
-            MarshalToMainThread(() =>
-            {
-                string doneMsg = $"Installed v{installedVersion}! Triggering CounterStrikeSharp hot-reload (restart server if PluginHotReloadEnabled is disabled in core.json).";
-                if (requesterSlot.HasValue)
-                {
-                    var p = Utilities.GetPlayerFromSlot(requesterSlot.Value);
-                    if (p != null && p.IsValid && !p.IsBot && p.SteamID == requesterSteamId)
-                    {
-                        p.PrintToChat($" {ChatColors.Green}[WCS2]{ChatColors.Default} {doneMsg}");
-                    }
-                }
-                else
-                {
-                    Server.PrintToConsole($"[WCS2] {doneMsg}");
-                }
-            });
+            string doneMsg = $"Installed v{installedVersion}! Triggering CounterStrikeSharp hot-reload (restart server if PluginHotReloadEnabled is disabled in core.json).";
+            NotifyRequester(requesterSlot, requesterSteamId, doneMsg);
         }
         catch (OperationCanceledException)
         {
@@ -583,6 +614,8 @@ public sealed class UpdateService : IDisposable
             ReleaseOp();
         }
     }
+
+    // --- HTTP Asset Downloads ---
 
     private async Task DownloadAssetToFileAsync(
         string? apiUrl,
@@ -627,8 +660,12 @@ public sealed class UpdateService : IDisposable
 
     private HttpRequestMessage BuildAssetDownloadRequest(string? apiUrl, string? browserUrl, string token)
     {
+        // Private repositories require fetching via the GitHub API asset endpoint with Bearer auth;
+        // public repositories can download directly from browser_download_url.
         bool useApiAuth = !string.IsNullOrEmpty(token) && !string.IsNullOrWhiteSpace(apiUrl);
-        string targetUrl = useApiAuth ? apiUrl! : (browserUrl ?? apiUrl)!;
+        string targetUrl = useApiAuth
+            ? apiUrl!
+            : (!string.IsNullOrWhiteSpace(browserUrl) ? browserUrl : apiUrl)!;
 
         var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
         req.Headers.UserAgent.ParseAdd($"WCS2-Updater/{CurrentVersion}");
@@ -640,6 +677,8 @@ public sealed class UpdateService : IDisposable
         }
         return req;
     }
+
+    // --- Archive Extraction & Atomic Deployment ---
 
     private int ExtractAndValidateArchive(string zipPath, string extractDir, out string? error)
     {
@@ -745,6 +784,7 @@ public sealed class UpdateService : IDisposable
         if (!fullModuleRoot.EndsWith(Path.DirectorySeparatorChar))
             fullModuleRoot += Path.DirectorySeparatorChar;
 
+        // Enforce install order: dependencies first, symbols (WCS2.pdb) second, live plugin assembly (WCS2.dll) last.
         int count = 0;
         var orderedFiles = Directory.EnumerateFiles(extractDir, "*", SearchOption.AllDirectories)
             .Select(srcFile => (SrcFile: srcFile, RelPath: Path.GetRelativePath(extractDir, srcFile).Replace('\\', '/')))
@@ -812,6 +852,8 @@ public sealed class UpdateService : IDisposable
 
         return false;
     }
+
+    // --- Checksum, Version Parsing & Lifecycle Helpers ---
 
     private static string? ParseSha256ForAsset(string sumsContent, string assetName)
     {
@@ -941,6 +983,7 @@ public sealed class UpdateService : IDisposable
         catch { /* best-effort cleanup */ }
     }
 
+    // Reference-counted operation tracking defers HttpClient/CTS disposal until all in-flight tasks finish.
     private bool TryAcquireOp()
     {
         while (true)

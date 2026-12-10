@@ -6,6 +6,8 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// Shared per-player custom-data keys coordinating cross-primitive status flags,
+// evasion/absorb values, and active form/stacking guards.
 internal static class SkillStateKeys
 {
     public const string BaseEvasionChance = "base_evasion_chance";
@@ -32,6 +34,8 @@ internal static class SkillStateKeys
     public const string ArchonActive = "archon_active";
 }
 
+// Tracks round lifecycle generations and pending respawn slots outside player transient state
+// so delayed timers and queued reincarnations safely self-cancel across round boundaries.
 internal sealed class RoundTracker
 {
     private readonly HashSet<int> _pendingRespawnSlots = new();
@@ -58,6 +62,8 @@ internal sealed class RoundTracker
     public void ClearPendingRespawn(int slot) => _pendingRespawnSlots.Remove(slot);
 }
 
+// Carries each player's previous-round evasion count across round resets so spawn messages
+// can report last round's dodges; keyed by SteamID with a (slot + 1) fallback for bots.
 internal sealed class EvasionHistory
 {
     private readonly Dictionary<ulong, int> _lastRoundEvaded = new();
@@ -89,8 +95,12 @@ internal sealed class EvasionHistory
     }
 }
 
+// Shared player validation, geometry snapshot, RNG, weapon filtering, config parsing,
+// message formatting, and multi-target resolution helpers used by skill primitives.
 internal static class SkillHelpers
 {
+    // --- Player Validation & Geometry Snapshots ---
+
     public static bool IsValidPlayer(CCSPlayerController? player)
     {
         return player is { IsValid: true }
@@ -128,6 +138,8 @@ internal static class SkillHelpers
         return pawn is { IsValid: true } ? pawn : null;
     }
 
+    // Returns a detached Vector copy of the pawn's AbsOrigin so callers can store or offset
+    // positions safely without aliasing live engine memory across ticks.
     public static Vector? CloneOrigin(CCSPlayerController? player)
     {
         var pawn = GetAnyPawn(player);
@@ -154,6 +166,8 @@ internal static class SkillHelpers
 
         return player!.InGameMoneyServices?.Account ?? 0;
     }
+
+    // --- Teams, RNG & Immunity Checks ---
 
     public static CsTeam? GetEnemyTeam(CsTeam team) => team switch
     {
@@ -196,6 +210,10 @@ internal static class SkillHelpers
             && services.State.IsUltimateImmune(target.Slot);
     }
 
+    // --- Weapon Classification & Filtering ---
+
+    // Checks whether actualWeapon satisfies an allow-list, normalizing names, treating all
+    // knife/bayonet variants as interchangeable, and tolerating omitted "weapon_" prefixes.
     public static bool MatchesWeaponFilter(IWeaponService weapons, IReadOnlyList<string> allowedWeapons, string actualWeapon)
     {
         if (allowedWeapons.Count == 0)
@@ -247,6 +265,10 @@ internal static class SkillHelpers
         return w is "weapon_molotov" or "weapon_incgrenade" or "molotov" or "incgrenade";
     }
 
+    // --- Config Parsing & Message Formatting ---
+
+    // Resolves an RGBA color from a JSON array parameter first, then scalar r/g/b/a keys,
+    // falling back to the caller-provided default.
     public static Color ReadColor(SkillActionConfig action, string arrayKey, Color fallback)
     {
         if (action.Params.TryGetValue(arrayKey, out var el) && el.ValueKind == JsonValueKind.Array)
@@ -318,6 +340,8 @@ internal static class SkillHelpers
             count: count);
     }
 
+    // Substitutes standard message placeholders ({value}, {pct}, {amount}, {damage}, {owner}, etc.),
+    // cascading unset numeric tokens to a single primary value so templates stay flexible.
     public static string FormatMessageNames(
         string template,
         string ownerName,
@@ -361,9 +385,13 @@ internal static class SkillHelpers
     public static bool HasKey(SkillActionConfig action, string key)
         => action.LevelValues.ContainsKey(key) || action.Params.ContainsKey(key);
 
+    // --- Target & Inventory Resolution ---
+
     public static List<CCSPlayerController> ResolveTargets(SkillContext ctx, string targetSelector, float radius = 300f)
         => ResolveTargets(ctx.Services, ctx.Owner, targetSelector, radius, ctx);
 
+    // Expands group target selectors ("nearby_teammates", "all_teammates", "nearby_enemies", "all")
+    // with FFA-aware team filtering, or delegates single-target selectors to SkillContext.
     public static List<CCSPlayerController> ResolveTargets(
         ISkillServices services,
         CCSPlayerController owner,
@@ -445,6 +473,7 @@ internal static class SkillHelpers
         }
     }
 
+    // Scans the player's live weapon handles, grouping knife variants and molotov/incendiary equivalents.
     public static bool PlayerHasWeapon(CCSPlayerController player, IWeaponService weapons, string weaponName)
     {
         var pawn = GetAlivePawn(player);

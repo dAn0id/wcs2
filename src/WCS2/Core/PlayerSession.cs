@@ -5,6 +5,7 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+// Per-race XP, level, unspent skill points, and allocated skill levels for a single player.
 public sealed class RaceProgress
 {
     public string RaceKey { get; set; } = string.Empty;
@@ -14,14 +15,18 @@ public sealed class RaceProgress
     public Dictionary<string, int> Skills { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
+// Runtime session cache for a connected player or bot, holding race progression, active shop items,
+// skill cooldowns, combat markers, and dirty-race tracking for incremental database saves.
 public sealed class PlayerSession : IPlayerSession
 {
     private readonly Dictionary<string, RaceProgress> _races = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _dirtyRaces = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, float> _cooldownExpiresAt = new(StringComparer.OrdinalIgnoreCase);
+    // Parallel dictionary + list keeps O(1) lookup while allowing allocation-free indexed scans on hot combat paths
     private readonly Dictionary<string, int> _activeItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string ItemKey, int Count)> _activeItemsList = new();
 
+    // Identity and DB hydration lifecycle
     public ulong SteamId { get; set; }
     public int Slot { get; set; }
     public string PlayerName { get; set; } = string.Empty;
@@ -30,6 +35,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool IsDirty { get; set; }
     public bool SpawnedBeforeDbLoad { get; set; }
 
+    // Persistent progression and user preferences
     public string CurrentRaceKey { get; set; } = "undead_scourge";
     public string? PendingRaceKey { get; set; }
     public bool PendingSkillReset { get; set; }
@@ -42,6 +48,7 @@ public sealed class PlayerSession : IPlayerSession
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
 
+    // Round/match transient flags
     public bool UltimateBlocked { get; set; }
     public bool SkillsDisabled { get; set; }
     public int LastBotRandomizedRound { get; set; } = -1;
@@ -56,6 +63,8 @@ public sealed class PlayerSession : IPlayerSession
     public bool HasActiveItems => _activeItemsList.Count > 0;
     public int ActiveItemCount => _activeItemsList.Count;
     public (string ItemKey, int Count) GetActiveItemAt(int index) => _activeItemsList[index];
+
+    // --- Dirty Tracking & Race Progress ---
 
     public void ClearRaces()
     {
@@ -82,6 +91,7 @@ public sealed class PlayerSession : IPlayerSession
 
     public void ClearDirtyRaces() => _dirtyRaces.Clear();
 
+    // Returns cached progress or seeds a new entry; DB hydration passes initializeAtLevelOne=false to preserve stored zeros
     public RaceProgress GetOrCreateRaceProgress(string raceKey, bool initializeAtLevelOne = true)
     {
         if (!_races.TryGetValue(raceKey, out var prog))
@@ -120,6 +130,9 @@ public sealed class PlayerSession : IPlayerSession
         MarkRaceDirty(prog.RaceKey);
     }
 
+    // --- Skill Cooldowns ---
+
+    // Checks remaining cooldown against Server.CurrentTime and lazily prunes expired entries
     public bool IsOnCooldown(string skillKey, out float remainingSeconds)
     {
         if (_cooldownExpiresAt.TryGetValue(skillKey, out var expiresAt))
@@ -149,8 +162,11 @@ public sealed class PlayerSession : IPlayerSession
     public void ResetCooldown(string skillKey) => _cooldownExpiresAt.Remove(skillKey);
     public void ResetAllCooldowns() => _cooldownExpiresAt.Clear();
 
+    // --- Active Shop Items ---
+
     public int GetItemCount(string itemKey) => _activeItems.TryGetValue(itemKey, out var c) ? c : 0;
 
+    // Updates item stack count while keeping the parallel lookup map and iteration list in sync
     public void AddItemCount(string itemKey, int delta = 1)
     {
         int next = GetItemCount(itemKey) + delta;
@@ -199,6 +215,9 @@ public sealed class PlayerSession : IPlayerSession
         }
     }
 
+    // --- Database Serialization ---
+
+    // Snapshots session state into DB records; dirtyRacesOnly limits writes to races mutated since the last save
     public (PlayerRecord Player, List<RaceRecord> Races, List<SkillRecord> Skills) ToDbRecords(bool dirtyRacesOnly = false)
     {
         var p = new PlayerRecord

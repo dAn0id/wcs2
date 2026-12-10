@@ -5,6 +5,10 @@ using Microsoft.Extensions.Logging;
 
 namespace WCS2.Data;
 
+/// <summary>
+/// SQLite-backed <see cref="IWcsRepository"/> using WAL mode, a single-writer background channel
+/// for non-blocking saves, transient SQLITE_BUSY/LOCKED retries, and incremental per-race persistence.
+/// </summary>
 public sealed class SqliteWcsRepository : IWcsRepository
 {
     private readonly string _connectionString;
@@ -37,6 +41,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         };
         _connectionString = builder.ToString();
 
+        // Single-reader unbounded channel serializes all writes off the game thread
         _writeChannel = Channel.CreateUnbounded<Func<Task>>(new UnboundedChannelOptions
         {
             SingleReader = true,
@@ -44,6 +49,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         });
         _writerTask = Task.Run(ProcessWritesAsync);
     }
+
+    // --- Initialization & Schema Migrations ---
 
     private SqliteConnection OpenConnection()
     {
@@ -56,6 +63,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return conn;
     }
 
+    /// <summary>
+    /// Enables WAL journaling, creates missing tables/indexes, applies idempotent column migrations,
+    /// and verifies database integrity via <c>PRAGMA quick_check</c>.
+    /// </summary>
     public async Task InitializeAsync()
     {
         using var conn = OpenConnection();
@@ -122,6 +133,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added menu_select_key column.");
         }
 
+        // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
             "INSERT INTO settings (setting, value) VALUES ('schema_version', '2') ON CONFLICT(setting) DO UPDATE SET value = '2';");
 
@@ -136,6 +148,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
+    // --- Player Reads & Incremental Saves ---
+
     public async Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId)
     {
         if (IsDisposed)
@@ -147,6 +161,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
 
+        // Read profile, races, and skills under one transaction for a point-in-time snapshot
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         long sid = unchecked((long)steamId);
@@ -271,6 +286,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
+    /// <summary>
+    /// Atomically upserts the player profile alongside the dirty race/skill subset passed by the caller.
+    /// Untouched races remain intact in SQLite, enabling low-overhead incremental saves.
+    /// </summary>
     private async Task SavePlayerInternalAsync(PlayerRecord player, List<RaceRecord> races, List<SkillRecord> skills)
     {
         using var conn = OpenConnection();
@@ -347,6 +366,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         tx.Commit();
     }
 
+    // --- Leaderboards & Ranking ---
+
     public async Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10)
     {
         if (IsDisposed)
@@ -374,6 +395,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         if (IsDisposed)
             return (1, 1, 0);
 
+        // Compute rank, player count, and total level under a single read transaction for consistency
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
         long sid = unchecked((long)steamId);
@@ -402,6 +424,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return (higherCount + 1, Math.Max(1, totalPlayers), totalLevel);
     }
 
+    // --- Background Writer Queue & Shutdown ---
+
     private async Task ProcessWritesAsync()
     {
         try
@@ -424,6 +448,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
+    /// <summary>
+    /// Enqueues a completion sentinel on the FIFO write channel and waits until all preceding
+    /// writes have finished (up to 5 seconds).
+    /// </summary>
     public async Task FlushAsync()
     {
         if (IsDisposed) return;
@@ -448,6 +476,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+        // Close the channel and give queued writes time to drain before forcing cancellation
         _writeChannel.Writer.TryComplete();
 
         bool writerFinished = false;
@@ -462,6 +492,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
         catch { /* ignore on shutdown */ }
 
+        // Checkpoint and truncate the WAL file so the main database file is self-contained on exit
         try
         {
             using var conn = new SqliteConnection(_connectionString);

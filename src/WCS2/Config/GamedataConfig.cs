@@ -4,6 +4,10 @@ using Microsoft.Extensions.Logging;
 
 namespace WCS2.Config;
 
+/// <summary>
+/// Configuration model for `gamedata.json`, controlling how native Source 2 physics trace
+/// symbols are resolved on Linux (dynamic ELF64 lookup vs. static byte-pattern signatures).
+/// </summary>
 public sealed class GamedataConfig
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -28,6 +32,10 @@ public sealed class GamedataConfig
     [JsonPropertyName("linux_signatures")]
     public LinuxSignaturesConfig LinuxSignatures { get; set; } = new();
 
+    /// <summary>
+    /// Loads `gamedata.json` from the plugin config directory, falling back to built-in defaults
+    /// when the file is absent or malformed so native tracing can still attempt resolution.
+    /// </summary>
     public static GamedataConfig Load(string configDir, ILogger logger)
     {
         string path = Path.Combine(configDir, "gamedata.json");
@@ -54,6 +62,10 @@ public sealed class GamedataConfig
     }
 }
 
+/// <summary>
+/// String and RTTI anchors used by the dynamic ELF64 scanner to locate trace functions and vtables
+/// without relying on fragile opcode byte patterns across CS2 updates.
+/// </summary>
 public sealed class DynamicGamedataConfig
 {
     [JsonPropertyName("trace_shape_vprof_string")]
@@ -63,6 +75,10 @@ public sealed class DynamicGamedataConfig
     public string TraceFilterRttiName { get; set; } = "12CTraceFilter";
 }
 
+/// <summary>
+/// Fallback Linux x86-64 byte signatures for Source 2 physics tracing symbols.
+/// Entries targeting global pointers specify RIP-relative displacement offsets.
+/// </summary>
 public sealed class LinuxSignaturesConfig
 {
     [JsonPropertyName("trace_shape")]
@@ -88,6 +104,10 @@ public sealed class LinuxSignaturesConfig
     };
 }
 
+/// <summary>
+/// Single IDA-style hex byte signature with optional RIP-relative dereference metadata
+/// (resolved address = match + InstrSize + *(int32*)(match + RipOffset)).
+/// </summary>
 public sealed class SignatureEntry
 {
     [JsonPropertyName("pattern")]

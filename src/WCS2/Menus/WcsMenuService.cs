@@ -15,6 +15,8 @@ using WCS2.Skills;
 
 namespace WCS2.Menus;
 
+// Builds and renders all WCS player/admin menus (WASD, CenterHTML, Chat, Console) and chat info displays,
+// delegating state mutations to progression, shop, registry, and updater services.
 public sealed class WcsMenuService
 {
     private readonly BasePlugin _plugin;
@@ -26,6 +28,7 @@ public sealed class WcsMenuService
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
     private readonly Action<CCSPlayerController?> _reloadWcs;
+    // Tracks the last upgraded skill per (player, race) so reopening !spendskills restores the WASD cursor
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
 
     public WcsMenuService(
@@ -50,6 +53,8 @@ public sealed class WcsMenuService
         _reloadWcs = reloadWcs;
     }
 
+    // --- Session State, Target Verification & Menu Factory ---
+
     public void UpdateConfig(WcsConfig config) => _config = config;
 
     public void ClearPlayerState(ulong steamId)
@@ -73,6 +78,7 @@ public sealed class WcsMenuService
 
     public void ClearAllTransientState() => _lastSpendSkillByPlayer.Clear();
 
+    // Steps through ScrollDown/ScrollUp rather than mutating internal cursor fields directly so CS2MenuManager's scroll window stays aligned
     private static void MoveWasdCursor(WasdMenuInstance wasd, int fallbackCurrentIndex, int targetIndex)
     {
         int count = wasd.Menu.ItemOptions.Count;
@@ -97,6 +103,7 @@ public sealed class WcsMenuService
         }
     }
 
+    // Re-verifies a captured (slot, steamId, isBot) tuple on menu click/async return to guard against disconnects or slot reuse
     private static CCSPlayerController? ResolveVerifiedTarget(int slot, ulong steamId, bool isBot)
     {
         var p = Utilities.GetPlayerFromSlot(slot);
@@ -117,6 +124,7 @@ public sealed class WcsMenuService
             || AdminManager.PlayerHasPermissions(player, "@wcs/admin");
     }
 
+    // Instantiates the player's preferred CS2MenuManager backend (defaulting to description-enabled WASD)
     private BaseMenu CreateMenu(CCSPlayerController player, string title, IMenu? prevMenu = null)
     {
         var session = _progression.GetTypedSession(player);
@@ -155,11 +163,14 @@ public sealed class WcsMenuService
             descMenu.SetDescription(option, description, detail);
     }
 
+    // --- Skill Upgrade Preview Formatting ---
+
     private static string FmtNum(float v)
         => MathF.Abs(v - MathF.Round(v)) < 0.01f
             ? ((int)MathF.Round(v)).ToString()
             : v.ToString("0.##");
 
+    // Builds a concise "Lvl N: ..." delta line (capped at 3 stat changes) for the WASD spend-skills footer
     private static string? FormatNextLevelEffect(SkillDefinition skill, int currentLevel)
     {
         if (currentLevel >= skill.MaxLevel)
@@ -239,6 +250,7 @@ public sealed class WcsMenuService
                 }
             }
 
+            // Format remaining individual level_values keys into human-readable units per action type
             foreach (var key in action.LevelValues.Keys)
             {
                 string k = key.ToLowerInvariant();
@@ -420,6 +432,8 @@ public sealed class WcsMenuService
             : $"Lvl {nextLevel}: Upgrades {skill.Name}";
     }
 
+    // --- Player Menus (Main, Races, Skills, Shop) ---
+
     public void OpenMainMenu(CCSPlayerController player)
     {
         if (!player.IsValid || player.IsBot) return;
@@ -455,6 +469,7 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
 
+        // Direct query path (!cr <name>): switch immediately on a unique match, otherwise show a filtered list
         if (!string.IsNullOrWhiteSpace(searchFilter))
         {
             var filtered = _registry.Races
@@ -764,6 +779,8 @@ public sealed class WcsMenuService
         }
     }
 
+    // --- Info Displays, Level Bank, Settings & Leaderboards ---
+
     public void OpenRaceInfoCategories(CCSPlayerController player, IMenu? prev = null, string? raceQuery = null)
     {
         if (!player.IsValid || player.IsBot) return;
@@ -868,6 +885,7 @@ public sealed class WcsMenuService
         if (session == null || race == null) return;
 
         var menu = CreateMenu(player, $"Level Bank: {session.BankLevel} lvls -> {race.Name}", prev);
+        // Preset withdrawal increments strictly below current balance, followed by a full withdrawal option
         if (session.BankLevel <= 0)
         {
             menu.AddItem("No levels available in bank", (_, _) => { }, DisableOption.DisableShowNumber);
@@ -894,6 +912,7 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
     }
 
+    // Persists per-player menu/bind/notification preferences immediately and reopens the menu to reflect updated labels
     public void OpenSettingsMenu(CCSPlayerController player, IMenu? prev = null)
     {
         if (!player.IsValid || player.IsBot) return;
@@ -1000,6 +1019,7 @@ public sealed class WcsMenuService
         int slot = player.Slot;
         ulong steamId = player.SteamID;
 
+        // Run SQLite leaderboard query off the game thread, then marshal chat output back via Server.NextFrame
         _ = Task.Run(async () =>
         {
             try
@@ -1044,6 +1064,7 @@ public sealed class WcsMenuService
 
         _effects.PrintChat(player, $"Race: {ChatColors.Green}{race?.Name ?? session.CurrentRaceKey}{ChatColors.Default} | Lvl {session.RaceLevel} | XP: {session.RaceXp}/{reqXp} | Rested XP: {session.RestedXp} | Bank: {session.BankLevel}");
 
+        // Fetch global rank asynchronously after printing the immediate in-memory session stats
         _ = Task.Run(async () =>
         {
             try
@@ -1071,6 +1092,8 @@ public sealed class WcsMenuService
         _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 
+    // --- Admin & Root-Admin Menus ---
+
     public void OpenAdminMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!IsWcsAdmin(admin))
@@ -1080,6 +1103,7 @@ public sealed class WcsMenuService
         }
 
         var menu = CreateMenu(admin, "WCS Admin — Select Option / Player", prev);
+        // Root-only maintenance tools (GitHub updater and defaults/configs sync)
         if (_updater.IsRootAdmin(admin))
         {
             var cached = _updater.CachedResult;
@@ -1118,6 +1142,7 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
+    // Server-wide settings menu; toggles mutate live config and persist back to configs/wcs.json
     private void OpenAdminSettingsMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!IsWcsAdmin(admin))
@@ -1149,6 +1174,7 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
+    // Lists new or diverged files in defaults/configs/ and allows root admins to install individually or in bulk
     private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!_updater.IsRootAdmin(admin))
@@ -1213,6 +1239,7 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
+    // Displays cached GitHub release status and gates update installation behind a confirmation prompt
     private void OpenUpdatesMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!_updater.IsRootAdmin(admin))
@@ -1367,6 +1394,7 @@ public sealed class WcsMenuService
         menu.Display(admin, 30);
     }
 
+    // Re-validates admin rights and target identity on every click since menus remain open for 30s
     private void OpenAdminPlayerActions(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
     {
         if (!IsWcsAdmin(admin)) return;

@@ -6,6 +6,10 @@ using WCS2.Skills;
 
 namespace WCS2.Services;
 
+/// <summary>
+/// Manages weapon name normalization (including legacy CS:S/WCS aliases), slot-aware stripping
+/// and dropping, per-player weapon restrictions, ammo updates, and loadout snapshots.
+/// </summary>
 public sealed class WeaponService : IWeaponService
 {
     private sealed class RestrictionRule
@@ -15,6 +19,7 @@ public sealed class WeaponService : IWeaponService
         public HashSet<string> Blocked { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    // Maps legacy CS:S weapon names and grenade projectile entities to canonical CS2 weapon_* designer names.
     private static readonly Dictionary<string, string> LegacyWeaponAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["scout"] = "weapon_ssg08",
@@ -63,6 +68,8 @@ public sealed class WeaponService : IWeaponService
 
     private readonly Dictionary<int, RestrictionRule> _rules = new();
 
+    // --- Classification & Name Normalization ---
+
     public static bool IsKnifeName(string? weaponName)
     {
         if (string.IsNullOrWhiteSpace(weaponName)) return false;
@@ -78,6 +85,7 @@ public sealed class WeaponService : IWeaponService
         return !SecondaryWeapons.Contains(normalizedName) && !UtilityAndKnife.Contains(normalizedName);
     }
 
+    // Collapses all knife/bayonet skin variants under "weapon_knife" so restriction rules match uniformly.
     private static string NormalizeRuleKey(string weaponName)
     {
         var norm = weaponName;
@@ -95,6 +103,8 @@ public sealed class WeaponService : IWeaponService
             clean = "weapon_" + clean;
         return LegacyWeaponAliases.TryGetValue(clean, out var mapped2) ? mapped2 : clean;
     }
+
+    // --- Granting, Stripping & Dropping Weapons ---
 
     public void GiveWeapon(CCSPlayerController player, string weaponName)
     {
@@ -139,6 +149,7 @@ public sealed class WeaponService : IWeaponService
             player.RemoveItemByDesignerName(rawName);
         }
 
+        // Ensure knife and C4 remain present if requested, re-granting if stripping cleared them.
         if (keepKnife)
         {
             bool hasKnife = pawn.WeaponServices.MyWeapons.Any(h =>
@@ -207,6 +218,8 @@ public sealed class WeaponService : IWeaponService
             }
         }
     }
+
+    // --- Per-Player Weapon Restrictions ---
 
     public void RestrictAllExcept(CCSPlayerController player, IEnumerable<string> allowedWeapons)
     {
@@ -313,11 +326,14 @@ public sealed class WeaponService : IWeaponService
         }
     }
 
+    // --- Ammo Manipulation & Loadout Snapshots ---
+
     public void SetClipAndAmmo(CCSPlayerController player, string slotOrWeapon, int? clip = null, int? reserve = null)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
+        // Resolve target by slot keyword ("active", "primary"/"1st", "secondary"/"2nd") or explicit weapon name.
         CBasePlayerWeapon? target = null;
         string key = slotOrWeapon.Trim().ToLowerInvariant();
 

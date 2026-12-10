@@ -3,6 +3,9 @@ using WCS2.Skills;
 
 namespace WCS2.Config;
 
+/// <summary>
+/// Controls whether a shop item can be purchased while dead, alive, or in either state.
+/// </summary>
 public enum ItemBuyMode
 {
     DeadOnly = 0,
@@ -10,6 +13,9 @@ public enum ItemBuyMode
     Both = 2
 }
 
+/// <summary>
+/// Defines how long an active shop item remains in a player's inventory before expiring.
+/// </summary>
 public enum ItemDuration
 {
     Instant = 0,
@@ -17,8 +23,14 @@ public enum ItemDuration
     Round = 2
 }
 
+/// <summary>
+/// JSON-backed schema for a purchasable WCS shop item, sharing the declarative
+/// <see cref="SkillActionConfig"/> execution pipeline used by race skills.
+/// </summary>
 public sealed class ItemDefinition
 {
+    // --- Identity & Economy ---
+
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
@@ -37,6 +49,8 @@ public sealed class ItemDefinition
     [JsonPropertyName("required_level")]
     public int RequiredLevel { get; set; } = 0;
 
+    // --- Purchase Lifecycle & Stacking ---
+
     [JsonPropertyName("buy_mode")]
     public ItemBuyMode BuyMode { get; set; } = ItemBuyMode.AliveOnly;
 
@@ -45,6 +59,8 @@ public sealed class ItemDefinition
 
     [JsonPropertyName("max_count")]
     public int MaxCount { get; set; } = 1;
+
+    // --- Trigger & Execution Pipeline ---
 
     [JsonPropertyName("trigger")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -56,12 +72,18 @@ public sealed class ItemDefinition
     [JsonPropertyName("actions")]
     public List<SkillActionConfig> Actions { get; set; } = new();
 
+    // --- Precomputed Hot-Path Metadata ---
+
     [JsonIgnore]
     public bool HasCheatDeath { get; internal set; }
 
     [JsonIgnore]
     public bool HasRewind { get; internal set; }
 
+    /// <summary>
+    /// Scans configured actions once at load time so combat hooks and tick trackers can check
+    /// lethal-save and rewind participation in O(1) without scanning action lists per damage event.
+    /// </summary>
     internal void PrecomputeMetadata()
     {
         bool hasCheatDeath = false;
