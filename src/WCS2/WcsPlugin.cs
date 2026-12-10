@@ -22,7 +22,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.3.5";
+    public override string ModuleVersion => "1.3.6";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -1241,14 +1241,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_spend", "Spend WCS skill points", (p, _) => { if (p != null) _menus.OpenSpendSkillsMenu(p); });
         AddCommand("css_showskills", "Show current race skills", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
         AddCommand("css_resetskills", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
+        AddCommand("css_reset", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
         AddCommand("css_shopmenu", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
+        AddCommand("css_shop", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
         AddCommand("css_shopinfo", "Show WCS shop item info", (p, _) => { if (p != null) _menus.PrintShopInfo(p); });
-        AddCommand("css_raceinfo", "View race details", (p, info) =>
+        void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;
             string? query = info.ArgCount > 1 ? info.ArgString.Trim() : null;
             _menus.OpenRaceInfoCategories(p, null, query);
-        });
+        }
+        AddCommand("css_raceinfo", "View race details", RaceInfoCmd);
+        AddCommand("css_ri", "View race details", RaceInfoCmd);
         AddCommand("css_myraceinfo", "Show info for your current race", (p, _) =>
         {
             if (p == null) return;

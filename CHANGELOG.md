@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.6] - 2026-12-10 — Additional Short Command Aliases
+
+### Added
+- **Short Command Aliases (`WcsPlugin`, `WcsMenuService`, `README.md`):** Added short chat and console aliases `!shop` (`css_shop` -> `!shopmenu`), `!reset` (`css_reset` -> `!resetskills`), and `!ri [name]` (`css_ri` -> `!raceinfo [name]`), and documented them in `!wcshelp` and `README.md`.
+
 ## [1.3.5] - 2026-12-10 — Short Commands, Bugfixes & Hot-Path Optimizations
 
 ### Added
