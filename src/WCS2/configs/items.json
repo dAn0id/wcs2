@@ -219,5 +219,131 @@
         }
       }
     ]
+  },
+  {
+    "key": "tome_of_experience",
+    "name": "Tome of Experience",
+    "description": "Instantly grants +120 XP (1x per round).",
+    "category": "Shop",
+    "cost": 5000,
+    "required_level": 0,
+    "buy_mode": 2,
+    "duration": 0,
+    "max_count": 1,
+    "max_per_round": 1,
+    "trigger": "PlayerBuy",
+    "actions": [
+      {
+        "type": "give_xp",
+        "target": "self",
+        "params": {
+          "amount": 120,
+          "reason": "Tome of Experience"
+        }
+      }
+    ]
+  },
+  {
+    "key": "scroll_of_respawn",
+    "name": "Scroll of Respawn",
+    "description": "Respawn once 2s after death (1x per round).",
+    "category": "Shop",
+    "cost": 10000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "max_per_round": 1,
+    "trigger": "PlayerDeath",
+    "actions": [
+      {
+        "type": "respawn",
+        "target": "self",
+        "params": {
+          "delay": 2.0,
+          "max_per_round": 1,
+          "message": "Scroll of Respawn - Returning to battle!"
+        }
+      }
+    ]
+  },
+  {
+    "key": "orb_of_frost",
+    "name": "Orb of Frost",
+    "description": "35% chance on hit to slow enemy 30% for 2s.",
+    "category": "Shop",
+    "cost": 4500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerAttacker",
+    "chance": 35,
+    "actions": [
+      {
+        "type": "speed",
+        "target": "victim",
+        "params": {
+          "value": 0.70,
+          "mode": "multiply",
+          "duration": 2.0,
+          "source": "orb_of_frost",
+          "message": "Orb of Frost slowed {victim} for {duration}s!",
+          "victim_message": "Slowed by {attacker}'s Orb of Frost ({duration}s)!"
+        }
+      },
+      {
+        "type": "fade",
+        "target": "victim",
+        "params": {
+          "color": [100, 190, 255, 60],
+          "duration": 0.4
+        }
+      }
+    ]
+  },
+  {
+    "key": "cloak_of_shadows",
+    "name": "Cloak of Shadows",
+    "description": "40% invisibility until death.",
+    "category": "Shop",
+    "cost": 5500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "invisibility",
+        "target": "self",
+        "params": {
+          "alpha": 153,
+          "message": "Cloak of Shadows - Granted 40% invisibility until death."
+        }
+      }
+    ]
+  },
+  {
+    "key": "helm_of_excellence",
+    "name": "Helm of Excellence",
+    "description": "Blocks the first headshot taken (1x).",
+    "category": "Shop",
+    "cost": 5000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "headshot_block",
+        "target": "self",
+        "params": {
+          "charges": 1,
+          "message": "Helm of Excellence - Next headshot will be blocked."
+        }
+      }
+    ]
   }
 ]

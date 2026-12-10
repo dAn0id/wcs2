@@ -88,6 +88,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<string, (Color Color, long Order)> TimedRenderOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
         public bool HasCustomRender { get; set; }
+        public bool HasCustomInvisibility { get; set; }
         public bool IsGlowing { get; set; }
         public bool HasCustomFov { get; set; }
         public bool HasCustomScale { get; set; }
@@ -100,6 +101,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsGodMode { get; set; }
         public bool FallDamageImmune { get; set; }
         public bool HeadshotImmune { get; set; }
+        public int HeadshotBlockCharges { get; set; }
         public bool BurnImmune { get; set; }
         public bool FreezeImmune { get; set; }
         public bool SilentFootsteps { get; set; }
@@ -151,6 +153,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<int, (float Damage, string? LastSource)> WcsDamageByAttacker { get; } = new();
     }
 
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
@@ -252,6 +255,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void ResetTransientStateBySlot(int slot)
     {
         _rewindBuffers.Remove(slot);
+        RemoveAttackerFromDamageRecaps(slot);
         if (!_states.TryGetValue(slot, out var state)) return;
         foreach (var (_, timer) in state.Timers)
         {
@@ -362,6 +366,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (isDisconnect)
         {
+            RemoveAttackerFromDamageRecaps(slot);
             _states.Remove(slot);
         }
         else
@@ -384,6 +389,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedRenderOverrides.Clear();
             state.RenderColor = Color.FromArgb(255, 255, 255, 255);
             state.HasCustomRender = false;
+            state.HasCustomInvisibility = false;
             state.IsGlowing = false;
             state.HasCustomFov = false;
             state.HasCustomScale = false;
@@ -394,6 +400,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.IsGodMode = false;
             state.FallDamageImmune = false;
             state.HeadshotImmune = false;
+            state.HeadshotBlockCharges = 0;
             state.BurnImmune = false;
             state.FreezeImmune = false;
             state.JetpackEnabled = false;
@@ -430,9 +437,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.UltimateImmune = false;
             state.HasLegacyVictimPassive = false;
             state.CustomData.Clear();
+            // Clear kill-recap damage history on alive resets (spawn/race-change/skill-reset) while
+            // preserving it across death resets so OnPlayerDeath can read and clear it cleanly.
+            if (TryGetAlivePawn(player, out _))
+                state.WcsDamageByAttacker.Clear();
             // Intentionally preserve state.RoundProcCounts across non-disconnect resets (revives/race-change/skill-reset);
             // RoundProcCounts is cleared at EventRoundStart (ClearAllRoundProcCounts), map change, and disconnect.
         }
+    }
+
+    private void RemoveAttackerFromDamageRecaps(int attackerSlot)
+    {
+        foreach (var st in _states.Values)
+            st.WcsDamageByAttacker.Remove(attackerSlot);
     }
 
     // --- Health & Armor ---
@@ -683,7 +700,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // --- Render Color, Invisibility & Glow ---
 
     public void SetInvisibility(CCSPlayerController player, int alpha, int r = 255, int g = 255, int b = 255, float duration = 0f, string? source = null)
-        => SetColor(player, r, g, b, alpha, duration, source ?? "invis_temp");
+    {
+        int clampedAlpha = Math.Clamp(alpha, 0, 255);
+        // Preserve stronger passive invisibility when stacking base/passive sources (e.g. race cloak + Cloak of Shadows)
+        if (duration <= 0f && string.IsNullOrEmpty(source) && TryGetAlivePawn(player, out _))
+        {
+            var state = GetOrCreate(player.Slot);
+            if (state.HasCustomInvisibility)
+                clampedAlpha = Math.Min(state.BaseRenderColor.A, clampedAlpha);
+            if (clampedAlpha < 255)
+                state.HasCustomInvisibility = true;
+        }
+        SetColor(player, r, g, b, clampedAlpha, duration, source ?? "invis_temp");
+    }
 
     // Combines the lowest alpha (strongest invisibility) with the RGB tint of the most recent timed override
     private static Color ComputeEffectiveRenderColor(TransientPlayerState state)
@@ -993,6 +1022,43 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public bool IsHeadshotImmune(CCSPlayerController player)
         => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.HeadshotImmune;
+
+    public void AddHeadshotBlockCharges(CCSPlayerController player, int charges)
+    {
+        if (player == null || !player.IsValid) return;
+        var st = GetOrCreate(player.Slot);
+        st.HeadshotBlockCharges = Math.Max(0, st.HeadshotBlockCharges + charges);
+    }
+
+    public bool TryConsumeHeadshotBlock(CCSPlayerController player)
+    {
+        if (player == null || !player.IsValid) return false;
+        if (!_states.TryGetValue(player.Slot, out var st) || st.HeadshotBlockCharges <= 0)
+            return false;
+        st.HeadshotBlockCharges--;
+        return true;
+    }
+
+    public void RecordWcsDamageDealt(int victimSlot, int attackerSlot, float wcsBonusDamage, string? sourceName = null)
+    {
+        if (victimSlot < 0 || attackerSlot < 0 || victimSlot == attackerSlot || wcsBonusDamage <= 0f) return;
+        var st = GetOrCreate(victimSlot);
+        st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var cur);
+        string? lastSource = !string.IsNullOrWhiteSpace(sourceName) ? sourceName : cur.LastSource;
+        st.WcsDamageByAttacker[attackerSlot] = (cur.Damage + wcsBonusDamage, lastSource);
+    }
+
+    public (float TotalWcsDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot)
+    {
+        if (!_states.TryGetValue(victimSlot, out var st) || st.WcsDamageByAttacker.Count == 0)
+            return (0f, null);
+
+        var result = st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var entry)
+            ? entry
+            : (0f, (string?)null);
+        st.WcsDamageByAttacker.Clear();
+        return result;
+    }
 
     public void SetBurnImmune(CCSPlayerController player, bool immune)
     {
@@ -1384,6 +1450,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelAllTimedRenderOverrides(player, state);
         state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
+        state.HasCustomInvisibility = false;
         TryGetAlivePawn(player, out var pawn);
         UpdateEffectiveRender(state, pawn);
     }

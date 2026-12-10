@@ -373,11 +373,54 @@ public sealed class WcsMenuService
                         AddPart($"Invuln {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
                         break;
                     }
+                    case "chain_lightning" when k == "max_jumps":
+                    {
+                        AddPart($"Jumps {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "chain_lightning" when k == "jump_radius":
+                    {
+                        AddPart($"Jump {FmtNum(curVal)} → {FmtNum(nextVal)}u");
+                        break;
+                    }
+                    case "chain_lightning" when k == "damage_decay":
+                    {
+                        AddPart($"Decay {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "swap_position" when k == "range":
+                    {
+                        AddPart($"Swap Range {FmtNum(curVal)} → {FmtNum(nextVal)}u");
+                        break;
+                    }
+                    case "attack_speed" when k == "multiplier":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart($"RoF +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "no_recoil" when k == "duration":
+                    {
+                        AddPart($"No Recoil {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
+                    case "give_xp" when k == "amount":
+                    {
+                        AddPart($"XP +{FmtNum(curVal)} → +{FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "headshot_block" when k == "charges":
+                    {
+                        AddPart($"HS Block {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
                     default:
                     {
                         string formatted = k switch
                         {
                             "amount" when type == "steal_cash" => $"Steal ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
+                            "amount" when type == "give_xp" => $"XP +{FmtNum(curVal)} → +{FmtNum(nextVal)}",
                             "amount" when type is "health" or "cash_to_health" or "regen" or "vampiric" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "bonus_hp" or "min_heal" or "max_heal" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "armor" => $"Armor {FmtNum(curVal)} → {FmtNum(nextVal)}",
@@ -391,6 +434,10 @@ public sealed class WcsMenuService
                             "radius" => $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "range" => $"Range {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "max_targets" => $"Targets {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "max_jumps" => $"Jumps {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "jump_radius" => $"Jump {FmtNum(curVal)} → {FmtNum(nextVal)}u",
+                            "damage_decay" => $"Decay {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%",
+                            "charges" => $"Charges {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "multiplier" when type == "longjump" => $"Jump {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
                             "force" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "scale" => $"Scale {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
@@ -439,8 +486,9 @@ public sealed class WcsMenuService
         if (!player.IsValid || player.IsBot) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+        string prestigeBadge = session != null && session.CurrentRacePrestige > 0 ? $" ★{session.CurrentRacePrestige}" : string.Empty;
         string subtitle = race != null && session != null
-            ? $"WCS Menu | {race.Name} (Lvl {session.RaceLevel})"
+            ? $"WCS Menu | {race.Name}{prestigeBadge} (Lvl {session.RaceLevel})"
             : "WCS Main Menu";
 
         var menu = CreateMenu(player, subtitle);
@@ -448,6 +496,15 @@ public sealed class WcsMenuService
         menu.AddItem($"Spend Skills ({session?.UnusedPoints ?? 0} pts)", (p, _) => OpenSpendSkillsMenu(p, menu));
         menu.AddItem("Show My Skills", (p, _) => PrintMySkills(p));
         menu.AddItem("Reset Skills", (p, _) => _progression.ResetSkills(p));
+
+        bool canPrestige = _progression.CanPrestigeCurrentRace(player, out _, out int curPrestige, out _, out _);
+        string prestigeLabel = canPrestige
+            ? "Prestige Race [READY]"
+            : curPrestige > 0
+                ? $"Prestige Race (★{curPrestige})"
+                : "Prestige Race";
+        menu.AddItem(prestigeLabel, (p, _) => OpenPrestigeMenu(p, menu));
+
         menu.AddItem("Shop Menu", (p, _) => OpenShopMenu(p, menu));
         menu.AddItem("Race Info", (p, _) => OpenRaceInfoCategories(p, menu));
         menu.AddItem("Player Info", (p, _) => OpenPlayerInfoMenu(p, menu));
@@ -460,6 +517,102 @@ public sealed class WcsMenuService
         if (IsWcsAdmin(player))
         {
             menu.AddItem("[ADMIN] WCS Admin", (p, _) => OpenAdminMenu(p, menu));
+        }
+
+        menu.Display(player, 30);
+    }
+
+    public void OpenPrestigeMenu(CCSPlayerController player, IMenu? prev = null)
+    {
+        if (!player.IsValid || player.IsBot) return;
+        var session = _progression.GetTypedSession(player);
+        var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+        if (session == null || race == null) return;
+
+        bool canPrestige = _progression.CanPrestigeCurrentRace(
+            player,
+            out string reason,
+            out int curPrestige,
+            out int maxedSkills,
+            out int totalSkills);
+
+        string openedRaceKey = race.Key;
+        string openedRaceName = race.Name;
+        string title = curPrestige > 0
+            ? $"Prestige: {race.Name} (★{curPrestige})"
+            : $"Prestige: {race.Name}";
+        var menu = CreateMenu(player, title, prev);
+
+        if (canPrestige)
+        {
+            int nextPrestige = curPrestige + 1;
+            var infoOpt = menu.AddItem(
+                $"Reset to Lv.0 -> ★{nextPrestige} + {_config.PrestigeBankBonus} Bank Lvls",
+                (_, _) => { },
+                DisableOption.DisableShowNumber);
+            SetOptionDescription(menu, infoOpt, "All unlocked races stay safe (Total Level preserved).");
+
+            var confirmOpt = menu.AddItem($">> CONFIRM PRESTIGE (★{nextPrestige})", (p, _) =>
+            {
+                var curSession = _progression.GetTypedSession(p);
+                if (curSession == null || !curSession.CurrentRaceKey.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _effects.PrintChat(p, "Your active race changed. Reopen !prestige to confirm.");
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                if (!_progression.TryPrestigeCurrentRace(p, out string msg, out int newPrestige, out int bankAwarded))
+                {
+                    _effects.PrintChat(p, msg);
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                _effects.PlaySound(p, "UI.XP.LevelUp");
+                if (_config.LevelUpEffect && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin is { } origin)
+                {
+                    _effects.DrawBeamRing(origin, 85f, System.Drawing.Color.Gold, 3f, 1.5f, 16, 15f);
+                }
+
+                _effects.PrintChat(p, msg);
+                Server.PrintToChatAll(
+                    $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{p.PlayerName}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
+                MenuManager.CloseActiveMenu(p);
+            });
+            SetOptionDescription(
+                menu,
+                confirmOpt,
+                $"Resets {race.Name} to Lv.0 for ★{nextPrestige} badge + {_config.PrestigeBankBonus} Bank Lvls.",
+                "Unlocked races are never lost.");
+
+            menu.AddItem("Cancel", (p, _) =>
+            {
+                if (prev != null)
+                    OpenMainMenu(p);
+                else
+                    MenuManager.CloseActiveMenu(p);
+            });
+        }
+        else
+        {
+            var statusOpt = menu.AddItem(
+                $"Progress: {maxedSkills}/{totalSkills} skills maxed (★{curPrestige})",
+                (_, _) => { },
+                DisableOption.DisableShowNumber);
+            SetOptionDescription(menu, statusOpt, reason);
+
+            var rewardOpt = menu.AddItem(
+                $"Reward: ★{curPrestige + 1} Badge + {_config.PrestigeBankBonus} Bank Lvls",
+                (_, _) => { },
+                DisableOption.DisableShowNumber);
+            SetOptionDescription(menu, rewardOpt, "Resets current race to Lv.0 while keeping all unlocked races.");
+
+            var reqOpt = menu.AddItem(
+                $"Requirement: {reason}",
+                (_, _) => { },
+                DisableOption.DisableShowNumber);
+            SetOptionDescription(menu, reqOpt, "Max every skill on your current race to unlock Prestige.");
         }
 
         menu.Display(player, 30);
@@ -513,14 +666,16 @@ public sealed class WcsMenuService
             bool isCurrent = session != null && session.CurrentRaceKey.Equals(r.Key, StringComparison.OrdinalIgnoreCase);
             bool unlocked = totalLvl >= r.RequiredLevel;
             int myLvl = session?.AllRaces.TryGetValue(r.Key, out var rp) == true ? rp.Level : 0;
+            int myPrestige = session?.GetRacePrestige(r.Key) ?? 0;
 
+            string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
             string lvlText = r.MaxLevel > 0 ? $"Lvl {myLvl}/{r.MaxLevel}" : $"Lvl {myLvl}";
             string status = isCurrent ? "[ACTIVE]"
                 : !unlocked ? $"[Req {r.RequiredLevel}]"
                 : $"[{lvlText}]";
 
             var disable = (unlocked && !isCurrent) ? DisableOption.None : DisableOption.DisableShowNumber;
-            menu.AddItem($"{r.Name} {status}", (p, _) =>
+            menu.AddItem($"{r.Name}{prestigeTag} {status}", (p, _) =>
             {
                 _progression.TryChangeRace(p, r.Key, false, out var feedback);
                 _effects.PrintChat(p, feedback);
@@ -557,6 +712,30 @@ public sealed class WcsMenuService
         string openedRaceKey = race.Key;
         var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev);
         var skillOptions = new List<(SkillDefinition Skill, ItemOption Option)>(race.Skills.Count);
+
+        ItemOption? spendAllOpt = null;
+        if (session.UnusedPoints >= 2)
+        {
+            spendAllOpt = menu.AddItem($">> Spend All Evenly ({session.UnusedPoints} pts)", (p, _) =>
+            {
+                var curSession = _progression.GetTypedSession(p);
+                var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
+                if (curSession == null || curRace == null || !curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                int spent = _progression.SpendAllSkillsEvenly(p, out string summary);
+                if (spent > 0)
+                    _effects.PrintChat(p, $"Spent {ChatColors.Green}{spent} pts{ChatColors.Default}: {summary}");
+                else
+                    _effects.PrintChat(p, string.IsNullOrWhiteSpace(summary) ? "No skill points could be spent." : summary);
+                MenuManager.CloseActiveMenu(p);
+            });
+            SetOptionDescription(menu, spendAllOpt, "Distributes all unspent skill points evenly across upgradable skills.");
+        }
+        int skillOffset = spendAllOpt != null ? 1 : 0;
 
         static (string Label, DisableOption Disable) FormatSkillOption(SkillDefinition sk, PlayerSession s)
         {
@@ -620,6 +799,11 @@ public sealed class WcsMenuService
                 if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
                     menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {r2.Name}";
+                    if (spendAllOpt != null)
+                    {
+                        spendAllOpt.Text = $">> Spend All Evenly ({s2.UnusedPoints} {(s2.UnusedPoints == 1 ? "pt" : "pts")})";
+                        spendAllOpt.DisableOption = s2.UnusedPoints >= 2 ? DisableOption.None : DisableOption.DisableShowNumber;
+                    }
                     foreach (var (sDef, opt) in skillOptions)
                     {
                         var (newLbl, newDis) = FormatSkillOption(sDef, s2);
@@ -637,7 +821,7 @@ public sealed class WcsMenuService
                             if (skillOptions[nextIdx].Option.DisableOption == DisableOption.None)
                             {
                                 _lastSpendSkillByPlayer[(p.SteamID, r2.Key)] = skillOptions[nextIdx].Skill.Key;
-                                MoveWasdCursor(activeWasd, itemIndex, nextIdx);
+                                MoveWasdCursor(activeWasd, itemIndex + skillOffset, nextIdx + skillOffset);
                                 break;
                             }
                         }
@@ -658,7 +842,7 @@ public sealed class WcsMenuService
 
         menu.Display(player, 30);
 
-        // Position WasdMenu cursor on the last spent skill (if still upgradable) or the first non-maxed skill
+        // Position WasdMenu cursor on the last spent skill (if still upgradable) or leave at "Spend All Evenly" / first upgradable skill
         if (MenuManager.GetActiveMenu(player) is WasdMenuInstance openedWasd
             && ReferenceEquals(openedWasd.Menu, menu)
             && skillOptions.Count > 0)
@@ -671,13 +855,13 @@ public sealed class WcsMenuService
                     if (skillOptions[i].Skill.Key.Equals(lastKey, StringComparison.OrdinalIgnoreCase)
                         && skillOptions[i].Option.DisableOption == DisableOption.None)
                     {
-                        startIndex = i;
+                        startIndex = i + skillOffset;
                         break;
                     }
                 }
             }
 
-            if (startIndex < 0)
+            if (startIndex < 0 && skillOffset == 0)
             {
                 for (int i = 0; i < skillOptions.Count; i++)
                 {
@@ -689,7 +873,7 @@ public sealed class WcsMenuService
                 }
             }
 
-            if (startIndex >= 0)
+            if (startIndex > 0)
             {
                 MoveWasdCursor(openedWasd, fallbackCurrentIndex: 0, targetIndex: startIndex);
             }
@@ -709,9 +893,10 @@ public sealed class WcsMenuService
         {
             int owned = s?.GetItemCount(it.Key) ?? 0;
             bool maxed = it.MaxCount > 0 && owned >= it.MaxCount && it.Duration != ItemDuration.Instant;
+            bool roundCapped = it.MaxPerRound > 0 && (s?.GetRoundPurchaseCount(it.Key) ?? 0) >= it.MaxPerRound;
             bool affordable = currentMoney >= it.Cost;
-            string tag = maxed ? "[OWNED]" : $"${it.Cost}";
-            var disable = (!maxed && affordable) ? DisableOption.None : DisableOption.DisableShowNumber;
+            string tag = maxed ? "[OWNED]" : roundCapped ? "[LIMIT]" : $"${it.Cost}";
+            var disable = (!maxed && !roundCapped && affordable) ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{it.Name} ({tag})", disable);
         }
 
@@ -796,11 +981,14 @@ public sealed class WcsMenuService
             }
         }
 
+        var session = _progression.GetTypedSession(player);
         var menu = CreateMenu(player, "Race Info", prev);
         foreach (var race in _registry.Races)
         {
             var r = race;
-            menu.AddItem($"{r.Name} (Req {r.RequiredLevel})", (p, _) => PrintRaceInfo(p, r));
+            int myPrestige = session?.GetRacePrestige(r.Key) ?? 0;
+            string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
+            menu.AddItem($"{r.Name}{prestigeTag} (Req {r.RequiredLevel})", (p, _) => PrintRaceInfo(p, r));
         }
         menu.Display(player, 30);
     }
@@ -808,8 +996,11 @@ public sealed class WcsMenuService
     public void PrintRaceInfo(CCSPlayerController player, RaceDefinition race)
     {
         if (!player.IsValid || player.IsBot) return;
+        var session = _progression.GetTypedSession(player);
+        int myPrestige = session?.GetRacePrestige(race.Key) ?? 0;
+        string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
         string maxLvlText = race.MaxLevel > 0 ? race.MaxLevel.ToString() : "Unlimited";
-        _effects.PrintChat(player, $"{ChatColors.Gold}=== {race.Name} ==={ChatColors.Default} (Req Lvl: {race.RequiredLevel}, Max Lvl: {maxLvlText})");
+        _effects.PrintChat(player, $"{ChatColors.Gold}=== {race.Name}{prestigeTag} ==={ChatColors.Default} (Req Lvl: {race.RequiredLevel}, Max Lvl: {maxLvlText})");
         if (!string.IsNullOrWhiteSpace(race.Description))
             _effects.PrintChat(player, $"{ChatColors.LightBlue}{race.Description}");
         foreach (var sk in race.Skills)
@@ -836,7 +1027,8 @@ public sealed class WcsMenuService
 
         int reqXp = _progression.GetRequiredXp(session.RaceLevel);
         string maxLvlSuffix = race.MaxLevel > 0 ? $"/{race.MaxLevel}" : "";
-        _effects.PrintChat(player, $"{ChatColors.Gold}{race.Name}{ChatColors.Default} | Lvl {ChatColors.Green}{session.RaceLevel}{maxLvlSuffix}{ChatColors.Default} | XP: {session.RaceXp}/{reqXp} | Unused: {session.UnusedPoints} | Total Lvl: {session.TotalLevel}");
+        string prestigeTag = session.CurrentRacePrestige > 0 ? $" ★{session.CurrentRacePrestige}" : string.Empty;
+        _effects.PrintChat(player, $"{ChatColors.Gold}{race.Name}{prestigeTag}{ChatColors.Default} | Lvl {ChatColors.Green}{session.RaceLevel}{maxLvlSuffix}{ChatColors.Default} | XP: {session.RaceXp}/{reqXp} | Unused: {session.UnusedPoints} | Total Lvl: {session.TotalLevel}");
         foreach (var sk in race.Skills)
         {
             int lvl = session.GetSkillLevel(sk.Key);
@@ -855,7 +1047,8 @@ public sealed class WcsMenuService
             bool targetIsBot = p.IsBot;
             var ts = _progression.GetTypedSession(p);
             var tr = ts != null ? _registry.GetRace(ts.CurrentRaceKey) : null;
-            string label = $"{p.PlayerName} [{tr?.Name ?? "?"} Lvl {ts?.RaceLevel ?? 0}]";
+            string pTag = (ts?.CurrentRacePrestige ?? 0) > 0 ? $" ★{ts!.CurrentRacePrestige}" : string.Empty;
+            string label = $"{p.PlayerName} [{tr?.Name ?? "?"}{pTag} Lvl {ts?.RaceLevel ?? 0}]";
             menu.AddItem(label, (viewer, _) =>
             {
                 var target = ResolveVerifiedTarget(targetSlot, targetSteamId, targetIsBot);
@@ -867,7 +1060,9 @@ public sealed class WcsMenuService
                 var s = _progression.GetTypedSession(target);
                 var r = s != null ? _registry.GetRace(s.CurrentRaceKey) : null;
                 if (s == null || r == null) return;
-                _effects.PrintChat(viewer, $"{ChatColors.Gold}{target.PlayerName}{ChatColors.Default} — Race: {ChatColors.Green}{r.Name}{ChatColors.Default} (Lvl {s.RaceLevel}, Total Lvl {s.TotalLevel})");
+                string racePrestige = s.CurrentRacePrestige > 0 ? $" {ChatColors.Gold}★{s.CurrentRacePrestige}{ChatColors.Default}" : string.Empty;
+                string totalPrestige = s.TotalPrestige > 0 ? $", Total ★{s.TotalPrestige}" : string.Empty;
+                _effects.PrintChat(viewer, $"{ChatColors.Gold}{target.PlayerName}{ChatColors.Default} — Race: {ChatColors.Green}{r.Name}{racePrestige}{ChatColors.Default} (Lvl {s.RaceLevel}, Total Lvl {s.TotalLevel}{totalPrestige})");
                 foreach (var sk in r.Skills)
                 {
                     _effects.PrintChat(viewer, $"  - {sk.Name}: {s.GetSkillLevel(sk.Key)}/{sk.MaxLevel}");
@@ -1010,6 +1205,17 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, soundOpt, "Toggle Zeus ready chime & cooldown click sounds.");
 
+        var recapOpt = menu.AddItem($"Kill Recap Toast: {(session.KillRecapEnabled ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            bool next = !s.KillRecapEnabled;
+            _progression.SetKillRecapEnabled(p, next);
+            _effects.PrintChat(p, $"Kill Recap toast: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, recapOpt, "Show killer race, HP & WCS bonus damage on death.");
+
         menu.Display(player, 30);
     }
 
@@ -1040,7 +1246,8 @@ public sealed class WcsMenuService
                     {
                         var e = top[i];
                         var rName = _registry.GetRace(e.CurrentRace)?.Name ?? e.CurrentRace;
-                        _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{ChatColors.Default} — Total Lvl {ChatColors.Green}{e.TotalLevel}{ChatColors.Default} ({rName})");
+                        string prestigePart = e.TotalPrestige > 0 ? $" {ChatColors.Gold}★{e.TotalPrestige}{ChatColors.Default}" : string.Empty;
+                        _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{prestigePart}{ChatColors.Default} — Total Lvl {ChatColors.Green}{e.TotalLevel}{ChatColors.Default} ({rName})");
                     }
                 });
             }
@@ -1061,8 +1268,9 @@ public sealed class WcsMenuService
         ulong steamId = session.SteamId;
         var race = _registry.GetRace(session.CurrentRaceKey);
         int reqXp = _progression.GetRequiredXp(session.RaceLevel);
+        string prestigePart = session.CurrentRacePrestige > 0 ? $" {ChatColors.Gold}★{session.CurrentRacePrestige}{ChatColors.Default}" : string.Empty;
 
-        _effects.PrintChat(player, $"Race: {ChatColors.Green}{race?.Name ?? session.CurrentRaceKey}{ChatColors.Default} | Lvl {session.RaceLevel} | XP: {session.RaceXp}/{reqXp} | Rested XP: {session.RestedXp} | Bank: {session.BankLevel}");
+        _effects.PrintChat(player, $"Race: {ChatColors.Green}{race?.Name ?? session.CurrentRaceKey}{prestigePart}{ChatColors.Default} | Lvl {session.RaceLevel} | XP: {session.RaceXp}/{reqXp} | Rested XP: {session.RestedXp} | Bank: {session.BankLevel}");
 
         // Fetch global rank asynchronously after printing the immediate in-memory session stats
         _ = Task.Run(async () =>
@@ -1088,7 +1296,7 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
-        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend), !resetskills (!reset), !showskills, !shopmenu (!shop), !raceinfo (!ri), !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
+        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !showskills, !shopmenu (!shop), !raceinfo (!ri), !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
         _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 

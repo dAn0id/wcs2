@@ -83,7 +83,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 menu_select_key TEXT NOT NULL DEFAULT 'F',
                 inspect_ultimate INTEGER NOT NULL DEFAULT 0,
                 ultimate_notifications TEXT NOT NULL DEFAULT '',
-                ultimate_sounds INTEGER NOT NULL DEFAULT 1
+                ultimate_sounds INTEGER NOT NULL DEFAULT 1,
+                kill_recap_enabled INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS races (
@@ -92,6 +93,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 xp INTEGER NOT NULL DEFAULT 0,
                 level INTEGER NOT NULL DEFAULT 0,
                 unused INTEGER NOT NULL DEFAULT 0,
+                prestige INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (steamid, race_key)
             );
 
@@ -132,10 +134,23 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN menu_select_key TEXT NOT NULL DEFAULT 'F';");
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added menu_select_key column.");
         }
+        if (!existingCols.Contains("kill_recap_enabled"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_enabled INTEGER NOT NULL DEFAULT 1;");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added kill_recap_enabled column.");
+        }
+
+        var existingRaceCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('races');"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!existingRaceCols.Contains("prestige"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0;");
+            _logger.LogInformation("[WCS2] Migrated SQLite races table: added prestige column.");
+        }
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '2') ON CONFLICT(setting) DO UPDATE SET value = '2';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '3') ON CONFLICT(setting) DO UPDATE SET value = '3';");
 
         string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
         if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
@@ -174,7 +189,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    menu_select_key AS MenuSelectKey,
                    inspect_ultimate AS InspectUltimate,
                    ultimate_notifications AS UltimateNotifications,
-                   ultimate_sounds AS UltimateSounds
+                   ultimate_sounds AS UltimateSounds,
+                   kill_recap_enabled AS KillRecapEnabled
             FROM players WHERE steamid = @sid
             """,
             new { sid },
@@ -182,7 +198,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         var races = (await conn.QueryAsync<RaceRecord>(
             """
-            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused
+            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige
             FROM races WHERE steamid = @sid
             """,
             new { sid },
@@ -226,7 +242,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             MenuSelectKey = player.MenuSelectKey,
             InspectUltimate = player.InspectUltimate,
             UltimateNotifications = player.UltimateNotifications,
-            UltimateSounds = player.UltimateSounds
+            UltimateSounds = player.UltimateSounds,
+            KillRecapEnabled = player.KillRecapEnabled
         };
         var rCopy = races.Select(r => new RaceRecord
         {
@@ -234,7 +251,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             RaceKey = r.RaceKey,
             Xp = r.Xp,
             Level = r.Level,
-            Unused = r.Unused
+            Unused = r.Unused,
+            Prestige = r.Prestige
         }).ToList();
         var sCopy = skills.Select(s => new SkillRecord
         {
@@ -298,8 +316,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -310,7 +328,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 menu_select_key = excluded.menu_select_key,
                 inspect_ultimate = excluded.inspect_ultimate,
                 ultimate_notifications = excluded.ultimate_notifications,
-                ultimate_sounds = excluded.ultimate_sounds;
+                ultimate_sounds = excluded.ultimate_sounds,
+                kill_recap_enabled = excluded.kill_recap_enabled;
             """,
             new
             {
@@ -324,7 +343,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 MenuSelectKey = string.Equals(player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F",
                 InspectUltimate = player.InspectUltimate ? 1 : 0,
                 UltimateNotifications = player.UltimateNotifications ?? string.Empty,
-                UltimateSounds = player.UltimateSounds ? 1 : 0
+                UltimateSounds = player.UltimateSounds ? 1 : 0,
+                KillRecapEnabled = player.KillRecapEnabled ? 1 : 0
             },
             tx);
 
@@ -332,14 +352,15 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             await conn.ExecuteAsync(
                 """
-                INSERT INTO races (steamid, race_key, xp, level, unused)
-                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused)
+                INSERT INTO races (steamid, race_key, xp, level, unused, prestige)
+                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige)
                 ON CONFLICT(steamid, race_key) DO UPDATE SET
                     xp = excluded.xp,
                     level = excluded.level,
-                    unused = excluded.unused;
+                    unused = excluded.unused,
+                    prestige = excluded.prestige;
                 """,
-                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused },
+                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige },
                 tx);
 
             // Clear old skill rows for this race before upserting so !resetskills / level removals persist cleanly
@@ -379,11 +400,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
             SELECT p.steamid AS SteamId,
                    p.name AS Name,
                    p.current_race AS CurrentRace,
-                   COALESCE(SUM(r.level), 0) AS TotalLevel
+                   COALESCE(SUM(r.level + r.prestige * 32), 0) AS TotalLevel,
+                   COALESCE(SUM(r.prestige), 0) AS TotalPrestige
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
             GROUP BY p.steamid
-            ORDER BY TotalLevel DESC, p.lastconnect DESC
+            ORDER BY TotalLevel DESC, TotalPrestige DESC, p.lastconnect DESC
             LIMIT @limit;
             """,
             new { limit });
@@ -401,7 +423,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         long sid = unchecked((long)steamId);
 
         int totalLevel = await conn.ExecuteScalarAsync<int>(
-            "SELECT COALESCE(SUM(level), 0) FROM races WHERE steamid = @sid;",
+            "SELECT COALESCE(SUM(level + prestige * 32), 0) FROM races WHERE steamid = @sid;",
             new { sid },
             tx);
 
@@ -410,7 +432,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         int higherCount = await conn.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(*) FROM (
-                SELECT p.steamid, COALESCE(SUM(r.level), 0) AS tl
+                SELECT p.steamid, COALESCE(SUM(r.level + r.prestige * 32), 0) AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid
                 GROUP BY p.steamid

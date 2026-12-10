@@ -91,6 +91,12 @@ public sealed class CombatService : ICombatService
             dmgInt = Math.Max(1, dmgInt - armorAbsorb);
         }
 
+        int applied = dmgInt;
+        if (isSkillDamage && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot && applied > 0)
+        {
+            _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, applied, weaponHint);
+        }
+
         // Non-lethal hits subtract health directly and replicate m_iHealth.
         int remainingHp = victimPawn.Health - dmgInt;
         if (remainingHp > 0)

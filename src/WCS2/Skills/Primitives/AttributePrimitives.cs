@@ -209,7 +209,7 @@ public sealed class LongjumpPrimitive : ISkillPrimitive
     }
 }
 
-// Sets a target's render opacity and RGB tint ("alpha", "r", "g", "b", "duration").
+// Sets a target's render opacity and RGB tint ("alpha" or "percent", "r", "g", "b", "duration").
 public sealed class InvisibilityPrimitive : ISkillPrimitive
 {
     public string Type => "invisibility";
@@ -219,7 +219,21 @@ public sealed class InvisibilityPrimitive : ISkillPrimitive
         var target = ctx.ResolveSingleTarget(action.Target);
         if (!SkillHelpers.IsAlive(target)) return;
 
-        int alpha = Math.Clamp(action.GetLevelInt("alpha", ctx.SkillLevel, 255), 0, 255);
+        int alpha;
+        if (SkillHelpers.HasKey(action, "alpha"))
+        {
+            alpha = Math.Clamp(action.GetLevelInt("alpha", ctx.SkillLevel, 255), 0, 255);
+        }
+        else if (SkillHelpers.HasKey(action, "percent"))
+        {
+            float pct = Math.Clamp(action.GetLevelFloat("percent", ctx.SkillLevel, 0f), 0f, 100f);
+            alpha = Math.Clamp((int)Math.Round(255.0 * (1.0 - pct / 100.0)), 0, 255);
+        }
+        else
+        {
+            alpha = 255;
+        }
+
         int r = Math.Clamp(action.GetLevelInt("r", ctx.SkillLevel, 255), 0, 255);
         int g = Math.Clamp(action.GetLevelInt("g", ctx.SkillLevel, 255), 0, 255);
         int b = Math.Clamp(action.GetLevelInt("b", ctx.SkillLevel, 255), 0, 255);
@@ -1311,5 +1325,123 @@ public sealed class ArchonPrimitive : ISkillPrimitive
                     effects.PrintCenter(live, endedMsg);
             }
         }, repeat: false, tag: "archon_end");
+    }
+}
+
+// --- Weapon Mastery, XP & Headshot Defense Primitives ---
+
+// Boosts weapon fire rate ("multiplier" clamped to [1.0, 2.5], optional timed "duration").
+public sealed class AttackSpeedPrimitive : ISkillPrimitive
+{
+    public string Type => "attack_speed";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float multiplier = Math.Clamp(action.GetLevelFloat("multiplier", ctx.SkillLevel, 1.25f), 1.0f, 2.5f);
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+
+        ctx.Services.State.SetAttackSpeed(target!, multiplier, duration);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string multStr = multiplier.ToString("0.##");
+            string pctStr = ((int)Math.Round((multiplier - 1.0f) * 100f)).ToString();
+            string durStr = duration.ToString("0.#");
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: multStr, pct: pctStr, duration: durStr));
+        }
+    }
+}
+
+// Suppresses weapon recoil/aim punch permanently until death/reset or for a timed "duration".
+public sealed class NoRecoilPrimitive : ISkillPrimitive
+{
+    public string Type => "no_recoil";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+
+        ctx.Services.State.SetNoRecoil(target!, true, duration);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string durStr = duration.ToString("0.#");
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: durStr, duration: durStr));
+        }
+    }
+}
+
+// Awards instant race XP ("amount", optional "reason") to a valid connected player (alive or dead).
+public sealed class GiveXpPrimitive : ISkillPrimitive
+{
+    public string Type => "give_xp";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsValidPlayer(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        int amount = action.GetLevelInt("amount", ctx.SkillLevel, 50);
+        if (amount <= 0)
+            return;
+
+        string reason = action.GetString("reason");
+        ctx.Services.Sessions.GiveXp(target!, amount, string.IsNullOrWhiteSpace(reason) ? null : reason);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string amtStr = amount.ToString();
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: amtStr, amount: amtStr));
+        }
+    }
+}
+
+// Grants consumable headshot-block charges ("charges") that negate incoming headshots one by one.
+public sealed class HeadshotBlockPrimitive : ISkillPrimitive
+{
+    public string Type => "headshot_block";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        int charges = action.GetLevelInt("charges", ctx.SkillLevel, 1);
+        if (charges <= 0)
+            return;
+
+        ctx.Services.State.AddHeadshotBlockCharges(target!, charges);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string countStr = charges.ToString();
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: countStr, amount: countStr, count: countStr));
+        }
     }
 }

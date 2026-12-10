@@ -39,6 +39,8 @@ public interface IPlayerSession
     int RaceLevel { get; }
     int RaceXp { get; }
     int TotalLevel { get; }
+    int CurrentRacePrestige { get; }
+    int TotalPrestige { get; }
     int UnusedPoints { get; }
     int BankLevel { get; }
     int RestedXp { get; }
@@ -51,7 +53,9 @@ public interface IPlayerSession
     bool SkillsDisabled { get; set; }
     string UltimateNotifications { get; }
     bool UltimateSounds { get; }
+    bool KillRecapEnabled { get; }
 
+    int GetRacePrestige(string raceKey);
     int GetSkillLevel(string skillKey);
     bool IsOnCooldown(string skillKey, out float remainingSeconds);
     void SetCooldown(string skillKey, float seconds);
@@ -261,6 +265,10 @@ public interface IPlayerStateManager
     bool IsFallDamageImmune(CCSPlayerController player);
     void SetHeadshotImmune(CCSPlayerController player, bool immune);
     bool IsHeadshotImmune(CCSPlayerController player);
+    void AddHeadshotBlockCharges(CCSPlayerController player, int charges);
+    bool TryConsumeHeadshotBlock(CCSPlayerController player);
+    void RecordWcsDamageDealt(int victimSlot, int attackerSlot, float wcsBonusDamage, string? sourceName = null);
+    (float TotalWcsDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot);
     void SetBurnImmune(CCSPlayerController player, bool immune);
     bool IsBurnImmune(CCSPlayerController player);
     void SetFreezeImmune(CCSPlayerController player, bool immune);

@@ -90,6 +90,15 @@ public sealed class WcsConfig
     [JsonPropertyName("new_player_bank_bonus")]
     public int NewPlayerBankBonus { get; set; } = 15;
 
+    // --- Prestige ---
+
+    [JsonPropertyName("prestige_bank_bonus")]
+    public int PrestigeBankBonus { get; set; } = 10;
+
+    // Maximum prestige tier per race (0 = unlimited)
+    [JsonPropertyName("prestige_max")]
+    public int PrestigeMax { get; set; } = 0;
+
     // --- Gameplay, UI & Physics ---
 
     [JsonPropertyName("ffa_enabled")]
@@ -131,6 +140,10 @@ public sealed class WcsConfig
     // Ultimate & Ability cooldown/ready notifications: "infobox" (center toast + sounds) or "chat"
     [JsonPropertyName("ultimate_notifications")]
     public string UltimateNotifications { get; set; } = "infobox";
+
+    // Enables post-death HTML kill recap toast (players can opt out individually via !settings)
+    [JsonPropertyName("kill_recap_enabled")]
+    public bool KillRecapEnabled { get; set; } = true;
 
     // Kill-switch for native Source 2 TraceShape physics tracing (set false to fall back to pure managed teleport)
     [JsonPropertyName("use_native_trace")]

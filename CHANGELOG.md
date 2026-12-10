@@ -4,6 +4,34 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-10 — Prestige System, 5 New Shop Items, 6 New Primitives, Spend All & Kill Recap
+
+### Added
+- **Prestige System (`!prestige`, `!wcs` -> `Prestige Race`, `ProgressionService`, `WcsMenuService`, `SqliteWcsRepository`, `WcsConfig`):**
+  - Allows players with a maxed-out race to reset that race back to Lv. 0 (and clear its invested skills) in exchange for a persistent **`★N` Prestige badge** (displayed in scoreboard clan tags, `!changerace`, `!raceinfo`, `!playerinfo`, and `!wcstop`) and **`+10` Level Bank levels** (`prestige_bank_bonus`, configurable `prestige_max`, no XP multiplier).
+  - Preserves each player's `TotalLevel` across prestiges so unlocked higher-tier races are never lost.
+  - Added idempotent SQLite schema v3 migration (`races.prestige` column).
+- **5 New Shop Items & Per-Round Cap (`configs/items.json`, `ItemDefinition`, `ShopService`, 14 Shop Items Total):**
+  - Added optional per-round purchase cap **`max_per_round`** (`0` = unlimited) in `items.json`.
+  - **Tome of Experience** (`$5000`, `1x/round`): Instantly grants `+120 XP` via `give_xp`.
+  - **Scroll of Respawn** (`$10000`, `1x/round`): Respawns the buyer 2s after death once per round.
+  - **Orb of Frost** (`$4500`): 35% chance on hit to slow the enemy by 30% for 2s with an icy screen tint.
+  - **Cloak of Shadows** (`$5500`): Grants 40% invisibility until death while preserving any stronger race invisibility.
+  - **Helm of Excellence** (`$5000`): Blocks the first headshot taken (`headshot_block` 1 charge).
+- **6 New Skill Primitives (58 Total — synced in HTML Race Builder & `!spendskills` Previews):**
+  - **`chain_lightning`**: Arcs lightning from the caster to an initial target (victim or crosshair/nearest enemy within `range`) and jumps hop-to-hop across up to `max_jumps` unvisited enemies within `jump_radius`, decaying damage by `damage_decay` per hop with chest-height beams.
+  - **`swap_position`**: Exchanges world positions (and optionally view angles via `swap_angles`) with an enemy target using safe hull-traced teleportation and automatic rollback if either destination is blocked.
+  - **`attack_speed`**: Boosts weapon fire rate (`multiplier` `1.0–2.5`, permanent or timed `duration`).
+  - **`no_recoil`**: Suppresses weapon recoil/aim punch until death/reset or for a timed `duration`.
+  - **`give_xp`**: Awards instant race XP (`amount`, optional `reason`) to a connected player.
+  - **`headshot_block`**: Grants consumable headshot-block `charges` that negate incoming headshots one by one.
+  - Added next-level upgrade previews in `!spendskills` and full `CATALOG` entries + presets in `configs/races/wcs2-race-builder.html`.
+- **Spend All Evenly (`!spend all`, `!spendskills` -> `Spend All Evenly`, `WcsPlugin`, `ProgressionService`, `WcsMenuService`):**
+  - Distributes all unused skill points round-robin (lowest-level eligible skill first) with a compact chat summary and automatic menu close.
+- **Kill Recap HTML Toast (`WcsPlugin`, `WcsConfig`, `CombatService`, `WcsMenuService`, `SqliteWcsRepository`):**
+  - Displays a 5-second `PrintToCenterHtml` recap on death showing killer name, weapon/headshot indicator, killer race, level, prestige badge, remaining HP, and WCS bonus damage dealt.
+  - Automatically yields to open WASD menus and clears on respawn; configurable globally (`kill_recap_enabled` in `wcs.json`) and per player in `!settings` (`players.kill_recap_enabled`).
+
 ## [1.3.7] - 2026-12-10 — Console Updater, Default Config Sync & Code Documentation
 
 ### Added

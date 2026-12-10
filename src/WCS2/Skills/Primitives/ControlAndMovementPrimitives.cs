@@ -468,10 +468,16 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         if (_roundTracker.IsPendingRespawn(owner.Slot))
             return;
 
+        int maxPerRound = action.GetLevelInt("max_per_round", ctx.SkillLevel, 0);
+        string procKey = $"respawn_{ctx.Skill?.Key ?? "item"}";
+        if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(owner.Slot, procKey) >= maxPerRound)
+            return;
+
         float delay = Math.Max(0.5f, action.GetLevelFloat("delay", ctx.SkillLevel, 3.0f));
         bool atDeathOrigin = action.GetBool("at_death_origin", true);
         bool restoreWeapons = action.GetBool("restore_weapons", false);
         bool countdown = action.GetBool("countdown", true);
+        string customMessage = action.GetString("message");
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 71, 36));
 
         // Snapshot player identity, team, death location, and weapon loadout before scheduling timers
@@ -485,7 +491,13 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         var services = ctx.Services;
 
         _roundTracker.MarkPendingRespawn(ownerSlot);
-        services.Effects.PrintChat(owner, $"Reincarnation! You will respawn in {(int)Math.Ceiling(delay)} seconds.");
+        if (maxPerRound > 0)
+            services.State.IncrementRoundProcCount(ownerSlot, procKey);
+
+        string chatNotice = !string.IsNullOrEmpty(customMessage)
+            ? SkillHelpers.FormatMessage(customMessage, ctx, value: ((int)Math.Ceiling(delay)).ToString(), duration: delay.ToString("0.#"))
+            : $"Reincarnation! You will respawn in {(int)Math.Ceiling(delay)} seconds.";
+        services.Effects.PrintChat(owner, chatNotice);
 
         if (deathOrigin != null)
         {
@@ -1124,5 +1136,230 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         string victimMsg = action.GetString("victim_message");
         if (!string.IsNullOrEmpty(victimMsg))
             ctx.Services.Effects.PrintCenter(bestTarget, SkillHelpers.FormatMessage(victimMsg, ctx, victimName: targetName));
+    }
+}
+
+// Exchanges world positions (and optionally view angles) between the caster and an enemy target
+// (victim on hit, or crosshair-aimed enemy within "range"), rolling back safely if either teleport fails.
+public sealed class SwapPositionPrimitive : ISkillPrimitive
+{
+    public string Type => "swap_position";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
+        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        if (ownerPawn == null || rawOwnerOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float range = Math.Clamp(action.GetLevelFloat("range", ctx.SkillLevel, 1200f), 100f, 5000f);
+        float aimConeDeg = Math.Clamp(action.GetLevelFloat("aim_cone_degrees", ctx.SkillLevel, 15.0f), 2.0f, 45.0f);
+        bool requireLos = action.GetBool("require_los", true);
+        bool swapAngles = action.GetBool("swap_angles", false);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        string sound = action.GetString("sound");
+        Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 180, 100, 255));
+
+        bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        bool isActiveTrigger = ctx.Trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility;
+        float maxDistSq = range * range;
+        CCSPlayerController? target = null;
+
+        // Acquire target: direct victim on attack triggers, or enemy closest to crosshair within range on active casts
+        if (ctx.Victim != null)
+        {
+            if (SkillHelpers.IsAlive(ctx.Victim) && SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+            {
+                var vOrigin = SkillHelpers.GetAlivePawn(ctx.Victim)?.AbsOrigin;
+                if (vOrigin != null && DistSq(rawOwnerOrigin, vOrigin) <= maxDistSq)
+                    target = ctx.Victim;
+            }
+        }
+        else
+        {
+            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            var eyeOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + eyeZ);
+
+            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
+            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            float cosPitch = MathF.Cos(pitchRad);
+            float fx = cosPitch * MathF.Cos(yawRad);
+            float fy = cosPitch * MathF.Sin(yawRad);
+            float fz = -MathF.Sin(pitchRad);
+            float minCos = MathF.Cos(aimConeDeg * (MathF.PI / 180f));
+
+            float bestCos = minCos;
+            float bestDistSq = float.MaxValue;
+
+            foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
+            {
+                if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate))
+                    continue;
+                if (!ffa && candidate.Team == owner.Team)
+                    continue;
+
+                var cOrigin = SkillHelpers.GetAlivePawn(candidate)?.AbsOrigin;
+                if (cOrigin == null)
+                    continue;
+
+                var cCenter = new Vector(cOrigin.X, cOrigin.Y, cOrigin.Z + 40f);
+                float dx = cCenter.X - eyeOrigin.X;
+                float dy = cCenter.Y - eyeOrigin.Y;
+                float dz = cCenter.Z - eyeOrigin.Z;
+                float distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq < 1f || distSq > maxDistSq)
+                    continue;
+
+                float dot = (dx * fx + dy * fy + dz * fz) / MathF.Sqrt(distSq);
+                if (dot < bestCos)
+                    continue;
+
+                if (requireLos && !ctx.Services.Teleport.HasLineOfSight(owner, cCenter))
+                    continue;
+
+                if (dot > bestCos + 1e-4f || distSq < bestDistSq)
+                {
+                    bestCos = dot;
+                    bestDistSq = distSq;
+                    target = candidate;
+                }
+            }
+        }
+
+        if (target == null)
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, "Aim at an enemy in range to swap positions.");
+            return;
+        }
+
+        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, target))
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
+            ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Position Swap!");
+            return;
+        }
+
+        var targetPawn = SkillHelpers.GetAlivePawn(target);
+        var rawTargetOrigin = targetPawn?.AbsOrigin;
+        if (targetPawn == null || rawTargetOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        // Snapshot detached origins and angles before moving either player
+        var ownerOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z);
+        var ownerAngles = new QAngle(ownerPawn.EyeAngles.X, ownerPawn.EyeAngles.Y, ownerPawn.EyeAngles.Z);
+        var targetOrigin = new Vector(rawTargetOrigin.X, rawTargetOrigin.Y, rawTargetOrigin.Z);
+        var targetAngles = new QAngle(targetPawn.EyeAngles.X, targetPawn.EyeAngles.Y, targetPawn.EyeAngles.Z);
+
+        QAngle? newOwnerAngles = swapAngles ? targetAngles : null;
+        QAngle? newTargetAngles = swapAngles ? ownerAngles : null;
+
+        // Swap via TeleportSafe with rollback if the second teleport fails; if the first move fails
+        // because the target's own hull fills a tight doorway, try moving target first to vacate the spot.
+        bool swapped = false;
+        if (ctx.Services.Teleport.TeleportSafe(owner, targetOrigin, newOwnerAngles, Vector.Zero))
+        {
+            if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero))
+            {
+                swapped = true;
+            }
+            else
+            {
+                if (!ctx.Services.Teleport.TeleportSafe(owner, ownerOrigin, ownerAngles, Vector.Zero))
+                    ownerPawn.Teleport(ownerOrigin, ownerAngles, Vector.Zero);
+            }
+        }
+        else if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero))
+        {
+            if (ctx.Services.Teleport.TeleportSafe(owner, targetOrigin, newOwnerAngles, Vector.Zero))
+            {
+                swapped = true;
+            }
+            else
+            {
+                if (!ctx.Services.Teleport.TeleportSafe(target, targetOrigin, targetAngles, Vector.Zero))
+                    targetPawn.Teleport(targetOrigin, targetAngles, Vector.Zero);
+            }
+        }
+
+        if (!swapped)
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, "Position swap failed — destination blocked!");
+            return;
+        }
+
+        ctx.Services.Effects.DrawBeamPoints(
+            new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 40f),
+            new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 40f),
+            beamColor, 3.0f, 0.7f);
+        ctx.Services.Effects.DrawBeamRing(ownerOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
+        ctx.Services.Effects.DrawBeamRing(targetOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
+
+        if (!string.IsNullOrEmpty(sound))
+        {
+            ctx.Services.Effects.PlaySound(owner, sound);
+            ctx.Services.Effects.PlaySound(target, sound);
+        }
+
+        string targetName = target.PlayerName;
+        string msg = action.GetString("message");
+        ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
+            ? SkillHelpers.FormatMessage(msg, ctx, victimName: targetName)
+            : $"Swapped positions with {targetName}!");
+
+        string victimMsg = action.GetString("victim_message");
+        ctx.Services.Effects.PrintCenter(target, !string.IsNullOrEmpty(victimMsg)
+            ? SkillHelpers.FormatMessage(victimMsg, ctx, victimName: targetName)
+            : $"{owner.PlayerName} swapped positions with you!");
+
+        ctx.Activated = true;
+    }
+
+    private static float DistSq(Vector a, Vector b)
+    {
+        float dx = a.X - b.X;
+        float dy = a.Y - b.Y;
+        float dz = a.Z - b.Z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
+    {
+        if (action.Params.TryGetValue(key, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var raw = el.GetString();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var parts = raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 3
+                    && int.TryParse(parts[0], out int r)
+                    && int.TryParse(parts[1], out int g)
+                    && int.TryParse(parts[2], out int b))
+                {
+                    int a = parts.Length >= 4 && int.TryParse(parts[3], out int parsedA) ? parsedA : 255;
+                    return Color.FromArgb(Math.Clamp(a, 0, 255), Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+                }
+            }
+        }
+        return SkillHelpers.ReadColor(action, key, fallback);
     }
 }

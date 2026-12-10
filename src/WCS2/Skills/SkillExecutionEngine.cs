@@ -53,6 +53,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new InfiniteAmmoPrimitive());
         RegisterPrimitive(new AuraPrimitive(_roundTracker));
         RegisterPrimitive(new ArchonPrimitive(_roundTracker));
+        RegisterPrimitive(new AttackSpeedPrimitive());
+        RegisterPrimitive(new NoRecoilPrimitive());
+        RegisterPrimitive(new GiveXpPrimitive());
+        RegisterPrimitive(new HeadshotBlockPrimitive());
 
         RegisterPrimitive(new BonusDamagePrimitive());
         RegisterPrimitive(new ReflectDamagePrimitive());
@@ -65,6 +69,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new CheatDeathPrimitive());
         RegisterPrimitive(new SplashDamagePrimitive());
         RegisterPrimitive(new AimExplosionPrimitive());
+        RegisterPrimitive(new ChainLightningPrimitive());
 
         RegisterPrimitive(new FreezePrimitive());
         RegisterPrimitive(new AoEFreezePrimitive());
@@ -79,6 +84,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new RewindPrimitive());
         RegisterPrimitive(new VortexPrimitive(_roundTracker));
         RegisterPrimitive(new ShadowStepPrimitive());
+        RegisterPrimitive(new SwapPositionPrimitive());
 
         RegisterPrimitive(new GiveWeaponPrimitive());
         RegisterPrimitive(new DropWeaponPrimitive());
@@ -856,8 +862,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
                 case "invisibility":
                 {
-                    int alpha = action.GetLevelInt("alpha", level, 255);
-                    int pct = (int)MathF.Round((255 - alpha) / 255f * 100f);
+                    int pct;
+                    if (SkillHelpers.HasKey(action, "alpha"))
+                    {
+                        int alpha = action.GetLevelInt("alpha", level, 255);
+                        pct = (int)MathF.Round((255 - alpha) / 255f * 100f);
+                    }
+                    else
+                    {
+                        pct = (int)MathF.Round(action.GetLevelFloat("percent", level, 0f));
+                    }
                     if (pct > 0) tags.Add($"{pct}% Invis");
                     break;
                 }
@@ -906,6 +920,21 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     tags.Add($"{sc:0.##}x Scale");
                     break;
                 }
+                case "attack_speed":
+                {
+                    float mult = action.GetLevelFloat("multiplier", level, 1.0f);
+                    if (mult > 1.01f) tags.Add($"+{(int)MathF.Round((mult - 1f) * 100f)}% Fire Rate");
+                    break;
+                }
+                case "no_recoil":
+                    tags.Add("No Recoil");
+                    break;
+                case "headshot_block":
+                {
+                    int charges = action.GetLevelInt("charges", level, 1);
+                    if (charges > 0) tags.Add($"HS Block x{charges}");
+                    break;
+                }
             }
             if (tags.Count >= 2) break;
         }
@@ -925,14 +954,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
             return type switch
             {
-                "health" or "regen" => ChatColors.Lime,
-                "speed" or "longjump" or "air_dash" or "teleport_dash" => ChatColors.Yellow,
-                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" => ChatColors.LightBlue,
+                "health" or "regen" or "respawn" or "revive_teammate" => ChatColors.Lime,
+                "speed" or "longjump" or "air_dash" or "teleport_dash" or "attack_speed" => ChatColors.Yellow,
+                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" or "chain_lightning" => ChatColors.LightBlue,
                 "invisibility" or "silent_footsteps" => ChatColors.Silver,
-                "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" => ChatColors.LightPurple,
+                "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" or "swap_position" or "headshot_block" => ChatColors.LightPurple,
                 "vampiric" or "bonus_damage" or "burn_dot" or "explosive_molotov" or "burn_immunity" => ChatColors.LightRed,
-                "give_levels" or "give_weapon" or "instant_restock" or "steal_cash" => ChatColors.Gold,
-                "player_scale" or "infinite_ammo" => ChatColors.Orange,
+                "give_levels" or "give_xp" or "give_weapon" or "instant_restock" or "steal_cash" => ChatColors.Gold,
+                "player_scale" or "infinite_ammo" or "no_recoil" => ChatColors.Orange,
                 "aura" => action.GetString("effect", "burn").Trim().ToLowerInvariant() switch
                 {
                     "heal" => ChatColors.Lime,

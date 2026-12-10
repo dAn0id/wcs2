@@ -10,11 +10,12 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 - **16 Standard Races (67 Skills):**
   - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Cryomancer, Crypt Lord, Cyclone Strike Monk, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
-- **9 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots
-- **Core WCS Progression:** Per-race XP & levels (`required_xp = 80 * level`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
+- **14 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence
+- **Core WCS Progression & Prestige:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
+- **Kill Recap HTML Toast:** 5-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS bonus damage (automatically yields to open menus and respawns; configurable globally and per player in `!settings`)
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
-- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 52 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
-- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 52 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
+- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 58 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
+- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 58 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
 - **Embedded SQLite Persistence:** Async WAL-mode SQLite database (`Microsoft.Data.Sqlite` + `Dapper`) auto-initialized on first boot
 - **Interactive Menus:** Built on `CS2MenuManager` (`WasdMenu`, `CenterHtmlMenu`, `ChatMenu`, `ConsoleMenu`)
 
@@ -125,12 +126,12 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 > For a full key-by-key reference of every setting in `wcs.json`, `items.json`, `gamedata.json`, `CS2MenuManager/config.toml`, and admin tiers, see the **[Configuration Guide](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide)** (and **[Troubleshooting Native Tracing](https://github.com/dAn0id/wcs2/wiki/Troubleshooting-Native-Tracing)** for CS2 update recovery).
 
-- **`configs/wcs.json`**: XP rates (`xp_interval`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, etc.), Rested XP intervals, Level Bank new-player bonus, bot race behavior, menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
+- **`configs/wcs.json`**: XP rates (`xp_interval`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, etc.), Rested XP intervals, Level Bank new-player bonus, Prestige settings (`prestige_bank_bonus`, `prestige_max`), Kill Recap toggle (`kill_recap_enabled`), bot race behavior, menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
 - **`configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable):
   - `"resolution_mode": "auto"` *(default)* — Automatically resolves all 3 symbols directly from `libserver.so` ELF64 metadata on disk (Itanium RTTI for `12CTraceFilter`, VProf string xref + `.eh_frame_hdr`/prologue for `"Physics/TraceShape (Server)"`, and caller consensus for `GameTraceManager`) so `WCS2` survives CS2 compiler updates without recompiling. Any symbol that cannot be resolved dynamically falls back to `linux_signatures` in `gamedata.json`.
   - `"resolution_mode": "dynamic"` — Dynamic ELF64 resolution only.
   - `"resolution_mode": "gamedata"` — Uses only `linux_signatures` from `gamedata.json` (admin override without recompiling).
-- **`configs/items.json`**: Shop item pricing, buy limits, duration, and action lists.
+- **`configs/items.json`**: Shop item pricing, buy limits (`max_count`, `max_per_round`), duration, and action lists.
 - **`configs/races/*.json`**: One JSON file per race (`//` comments and trailing commas are supported).
 - **Optional Dash-Style Teleport (`teleport_dash`):** Races with the `teleport` skill (such as `configs/races/human_alliance.json`) include a commented-out `"type": "teleport_dash"` alternative right next to `"teleport"` that launches the player forward with velocity + electric/distort particles instead of instant point-to-point teleport. To switch, comment out `"teleport"`, uncomment `"teleport_dash"`, and run `wcs_reload`.
 - **Hot-Reload, Diagnostics & In-Game Updater:**
@@ -144,10 +145,10 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.3.7)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.4.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 16 races across 3 categories.`
-  - `[WCS2] Loaded 9 shop items.`
+  - `[WCS2] Loaded 14 shop items.`
   - `[WCS2] SQLite database initialized cleanly.`
   - `[WCS2] Source2TraceEngine initialized cleanly (mode=auto): TraceShape=[dynamic-elf] ..., GTM*=[dynamic-elf] ..., FilterVtable=[dynamic-elf] ...`
 
@@ -157,11 +158,12 @@ Restart your CS2 server and verify in the server console / RCON:
 | Command | Description |
 | --- | --- |
 | `!wcs`, `!wcsmenu` | Open WCS main menu |
-| `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds) |
+| `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds, Kill Recap toast) |
 | `!changerace [name]`, `!cr [name]` | Change your active race |
-| `!spendskills`, `!spend` | Spend unused skill points |
+| `!spendskills [all]`, `!spend [all]` | Open skill upgrade menu, or distribute all unused skill points evenly (`!spend all`) |
 | `!showskills`, `!myinfo` | Display current race skills & XP |
 | `!resetskills`, `!reset` | Reset skill points for your current race |
+| `!prestige` | Prestige your maxed-out current race for a `★N` badge & Level Bank bonus |
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |
 | `!shopmenu`, `!shop`, `!shopinfo` | Buy or inspect WCS shop items |
 | `!playerinfo` | Inspect online players' races & levels |
@@ -195,7 +197,7 @@ Create or edit races purely in JSON without recompiling — using the bundled of
 Full guides and references live in the **[WCS2 Wiki](https://github.com/dAn0id/wcs2/wiki)**:
 
 - **[Creating Custom Races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races)** — HTML Race Editor walkthrough, copy-paste race template, triggers, targets, level scaling & placeholders
-- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 52 built-in skill primitives and parameters
+- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 58 built-in skill primitives and parameters
 - **[Custom Handlers Reference](https://github.com/dAn0id/wcs2/wiki/Custom-Handlers-Reference)** — All 6 reusable multi-state custom handlers
 
 ---

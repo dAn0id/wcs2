@@ -71,6 +71,12 @@ public sealed class ShopService
             return false;
         }
 
+        if (item.MaxPerRound > 0 && session.GetRoundPurchaseCount(item.Key) >= item.MaxPerRound)
+        {
+            feedback = $"You can only buy {item.Name} {item.MaxPerRound}x per round.";
+            return false;
+        }
+
         // Verify funds and deduct purchase cost from CS2 economy state
         var moneyServices = player.InGameMoneyServices;
         if (moneyServices == null || moneyServices.Account < item.Cost)
@@ -82,6 +88,7 @@ public sealed class ShopService
 
         moneyServices.Account -= item.Cost;
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
+        session.RecordRoundPurchase(item.Key);
 
         // Persist non-instant items in the session so spawn/passive hooks and expiry logic can track them
         if (item.Duration != ItemDuration.Instant)
@@ -145,11 +152,12 @@ public sealed class ShopService
         });
     }
 
-    // Evicts round-scoped items (and orphaned keys) across all active sessions at round end
+    // Evicts round-scoped items (and orphaned keys) and resets per-round purchase limits at round end
     public void OnRoundEnd(IEnumerable<PlayerSession> sessions)
     {
         foreach (var s in sessions)
         {
+            s.ClearRoundPurchases();
             s.ClearItems(key =>
             {
                 var item = _registry.GetItem(key);

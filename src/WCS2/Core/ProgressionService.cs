@@ -1,3 +1,4 @@
+using System.Text;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -67,6 +68,7 @@ public sealed class ProgressionService : ISessionProvider
         {
             session.ResetAllCooldowns();
             session.ClearItems();
+            session.ClearRoundPurchases();
             session.LastDeathOrigin = null;
             session.LastDeathWeapons.Clear();
             session.LastSafeOrigin = null;
@@ -167,6 +169,14 @@ public sealed class ProgressionService : ISessionProvider
 
     public bool IsFriendlyFireAllowed() => _config.FfaEnabled;
 
+    private int ResolveRaceMaxLevel(string raceKey)
+    {
+        var race = _registry.GetRace(raceKey);
+        if (race == null) return 32;
+        int skillSum = race.Skills.Sum(s => s.MaxLevel);
+        return skillSum > 0 ? skillSum : 32;
+    }
+
     public int GetRequiredXp(int currentLevel)
     {
         int interval = Math.Max(10, _config.XpInterval);
@@ -225,6 +235,7 @@ public sealed class ProgressionService : ISessionProvider
             SpawnedBeforeDbLoad = !isBot && player.PawnIsAlive
         };
         session.GetOrCreateRaceProgress(defaultRace);
+        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
 
         _sessionsBySlot[slot] = session;
         if (!isBot && steamId > 0)
@@ -273,6 +284,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.BankLevel = _config.NewPlayerBankBonus;
                         cur.CurrentRaceKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
+                        cur.RecalculateTotalLevel(ResolveRaceMaxLevel);
                         cur.IsLoaded = true;
                         cur.SpawnedBeforeDbLoad = false;
                         cur.MarkRaceDirty(cur.CurrentRaceKey);
@@ -298,6 +310,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.InspectUltimate = data.Player.InspectUltimate;
                         cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
                         cur.UltimateSounds = data.Player.UltimateSounds;
+                        cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.LastConnect = data.Player.LastConnect;
 
                         foreach (var r in data.Races)
@@ -306,6 +319,7 @@ public sealed class ProgressionService : ISessionProvider
                             rp.Xp = r.Xp;
                             rp.Level = r.Level;
                             rp.Unused = r.Unused;
+                            rp.Prestige = r.Prestige;
                         }
                         foreach (var s in data.Skills)
                         {
@@ -314,6 +328,7 @@ public sealed class ProgressionService : ISessionProvider
                         }
                         bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
+                        cur.RecalculateTotalLevel(ResolveRaceMaxLevel);
 
                         // Offline Rested XP accrual (up to 7 days)
                         if (_config.RestedXpEnabled && cur.LastConnect > 0 && _config.RestedXpOfflineIntervalSeconds > 0)
@@ -472,9 +487,28 @@ public sealed class ProgressionService : ISessionProvider
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return;
 
-        string tag = race.Name.Length > 12 ? race.Name[..12] : race.Name;
+        int prestige = session.CurrentRacePrestige;
+        string raw = prestige > 0 ? $"★{prestige} {race.Name}" : race.Name;
+        string tag = TruncateClanTag(raw, maxChars: 12, maxUtf8Bytes: 15);
         player.Clan = tag;
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_szClan");
+    }
+
+    private static string TruncateClanTag(string input, int maxChars, int maxUtf8Bytes)
+    {
+        int chars = 0;
+        int bytes = 0;
+        int endIndex = 0;
+        for (int i = 0; i < input.Length; i++)
+        {
+            int charBytes = Encoding.UTF8.GetByteCount(input.AsSpan(i, 1));
+            if (chars + 1 > maxChars || bytes + charBytes > maxUtf8Bytes)
+                break;
+            chars++;
+            bytes += charBytes;
+            endIndex = i + 1;
+        }
+        return input[..endIndex].TrimEnd();
     }
 
     public void GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
@@ -521,6 +555,9 @@ public sealed class ProgressionService : ISessionProvider
         if (maxLevel > 0 && prog.Level >= maxLevel)
             prog.Xp = 0;
 
+        if (levelsGained > 0)
+            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
+
         if (!session.IsBot)
         {
             string restedPart = bonusRested > 0 ? $" (+{bonusRested} rested)" : "";
@@ -553,6 +590,7 @@ public sealed class ProgressionService : ISessionProvider
             prog.Level += add;
             prog.Unused += add;
             if (maxLevel > 0 && prog.Level >= maxLevel) prog.Xp = 0;
+            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
             session.MarkRaceDirty(prog.RaceKey);
             if (!session.IsBot)
                 OnLevelUp(player, session, race, add, oldTotal);
@@ -573,6 +611,7 @@ public sealed class ProgressionService : ISessionProvider
             {
                 prog.Unused = newLevel - spent;
             }
+            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
             session.MarkRaceDirty(prog.RaceKey);
         }
 
@@ -647,6 +686,208 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
         feedback = $"Upgraded {skill.Name} to level {curLvl + 1}/{skill.MaxLevel}. ({session.UnusedPoints} points left)";
         return true;
+    }
+
+    // Distributes unspent skill points evenly via lowest-level-first round-robin (tie-breaking by skill order)
+    public int SpendAllSkillsEvenly(CCSPlayerController player, out string summary)
+    {
+        summary = string.Empty;
+        if (player == null || !player.IsValid)
+        {
+            summary = "Player session not loaded.";
+            return 0;
+        }
+
+        var session = GetTypedSession(player);
+        var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+        if (session == null || race == null || (!session.IsBot && !session.IsLoaded))
+        {
+            summary = "Player session not loaded.";
+            return 0;
+        }
+
+        var prog = session.CurrentProgress;
+        if (prog.Unused <= 0)
+        {
+            summary = "You have no unspent skill points.";
+            return 0;
+        }
+
+        int skillCount = race.Skills.Count;
+        if (skillCount == 0)
+        {
+            summary = "Current race has no upgradable skills.";
+            return 0;
+        }
+
+        var levels = new int[skillCount];
+        var spentPerSkill = new int[skillCount];
+        for (int i = 0; i < skillCount; i++)
+            levels[i] = session.GetSkillLevel(race.Skills[i].Key);
+
+        int totalSpent = 0;
+        while (prog.Unused > 0)
+        {
+            int bestIdx = -1;
+            int lowestLevel = int.MaxValue;
+            for (int i = 0; i < skillCount; i++)
+            {
+                var skill = race.Skills[i];
+                if (prog.Level < skill.RequiredLevel || levels[i] >= skill.MaxLevel)
+                    continue;
+                if (levels[i] < lowestLevel)
+                {
+                    lowestLevel = levels[i];
+                    bestIdx = i;
+                }
+            }
+
+            if (bestIdx < 0)
+                break;
+
+            levels[bestIdx]++;
+            spentPerSkill[bestIdx]++;
+            prog.Unused--;
+            totalSpent++;
+        }
+
+        if (totalSpent == 0)
+        {
+            summary = "All available skills are already at max level.";
+            return 0;
+        }
+
+        var parts = new List<string>(skillCount);
+        for (int i = 0; i < skillCount; i++)
+        {
+            if (spentPerSkill[i] <= 0) continue;
+            var skill = race.Skills[i];
+            prog.Skills[skill.Key] = levels[i];
+            parts.Add($"{skill.Name} {levels[i]}");
+        }
+
+        session.MarkRaceDirty(prog.RaceKey);
+        SaveSession(session);
+        summary = string.Join(", ", parts);
+        return totalSpent;
+    }
+
+    // --- Prestige & Kill Recap Preferences ---
+
+    public bool CanPrestigeCurrentRace(
+        CCSPlayerController player,
+        out string reason,
+        out int currentPrestige,
+        out int maxedSkills,
+        out int totalSkills)
+    {
+        reason = string.Empty;
+        currentPrestige = 0;
+        maxedSkills = 0;
+        totalSkills = 0;
+
+        if (player == null || !player.IsValid)
+        {
+            reason = "Invalid player.";
+            return false;
+        }
+
+        var session = GetTypedSession(player);
+        if (session == null || session.IsBot || !session.IsLoaded)
+        {
+            reason = session?.IsBot == true
+                ? "Bots cannot prestige."
+                : "Your profile is still loading, please try again in a moment.";
+            return false;
+        }
+
+        var race = _registry.GetRace(session.CurrentRaceKey);
+        if (race == null || race.Skills.Count == 0)
+        {
+            reason = "Current race has no skills to prestige.";
+            return false;
+        }
+
+        var prog = session.CurrentProgress;
+        currentPrestige = prog.Prestige;
+        totalSkills = race.Skills.Count;
+
+        int maxed = 0;
+        for (int i = 0; i < race.Skills.Count; i++)
+        {
+            var skill = race.Skills[i];
+            if (session.GetSkillLevel(skill.Key) >= skill.MaxLevel)
+                maxed++;
+        }
+        maxedSkills = maxed;
+
+        if (_config.PrestigeMax > 0 && currentPrestige >= _config.PrestigeMax)
+        {
+            reason = $"{race.Name} has already reached maximum prestige (★{_config.PrestigeMax}).";
+            return false;
+        }
+
+        if (maxedSkills < totalSkills)
+        {
+            reason = $"Max all skills in {race.Name} before prestiging ({maxedSkills}/{totalSkills} maxed).";
+            return false;
+        }
+
+        return true;
+    }
+
+    // Resets the current race to Lv. 0, increments its prestige tier, and awards Level Bank levels (no XP multiplier)
+    public bool TryPrestigeCurrentRace(
+        CCSPlayerController player,
+        out string message,
+        out int newPrestige,
+        out int bankAwarded)
+    {
+        newPrestige = 0;
+        bankAwarded = 0;
+
+        if (!CanPrestigeCurrentRace(player, out string reason, out _, out _, out _))
+        {
+            message = reason;
+            return false;
+        }
+
+        var session = GetTypedSession(player)!;
+        var race = _registry.GetRace(session.CurrentRaceKey)!;
+        var prog = session.CurrentProgress;
+
+        prog.Level = 0;
+        prog.Xp = 0;
+        prog.Unused = 0;
+        prog.Skills.Clear();
+        prog.Prestige++;
+        newPrestige = prog.Prestige;
+
+        bankAwarded = Math.Max(0, _config.PrestigeBankBonus);
+        session.BankLevel += bankAwarded;
+        session.PendingSkillReset = false;
+        session.ResetAllCooldowns();
+        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
+        session.MarkRaceDirty(prog.RaceKey);
+        SaveSession(session);
+        ApplyClanTag(player, session);
+
+        // Tear down old maxed-out transient skills/handlers cleanly when alive
+        OnSkillsReset?.Invoke(player, session);
+
+        message = bankAwarded > 0
+            ? $"Prestiged {race.Name} to ★{newPrestige}! Earned +{bankAwarded} Level Bank levels (Bank: {session.BankLevel})."
+            : $"Prestiged {race.Name} to ★{newPrestige}!";
+        return true;
+    }
+
+    public void SetKillRecapEnabled(CCSPlayerController player, bool enabled)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        session.KillRecapEnabled = enabled;
+        session.IsDirty = true;
+        SaveSession(session);
     }
 
     public void ResetSkills(CCSPlayerController player)

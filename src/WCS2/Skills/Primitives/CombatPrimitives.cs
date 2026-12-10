@@ -951,3 +951,292 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         ctx.Activated = true;
     }
 }
+
+// Arcs lightning from the caster to an initial target (victim or crosshair/nearest enemy within "range")
+// and jumps hop-to-hop to the nearest unvisited enemy within "jump_radius" up to "max_jumps" targets,
+// decaying damage by "damage_decay" per jump and drawing chest-height beams between each hop.
+public sealed class ChainLightningPrimitive : ISkillPrimitive
+{
+    public string Type => "chain_lightning";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
+        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        if (ownerPawn == null || rawOwnerOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float baseDamage = action.GetLevelFloat("damage", ctx.SkillLevel, 25f);
+        if (baseDamage <= 0f)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        int maxJumps = Math.Clamp(action.GetLevelInt("max_jumps", ctx.SkillLevel, 3), 1, 8);
+        float jumpRadius = MathF.Max(50f, action.GetLevelFloat("jump_radius", ctx.SkillLevel, 350f));
+        float damageDecay = Math.Clamp(action.GetLevelFloat("damage_decay", ctx.SkillLevel, 0.80f), 0.1f, 1.0f);
+        float range = MathF.Max(100f, action.GetLevelFloat("range", ctx.SkillLevel, 1200f));
+        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        string sound = action.GetString("sound");
+        Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 80, 180, 255));
+
+        bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        var ownerOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z);
+        bool isActiveTrigger = ctx.Trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility;
+
+        // Acquire initial target: direct victim on attack triggers, or crosshair/nearest enemy within range on active casts
+        CCSPlayerController? initialTarget = null;
+        bool sawImmune = false;
+
+        if (ctx.Victim != null)
+        {
+            if (!SkillHelpers.IsAlive(ctx.Victim) || !SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+            {
+                ctx.Activated = false;
+                return;
+            }
+
+            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, ctx.Victim))
+            {
+                ctx.Services.Effects.PrintChat(ctx.Victim, "Your Ultimate Immunity blocked Chain Lightning!");
+                if (isActiveTrigger)
+                    ctx.Services.Effects.PrintChat(owner, $"{ctx.Victim.PlayerName} is immune to ultimates!");
+                ctx.Activated = false;
+                return;
+            }
+
+            initialTarget = ctx.Victim;
+        }
+        else
+        {
+            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            var eye = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + eyeZ);
+
+            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
+            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            float cosPitch = MathF.Cos(pitchRad);
+            float fwdX = cosPitch * MathF.Cos(yawRad);
+            float fwdY = cosPitch * MathF.Sin(yawRad);
+            float fwdZ = -MathF.Sin(pitchRad);
+            float minAimDot = MathF.Cos(25f * (MathF.PI / 180f));
+            float maxRangeSq = range * range;
+
+            CCSPlayerController? bestAimTarget = null;
+            float bestAimDot = minAimDot;
+            float bestAimDist = float.MaxValue;
+
+            CCSPlayerController? nearestTarget = null;
+            float nearestDistSq = float.MaxValue;
+
+            foreach (var cand in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
+            {
+                if (!SkillHelpers.IsAlive(cand) || cand.Slot == owner.Slot)
+                    continue;
+                if (!ffa && cand.Team == owner.Team)
+                    continue;
+
+                var candOrigin = SkillHelpers.CloneOrigin(cand);
+                if (candOrigin == null)
+                    continue;
+
+                float originDistSq = DistSq(ownerOrigin, candOrigin);
+                if (originDistSq > maxRangeSq)
+                    continue;
+
+                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+                {
+                    sawImmune = true;
+                    continue;
+                }
+
+                if (originDistSq < nearestDistSq)
+                {
+                    nearestDistSq = originDistSq;
+                    nearestTarget = cand;
+                }
+
+                var candChest = new Vector(candOrigin.X, candOrigin.Y, candOrigin.Z + 45f);
+                float dx = candChest.X - eye.X;
+                float dy = candChest.Y - eye.Y;
+                float dz = candChest.Z - eye.Z;
+                float eyeDist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (eyeDist < 1f || eyeDist > range)
+                    continue;
+
+                float dot = (dx * fwdX + dy * fwdY + dz * fwdZ) / eyeDist;
+                if (dot >= bestAimDot && ctx.Services.Teleport.HasLineOfSight(owner, candChest))
+                {
+                    if (dot > bestAimDot + 1e-4f || eyeDist < bestAimDist)
+                    {
+                        bestAimDot = dot;
+                        bestAimDist = eyeDist;
+                        bestAimTarget = cand;
+                    }
+                }
+            }
+
+            initialTarget = bestAimTarget ?? nearestTarget;
+        }
+
+        if (initialTarget == null)
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+            {
+                ctx.Services.Effects.PrintChat(owner, sawImmune
+                    ? "Nearby enemies are immune to ultimates!"
+                    : "No enemies within range.");
+            }
+            return;
+        }
+
+        // Propagate lightning hop-to-hop, tracking visited slots so no enemy is struck twice
+        var visitedSlots = new HashSet<int> { owner.Slot };
+        var prevBeamPos = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 45f);
+        CCSPlayerController? currentTarget = initialTarget;
+        float currentDamage = baseDamage;
+        int hitCount = 0;
+        int totalDamage = 0;
+        string firstTargetName = initialTarget.PlayerName;
+
+        while (currentTarget != null && hitCount < maxJumps)
+        {
+            visitedSlots.Add(currentTarget.Slot);
+            var targetOrigin = SkillHelpers.CloneOrigin(currentTarget);
+
+            if (ctx.Services.Combat.DealDamage(
+                    currentTarget,
+                    owner,
+                    currentDamage,
+                    weaponHint: "chain_lightning",
+                    ignoreArmor: ignoreArmor,
+                    isSkillDamage: true,
+                    allowFriendlyFire: ffa))
+            {
+                hitCount++;
+                totalDamage += (int)Math.Round(currentDamage);
+
+                if (targetOrigin != null)
+                {
+                    var targetChest = new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 45f);
+                    ctx.Services.Effects.DrawBeamPoints(prevBeamPos, targetChest, beamColor, 3.0f, 0.7f);
+                    prevBeamPos = targetChest;
+                }
+
+                if (!string.IsNullOrEmpty(sound))
+                    ctx.Services.Effects.PlaySound(currentTarget, sound);
+            }
+
+            if (hitCount >= maxJumps || targetOrigin == null)
+                break;
+
+            currentDamage *= damageDecay;
+            if (currentDamage < 0.5f)
+                break;
+
+            // Locate nearest unvisited valid enemy within jump_radius of the previous target
+            var nearby = ctx.Services.Combat.GetPlayersInRadius(targetOrigin, jumpRadius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
+            CCSPlayerController? nextTarget = null;
+            float nextDistSq = float.MaxValue;
+
+            foreach (var cand in nearby)
+            {
+                if (!SkillHelpers.IsAlive(cand) || visitedSlots.Contains(cand.Slot))
+                    continue;
+                if (!ffa && cand.Team == owner.Team)
+                    continue;
+
+                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+                {
+                    visitedSlots.Add(cand.Slot);
+                    ctx.Services.Effects.PrintChat(cand, "Your Ultimate Immunity blocked Chain Lightning!");
+                    continue;
+                }
+
+                var candPos = SkillHelpers.GetAnyPawn(cand)?.AbsOrigin;
+                if (candPos == null)
+                    continue;
+
+                float dSq = DistSq(targetOrigin, candPos);
+                if (dSq < nextDistSq)
+                {
+                    nextDistSq = dSq;
+                    nextTarget = cand;
+                }
+            }
+
+            currentTarget = nextTarget;
+        }
+
+        if (hitCount == 0)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        string message = action.GetString("message");
+        if (!string.IsNullOrEmpty(message))
+        {
+            string dmgStr = totalDamage.ToString();
+            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(
+                message,
+                ctx,
+                value: dmgStr,
+                amount: dmgStr,
+                damage: dmgStr,
+                count: hitCount.ToString(),
+                victimName: firstTargetName));
+        }
+        else if (isActiveTrigger)
+        {
+            ctx.Services.Effects.PrintCenter(owner, $"Chain Lightning struck {hitCount} enemy(s) for {totalDamage} damage!");
+        }
+
+        ctx.Activated = true;
+    }
+
+    private static float DistSq(Vector a, Vector b)
+    {
+        float dx = a.X - b.X;
+        float dy = a.Y - b.Y;
+        float dz = a.Z - b.Z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
+    {
+        if (action.Params.TryGetValue(key, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var raw = el.GetString();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var parts = raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 3
+                    && int.TryParse(parts[0], out int r)
+                    && int.TryParse(parts[1], out int g)
+                    && int.TryParse(parts[2], out int b))
+                {
+                    int a = parts.Length >= 4 && int.TryParse(parts[3], out int parsedA) ? parsedA : 255;
+                    return Color.FromArgb(Math.Clamp(a, 0, 255), Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+                }
+            }
+        }
+        return SkillHelpers.ReadColor(action, key, fallback);
+    }
+}

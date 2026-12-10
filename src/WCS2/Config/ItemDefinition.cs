@@ -60,6 +60,10 @@ public sealed class ItemDefinition
     [JsonPropertyName("max_count")]
     public int MaxCount { get; set; } = 1;
 
+    // Optional per-round purchase limit per player (0 = unlimited)
+    [JsonPropertyName("max_per_round")]
+    public int MaxPerRound { get; set; } = 0;
+
     // --- Trigger & Execution Pipeline ---
 
     [JsonPropertyName("trigger")]

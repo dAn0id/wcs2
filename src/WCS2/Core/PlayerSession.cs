@@ -5,13 +5,14 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
-// Per-race XP, level, unspent skill points, and allocated skill levels for a single player.
+// Per-race XP, level, unspent skill points, prestige tier, and allocated skill levels for a single player.
 public sealed class RaceProgress
 {
     public string RaceKey { get; set; } = string.Empty;
     public int Xp { get; set; }
     public int Level { get; set; }
     public int Unused { get; set; }
+    public int Prestige { get; set; }
     public Dictionary<string, int> Skills { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -22,6 +23,8 @@ public sealed class PlayerSession : IPlayerSession
     private readonly Dictionary<string, RaceProgress> _races = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _dirtyRaces = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, float> _cooldownExpiresAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _roundPurchases = new(StringComparer.OrdinalIgnoreCase);
+    private Func<string, int>? _raceMaxLevelResolver;
     // Parallel dictionary + list keeps O(1) lookup while allowing allocation-free indexed scans on hot combat paths
     private readonly Dictionary<string, int> _activeItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string ItemKey, int Count)> _activeItemsList = new();
@@ -47,6 +50,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool InspectUltimate { get; set; }
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
+    public bool KillRecapEnabled { get; set; } = true;
 
     // Round/match transient flags
     public bool UltimateBlocked { get; set; }
@@ -114,7 +118,38 @@ public sealed class PlayerSession : IPlayerSession
     public int RaceLevel => CurrentProgress.Level;
     public int RaceXp => CurrentProgress.Xp;
     public int UnusedPoints => CurrentProgress.Unused;
-    public int TotalLevel => _races.Values.Sum(r => r.Level);
+    public int CurrentRacePrestige => CurrentProgress.Prestige;
+    public int TotalPrestige => _races.Values.Sum(r => r.Prestige);
+    public int TotalLevel => ComputeTotalLevel(_raceMaxLevelResolver);
+
+    public int GetRacePrestige(string raceKey)
+        => _races.TryGetValue(raceKey, out var rp) ? rp.Prestige : 0;
+
+    // Binds the race max-level resolver and computes TotalLevel including prestige-earned levels
+    // so prestiging a race never lowers TotalLevel or revokes unlocked races.
+    public int RecalculateTotalLevel(Func<string, int>? getRaceMaxLevel = null)
+    {
+        if (getRaceMaxLevel != null)
+            _raceMaxLevelResolver = getRaceMaxLevel;
+        return ComputeTotalLevel(_raceMaxLevelResolver);
+    }
+
+    private int ComputeTotalLevel(Func<string, int>? getRaceMaxLevel)
+    {
+        int sum = 0;
+        foreach (var rp in _races.Values)
+        {
+            int prestigeBonus = 0;
+            if (rp.Prestige > 0)
+            {
+                int maxLvl = getRaceMaxLevel?.Invoke(rp.RaceKey) ?? 32;
+                if (maxLvl <= 0) maxLvl = 32;
+                prestigeBonus = rp.Prestige * maxLvl;
+            }
+            sum += rp.Level + prestigeBonus;
+        }
+        return sum;
+    }
 
     public IReadOnlyDictionary<string, int> SkillLevels => CurrentProgress.Skills;
 
@@ -162,7 +197,18 @@ public sealed class PlayerSession : IPlayerSession
     public void ResetCooldown(string skillKey) => _cooldownExpiresAt.Remove(skillKey);
     public void ResetAllCooldowns() => _cooldownExpiresAt.Clear();
 
-    // --- Active Shop Items ---
+    // --- Active Shop Items & Per-Round Purchase Caps ---
+
+    public int GetRoundPurchaseCount(string itemKey)
+        => _roundPurchases.TryGetValue(itemKey, out var c) ? c : 0;
+
+    public void RecordRoundPurchase(string itemKey)
+    {
+        if (string.IsNullOrWhiteSpace(itemKey)) return;
+        _roundPurchases[itemKey] = GetRoundPurchaseCount(itemKey) + 1;
+    }
+
+    public void ClearRoundPurchases() => _roundPurchases.Clear();
 
     public int GetItemCount(string itemKey) => _activeItems.TryGetValue(itemKey, out var c) ? c : 0;
 
@@ -232,7 +278,8 @@ public sealed class PlayerSession : IPlayerSession
             MenuSelectKey = MenuSelectKey,
             InspectUltimate = InspectUltimate,
             UltimateNotifications = UltimateNotifications,
-            UltimateSounds = UltimateSounds
+            UltimateSounds = UltimateSounds,
+            KillRecapEnabled = KillRecapEnabled
         };
 
         var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);
@@ -264,7 +311,8 @@ public sealed class PlayerSession : IPlayerSession
             RaceKey = rp.RaceKey,
             Xp = rp.Xp,
             Level = rp.Level,
-            Unused = rp.Unused
+            Unused = rp.Unused,
+            Prestige = rp.Prestige
         });
         foreach (var (sk, lvl) in rp.Skills)
         {

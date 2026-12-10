@@ -16,10 +16,11 @@ public sealed class PlayerRecord
     public bool InspectUltimate { get; set; }
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
+    public bool KillRecapEnabled { get; set; } = true;
 }
 
 /// <summary>
-/// Persisted XP, level, and unspent skill points for one (player, race) pair.
+/// Persisted XP, level, unspent skill points, and prestige count for one (player, race) pair.
 /// </summary>
 public sealed class RaceRecord
 {
@@ -28,6 +29,7 @@ public sealed class RaceRecord
     public int Xp { get; set; }
     public int Level { get; set; }
     public int Unused { get; set; }
+    public int Prestige { get; set; }
 }
 
 /// <summary>
@@ -50,6 +52,7 @@ public sealed class TopPlayerEntry
     public string Name { get; set; } = string.Empty;
     public string CurrentRace { get; set; } = string.Empty;
     public int TotalLevel { get; set; }
+    public int TotalPrestige { get; set; }
 }
 
 /// <summary>
