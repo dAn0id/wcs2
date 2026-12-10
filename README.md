@@ -12,7 +12,7 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
   - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Cryomancer, Crypt Lord, Cyclone Strike Monk, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden
 - **14 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence
 - **Core WCS Progression & Prestige:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
-- **Kill Recap HTML Toast:** 5-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS bonus damage (automatically yields to open menus and respawns; configurable globally and per player in `!settings`)
+- **Kill Recap HTML Toast:** 7-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS bonus damage (yields to open menus; configurable globally and per player in `!settings`)
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
 - **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 58 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
 - **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 58 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
@@ -145,7 +145,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.4.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.4.1)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 16 races across 3 categories.`
   - `[WCS2] Loaded 14 shop items.`

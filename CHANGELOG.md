@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-10 — Kill Recap Toast Blinking Fix & 7s Duration
+
+### Fixed
+- **Kill Recap HTML Toast (`WcsPlugin`):**
+  - Replaced the 8-tick `OnTick` re-emission loop (`TickHtmlToasts`) with a single-shot `PrintToCenterHtml(html, 7)` call when no `CS2MenuManager` menu is open, eliminating the constant Panorama open/flash animation blinking and removing unnecessary per-tick overhead.
+  - Extended the native Kill Recap toast display duration from 5 seconds to 7 seconds while ensuring it never overwrites menus opened afterward.
+
 ## [1.4.0] - 2026-12-10 — Prestige System, 5 New Shop Items, 6 New Primitives, Spend All & Kill Recap
 
 ### Added

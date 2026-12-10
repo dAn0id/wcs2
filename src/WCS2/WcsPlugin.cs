@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.4.0";
+    public override string ModuleVersion => "1.4.1";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -62,10 +62,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private readonly List<(int Slot, CsTeam Team, int StartIdx, int Count)> _ctHiddenEntries = new(8);
     private readonly List<int> _ctHiddenEntityIndices = new(64);
     private readonly List<(int OwnerSlot, CDynamicProp Prop)> _ctDisguiseProps = new(8);
-    // Per-slot CenterHTML Kill Recap toasts rendered on a throttled tick while the victim remains dead without an active menu
-    private readonly Dictionary<int, (string Html, float ExpiresAt, ulong SteamId)> _htmlToasts = new();
-    private readonly List<int> _expiredToastSlots = new(8);
-    private int _htmlToastTick;
     private CounterStrikeSharp.API.Modules.Timers.Timer? _restedXpTimer;
     private bool _unloaded;
 
@@ -155,7 +151,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _restedXpTimer = null;
 
         // Release native hooks and background resources before restoring online players
-        _htmlToasts.Clear();
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
         try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
         _updater?.Dispose();
@@ -208,12 +203,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Core per-frame, combat pre-damage, visibility filtering, and footstep audio suppression hooks
-        RegisterListener<Listeners.OnTick>(() =>
-        {
-            _state.OnTick();
-            if (_htmlToasts.Count > 0)
-                TickHtmlToasts();
-        });
+        RegisterListener<Listeners.OnTick>(() => _state.OnTick());
 
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
 
@@ -224,7 +214,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
-            _htmlToasts.Clear();
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             _combat.ClearPendingSkillKills();
@@ -241,7 +230,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterListener<Listeners.OnMapEnd>(() =>
         {
-            _htmlToasts.Clear();
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             _engine.OnRoundEnd();
@@ -256,7 +244,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Slot-based disconnect fallback in case EventPlayerDisconnect fires after controller invalidation or is skipped
         RegisterListener<Listeners.OnClientDisconnect>(slot =>
         {
-            _htmlToasts.Remove(slot);
             _activeFireballThrows.Remove(slot);
             var existingSession = _progression.GetSessionBySlot(slot);
             ulong steamId = existingSession?.SteamId ?? 0UL;
@@ -293,7 +280,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var player = ev.Userid;
             if (player != null && player.IsValid)
             {
-                _htmlToasts.Remove(player.Slot);
                 _activeFireballThrows.Remove(player.Slot);
                 var session = _progression.GetTypedSession(player);
                 ulong steamId = session?.SteamId ?? player.SteamID;
@@ -312,7 +298,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var player = ev.Userid;
             if (player != null && player.IsValid)
             {
-                _htmlToasts.Remove(player.Slot);
                 var session = _progression.GetTypedSession(player);
                 if (session != null) _engine.CleanupPlayer(player, session);
                 _state.ResetTransientState(player, isDisconnect: false);
@@ -339,7 +324,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             var player = ev.Userid;
             if (player == null || !player.IsValid) return HookResult.Continue;
-            _htmlToasts.Remove(player.Slot);
             if (player.Team != CsTeam.Terrorist && player.Team != CsTeam.CounterTerrorist)
                 return HookResult.Continue;
 
@@ -350,7 +334,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             Server.NextFrame(() =>
             {
                 if (_unloaded) return;
-                _htmlToasts.Remove(slot);
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (!PlayerStateManager.TryGetAlivePawn(p, out var _)) return;
 
@@ -638,7 +621,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
-            _htmlToasts.Clear();
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             _combat.ClearPendingSkillKills();
@@ -1959,7 +1941,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }, repeat: false, tag: "spawn_summary");
     }
 
-    // Builds and displays a 5s Panorama CenterHTML Kill Recap toast to a human victim without clobbering active menus
+    // Builds and sends a single-shot 7s Panorama CenterHTML Kill Recap toast to a human victim without clobbering active menus
     private void ShowKillRecapToast(
         CCSPlayerController victim,
         CCSPlayerController attacker,
@@ -1997,52 +1979,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             $"<br><font color='#ffd166'>{encodedRace} Lv.{attLevel}{prestigePart}</font> <font color='#94a3b8'>|</font> <font color='#a3e635'>HP: {attHp}</font>" +
             wcsLine;
 
-        _htmlToasts[victim.Slot] = (html, Server.CurrentTime + 5.0f, victim.SteamID);
         if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(victim) == null)
         {
-            victim.PrintToCenterHtml(html);
+            victim.PrintToCenterHtml(html, 7);
         }
-    }
-
-    // Re-emits active Kill Recap toasts every 8 ticks (zero-alloc) while yielding whenever a CS2MenuManager menu is open
-    private void TickHtmlToasts()
-    {
-        _htmlToastTick++;
-        if ((_htmlToastTick & 7) != 0)
-            return;
-
-        float now = Server.CurrentTime;
-        _expiredToastSlots.Clear();
-
-        foreach (var (slot, toast) in _htmlToasts)
-        {
-            if (now >= toast.ExpiresAt)
-            {
-                _expiredToastSlots.Add(slot);
-                continue;
-            }
-
-            var player = Utilities.GetPlayerFromSlot(slot);
-            if (player == null
-                || !player.IsValid
-                || player.IsBot
-                || player.Connected != PlayerConnectedState.Connected
-                || player.SteamID != toast.SteamId
-                || player.PawnIsAlive)
-            {
-                _expiredToastSlots.Add(slot);
-                continue;
-            }
-
-            // Never clobber an open WASD/CenterHTML menu
-            if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null)
-                continue;
-
-            player.PrintToCenterHtml(toast.Html);
-        }
-
-        for (int i = 0; i < _expiredToastSlots.Count; i++)
-            _htmlToasts.Remove(_expiredToastSlots[i]);
     }
 
     private void HandleSkillsReset(CCSPlayerController player, PlayerSession session)
