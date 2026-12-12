@@ -467,7 +467,7 @@ public sealed class PoisonSmokePrimitive : ISkillPrimitive
         }
     }
 
-    private static (int R, int G, int B) ParseSmokeColor(SkillActionConfig action)
+    internal static (int R, int G, int B) ParseRgbColor(SkillActionConfig action, int defaultR, int defaultG, int defaultB)
     {
         string colorStr = action.GetString("color");
         if (!string.IsNullOrWhiteSpace(colorStr))
@@ -482,7 +482,56 @@ public sealed class PoisonSmokePrimitive : ISkillPrimitive
             }
         }
 
-        Color fallback = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 40, 220, 60));
+        Color fallback = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, defaultR, defaultG, defaultB));
         return (fallback.R, fallback.G, fallback.B);
+    }
+
+    private static (int R, int G, int B) ParseSmokeColor(SkillActionConfig action)
+        => ParseRgbColor(action, 40, 220, 60);
+}
+
+// Configures a player's thrown decoy grenades to teleport the thrower safely upon landing or detonation
+// ("trigger_on", "remove_decoy", "max_distance", "color", "sound", "duration", "message").
+public sealed class DecoyTeleportPrimitive : ISkillPrimitive
+{
+    public string Type => "decoy_teleport";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        string triggerOn = action.GetString("trigger_on", "land").Trim().ToLowerInvariant();
+        bool onDetonate = triggerOn == "detonate";
+        bool removeDecoy = action.GetBool("remove_decoy", true);
+        float maxDistance = Math.Clamp(action.GetLevelFloat("max_distance", ctx.SkillLevel, 2500f), 0f, 10000f);
+        (int colorR, int colorG, int colorB) = PoisonSmokePrimitive.ParseRgbColor(action, 160, 100, 255);
+        string sound = action.GetString("sound");
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+
+        var cfg = new DecoyTeleportConfig(
+            OnDetonate: onDetonate,
+            RemoveDecoy: removeDecoy,
+            MaxDistance: maxDistance,
+            ColorR: colorR,
+            ColorG: colorG,
+            ColorB: colorB,
+            Sound: sound);
+
+        ctx.Services.State.SetDecoyTeleport(target!, cfg, duration);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string distStr = ((int)MathF.Round(maxDistance)).ToString();
+            string durStr = duration.ToString("0.#");
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: distStr, duration: durStr));
+        }
+
+        ctx.Activated = true;
     }
 }

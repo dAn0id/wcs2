@@ -1211,7 +1211,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         ctx.Activated = true;
     }
 
-    private static float DistSq(Vector a, Vector b)
+    internal static float DistSq(Vector a, Vector b)
     {
         float dx = a.X - b.X;
         float dy = a.Y - b.Y;
@@ -1219,7 +1219,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
+    internal static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
     {
         if (action.Params.TryGetValue(key, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
         {
@@ -1238,5 +1238,164 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
             }
         }
         return SkillHelpers.ReadColor(action, key, fallback);
+    }
+}
+
+// Siphons up to "max_stacks" nearest valid enemies within "radius", dealing optional "damage" per target
+// and empowering the caster with per-stack temporary HP, timed damage multiplier, and speed boost.
+public sealed class SoulHarvestPrimitive : ISkillPrimitive
+{
+    public string Type => "soul_harvest";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var origin = SkillHelpers.CloneOrigin(owner);
+        if (!SkillHelpers.IsAlive(owner) || origin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float radius = Math.Clamp(action.GetLevelFloat("radius", ctx.SkillLevel, 400f), 100f, 1200f);
+        int maxStacks = Math.Clamp(action.GetLevelInt("max_stacks", ctx.SkillLevel, 5), 1, 10);
+        float damage = Math.Clamp(action.GetLevelFloat("damage", ctx.SkillLevel, 15f), 0f, 150f);
+        float duration = Math.Clamp(action.GetLevelFloat("duration", ctx.SkillLevel, 6.0f), 1.0f, 20.0f);
+        int hpPerStack = Math.Clamp(action.GetLevelInt("hp_per_stack", ctx.SkillLevel, 15), 0, 50);
+        float dmgBonusPerStack = Math.Clamp(action.GetLevelFloat("damage_bonus_per_stack", ctx.SkillLevel, 0.06f), 0f, 0.5f);
+        float spdBonusPerStack = Math.Clamp(action.GetLevelFloat("speed_bonus_per_stack", ctx.SkillLevel, 0.05f), 0f, 0.3f);
+        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        Color fxColor = ChainLightningPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 140, 255, 100));
+        string sound = action.GetString("sound");
+
+        bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        var candidates = ctx.Services.Combat.GetPlayersInRadius(origin, radius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
+        var validEnemies = new List<(CCSPlayerController Enemy, float DistSq)>(candidates.Count);
+        int immuneCount = 0;
+
+        foreach (var cand in candidates)
+        {
+            if (!SkillHelpers.IsAlive(cand) || cand.Slot == owner.Slot)
+                continue;
+            if (!ffa && cand.Team == owner.Team)
+                continue;
+            if (ctx.Services.State.IsGodMode(cand))
+                continue;
+
+            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+            {
+                immuneCount++;
+                ctx.Services.Effects.PrintChat(cand, "Your Ultimate Immunity blocked Soul Harvest!");
+                continue;
+            }
+
+            var candOrigin = SkillHelpers.GetAlivePawn(cand)?.AbsOrigin;
+            if (candOrigin == null)
+                continue;
+
+            validEnemies.Add((cand, ChainLightningPrimitive.DistSq(origin, candOrigin)));
+        }
+
+        if (validEnemies.Count == 0)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintChat(owner, immuneCount > 0
+                ? "All nearby enemies are immune to Soul Harvest!"
+                : "No enemies in range for Soul Harvest!");
+            return;
+        }
+
+        validEnemies.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+        int takeCount = Math.Min(maxStacks, validEnemies.Count);
+        int stacks = 0;
+        var casterChest = new Vector(origin.X, origin.Y, origin.Z + 40f);
+
+        for (int i = 0; i < takeCount; i++)
+        {
+            var enemy = validEnemies[i].Enemy;
+            var enemyOrigin = SkillHelpers.CloneOrigin(enemy);
+
+            if (damage > 0f)
+            {
+                if (!ctx.Services.Combat.DealDamage(
+                        enemy,
+                        owner,
+                        damage,
+                        weaponHint: "soul_harvest",
+                        ignoreArmor: ignoreArmor,
+                        isSkillDamage: true,
+                        allowFriendlyFire: ffa))
+                    continue;
+            }
+
+            stacks++;
+
+            if (enemyOrigin != null)
+            {
+                var enemyChest = new Vector(enemyOrigin.X, enemyOrigin.Y, enemyOrigin.Z + 40f);
+                ctx.Services.Effects.DrawBeamPoints(enemyChest, casterChest, fxColor, 3.0f, 0.8f);
+            }
+
+            if (!string.IsNullOrEmpty(sound))
+                ctx.Services.Effects.PlaySound(enemy, sound);
+        }
+
+        if (stacks == 0)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintChat(owner, "No enemies in range for Soul Harvest!");
+            return;
+        }
+
+        int totalBonusHp = stacks * hpPerStack;
+        if (SkillHelpers.IsAlive(owner))
+        {
+            if (totalBonusHp > 0)
+                ctx.Services.State.AddTemporaryHealth(owner, totalBonusHp, duration, "soul_harvest");
+            if (dmgBonusPerStack > 0f)
+                ctx.Services.State.SetTimedDamageMultiplier(owner, 1f + stacks * dmgBonusPerStack, duration);
+            if (spdBonusPerStack > 0f)
+                ctx.Services.State.SetSpeedMultiplier(owner, "soul_harvest", 1f + stacks * spdBonusPerStack, duration);
+
+            ctx.Services.Effects.SendFade(owner, Color.FromArgb(65, fxColor.R, fxColor.G, fxColor.B), 350, 150);
+            ctx.Services.Effects.DrawBeamRing(origin, MathF.Min(radius, 255f), fxColor, 3.0f, 0.7f, 18, 20f);
+        }
+
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        string durStr = duration.ToString("0.#");
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg))
+        {
+            ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(
+                msg,
+                ctx,
+                value: stacks.ToString(),
+                count: stacks.ToString(),
+                heal: totalBonusHp.ToString(),
+                amount: totalBonusHp.ToString(),
+                damage: ((int)MathF.Round(stacks * damage)).ToString(),
+                duration: durStr));
+        }
+        else
+        {
+            var buffParts = new List<string>(3);
+            if (totalBonusHp > 0) buffParts.Add($"+{totalBonusHp} HP");
+            if (dmgBonusPerStack > 0f) buffParts.Add($"+{(int)MathF.Round(stacks * dmgBonusPerStack * 100f)}% Dmg");
+            if (spdBonusPerStack > 0f) buffParts.Add($"+{(int)MathF.Round(stacks * spdBonusPerStack * 100f)}% Spd");
+            string buffText = buffParts.Count > 0 ? $" ({string.Join(", ", buffParts)} for {durStr}s)" : string.Empty;
+            ctx.Services.Effects.PrintCenter(owner, $"Soul Harvest: {stacks} soul(s){buffText}!");
+        }
+
+        ctx.Activated = true;
     }
 }

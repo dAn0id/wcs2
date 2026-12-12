@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-12 — Hex Chicken, Spirit Walk, Soul Harvest & Decoy Teleport (63 Built-In Primitives)
+
+### Added
+- **4 New Skill Primitives (`ControlAndMovementPrimitives`, `CombatPrimitives`, `WeaponAndEffectPrimitives`, `WcsPlugin`, `PlayerStateManager`, `SkillExecutionEngine`, `WcsMenuService`, 63 Built-In Primitives Total):**
+  - **`hex_chicken`**: Polymorphs a target enemy (direct victim on attack triggers or crosshair-aimed enemy within `range` / `aim_cone_degrees` / optional `require_los`) into a chicken (`models/chicken/chicken.vmdl` by default, configurable `model`) for `duration` seconds with optional `knife_only` weapon lock and incoming `damage_amp`, respecting `respect_immunity`, skipping already-hexed targets, and cleanly restoring the real agent model on expiry, death, round reset, or disconnect.
+  - **`spirit_walk`**: Phases the caster into a spectral state for `duration` seconds with `speed_multiplier`, translucent `alpha`, tint `color`, GodMode invulnerability, and NoBlock collision, with optional `break_on_attack` early cancellation on weapon fire or attack hits.
+  - **`soul_harvest`**: AoE enemy harvest within `radius` (up to `max_stacks` nearest valid non-immune enemies, dealing optional `damage` with `ignore_armor`) granting stack-scaled temporary HP (`hp_per_stack`, clamped `>= 1 HP` on rollback), bonus damage (`damage_bonus_per_stack`), and bonus speed (`speed_bonus_per_stack`) for `duration` seconds; does not consume cooldown if 0 valid enemies are in range.
+  - **`decoy_teleport`**: Turns a player's thrown Decoy Grenades (passive on `PlayerSpawn` or timed via `duration` on `PlayerUltimate`/`PlayerAbility`) into safe hull-traced teleports triggered on landing (`trigger_on: "land"` via `EventDecoyStarted`) or detonation (`trigger_on: "detonate"` via `EventDecoyDetonate`), with `max_distance`, optional `remove_decoy`, colored beam VFX (`color`), and optional `sound`.
+  - Added `!spendskills` next-level upgrade previews and full `CATALOG`, preset, and randomizer parity in the offline HTML Race Editor (`configs/races/wcs2-race-builder.html`, 63/63 primitives).
+
 ## [1.5.0] - 2026-12-12 — Poison Smoke Primitive (59 Built-In Primitives)
 
 ### Added

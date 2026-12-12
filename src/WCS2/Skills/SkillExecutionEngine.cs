@@ -70,6 +70,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new SplashDamagePrimitive());
         RegisterPrimitive(new AimExplosionPrimitive());
         RegisterPrimitive(new ChainLightningPrimitive());
+        RegisterPrimitive(new SoulHarvestPrimitive());
 
         RegisterPrimitive(new FreezePrimitive());
         RegisterPrimitive(new AoEFreezePrimitive());
@@ -85,6 +86,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new VortexPrimitive(_roundTracker));
         RegisterPrimitive(new ShadowStepPrimitive());
         RegisterPrimitive(new SwapPositionPrimitive());
+        RegisterPrimitive(new HexChickenPrimitive());
+        RegisterPrimitive(new SpiritWalkPrimitive());
 
         RegisterPrimitive(new GiveWeaponPrimitive());
         RegisterPrimitive(new DropWeaponPrimitive());
@@ -92,6 +95,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new InstantRestockPrimitive(_roundTracker));
         RegisterPrimitive(new ExplosiveMolotovPrimitive());
         RegisterPrimitive(new PoisonSmokePrimitive());
+        RegisterPrimitive(new DecoyTeleportPrimitive());
         RegisterPrimitive(new BeamPrimitive());
         RegisterPrimitive(new BeamRingPrimitive());
         RegisterPrimitive(new SoundPrimitive());
@@ -947,6 +951,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     if (charges > 0) tags.Add($"HS Block x{charges}");
                     break;
                 }
+                case "decoy_teleport":
+                {
+                    string trigOn = action.GetString("trigger_on", "land").Trim().ToLowerInvariant();
+                    float maxDist = action.GetLevelFloat("max_distance", level, 2500f);
+                    string modeTag = trigOn == "detonate" ? "Detonate" : "Land";
+                    tags.Add(maxDist > 0f ? $"Decoy TP ({modeTag}, {(int)MathF.Round(maxDist)}u)" : $"Decoy TP ({modeTag})");
+                    break;
+                }
             }
             if (tags.Count >= 2) break;
         }
@@ -968,11 +980,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             {
                 "health" or "regen" or "respawn" or "revive_teammate" => ChatColors.Lime,
                 "speed" or "longjump" or "air_dash" or "teleport_dash" or "attack_speed" => ChatColors.Yellow,
-                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" or "chain_lightning" => ChatColors.LightBlue,
+                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" or "chain_lightning" or "spirit_walk" => ChatColors.LightBlue,
                 "invisibility" or "silent_footsteps" => ChatColors.Silver,
-                "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" or "swap_position" or "headshot_block" => ChatColors.LightPurple,
+                "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" or "swap_position" or "headshot_block" or "hex_chicken" or "decoy_teleport" => ChatColors.LightPurple,
                 "vampiric" or "bonus_damage" or "burn_dot" or "explosive_molotov" or "burn_immunity" => ChatColors.LightRed,
-                "poison_smoke" => ChatColors.Green,
+                "poison_smoke" or "soul_harvest" => ChatColors.Green,
                 "give_levels" or "give_xp" or "give_weapon" or "instant_restock" or "steal_cash" => ChatColors.Gold,
                 "player_scale" or "infinite_ammo" or "no_recoil" => ChatColors.Orange,
                 "aura" => action.GetString("effect", "burn").Trim().ToLowerInvariant() switch

@@ -243,6 +243,18 @@ public sealed record AirDashConfig(
     string Message = "");
 
 /// <summary>
+/// Parameters for decoy-grenade teleportation (land or detonate trigger, distance cap, beam VFX, and decoy removal).
+/// </summary>
+public readonly record struct DecoyTeleportConfig(
+    bool OnDetonate,
+    bool RemoveDecoy,
+    float MaxDistance,
+    int ColorR,
+    int ColorG,
+    int ColorB,
+    string Sound);
+
+/// <summary>
 /// Point-in-time spatial and health sample recorded for time-rewind skills.
 /// </summary>
 public readonly record struct RewindSnapshot(
@@ -313,6 +325,17 @@ public interface IPlayerStateManager
     bool TryGetExplosiveMolotov(int slot, out ExplosiveMolotovConfig config);
     void SetPoisonSmoke(CCSPlayerController player, PoisonSmokeConfig config, float durationSeconds = 0f);
     bool TryGetPoisonSmoke(int slot, out PoisonSmokeConfig config);
+    void SetDecoyTeleport(CCSPlayerController player, DecoyTeleportConfig config, float durationSeconds = 0f);
+    bool TryGetDecoyTeleport(int slot, out DecoyTeleportConfig config);
+    void SetHexChicken(CCSPlayerController player, float durationSeconds, float incomingDamageMultiplier = 1.0f, bool knifeOnly = true, string? chickenModel = null);
+    bool IsHexed(int slot);
+    bool IsHexKnifeOnly(int slot);
+    float GetIncomingDamageMultiplier(int slot);
+    void SetSpiritWalk(CCSPlayerController player, float durationSeconds, float speedMultiplier, int alpha, bool breakOnAttack, Color tintColor);
+    bool IsSpiritWalking(int slot);
+    bool ShouldBreakSpiritWalkOnAttack(int slot);
+    void CancelSpiritWalk(CCSPlayerController player, bool silent = false);
+    void AddTemporaryHealth(CCSPlayerController player, int bonusHp, float durationSeconds, string tag);
     void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f);
     void SetRewindTracking(int slot, bool enabled);
     bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot);

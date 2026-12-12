@@ -222,6 +222,42 @@ public sealed class WcsMenuService
                 AddPart($"{FmtNum(nDmg)} dmg/{FmtNum(nIv)}s ({FmtNum(nRad)}u)");
                 handledPoisonSmokeSummary = true;
             }
+            else if (isFirst && action.LevelValues.Count == 0)
+            {
+                switch (type)
+                {
+                    case "hex_chicken":
+                    {
+                        float nDur = action.GetLevelFloat("duration", nextLevel, 2.5f);
+                        float nAmp = action.GetLevelFloat("damage_amp", nextLevel, 1.2f);
+                        float ampPct = (nAmp - 1f) * 100f;
+                        AddPart(ampPct > 0.5f ? $"Hex {FmtNum(nDur)}s (+{FmtNum(ampPct)}% Dmg)" : $"Hex {FmtNum(nDur)}s");
+                        break;
+                    }
+                    case "spirit_walk":
+                    {
+                        float nDur = action.GetLevelFloat("duration", nextLevel, 2.5f);
+                        float nSpd = (action.GetLevelFloat("speed_multiplier", nextLevel, 1.45f) - 1f) * 100f;
+                        AddPart(nSpd > 0.5f ? $"Spirit {FmtNum(nDur)}s (+{FmtNum(nSpd)}% Spd)" : $"Spirit {FmtNum(nDur)}s");
+                        break;
+                    }
+                    case "soul_harvest":
+                    {
+                        float nRad = action.GetLevelFloat("radius", nextLevel, 400f);
+                        int nMax = action.GetLevelInt("max_stacks", nextLevel, 5);
+                        AddPart($"Harvest up to {nMax} Souls ({FmtNum(nRad)}u)");
+                        break;
+                    }
+                    case "decoy_teleport":
+                    {
+                        string trigOn = action.GetString("trigger_on", "land").Trim().ToLowerInvariant();
+                        float nDist = action.GetLevelFloat("max_distance", nextLevel, 2500f);
+                        string modeTag = trigOn == "detonate" ? "Detonate" : "Land";
+                        AddPart(nDist > 0f ? $"Decoy TP ({modeTag}, {FmtNum(nDist)}u)" : $"Decoy TP ({modeTag})");
+                        break;
+                    }
+                }
+            }
 
             if (action.LevelValues.Count == 0)
                 continue;
@@ -452,6 +488,117 @@ public sealed class WcsMenuService
                             : $"Cloud {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
                         break;
                     }
+                    case "hex_chicken" when k == "duration":
+                    {
+                        AddPart(isFirst
+                            ? $"Hex {FmtNum(nextVal)}s"
+                            : $"Hex {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
+                    case "hex_chicken" when k == "damage_amp":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart(isFirst
+                            ? $"Dmg Amp +{FmtNum(nPct)}%"
+                            : $"Dmg Amp +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "hex_chicken" when k == "range":
+                    {
+                        AddPart(isFirst
+                            ? $"Hex Range {FmtNum(nextVal)}u"
+                            : $"Hex Range {FmtNum(curVal)} → {FmtNum(nextVal)}u");
+                        break;
+                    }
+                    case "spirit_walk" when k == "duration":
+                    {
+                        AddPart(isFirst
+                            ? $"Spirit {FmtNum(nextVal)}s"
+                            : $"Spirit {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
+                    case "spirit_walk" when k == "speed_multiplier":
+                    {
+                        float cPct = isFirst ? 0f : (curVal - 1f) * 100f;
+                        float nPct = (nextVal - 1f) * 100f;
+                        AddPart(isFirst
+                            ? $"Speed +{FmtNum(nPct)}%"
+                            : $"Speed +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
+                        break;
+                    }
+                    case "spirit_walk" when k == "alpha":
+                    {
+                        float cInvis = isFirst ? 0f : MathF.Round((255f - curVal) / 255f * 100f);
+                        float nInvis = MathF.Round((255f - nextVal) / 255f * 100f);
+                        AddPart(isFirst
+                            ? $"Invis {FmtNum(nInvis)}%"
+                            : $"Invis {FmtNum(cInvis)}% → {FmtNum(nInvis)}%");
+                        break;
+                    }
+                    case "soul_harvest" when k == "radius":
+                    {
+                        AddPart(isFirst
+                            ? $"Radius {FmtNum(nextVal)}u"
+                            : $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u");
+                        break;
+                    }
+                    case "soul_harvest" when k == "max_stacks":
+                    {
+                        AddPart(isFirst
+                            ? $"Max {FmtNum(nextVal)} Souls"
+                            : $"Souls {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "soul_harvest" when k == "damage":
+                    {
+                        AddPart(isFirst
+                            ? $"Dmg {FmtNum(nextVal)}/soul"
+                            : $"Dmg {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "soul_harvest" when k == "duration":
+                    {
+                        AddPart(isFirst
+                            ? $"Buff {FmtNum(nextVal)}s"
+                            : $"Buff {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
+                    case "soul_harvest" when k == "hp_per_stack":
+                    {
+                        AddPart(isFirst
+                            ? $"+{FmtNum(nextVal)} HP/soul"
+                            : $"HP/soul +{FmtNum(curVal)} → +{FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "soul_harvest" when k == "damage_bonus_per_stack":
+                    {
+                        AddPart(isFirst
+                            ? $"+{FmtNum(nextVal * 100f)}% Dmg/soul"
+                            : $"Dmg/soul +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "soul_harvest" when k == "speed_bonus_per_stack":
+                    {
+                        AddPart(isFirst
+                            ? $"+{FmtNum(nextVal * 100f)}% Spd/soul"
+                            : $"Spd/soul +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "decoy_teleport" when k == "max_distance":
+                    {
+                        AddPart(isFirst
+                            ? $"Decoy TP {FmtNum(nextVal)}u"
+                            : $"Decoy TP {FmtNum(curVal)} → {FmtNum(nextVal)}u");
+                        break;
+                    }
+                    case "decoy_teleport" when k == "duration":
+                    {
+                        AddPart(isFirst
+                            ? $"Decoy TP {FmtNum(nextVal)}s"
+                            : $"Decoy TP {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
+                        break;
+                    }
                     default:
                     {
                         string formatted = k switch
@@ -470,10 +617,16 @@ public sealed class WcsMenuService
                             "percent" => type == "splash_damage" ? $"Splash {FmtNum(curVal)}% → {FmtNum(nextVal)}%" : $"{FmtNum(curVal)}% → {FmtNum(nextVal)}%",
                             "radius" => $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "range" => $"Range {FmtNum(curVal)} → {FmtNum(nextVal)}u",
+                            "max_distance" => $"Max Dist {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "max_targets" => $"Targets {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "max_stacks" => $"Stacks {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "max_jumps" => $"Jumps {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "jump_radius" => $"Jump {FmtNum(curVal)} → {FmtNum(nextVal)}u",
                             "damage_decay" => $"Decay {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%",
+                            "damage_amp" => $"Dmg Amp +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
+                            "hp_per_stack" => $"HP/stack +{FmtNum(curVal)} → +{FmtNum(nextVal)}",
+                            "damage_bonus_per_stack" => $"Dmg/stack +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%",
+                            "speed_bonus_per_stack" => $"Spd/stack +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%",
                             "charges" => $"Charges {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "multiplier" when type == "longjump" => $"Jump {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
                             "force" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",

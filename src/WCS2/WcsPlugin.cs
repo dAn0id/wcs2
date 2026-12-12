@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.5.0";
+    public override string ModuleVersion => "1.6.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -69,6 +69,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     // Pending thrown poison smokes (by entity index) and active detonated cloud timers (by EventSmokegrenadeDetonate.Entityid)
     private readonly Dictionary<int, PendingPoisonSmoke> _pendingPoisonSmokes = new();
     private readonly Dictionary<int, CounterStrikeSharp.API.Modules.Timers.Timer> _activePoisonClouds = new();
+    // Deduplicates decoy teleport triggers by decoy entity index across EventDecoyStarted / EventDecoyDetonate
+    private readonly HashSet<int> _teleportedDecoys = new();
     // Pre-allocated per-tick buffers reused inside OnCheckTransmit to keep visibility filtering allocation-free
     private readonly List<int> _ctHiddenSlots = new(8);
     private readonly List<(int Slot, CsTeam Team, int StartIdx, int Count)> _ctHiddenEntries = new(8);
@@ -117,7 +119,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _shop = new ShopService(_registry, _progression, _effects);
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _updater = new UpdateService(this, _config, Logger);
-        _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag);
+        _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs);
 
@@ -165,6 +167,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         try { _restedXpTimer?.Kill(); } catch { }
         _restedXpTimer = null;
         ClearAllPoisonSmokes();
+        _teleportedDecoys.Clear();
 
         // Release native hooks and background resources before restoring online players
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
@@ -237,6 +240,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
+            _teleportedDecoys.Clear();
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
             _weapons.ClearAllRestrictions();
@@ -254,6 +258,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
+            _teleportedDecoys.Clear();
             _engine.OnRoundEnd();
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
@@ -574,6 +579,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var player = ev.Userid;
             if (player != null && player.IsValid)
             {
+                if (_state.IsSpiritWalking(player.Slot) && _state.ShouldBreakSpiritWalkOnAttack(player.Slot))
+                {
+                    _state.CancelSpiritWalk(player);
+                    _effects.PrintChat(player, $"{ChatColors.LightBlue}Spirit Walk{ChatColors.Default} ended!");
+                }
+
                 _state.OnWeaponFire(player);
 
                 // Roll infinite-ammo clip refund for firearms (excluding melee, throwables, utility, and taser)
@@ -637,7 +648,26 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
+            {
                 _state.ReapplyRenderState(player);
+                if (_state.IsHexKnifeOnly(player.Slot))
+                {
+                    string equipped = !string.IsNullOrEmpty(ev.Item)
+                        ? ev.Item
+                        : player.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value?.DesignerName ?? string.Empty;
+                    if (!IsKnifeItem(equipped))
+                    {
+                        int slot = player.Slot;
+                        Server.NextFrame(() =>
+                        {
+                            if (_unloaded) return;
+                            var p = Utilities.GetPlayerFromSlot(slot);
+                            if (p != null && p.IsValid && !p.IsBot && p.PawnIsAlive && _state.IsHexKnifeOnly(p.Slot))
+                                p.ExecuteClientCommand("slot3");
+                        });
+                    }
+                }
+            }
             return HookResult.Continue;
         });
 
@@ -646,6 +676,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
+            _teleportedDecoys.Clear();
             _combat.ClearPendingSkillKills();
             _state.ClearAllRoundProcCounts();
             _bots.OnRoundStart();
@@ -943,6 +974,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Decoy teleportation: trigger on decoy landing (default) or detonation, deduplicated per entity
+        RegisterEventHandler<EventDecoyStarted>((ev, _) =>
+        {
+            HandleDecoyTeleport(ev.Userid, ev.Entityid, ev.X, ev.Y, ev.Z, isDetonate: false);
+            return HookResult.Continue;
+        });
+
+        RegisterEventHandler<EventDecoyDetonate>((ev, _) =>
+        {
+            HandleDecoyTeleport(ev.Userid, ev.Entityid, ev.X, ev.Y, ev.Z, isDetonate: true);
+            return HookResult.Continue;
+        });
+
         // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
         RegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
@@ -1118,6 +1162,71 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return candidate;
     }
 
+    private static bool IsKnifeItem(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return name.Contains("knife", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("bayonet", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void HandleDecoyTeleport(CCSPlayerController? player, int entityId, float x, float y, float z, bool isDetonate)
+    {
+        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        if (!_state.TryGetDecoyTeleport(player!.Slot, out var cfg)) return;
+        if (cfg.OnDetonate != isDetonate) return;
+        if (entityId <= 0 || !_teleportedDecoys.Add(entityId)) return;
+
+        var oldPos = pawn.AbsOrigin;
+        if (oldPos == null) return;
+
+        var startSnapshot = new Vector(oldPos.X, oldPos.Y, oldPos.Z);
+        var dest = new Vector(x, y, z + 8f);
+
+        if (cfg.MaxDistance > 0f)
+        {
+            float dx = x - startSnapshot.X;
+            float dy = y - startSnapshot.Y;
+            float dz = z - startSnapshot.Z;
+            if (dx * dx + dy * dy + dz * dz > cfg.MaxDistance * cfg.MaxDistance)
+            {
+                _effects.PrintChat(player, $"Decoy is too far to teleport (max {cfg.MaxDistance:F0} units).");
+                return;
+            }
+        }
+
+        if (!_teleport.TeleportSafe(player, dest))
+            return;
+
+        var beamColor = Color.FromArgb(
+            255,
+            Math.Clamp(cfg.ColorR, 0, 255),
+            Math.Clamp(cfg.ColorG, 0, 255),
+            Math.Clamp(cfg.ColorB, 0, 255));
+        _effects.DrawBeamPoints(
+            new Vector(startSnapshot.X, startSnapshot.Y, startSnapshot.Z + 40f),
+            new Vector(dest.X, dest.Y, dest.Z + 40f),
+            beamColor,
+            width: 3f,
+            duration: 1.0f);
+
+        if (!string.IsNullOrWhiteSpace(cfg.Sound))
+            _effects.PlaySound(player, cfg.Sound);
+
+        if (cfg.RemoveDecoy)
+        {
+            try
+            {
+                var decoyEnt = Utilities.GetEntityFromIndex<CBaseEntity>(entityId);
+                if (decoyEnt != null && decoyEnt.IsValid
+                    && string.Equals(decoyEnt.DesignerName, "decoy_projectile", StringComparison.OrdinalIgnoreCase))
+                {
+                    decoyEnt.Remove();
+                }
+            }
+            catch { /* entity may already be freed */ }
+        }
+    }
+
     // --- Combat Damage Pipeline ---
 
     // Pre-damage pipeline: re-entrancy guard -> immunities -> PvP resolution -> victim passives -> attacker skills -> post-armor lethal-save
@@ -1206,6 +1315,31 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         bool isPvp = attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
                      && (_config.FfaEnabled || attacker.Team != victim.Team);
         if (!isPvp) return HookResult.Continue;
+
+        // Hex knife-only enforcement: block non-melee attacks while hexed and force knife slot
+        if (_state.IsHexKnifeOnly(attacker!.Slot))
+        {
+            string attWeapon = info.Ability?.Value?.DesignerName
+                ?? info.Inflictor?.Value?.DesignerName
+                ?? attacker.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value?.DesignerName
+                ?? string.Empty;
+            bool isAllowedMelee = IsKnifeItem(attWeapon)
+                || attWeapon.Contains("taser", StringComparison.OrdinalIgnoreCase);
+            if (!isAllowedMelee)
+            {
+                info.Damage = 0f;
+                if (!attacker.IsBot)
+                    attacker.ExecuteClientCommand("slot3");
+                return HookResult.Handled;
+            }
+        }
+
+        // Spirit Walk break-on-attack (covers melee/grenade hits that do not trigger EventWeaponFire)
+        if (_state.IsSpiritWalking(attacker.Slot) && _state.ShouldBreakSpiritWalkOnAttack(attacker.Slot))
+        {
+            _state.CancelSpiritWalk(attacker);
+            _effects.PrintChat(attacker, $"{ChatColors.LightBlue}Spirit Walk{ChatColors.Default} ended!");
+        }
 
         var vSession = _progression.GetTypedSession(victim);
         var vRace = vSession != null ? _registry.GetRace(vSession.CurrentRaceKey) : null;
@@ -1298,6 +1432,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             float before = info.Damage;
             info.Damage = MathF.Max(0f, info.Damage * timedAttDmgMult);
+            if (info.Damage > before)
+                wcsBonusDamage += info.Damage - before;
+            modified = true;
+        }
+
+        // Incoming damage amplification on hexed victims
+        float incomingMult = _state.GetIncomingDamageMultiplier(victim.Slot);
+        if (incomingMult > 1.01f)
+        {
+            float before = info.Damage;
+            info.Damage = MathF.Max(0f, info.Damage * incomingMult);
             if (info.Damage > before)
                 wcsBonusDamage += info.Damage - before;
             modified = true;

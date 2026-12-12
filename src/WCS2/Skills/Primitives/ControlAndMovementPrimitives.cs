@@ -1342,7 +1342,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
+    internal static Color ParseColorParam(SkillActionConfig action, string key, Color fallback)
     {
         if (action.Params.TryGetValue(key, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
         {
@@ -1361,5 +1361,204 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             }
         }
         return SkillHelpers.ReadColor(action, key, fallback);
+    }
+}
+
+// Polymorphs a victim or crosshair-aimed enemy into a chicken ("duration", "damage_amp", "knife_only", "model"),
+// respecting Ultimate Immunity and skipping targets that are already hexed.
+public sealed class HexChickenPrimitive : ISkillPrimitive
+{
+    public const string DefaultChickenModel = "models/chicken/chicken.vmdl";
+
+    public string Type => "hex_chicken";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
+        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        if (ownerPawn == null || rawOwnerOrigin == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float duration = Math.Clamp(action.GetLevelFloat("duration", ctx.SkillLevel, 2.5f), 0.5f, 8.0f);
+        float range = Math.Clamp(action.GetLevelFloat("range", ctx.SkillLevel, 1000f), 100f, 5000f);
+        float damageAmp = Math.Clamp(action.GetLevelFloat("damage_amp", ctx.SkillLevel, 1.2f), 1.0f, 3.0f);
+        float aimConeDeg = Math.Clamp(action.GetLevelFloat("aim_cone_degrees", ctx.SkillLevel, 15.0f), 2.0f, 45.0f);
+        bool knifeOnly = action.GetBool("knife_only", true);
+        bool requireLos = action.GetBool("require_los", true);
+        bool respectImmunity = action.GetBool("respect_immunity", true);
+        string model = action.GetString("model", DefaultChickenModel);
+        if (string.IsNullOrWhiteSpace(model))
+            model = DefaultChickenModel;
+        Color beamColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 180, 90, 255));
+        string sound = action.GetString("sound");
+
+        bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        if (!ffa && enemyTeam == null)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        bool isActiveTrigger = ctx.Trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility;
+        CCSPlayerController? target = null;
+
+        // Acquire target: direct victim on attack triggers, or nearest enemy to crosshair ray within range on active casts
+        if (ctx.Victim != null)
+        {
+            if (SkillHelpers.IsAlive(ctx.Victim) && SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+                target = ctx.Victim;
+        }
+        else
+        {
+            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            var eyeOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + eyeZ);
+
+            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
+            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            float cosPitch = MathF.Cos(pitchRad);
+            float fx = cosPitch * MathF.Cos(yawRad);
+            float fy = cosPitch * MathF.Sin(yawRad);
+            float fz = -MathF.Sin(pitchRad);
+            float minCos = MathF.Cos(aimConeDeg * (MathF.PI / 180f));
+            float maxDistSq = range * range;
+
+            float bestCos = minCos;
+            float bestDistSq = float.MaxValue;
+
+            foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
+            {
+                if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate))
+                    continue;
+                if (!ffa && candidate.Team == owner.Team)
+                    continue;
+
+                var cOrigin = SkillHelpers.GetAlivePawn(candidate)?.AbsOrigin;
+                if (cOrigin == null)
+                    continue;
+
+                var cCenter = new Vector(cOrigin.X, cOrigin.Y, cOrigin.Z + 40f);
+                float dx = cCenter.X - eyeOrigin.X;
+                float dy = cCenter.Y - eyeOrigin.Y;
+                float dz = cCenter.Z - eyeOrigin.Z;
+                float distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq < 1f || distSq > maxDistSq)
+                    continue;
+
+                float dot = (dx * fx + dy * fy + dz * fz) / MathF.Sqrt(distSq);
+                if (dot < bestCos)
+                    continue;
+
+                if (requireLos && !ctx.Services.Teleport.HasLineOfSight(owner, cCenter))
+                    continue;
+
+                if (dot > bestCos + 1e-4f || distSq < bestDistSq)
+                {
+                    bestCos = dot;
+                    bestDistSq = distSq;
+                    target = candidate;
+                }
+            }
+        }
+
+        if (target == null)
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, "Aim at an enemy in range to Hex.");
+            return;
+        }
+
+        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, target))
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
+            ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Hex!");
+            return;
+        }
+
+        if (ctx.Services.State.IsHexed(target.Slot))
+        {
+            ctx.Activated = false;
+            if (isActiveTrigger)
+                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is already hexed!");
+            return;
+        }
+
+        ctx.Services.State.SetHexChicken(target, duration, damageAmp, knifeOnly, model);
+
+        var targetOrigin = SkillHelpers.CloneOrigin(target);
+        if (targetOrigin != null)
+        {
+            ctx.Services.Effects.DrawBeamPoints(
+                new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + 40f),
+                new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 32f),
+                beamColor, 3.0f, 0.7f);
+            ctx.Services.Effects.DrawBeamRing(targetOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 18f);
+        }
+
+        if (!string.IsNullOrEmpty(sound))
+        {
+            ctx.Services.Effects.PlaySound(owner, sound);
+            ctx.Services.Effects.PlaySound(target, sound);
+        }
+
+        string durStr = duration.ToString("0.#");
+        string targetName = target.PlayerName;
+        string msg = action.GetString("message");
+        ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
+            ? SkillHelpers.FormatMessage(msg, ctx, value: durStr, duration: durStr, victimName: targetName)
+            : $"Hexed {targetName} into a chicken for {durStr}s!");
+
+        string victimMsg = action.GetString("victim_message");
+        ctx.Services.Effects.PrintCenter(target, !string.IsNullOrEmpty(victimMsg)
+            ? SkillHelpers.FormatMessage(victimMsg, ctx, value: durStr, duration: durStr, victimName: targetName)
+            : $"{owner.PlayerName} hexed you into a chicken for {durStr}s!");
+
+        ctx.Activated = true;
+    }
+}
+
+// Phases the caster into a spectral state ("duration", "speed_multiplier", "alpha", "break_on_attack", "color")
+// with brief tinted screen fade and optional early cancellation on attack.
+public sealed class SpiritWalkPrimitive : ISkillPrimitive
+{
+    public string Type => "spirit_walk";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var owner = ctx.Owner;
+        if (!SkillHelpers.IsAlive(owner))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float duration = Math.Clamp(action.GetLevelFloat("duration", ctx.SkillLevel, 2.5f), 0.5f, 8.0f);
+        float speedMult = Math.Clamp(action.GetLevelFloat("speed_multiplier", ctx.SkillLevel, 1.45f), 1.0f, 2.5f);
+        int alpha = Math.Clamp(action.GetLevelInt("alpha", ctx.SkillLevel, 25), 0, 255);
+        bool breakOnAttack = action.GetBool("break_on_attack", true);
+        Color tintColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 80, 220, 255));
+        string sound = action.GetString("sound");
+
+        ctx.Services.State.SetSpiritWalk(owner, duration, speedMult, alpha, breakOnAttack, tintColor);
+        ctx.Services.Effects.SendFade(owner, Color.FromArgb(40, tintColor.R, tintColor.G, tintColor.B), 300, (int)MathF.Round(duration * 1000f));
+
+        if (!string.IsNullOrEmpty(sound))
+            ctx.Services.Effects.PlaySound(owner, sound);
+
+        string durStr = duration.ToString("0.#");
+        string spdPct = ((int)MathF.Round((speedMult - 1f) * 100f)).ToString();
+        string msg = action.GetString("message");
+        ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
+            ? SkillHelpers.FormatMessage(msg, ctx, value: durStr, duration: durStr, pct: spdPct)
+            : $"Spirit Walk active ({durStr}s, +{spdPct}% speed)!");
+
+        ctx.Activated = true;
     }
 }

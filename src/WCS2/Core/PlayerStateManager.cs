@@ -127,6 +127,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public ExplosiveMolotovConfig? TimedExplosiveMolotov { get; set; }
         public PoisonSmokeConfig? PassivePoisonSmoke { get; set; }
         public PoisonSmokeConfig? TimedPoisonSmoke { get; set; }
+        public DecoyTeleportConfig? PassiveDecoyTeleport { get; set; }
+        public DecoyTeleportConfig? TimedDecoyTeleport { get; set; }
+        public bool IsHexed { get; set; }
+        public bool HexKnifeOnly { get; set; }
+        public float HexIncomingDamageMultiplier { get; set; } = 1.0f;
+        public bool IsSpiritWalking { get; set; }
+        public bool SpiritWalkBreakOnAttack { get; set; }
+        public Dictionary<string, int> TempHealthBonuses { get; } = new(StringComparer.OrdinalIgnoreCase);
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -422,6 +430,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedExplosiveMolotov = null;
             state.PassivePoisonSmoke = null;
             state.TimedPoisonSmoke = null;
+            state.PassiveDecoyTeleport = null;
+            state.TimedDecoyTeleport = null;
+            state.IsHexed = false;
+            state.HexKnifeOnly = false;
+            state.HexIncomingDamageMultiplier = 1.0f;
+            state.IsSpiritWalking = false;
+            state.SpiritWalkBreakOnAttack = false;
+            state.TempHealthBonuses.Clear();
             state.PassiveAirDash = null;
             state.TimedAirDash = null;
             state.AirDashPrevButtons = 0UL;
@@ -1421,6 +1437,200 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         config = default;
         return false;
+    }
+
+    public void SetDecoyTeleport(CCSPlayerController player, DecoyTeleportConfig config, float durationSeconds = 0f)
+    {
+        if (!player.IsValid) return;
+        var state = GetOrCreate(player.Slot);
+
+        if (durationSeconds <= 0f)
+        {
+            state.PassiveDecoyTeleport = config;
+            return;
+        }
+
+        CancelPlayerTimers(player, "decoy_teleport_temp");
+        state.TimedDecoyTeleport = config;
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        SchedulePlayerTimer(player, durationSeconds, () =>
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+                return;
+            if (_states.TryGetValue(slot, out var st))
+                st.TimedDecoyTeleport = null;
+        }, repeat: false, tag: "decoy_teleport_temp");
+    }
+
+    public bool TryGetDecoyTeleport(int slot, out DecoyTeleportConfig config)
+    {
+        if (_states.TryGetValue(slot, out var st))
+        {
+            var active = st.TimedDecoyTeleport ?? st.PassiveDecoyTeleport;
+            if (active.HasValue)
+            {
+                config = active.Value;
+                return true;
+            }
+        }
+        config = default;
+        return false;
+    }
+
+    public void SetHexChicken(
+        CCSPlayerController player,
+        float durationSeconds,
+        float incomingDamageMultiplier = 1.0f,
+        bool knifeOnly = true,
+        string? chickenModel = null)
+    {
+        if (!TryGetAlivePawn(player, out _) || durationSeconds <= 0f) return;
+
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "hex_chicken");
+
+        string modelPath = string.IsNullOrWhiteSpace(chickenModel)
+            ? "models/chicken/chicken.vmdl"
+            : chickenModel;
+        SetPropDisguise(player, modelPath);
+
+        state.IsHexed = true;
+        state.HexKnifeOnly = knifeOnly;
+        state.HexIncomingDamageMultiplier = Math.Clamp(incomingDamageMultiplier, 1.0f, 3.0f);
+
+        if (knifeOnly && !player.IsBot)
+        {
+            player.ExecuteClientCommand("slot3");
+        }
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        SchedulePlayerTimer(player, durationSeconds, () =>
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+                return;
+            if (_states.TryGetValue(slot, out var st))
+            {
+                st.IsHexed = false;
+                st.HexKnifeOnly = false;
+                st.HexIncomingDamageMultiplier = 1.0f;
+            }
+            ClearPropDisguise(live);
+        }, repeat: false, tag: "hex_chicken");
+    }
+
+    public bool IsHexed(int slot)
+        => _states.TryGetValue(slot, out var st) && st.IsHexed;
+
+    public bool IsHexKnifeOnly(int slot)
+        => _states.TryGetValue(slot, out var st) && st.IsHexed && st.HexKnifeOnly;
+
+    public float GetIncomingDamageMultiplier(int slot)
+        => _states.TryGetValue(slot, out var st) && st.IsHexed ? st.HexIncomingDamageMultiplier : 1.0f;
+
+    public void SetSpiritWalk(
+        CCSPlayerController player,
+        float durationSeconds,
+        float speedMultiplier,
+        int alpha,
+        bool breakOnAttack,
+        Color tintColor)
+    {
+        if (!TryGetAlivePawn(player, out _) || durationSeconds <= 0f) return;
+
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, "spirit_walk");
+
+        state.IsSpiritWalking = true;
+        state.SpiritWalkBreakOnAttack = breakOnAttack;
+
+        SetSpeedMultiplier(player, "spirit_walk", Math.Clamp(speedMultiplier, 0.5f, 2.5f), durationSeconds);
+        SetGodMode(player, true, durationSeconds);
+        SetNoBlock(player, true);
+        SetInvisibility(player, Math.Clamp(alpha, 0, 255), tintColor.R, tintColor.G, tintColor.B, durationSeconds, source: "spirit_walk");
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        SchedulePlayerTimer(player, durationSeconds, () =>
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+                return;
+            CancelSpiritWalk(live, silent: true);
+        }, repeat: false, tag: "spirit_walk");
+    }
+
+    public bool IsSpiritWalking(int slot)
+        => _states.TryGetValue(slot, out var st) && st.IsSpiritWalking;
+
+    public bool ShouldBreakSpiritWalkOnAttack(int slot)
+        => _states.TryGetValue(slot, out var st) && st.IsSpiritWalking && st.SpiritWalkBreakOnAttack;
+
+    public void CancelSpiritWalk(CCSPlayerController player, bool silent = false)
+    {
+        if (player == null || !player.IsValid) return;
+        if (!_states.TryGetValue(player.Slot, out var state) || !state.IsSpiritWalking) return;
+
+        state.IsSpiritWalking = false;
+        state.SpiritWalkBreakOnAttack = false;
+
+        CancelPlayerTimers(player, "spirit_walk");
+        ClearSpeedMultiplier(player, "spirit_walk");
+
+        if (state.TimedRenderOverrides.Remove("spirit_walk"))
+        {
+            TryGetAlivePawn(player, out var pawn);
+            UpdateEffectiveRender(state, pawn);
+        }
+
+        SetGodMode(player, false);
+        SetNoBlock(player, false);
+    }
+
+    public void AddTemporaryHealth(CCSPlayerController player, int bonusHp, float durationSeconds, string tag)
+    {
+        if (!TryGetAlivePawn(player, out var pawn)) return;
+        if (bonusHp <= 0 || durationSeconds <= 0f) return;
+
+        string key = string.IsNullOrWhiteSpace(tag) ? "default" : tag;
+        string timerTag = $"temphp_{key}";
+
+        var state = GetOrCreate(player.Slot);
+        CancelPlayerTimers(player, timerTag);
+
+        state.TempHealthBonuses.TryGetValue(key, out int previousBonus);
+        int delta = bonusHp - previousBonus;
+        state.TempHealthBonuses[key] = bonusHp;
+
+        if (delta != 0)
+        {
+            pawn.Health = Math.Max(1, pawn.Health + delta);
+            Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+        }
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        SchedulePlayerTimer(player, durationSeconds, () =>
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+                return;
+            if (!_states.TryGetValue(slot, out var st)) return;
+            if (!st.TempHealthBonuses.Remove(key, out int amt) || amt <= 0) return;
+
+            if (TryGetAlivePawn(live, out var livePawn))
+            {
+                livePawn.Health = Math.Max(1, livePawn.Health - amt);
+                Utilities.SetStateChanged(livePawn, "CBaseEntity", "m_iHealth");
+            }
+        }, repeat: false, tag: timerTag);
     }
 
     // Arms passive or timed air-dash and snapshots current buttons so holding Jump at activation doesn't misfire

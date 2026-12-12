@@ -56,6 +56,7 @@ public sealed class TelemetryService : IDisposable
     private readonly BasePlugin _plugin;
     private readonly ILogger _logger;
     private readonly Action _onChallengeTagChanged;
+    private readonly Func<int> _getRaceCount;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposeToken;
@@ -77,6 +78,7 @@ public sealed class TelemetryService : IDisposable
     private string _state = "idle";
     private string? _lastError;
     private int? _lastHttpStatus;
+    private int _lastRaceCount;
     private DateTimeOffset _lastAttemptUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastSuccessUtc = DateTimeOffset.MinValue;
     private int _consecutiveFailures;
@@ -89,12 +91,15 @@ public sealed class TelemetryService : IDisposable
         BasePlugin plugin,
         WcsConfig config,
         ILogger logger,
-        Action onChallengeTagChanged)
+        Action onChallengeTagChanged,
+        Func<int> getRaceCount)
     {
         _plugin = plugin;
         _config = config;
         _logger = logger;
         _onChallengeTagChanged = onChallengeTagChanged;
+        _getRaceCount = getRaceCount;
+        _lastRaceCount = ReadRaceCount();
         _disposeToken = _disposeCts.Token;
 
         var handler = new SocketsHttpHandler
@@ -236,6 +241,7 @@ public sealed class TelemetryService : IDisposable
         DateTimeOffset lastAttempt;
         int? lastStatus;
         string? lastError;
+        int lastRaceCount;
 
         lock (_stateLock)
         {
@@ -244,6 +250,7 @@ public sealed class TelemetryService : IDisposable
             lastAttempt = _lastAttemptUtc;
             lastStatus = _lastHttpStatus;
             lastError = _lastError;
+            lastRaceCount = _lastRaceCount;
         }
 
         string lastReport = lastSuccess != DateTimeOffset.MinValue
@@ -257,6 +264,7 @@ public sealed class TelemetryService : IDisposable
         sb.Append($"state={state}, ");
         sb.Append($"key_id={keyId}, ");
         sb.Append($"challenge_tag={challengeTag}, ");
+        sb.Append($"races={lastRaceCount}, ");
         sb.Append($"last_report={lastReport}, ");
         sb.Append($"endpoint={endpoint}");
         if (lastStatus.HasValue)
@@ -320,6 +328,9 @@ public sealed class TelemetryService : IDisposable
         _onChallengeTagChanged();
 
         _localBindIp = ReadGameBindIp();
+        int raceCount = ReadRaceCount();
+        lock (_stateLock)
+            _lastRaceCount = raceCount;
         SetLastAttemptUtc(DateTimeOffset.UtcNow);
 
         int intervalSeconds = Math.Max(tel.IntervalSeconds, MinConfiguredIntervalSeconds);
@@ -329,9 +340,9 @@ public sealed class TelemetryService : IDisposable
         EnsureKeyPairLoaded(keyFile);
         string keyId = KeyFingerprint;
 
-        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, keyFile, intervalSeconds));
+        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, raceCount, keyFile, intervalSeconds));
 
-        message = $"Sending telemetry report to {endpointUri} (port={port}, key_id={keyId})...";
+        message = $"Sending telemetry report to {endpointUri} (port={port}, races={raceCount}, key_id={keyId})...";
         return true;
     }
 
@@ -383,13 +394,16 @@ public sealed class TelemetryService : IDisposable
         _onChallengeTagChanged();
 
         _localBindIp = ReadGameBindIp();
+        int raceCount = ReadRaceCount();
+        lock (_stateLock)
+            _lastRaceCount = raceCount;
         SetLastAttemptUtc(DateTimeOffset.UtcNow);
 
         int intervalSeconds = Math.Max(tel.IntervalSeconds, MinConfiguredIntervalSeconds);
         string keyFile = tel.KeyFile;
         string version = SanitizeVersion(_plugin.ModuleVersion);
 
-        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, keyFile, intervalSeconds));
+        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, raceCount, keyFile, intervalSeconds));
     }
 
     // --- Async Report Execution & State Machine ---
@@ -398,6 +412,7 @@ public sealed class TelemetryService : IDisposable
         Uri endpointUri,
         int port,
         string version,
+        int raceCount,
         string keyFile,
         int intervalSeconds)
     {
@@ -419,7 +434,7 @@ public sealed class TelemetryService : IDisposable
                 return;
             }
 
-            if (!TryBuildSignedRequest(endpointUri, port, version, out var request))
+            if (!TryBuildSignedRequest(endpointUri, port, version, raceCount, out var request))
             {
                 nextDelaySeconds = RecordFailureAndComputeBackoff(null, "Failed to build signed WCS2T1 request.");
                 _logger.LogWarning("[WCS2] Telemetry request signing failed; retrying in {Delay}s.", nextDelaySeconds);
@@ -653,6 +668,7 @@ public sealed class TelemetryService : IDisposable
         Uri endpointUri,
         int port,
         string version,
+        int raceCount,
         out HttpRequestMessage request)
     {
         request = null!;
@@ -675,7 +691,8 @@ public sealed class TelemetryService : IDisposable
                 VersionTag = 1,
                 PublicKey = pubBase64,
                 Port = port,
-                PluginVersion = version
+                PluginVersion = version,
+                Races = raceCount
             };
 
             rawBody = JsonSerializer.Serialize(payload, PayloadJsonOptions);
@@ -947,6 +964,18 @@ public sealed class TelemetryService : IDisposable
     }
 
     // --- ConVar & Helpers ---
+
+    private int ReadRaceCount()
+    {
+        try
+        {
+            return Math.Clamp(_getRaceCount(), 0, 1000);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 
     private static bool TryReadGameHostPort(out int port)
     {
@@ -1285,5 +1314,8 @@ public sealed class TelemetryService : IDisposable
 
         [JsonPropertyName("version")]
         public string PluginVersion { get; init; } = string.Empty;
+
+        [JsonPropertyName("races")]
+        public int Races { get; init; }
     }
 }
