@@ -14,8 +14,8 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 - **Core WCS Progression & Prestige:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Kill Recap HTML Toast:** 7-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS bonus damage (yields to open menus; configurable globally and per player in `!settings`)
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
-- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 58 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
-- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 58 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
+- **Visual Offline HTML Race Editor (`configs/races/wcs2-race-builder.html`):** Single-file, zero-dependency browser editor bundled directly in `configs/races/` with automatic required/optional parameter forms, English mouseover tooltip overlays for all 59 primitives & 6 custom handlers, 1-click recommended skill presets, Random Race & Per-Skill Randomizers, JSONC file import, live schema validation, and instant JSON export
+- **Data-Driven Engine:** JSONC (comments & trailing commas supported) race & item configs (`configs/`) powered by 59 composable skill primitives and 6 reusable custom handlers with live `wcs_reload` support
 - **Embedded SQLite Persistence:** Async WAL-mode SQLite database (`Microsoft.Data.Sqlite` + `Dapper`) auto-initialized on first boot
 - **Interactive Menus:** Built on `CS2MenuManager` (`WasdMenu`, `CenterHtmlMenu`, `ChatMenu`, `ConsoleMenu`)
 
@@ -140,12 +140,16 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
   - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest `WCS2` release (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_sync_defaults [list|all|<file>]` — Lists pending `[NEW]`/`[UPDATED]` default configs (`list` / no args), installs all (`all`), or installs a specific default race / `items.json` (e.g. `barbarian`, `barbarian.json`, `races/barbarian.json`, `items.json`) from `defaults/configs/` and live-reloads `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
+- **Anonymous Server Statistics / Opt-Out:**
+  - By default, `WCS2` sends a periodic anonymous server heartbeat to help track active `WCS2` servers and version adoption.
+  - **Information collected:** public server IP (derived from the outbound connection), game port, `WCS2` plugin version, and public A2S server info (server name, current map, player count, max slots — password-protected servers are excluded; **no** player names, SteamIDs, chat logs, or gameplay statistics are ever collected).
+  - **How to opt out:** In `configs/wcs.json`, set `"telemetry": { "enabled": false }` and run `wcs_reload` (or restart the server).
 
 ### 5. Start & Verify
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.4.1)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.5.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 16 races across 3 categories.`
   - `[WCS2] Loaded 14 shop items.`
@@ -197,7 +201,7 @@ Create or edit races purely in JSON without recompiling — using the bundled of
 Full guides and references live in the **[WCS2 Wiki](https://github.com/dAn0id/wcs2/wiki)**:
 
 - **[Creating Custom Races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races)** — HTML Race Editor walkthrough, copy-paste race template, triggers, targets, level scaling & placeholders
-- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 58 built-in skill primitives and parameters
+- **[Skill Primitives Reference](https://github.com/dAn0id/wcs2/wiki/Skill-Primitives-Reference)** — All 59 built-in skill primitives and parameters
 - **[Custom Handlers Reference](https://github.com/dAn0id/wcs2/wiki/Custom-Handlers-Reference)** — All 6 reusable multi-state custom handlers
 
 ---

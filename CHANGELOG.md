@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-12 — Poison Smoke Primitive (59 Built-In Primitives)
+
+### Added
+- **New Skill Primitive — `poison_smoke` (`WeaponAndEffectPrimitives`, `WcsPlugin`, `PlayerStateManager`, `SkillExecutionEngine`, `WcsMenuService`, 59 Built-In Primitives Total):**
+  - Turns a player's thrown Smoke Grenades (passive on `PlayerSpawn` or timed via `duration` on `PlayerUltimate`/`PlayerAbility`) into tinted toxic clouds using native CS2 volumetric smoke coloring (`CSmokeGrenadeProjectile.SmokeColor`, defaulting to toxic green `"40,220,60"` with configurable RGB `color`).
+  - Tracks mid-flight smoke grenades for reliable thrower attribution and binds periodic poison DoT clouds directly to smoke detonation and expiry events (`damage` / `damage_per_tick`, `interval`, `radius`, `ignore_armor`, `can_kill`, `fade`, `slow_amount`, `affect_self`, `hit_allies`, `max_cloud_duration`, and optional `message`).
+  - Added `!spendskills` next-level upgrade previews (`dmg/interval (radius)`) and full `CATALOG` + randomizer parity in the offline HTML Race Editor (`configs/races/wcs2-race-builder.html`).
+
 ## [1.4.1] - 2026-12-10 — Kill Recap Toast Blinking Fix & 7s Duration
 
 ### Fixed

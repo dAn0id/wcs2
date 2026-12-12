@@ -212,6 +212,24 @@ public sealed record ExplosiveMolotovConfig(
     string FireballModel = "models/weapons/w_muzzlefireshape.vmdl");
 
 /// <summary>
+/// Parameters for toxic smoke grenades (custom cloud tint, periodic AoE poison damage, optional fade &amp; slow).
+/// </summary>
+public readonly record struct PoisonSmokeConfig(
+    float DamagePerTick = 5f,
+    float Interval = 0.5f,
+    float Radius = 150f,
+    int ColorR = 40,
+    int ColorG = 220,
+    int ColorB = 60,
+    bool IgnoreArmor = false,
+    bool CanKill = true,
+    bool Fade = true,
+    float SlowAmount = 0f,
+    bool AffectSelf = false,
+    bool HitAllies = false,
+    float MaxCloudDuration = 22f);
+
+/// <summary>
 /// Parameters for mid-air jump-triggered dash propulsion.
 /// </summary>
 public sealed record AirDashConfig(
@@ -293,6 +311,8 @@ public interface IPlayerStateManager
     int IncrementRoundProcCount(int slot, string key);
     void SetExplosiveMolotov(CCSPlayerController player, ExplosiveMolotovConfig config, float durationSeconds = 0f);
     bool TryGetExplosiveMolotov(int slot, out ExplosiveMolotovConfig config);
+    void SetPoisonSmoke(CCSPlayerController player, PoisonSmokeConfig config, float durationSeconds = 0f);
+    bool TryGetPoisonSmoke(int slot, out PoisonSmokeConfig config);
     void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f);
     void SetRewindTracking(int slot, bool enabled);
     bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot);

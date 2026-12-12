@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -403,5 +404,85 @@ public sealed class ExplosiveMolotovPrimitive : ISkillPrimitive
             string durStr = duration.ToString("0.#");
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: dmgStr, damage: dmgStr, duration: durStr));
         }
+    }
+}
+
+// Configures a player's thrown smoke grenades as tinted toxic clouds dealing periodic AoE damage
+// ("damage"/"damage_per_tick", "interval", "radius", "color", "ignore_armor", "can_kill", "fade",
+// "slow_amount", "affect_self", "hit_allies", "duration", "max_cloud_duration", "message").
+public sealed class PoisonSmokePrimitive : ISkillPrimitive
+{
+    public string Type => "poison_smoke";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target))
+        {
+            ctx.Activated = false;
+            return;
+        }
+
+        float rawDamage = SkillHelpers.HasKey(action, "damage")
+            ? action.GetLevelFloat("damage", ctx.SkillLevel, 5f)
+            : SkillHelpers.HasKey(action, "damage_per_tick")
+                ? action.GetLevelFloat("damage_per_tick", ctx.SkillLevel, 5f)
+                : 5f;
+        float damagePerTick = Math.Clamp(rawDamage, 0.5f, 100f);
+        float interval = Math.Clamp(action.GetLevelFloat("interval", ctx.SkillLevel, 0.5f), 0.25f, 3.0f);
+        float radius = Math.Clamp(action.GetLevelFloat("radius", ctx.SkillLevel, 150f), 50f, 400f);
+        (int colorR, int colorG, int colorB) = ParseSmokeColor(action);
+        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool canKill = action.GetBool("can_kill", true);
+        bool fade = action.GetBool("fade", true);
+        float slowAmount = Math.Clamp(action.GetLevelFloat("slow_amount", ctx.SkillLevel, 0f), 0f, 0.75f);
+        bool affectSelf = action.GetBool("affect_self", false);
+        bool hitAllies = action.GetBool("hit_allies", false);
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+        float maxCloudDuration = Math.Clamp(action.GetLevelFloat("max_cloud_duration", ctx.SkillLevel, 22f), 3f, 30f);
+
+        var cfg = new PoisonSmokeConfig(
+            DamagePerTick: damagePerTick,
+            Interval: interval,
+            Radius: radius,
+            ColorR: colorR,
+            ColorG: colorG,
+            ColorB: colorB,
+            IgnoreArmor: ignoreArmor,
+            CanKill: canKill,
+            Fade: fade,
+            SlowAmount: slowAmount,
+            AffectSelf: affectSelf,
+            HitAllies: hitAllies,
+            MaxCloudDuration: maxCloudDuration);
+
+        ctx.Services.State.SetPoisonSmoke(target!, cfg, duration);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string dmgStr = damagePerTick.ToString("0.#");
+            string durStr = duration.ToString("0.#");
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: dmgStr, damage: dmgStr, duration: durStr));
+        }
+    }
+
+    private static (int R, int G, int B) ParseSmokeColor(SkillActionConfig action)
+    {
+        string colorStr = action.GetString("color");
+        if (!string.IsNullOrWhiteSpace(colorStr))
+        {
+            var parts = colorStr.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3
+                && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int r)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int g)
+                && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int b))
+            {
+                return (Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+            }
+        }
+
+        Color fallback = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 40, 220, 60));
+        return (fallback.R, fallback.G, fallback.B);
     }
 }

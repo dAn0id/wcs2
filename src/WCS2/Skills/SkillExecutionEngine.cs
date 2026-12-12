@@ -91,6 +91,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new SetClipAmmoPrimitive());
         RegisterPrimitive(new InstantRestockPrimitive(_roundTracker));
         RegisterPrimitive(new ExplosiveMolotovPrimitive());
+        RegisterPrimitive(new PoisonSmokePrimitive());
         RegisterPrimitive(new BeamPrimitive());
         RegisterPrimitive(new BeamRingPrimitive());
         RegisterPrimitive(new SoundPrimitive());
@@ -908,6 +909,17 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     if (dmg > 0) tags.Add($"{dmg} AoE");
                     break;
                 }
+                case "poison_smoke":
+                {
+                    float dmg = SkillHelpers.HasKey(action, "damage")
+                        ? action.GetLevelFloat("damage", level, 5f)
+                        : SkillHelpers.HasKey(action, "damage_per_tick")
+                            ? action.GetLevelFloat("damage_per_tick", level, 5f)
+                            : 5f;
+                    float iv = action.GetLevelFloat("interval", level, 0.5f);
+                    if (dmg > 0f) tags.Add($"{dmg:0.#}/{iv:0.##}s Poison");
+                    break;
+                }
                 case "instant_restock":
                 {
                     float iv = action.GetLevelFloat("interval", level, 0f);
@@ -960,6 +972,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 "invisibility" or "silent_footsteps" => ChatColors.Silver,
                 "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" or "swap_position" or "headshot_block" => ChatColors.LightPurple,
                 "vampiric" or "bonus_damage" or "burn_dot" or "explosive_molotov" or "burn_immunity" => ChatColors.LightRed,
+                "poison_smoke" => ChatColors.Green,
                 "give_levels" or "give_xp" or "give_weapon" or "instant_restock" or "steal_cash" => ChatColors.Gold,
                 "player_scale" or "infinite_ammo" or "no_recoil" => ChatColors.Orange,
                 "aura" => action.GetString("effect", "burn").Trim().ToLowerInvariant() switch

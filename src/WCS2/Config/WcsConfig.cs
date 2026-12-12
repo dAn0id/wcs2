@@ -4,7 +4,7 @@ namespace WCS2.Config;
 
 /// <summary>
 /// Root plugin configuration schema deserialized from `configs/wcs.json`, covering XP rates,
-/// rested XP, gameplay/UI preferences, bot behavior, admin access, auto-updater, and stock asset paths.
+/// rested XP, gameplay/UI preferences, bot behavior, admin access, auto-updater, telemetry, and stock asset paths.
 /// </summary>
 public sealed class WcsConfig
 {
@@ -179,6 +179,17 @@ public sealed class WcsConfig
     [JsonPropertyName("github_token")]
     public string GitHubToken { get; set; } = string.Empty;
 
+    // --- Server Statistics Telemetry (opt-out) ---
+
+    private TelemetryConfig _telemetry = new();
+
+    [JsonPropertyName("telemetry")]
+    public TelemetryConfig Telemetry
+    {
+        get => _telemetry;
+        set => _telemetry = value ?? new();
+    }
+
     // --- Stock CS2 Model Paths (prop disguises / mole / spawned props) ---
 
     [JsonPropertyName("default_barrel_model")]
@@ -189,4 +200,22 @@ public sealed class WcsConfig
 
     [JsonPropertyName("default_ct_agent_model")]
     public string DefaultCtAgentModel { get; set; } = "characters/models/ctm_sas/ctm_sas.vmdl";
+
+    /// <summary>
+    /// Opt-out server statistics telemetry client settings (`telemetry` block in `configs/wcs.json`).
+    /// </summary>
+    public sealed class TelemetryConfig
+    {
+        [JsonPropertyName("enabled")]
+        public bool Enabled { get; set; } = true;
+
+        [JsonPropertyName("endpoint")]
+        public string Endpoint { get; set; } = "https://wcs2stats.tactical-waiting.com/api/v1/report";
+
+        [JsonPropertyName("interval_seconds")]
+        public int IntervalSeconds { get; set; } = 300;
+
+        [JsonPropertyName("key_file")]
+        public string KeyFile { get; set; } = "telemetry_key.pkcs8";
+    }
 }

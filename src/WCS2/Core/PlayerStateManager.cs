@@ -125,6 +125,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public float TimedInfiniteAmmoChance { get; set; } = 0f;
         public ExplosiveMolotovConfig? PassiveExplosiveMolotov { get; set; }
         public ExplosiveMolotovConfig? TimedExplosiveMolotov { get; set; }
+        public PoisonSmokeConfig? PassivePoisonSmoke { get; set; }
+        public PoisonSmokeConfig? TimedPoisonSmoke { get; set; }
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -418,6 +420,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedInfiniteAmmoChance = 0f;
             state.PassiveExplosiveMolotov = null;
             state.TimedExplosiveMolotov = null;
+            state.PassivePoisonSmoke = null;
+            state.TimedPoisonSmoke = null;
             state.PassiveAirDash = null;
             state.TimedAirDash = null;
             state.AirDashPrevButtons = 0UL;
@@ -1375,6 +1379,47 @@ public sealed class PlayerStateManager : IPlayerStateManager
             }
         }
         config = null!;
+        return false;
+    }
+
+    public void SetPoisonSmoke(CCSPlayerController player, PoisonSmokeConfig config, float durationSeconds = 0f)
+    {
+        if (!player.IsValid) return;
+        var state = GetOrCreate(player.Slot);
+
+        if (durationSeconds <= 0f)
+        {
+            state.PassivePoisonSmoke = config;
+            return;
+        }
+
+        CancelPlayerTimers(player, "poison_smoke_temp");
+        state.TimedPoisonSmoke = config;
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        SchedulePlayerTimer(player, durationSeconds, () =>
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+                return;
+            if (_states.TryGetValue(slot, out var st))
+                st.TimedPoisonSmoke = null;
+        }, repeat: false, tag: "poison_smoke_temp");
+    }
+
+    public bool TryGetPoisonSmoke(int slot, out PoisonSmokeConfig config)
+    {
+        if (_states.TryGetValue(slot, out var st))
+        {
+            var active = st.TimedPoisonSmoke ?? st.PassivePoisonSmoke;
+            if (active.HasValue)
+            {
+                config = active.Value;
+                return true;
+            }
+        }
+        config = default;
         return false;
     }
 

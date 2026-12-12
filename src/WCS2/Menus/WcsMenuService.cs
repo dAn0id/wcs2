@@ -206,10 +206,26 @@ public sealed class WcsMenuService
         // 2. Action level_values scaling
         foreach (var action in skill.Actions)
         {
+            string type = action.Type.Trim().ToLowerInvariant();
+            bool handledPoisonSmokeSummary = false;
+            if (type == "poison_smoke" && isFirst)
+            {
+                bool hasDmgKey = action.LevelValues.ContainsKey("damage") || action.Params.ContainsKey("damage");
+                bool hasDptKey = action.LevelValues.ContainsKey("damage_per_tick") || action.Params.ContainsKey("damage_per_tick");
+                float nDmg = hasDmgKey
+                    ? action.GetLevelFloat("damage", nextLevel, 5f)
+                    : hasDptKey
+                        ? action.GetLevelFloat("damage_per_tick", nextLevel, 5f)
+                        : 5f;
+                float nIv = action.GetLevelFloat("interval", nextLevel, 0.5f);
+                float nRad = action.GetLevelFloat("radius", nextLevel, 150f);
+                AddPart($"{FmtNum(nDmg)} dmg/{FmtNum(nIv)}s ({FmtNum(nRad)}u)");
+                handledPoisonSmokeSummary = true;
+            }
+
             if (action.LevelValues.Count == 0)
                 continue;
 
-            string type = action.Type.Trim().ToLowerInvariant();
             string mode = action.GetString("mode", "set").Trim().ToLowerInvariant();
 
             // Paired min/max damage (e.g. bonus_damage, reflect_damage)
@@ -256,6 +272,7 @@ public sealed class WcsMenuService
                 string k = key.ToLowerInvariant();
                 if (hasDmgPair && (k == "min_damage" || k == "max_damage")) continue;
                 if (hasMirrorPair && (k == "mirror_min" || k == "mirror_max")) continue;
+                if (handledPoisonSmokeSummary && k is "damage" or "damage_per_tick" or "interval" or "radius") continue;
 
                 float nextVal = action.GetLevelFloat(key, nextLevel, 0f);
                 float curVal = isFirst ? 0f : action.GetLevelFloat(key, currentLevel, 0f);
@@ -413,6 +430,26 @@ public sealed class WcsMenuService
                     case "headshot_block" when k == "charges":
                     {
                         AddPart($"HS Block {FmtNum(curVal)} → {FmtNum(nextVal)}");
+                        break;
+                    }
+                    case "poison_smoke" when k is "damage" or "damage_per_tick":
+                    {
+                        float nIv = action.GetLevelFloat("interval", nextLevel, 0.5f);
+                        AddPart($"Poison {FmtNum(curVal)} → {FmtNum(nextVal)} dmg/{FmtNum(nIv)}s");
+                        break;
+                    }
+                    case "poison_smoke" when k == "slow_amount":
+                    {
+                        AddPart(isFirst
+                            ? $"Slow {FmtNum(nextVal * 100f)}%"
+                            : $"Slow {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        break;
+                    }
+                    case "poison_smoke" when k == "max_cloud_duration":
+                    {
+                        AddPart(isFirst
+                            ? $"Cloud {FmtNum(nextVal)}s"
+                            : $"Cloud {FmtNum(curVal)}s → {FmtNum(nextVal)}s");
                         break;
                     }
                     default:

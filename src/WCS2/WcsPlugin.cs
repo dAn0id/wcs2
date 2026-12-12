@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.4.1";
+    public override string ModuleVersion => "1.5.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -43,6 +43,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private ShopService _shop = null!;
     private BotRaceService _bots = null!;
     private UpdateService _updater = null!;
+    private TelemetryService _telemetry = null!;
     private WcsMenuService _menus = null!;
     private ISkillExecutionEngine _engine = null!;
     private sealed class TrackedFireballThrow
@@ -53,10 +54,21 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         public CMolotovProjectile? Entity;
     }
 
+    private readonly record struct PendingPoisonSmoke(
+        int OwnerSlot,
+        ulong OwnerSteamId,
+        bool OwnerIsBot,
+        CsTeam OwnerTeam,
+        PoisonSmokeConfig Config,
+        float ThrownAt);
+
     private readonly Random _rng = new();
     // Per-slot tracking correlating explosive molotov/fireball throws with their detonation events
     private readonly HashSet<uint> _processedFireballs = new();
     private readonly Dictionary<int, List<TrackedFireballThrow>> _activeFireballThrows = new();
+    // Pending thrown poison smokes (by entity index) and active detonated cloud timers (by EventSmokegrenadeDetonate.Entityid)
+    private readonly Dictionary<int, PendingPoisonSmoke> _pendingPoisonSmokes = new();
+    private readonly Dictionary<int, CounterStrikeSharp.API.Modules.Timers.Timer> _activePoisonClouds = new();
     // Pre-allocated per-tick buffers reused inside OnCheckTransmit to keep visibility filtering allocation-free
     private readonly List<int> _ctHiddenSlots = new(8);
     private readonly List<(int Slot, CsTeam Team, int StartIdx, int Count)> _ctHiddenEntries = new(8);
@@ -105,6 +117,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _shop = new ShopService(_registry, _progression, _effects);
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _updater = new UpdateService(this, _config, Logger);
+        _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs);
 
@@ -137,6 +150,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
         }
 
+        _telemetry.Start();
+
         Logger.LogInformation("[WCS2] Loaded cleanly: {Races} races, {Items} items, {Prims} primitives, {Handlers} custom handlers.",
             _registry.Races.Count, _registry.Items.Count, _engine.RegisteredPrimitives.Count, _engine.RegisteredHandlers.Count);
     }
@@ -149,10 +164,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _teleport?.MarkUnloaded();
         try { _restedXpTimer?.Kill(); } catch { }
         _restedXpTimer = null;
+        ClearAllPoisonSmokes();
 
         // Release native hooks and background resources before restoring online players
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
         try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
+        _telemetry?.Dispose();
+        StripChallengeTagsFromSvTags();
         _updater?.Dispose();
         _combat?.ClearPendingSkillKills();
 
@@ -211,11 +229,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
 
+        RegisterListener<Listeners.OnEntitySpawned>(OnEntitySpawned);
+
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
+            ClearAllPoisonSmokes();
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
             _weapons.ClearAllRestrictions();
@@ -232,6 +253,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
+            ClearAllPoisonSmokes();
             _engine.OnRoundEnd();
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
@@ -623,6 +645,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
+            ClearAllPoisonSmokes();
             _combat.ClearPendingSkillKills();
             _state.ClearAllRoundProcCounts();
             _bots.OnRoundStart();
@@ -880,6 +903,46 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        // Poison smoke cloud lifecycle: start periodic AoE poison ticks on detonation, stop immediately on expiry
+        RegisterEventHandler<EventSmokegrenadeDetonate>((ev, _) =>
+        {
+            int entityId = ev.Entityid;
+            if (!_pendingPoisonSmokes.Remove(entityId, out var pending))
+            {
+                var thrower = ev.Userid;
+                if (thrower == null || !thrower.IsValid || !_state.TryGetPoisonSmoke(thrower.Slot, out var fallbackCfg))
+                    return HookResult.Continue;
+
+                pending = new PendingPoisonSmoke(
+                    thrower.Slot,
+                    thrower.SteamID,
+                    thrower.IsBot,
+                    thrower.Team,
+                    fallbackCfg,
+                    Server.CurrentTime);
+            }
+
+            var center = new Vector(ev.X, ev.Y, ev.Z);
+            var cfg = pending.Config;
+            float expiresAt = Server.CurrentTime + cfg.MaxCloudDuration;
+
+            StopPoisonCloud(entityId);
+            _activePoisonClouds[entityId] = AddTimer(
+                cfg.Interval,
+                () => TickPoisonCloud(entityId, center, pending, expiresAt),
+                TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
+
+            return HookResult.Continue;
+        });
+
+        RegisterEventHandler<EventSmokegrenadeExpired>((ev, _) =>
+        {
+            int entityId = ev.Entityid;
+            StopPoisonCloud(entityId);
+            _pendingPoisonSmokes.Remove(entityId);
+            return HookResult.Continue;
+        });
+
         // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
         RegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
@@ -908,6 +971,151 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _progression.GiveXp(ev.Userid, _config.HostageRescueXp, "rescuing a hostage");
             return HookResult.Continue;
         });
+    }
+
+    // --- Poison Smoke Tracking & Cloud Ticks ---
+
+    private void OnEntitySpawned(CEntityInstance entity)
+    {
+        if (_unloaded || entity == null || !entity.IsValid) return;
+        if (!string.Equals(entity.DesignerName, "smokegrenade_projectile", StringComparison.Ordinal))
+            return;
+
+        var smoke = new CSmokeGrenadeProjectile(entity.Handle);
+        Server.NextFrame(() =>
+        {
+            if (_unloaded || !smoke.IsValid) return;
+            var throwerPawn = smoke.Thrower?.Value;
+            if (throwerPawn == null || !throwerPawn.IsValid) return;
+            var owner = throwerPawn.OriginalController?.Value ?? throwerPawn.Controller?.Value?.As<CCSPlayerController>();
+            if (owner == null || !owner.IsValid) return;
+            if (!_state.TryGetPoisonSmoke(owner.Slot, out var cfg)) return;
+
+            if (smoke.SmokeColor != null)
+            {
+                smoke.SmokeColor.X = cfg.ColorR;
+                smoke.SmokeColor.Y = cfg.ColorG;
+                smoke.SmokeColor.Z = cfg.ColorB;
+                Utilities.SetStateChanged(smoke, "CSmokeGrenadeProjectile", "m_vSmokeColor");
+            }
+
+            float now = Server.CurrentTime;
+            PruneStalePendingPoisonSmokes(now);
+            _pendingPoisonSmokes[(int)smoke.Index] = new PendingPoisonSmoke(
+                owner.Slot,
+                owner.SteamID,
+                owner.IsBot,
+                owner.Team,
+                cfg,
+                now);
+        });
+    }
+
+    private void TickPoisonCloud(int entityId, Vector center, PendingPoisonSmoke pending, float expiresAt)
+    {
+        if (_unloaded || Server.CurrentTime >= expiresAt)
+        {
+            StopPoisonCloud(entityId);
+            return;
+        }
+
+        var cfg = pending.Config;
+        var attacker = ResolvePlayerByIdentity(pending.OwnerSlot, pending.OwnerSteamId, pending.OwnerIsBot);
+        bool allowFriendlyFire = cfg.HitAllies || _config.FfaEnabled;
+
+        foreach (var target in _combat.GetPlayersInRadius(center, cfg.Radius, aliveOnly: true))
+        {
+            if (target.Team != CsTeam.Terrorist && target.Team != CsTeam.CounterTerrorist)
+                continue;
+
+            bool isSelf = attacker != null && target.Slot == attacker.Slot;
+            if (isSelf)
+            {
+                if (!cfg.AffectSelf) continue;
+            }
+            else if (!allowFriendlyFire && target.Team == pending.OwnerTeam)
+            {
+                continue;
+            }
+
+            if (_state.IsGodMode(target)) continue;
+            if (!PlayerStateManager.TryGetAlivePawn(target, out var targetPawn)) continue;
+
+            float dmg = cfg.DamagePerTick;
+            if (!cfg.CanKill)
+                dmg = MathF.Min(dmg, Math.Max(0, targetPawn.Health - 1));
+
+            if (dmg > 0f)
+            {
+                _combat.DealDamage(
+                    target,
+                    attacker,
+                    dmg,
+                    weaponHint: "smokegrenade",
+                    ignoreArmor: cfg.IgnoreArmor,
+                    isSkillDamage: true,
+                    allowFriendlyFire: allowFriendlyFire);
+            }
+
+            if (!PlayerStateManager.TryGetAlivePawn(target, out _))
+                continue;
+
+            if (cfg.Fade)
+                _effects.SendFade(target, Color.FromArgb(45, cfg.ColorR, cfg.ColorG, cfg.ColorB), 250, 180);
+
+            if (cfg.SlowAmount > 0.01f)
+                _state.SetSpeedMultiplier(target, "poison_smoke", Math.Clamp(1f - cfg.SlowAmount, 0.25f, 1f), cfg.Interval + 0.15f);
+        }
+    }
+
+    private void StopPoisonCloud(int entityId)
+    {
+        if (_activePoisonClouds.Remove(entityId, out var timer))
+        {
+            try { timer.Kill(); } catch { }
+        }
+    }
+
+    private void PruneStalePendingPoisonSmokes(float now)
+    {
+        if (_pendingPoisonSmokes.Count == 0) return;
+        List<int>? stale = null;
+        foreach (var kvp in _pendingPoisonSmokes)
+        {
+            if (now - kvp.Value.ThrownAt > 30f)
+            {
+                stale ??= new List<int>(4);
+                stale.Add(kvp.Key);
+            }
+        }
+        if (stale != null)
+        {
+            foreach (var key in stale)
+                _pendingPoisonSmokes.Remove(key);
+        }
+    }
+
+    private void ClearAllPoisonSmokes()
+    {
+        foreach (var timer in _activePoisonClouds.Values)
+        {
+            try { timer.Kill(); } catch { }
+        }
+        _activePoisonClouds.Clear();
+        _pendingPoisonSmokes.Clear();
+    }
+
+    private static CCSPlayerController? ResolvePlayerByIdentity(int slot, ulong steamId, bool isBot)
+    {
+        if (slot < 0) return null;
+        var candidate = Utilities.GetPlayerFromSlot(slot);
+        if (candidate == null || !candidate.IsValid || candidate.Connected != PlayerConnectedState.Connected)
+            return null;
+        if (candidate.IsBot != isBot)
+            return null;
+        if (!isBot && candidate.SteamID != steamId)
+            return null;
+        return candidate;
     }
 
     // --- Combat Damage Pipeline ---
@@ -1478,6 +1686,56 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
         AddCommand("wcs_sync_defaults", "List or install default configs from defaults/configs/ (console/root-admin only)", HandleSyncDefaultsCommand);
 
+        // Root-Admin / console / RCON commands for WCS2 server statistics telemetry
+        AddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                const string denied = "Only Root Admins (@css/root or admin_steam_ids) can view telemetry status.";
+                _effects.PrintChat(p, denied);
+                info.ReplyToCommand($"[WCS2] {denied}");
+                return;
+            }
+
+            string summary = _telemetry.GetStatusSummary();
+            if (p != null)
+            {
+                _effects.PrintChat(p, summary);
+                info.ReplyToCommand($"[WCS2] {summary}");
+            }
+            else
+            {
+                Logger.LogInformation("[WCS2] {Msg}", summary);
+                Server.PrintToConsole($"[WCS2] {summary}");
+            }
+        });
+
+        AddCommand("wcs_telemetry_report", "Trigger an immediate WCS2 telemetry report (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                const string denied = "Only Root Admins (@css/root or admin_steam_ids) can trigger telemetry reports.";
+                _effects.PrintChat(p, denied);
+                info.ReplyToCommand($"[WCS2] {denied}");
+                return;
+            }
+
+            bool started = _telemetry.TryTriggerManualReport(out string message);
+            if (p != null)
+            {
+                _effects.PrintChat(p, message);
+                info.ReplyToCommand($"[WCS2] {message}");
+            }
+            else
+            {
+                if (started)
+                    Logger.LogInformation("[WCS2] {Msg}", message);
+                else
+                    Logger.LogWarning("[WCS2] {Msg}", message);
+                Server.PrintToConsole($"[WCS2] {message}");
+            }
+        });
+
         // Diagnostic command (server console or WCS admin) to safely verify aligned Source2TraceEngine live
         AddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/admin only)", (p, _) =>
         {
@@ -1705,29 +1963,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     // --- Server Tags, Reload & Timers ---
 
-    // Merges required ("wcs", "wcs2") and configured tags into sv_tags without duplicating existing tags
+    private const string TelemetryChallengeTagPrefix = "wcs2v-";
+
+    // Merges required ("wcs", "wcs2"), configured, and active telemetry challenge tags into sv_tags while stripping stale wcs2v-* tokens
     private void EnsureServerTag()
     {
         try
         {
-            string rawTag = _config.ServerTag ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(rawTag))
-                return;
-
-            var configuredTags = new List<string>();
-            foreach (string part in rawTag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                string clean = SanitizeServerTag(part);
-                if (!string.IsNullOrEmpty(clean)
-                    && !configuredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
-                {
-                    configuredTags.Add(clean);
-                }
-            }
-
-            if (configuredTags.Count == 0)
-                return;
-
             var desiredTags = new List<string>();
             void AddDesired(string candidate)
             {
@@ -1739,25 +1981,66 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            foreach (string req in RequiredServerTags)
-                AddDesired(req);
-            foreach (string cfgTag in configuredTags)
-                AddDesired(cfgTag);
+            string rawTag = _config.ServerTag ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(rawTag))
+            {
+                var configuredTags = new List<string>();
+                foreach (string part in rawTag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    string clean = SanitizeServerTag(part);
+                    if (!string.IsNullOrEmpty(clean)
+                        && !configuredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        configuredTags.Add(clean);
+                    }
+                }
+
+                if (configuredTags.Count > 0)
+                {
+                    foreach (string req in RequiredServerTags)
+                        AddDesired(req);
+                    foreach (string cfgTag in configuredTags)
+                        AddDesired(cfgTag);
+                }
+            }
+
+            string? activeChallengeTag = _telemetry?.ActiveChallengeTag;
+            if (TelemetryService.IsValidChallengeTag(activeChallengeTag))
+            {
+                AddDesired(activeChallengeTag!);
+            }
+            else
+            {
+                activeChallengeTag = null;
+            }
 
             var svTags = ConVar<string>.Find("sv_tags");
             if (svTags == null)
             {
-                Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tags}'.", string.Join(",", desiredTags));
+                if (desiredTags.Count > 0)
+                    Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tags}'.", string.Join(",", desiredTags));
                 return;
             }
 
             string current = svTags.Value ?? string.Empty;
             var tags = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var removed = new List<string>();
+
             foreach (string part in current.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 string clean = SanitizeServerTag(part);
-                if (!string.IsNullOrEmpty(clean) && seen.Add(clean))
+                if (string.IsNullOrEmpty(clean))
+                    continue;
+
+                if (clean.StartsWith(TelemetryChallengeTagPrefix, StringComparison.OrdinalIgnoreCase)
+                    && (activeChallengeTag == null || !string.Equals(clean, activeChallengeTag, StringComparison.OrdinalIgnoreCase)))
+                {
+                    removed.Add(clean);
+                    continue;
+                }
+
+                if (seen.Add(clean))
                     tags.Add(clean);
             }
 
@@ -1771,17 +2054,66 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            if (added.Count == 0)
+            if (added.Count == 0 && removed.Count == 0)
                 return;
 
             string updated = string.Join(",", tags);
             // Execute via server console so Source 2 triggers the sv_tags change callback / Steam master update
             Server.ExecuteCommand($"sv_tags \"{updated}\"");
-            Logger.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
+            if (added.Count > 0 && removed.Count > 0)
+                Logger.LogInformation("[WCS2] Updated sv_tags (+'{Added}', -'{Removed}'; now: '{Tags}').", string.Join(",", added), string.Join(",", removed), updated);
+            else if (added.Count > 0)
+                Logger.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
+            else
+                Logger.LogInformation("[WCS2] Stripped stale '{Removed}' from sv_tags (now: '{Tags}').", string.Join(",", removed), updated);
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "[WCS2] Failed to update sv_tags.");
+        }
+    }
+
+    // Strips any temporary wcs2v-* verification tags from sv_tags during plugin unload
+    private void StripChallengeTagsFromSvTags()
+    {
+        try
+        {
+            var svTags = ConVar<string>.Find("sv_tags");
+            if (svTags == null)
+                return;
+
+            string current = svTags.Value ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(current))
+                return;
+
+            var kept = new List<string>();
+            bool removedAny = false;
+
+            foreach (string part in current.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string clean = SanitizeServerTag(part);
+                if (string.IsNullOrEmpty(clean))
+                    continue;
+
+                if (clean.StartsWith(TelemetryChallengeTagPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    removedAny = true;
+                    continue;
+                }
+
+                kept.Add(clean);
+            }
+
+            if (!removedAny)
+                return;
+
+            string updated = string.Join(",", kept);
+            Server.ExecuteCommand($"sv_tags \"{updated}\"");
+            Logger.LogInformation("[WCS2] Stripped temporary telemetry challenge tag(s) from sv_tags on unload.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[WCS2] Failed to strip telemetry challenge tag(s) from sv_tags on unload.");
         }
     }
 
@@ -1802,6 +2134,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir, fallback: _config);
         _updater.UpdateConfig(_config);
+        _telemetry.UpdateConfig(_config);
         _progression.UpdateConfig(_config);
         _effects.UpdateConfig(_config);
         _bots.UpdateConfig(_config);
