@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-17 — Persistent `!wcsadmin` Menu & Submenus
+
+### Changed
+- **Persistent WCS Admin Menu & Submenus (`WcsMenuService`):**
+  - Removed the 30-second auto-close timeout (`MenuTime = 0`) across `!wcsadmin` and all admin submenus so admin menus stay open until explicitly exited.
+  - Kept admin actions open in-place at the current cursor position (`PostSelectAction.Nothing`) for *WCS2 Updates* (*Current Version*, *Status*, and *Check for Updates Now*), *Admin Settings* toggles (updating ON/OFF & mode labels live), *All Online Players* and per-player *Give XP / Give Levels / Take Level / Give Bank Levels / Reset Target Skills* actions, and *Force Change Race* selections.
+  - Preserved the `!wcsadmin` cursor position when selecting *Reload WCS Mod* and across *Sync Default Configs* installs (staying in the pending list while diffs remain and returning cleanly to `!wcsadmin` once all defaults are synced).
+
 ## [1.7.0] - 2026-12-17 — 3D Visual Effects Upgrade, Security & Stability Hardening, Tests & CI
 
 ### Added

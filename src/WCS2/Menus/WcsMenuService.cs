@@ -28,6 +28,8 @@ public sealed class WcsMenuService
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
     private readonly Action<CCSPlayerController?> _reloadWcs;
+    // CS2MenuManager treats MenuTime <= 0 as no auto-close timer, keeping admin menus open until explicitly exited
+    private const int AdminMenuTime = 0;
     // Tracks the last upgraded skill per (player, race) so reopening !spendskills restores the WASD cursor
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
 
@@ -85,9 +87,23 @@ public sealed class WcsMenuService
         if (count == 0) return;
         targetIndex = Math.Clamp(targetIndex, 0, count - 1);
 
-        int currentIndex = WcsDescriptionWasdMenuInstance.TryGetChoiceIndex(wasd, out int actualIdx)
-            ? Math.Clamp(actualIdx, 0, count - 1)
-            : Math.Clamp(fallbackCurrentIndex, 0, count - 1);
+        int currentIndex;
+        if (WcsDescriptionWasdMenuInstance.TryGetChoiceIndex(wasd, out int actualIdx))
+        {
+            if (actualIdx < 0 || actualIdx >= count)
+            {
+                wasd.Reset();
+                currentIndex = 0;
+            }
+            else
+            {
+                currentIndex = actualIdx;
+            }
+        }
+        else
+        {
+            currentIndex = Math.Clamp(fallbackCurrentIndex, 0, count - 1);
+        }
 
         if (targetIndex > currentIndex)
         {
@@ -1506,7 +1522,34 @@ public sealed class WcsMenuService
 
     // --- Admin & Root-Admin Menus ---
 
-    public void OpenAdminMenu(CCSPlayerController admin, IMenu? prev = null)
+    // Displays an admin menu with no auto-close timeout and safely restores or clamps the WASD cursor on the next frame
+    private static void DisplayAdminMenu(BaseMenu menu, CCSPlayerController admin, int? targetIndex = null)
+    {
+        menu.Display(admin, AdminMenuTime);
+        if (menu is not WasdMenu) return;
+
+        Server.NextFrame(() =>
+        {
+            if (!admin.IsValid || admin.Connected != PlayerConnectedState.Connected) return;
+            if (MenuManager.GetActiveMenu(admin) is not WasdMenuInstance activeWasd || !ReferenceEquals(activeWasd.Menu, menu))
+                return;
+
+            int count = menu.ItemOptions.Count;
+            if (count == 0) return;
+
+            if (targetIndex.HasValue)
+            {
+                MoveWasdCursor(activeWasd, fallbackCurrentIndex: 0, targetIndex: targetIndex.Value);
+            }
+            else if (WcsDescriptionWasdMenuInstance.TryGetChoiceIndex(activeWasd, out int actualIdx)
+                     && (actualIdx < 0 || actualIdx >= count))
+            {
+                activeWasd.Reset();
+            }
+        });
+    }
+
+    public void OpenAdminMenu(CCSPlayerController admin, IMenu? prev = null, bool focusReload = false)
     {
         if (!IsWcsAdmin(admin))
         {
@@ -1532,6 +1575,7 @@ public sealed class WcsMenuService
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
+        int reloadIndex = menu.ItemOptions.Count;
         menu.AddItem("Reload WCS Mod", (a, _) =>
         {
             if (!IsWcsAdmin(a))
@@ -1540,7 +1584,7 @@ public sealed class WcsMenuService
                 return;
             }
             _reloadWcs(a);
-            OpenAdminMenu(a, prev);
+            OpenAdminMenu(a, prev, focusReload: true);
         });
 
         var onlineHumans = Utilities.GetPlayers()
@@ -1556,10 +1600,10 @@ public sealed class WcsMenuService
             var ts = _progression.GetTypedSession(p);
             menu.AddItem($"{p.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
         }
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin, focusReload ? reloadIndex : null);
     }
 
-    // Server-wide settings menu; toggles mutate live config and persist back to configs/wcs.json
+    // Server-wide settings menu; toggles mutate live config, persist to configs/wcs.json, and stay open in-place
     private void OpenAdminSettingsMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!IsWcsAdmin(admin))
@@ -1572,9 +1616,13 @@ public sealed class WcsMenuService
         string currentLabel = isChat ? "CHAT" : "INFOBOX";
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
-        menu.AddItem($"Ultimate Notifications: {currentLabel} (Toggle)", (a, _) =>
+        var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Toggle)", (a, opt) =>
         {
-            if (!IsWcsAdmin(a)) return;
+            if (!IsWcsAdmin(a))
+            {
+                opt.PostSelectAction = PostSelectAction.Close;
+                return;
+            }
             bool nowChat = !string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
             _config.UltimateNotifications = nowChat ? "chat" : "infobox";
             string newLabel = nowChat ? "CHAT" : "INFOBOX";
@@ -1585,14 +1633,15 @@ public sealed class WcsMenuService
                 ? $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (saved to wcs.json)."
                 : $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (warning: failed to save wcs.json).");
 
-            OpenAdminSettingsMenu(a, prev);
+            opt.Text = $"Ultimate Notifications: {newLabel} (Toggle)";
         });
+        notifOpt.PostSelectAction = PostSelectAction.Nothing;
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 
     // Lists new or diverged files in defaults/configs/ and allows root admins to install individually or in bulk
-    private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null)
+    private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null, int? restoreIndex = null)
     {
         if (!_updater.IsRootAdmin(admin))
         {
@@ -1606,7 +1655,7 @@ public sealed class WcsMenuService
         if (diffs.Count == 0)
         {
             menu.AddItem("All default races & items are up to date", (_, _) => { }, DisableOption.DisableShowNumber);
-            menu.Display(admin, 30);
+            DisplayAdminMenu(menu, admin);
             return;
         }
 
@@ -1616,6 +1665,7 @@ public sealed class WcsMenuService
         foreach (var diff in diffs)
         {
             var d = diff;
+            int itemIndex = menu.ItemOptions.Count;
             string tag = d.IsNew ? "[NEW]" : "[UPDATED]";
             var opt = menu.AddItem($"{tag} {d.DisplayName}", (a, _) =>
             {
@@ -1624,14 +1674,19 @@ public sealed class WcsMenuService
                 _effects.PrintChat(a, ok
                     ? $"Installed default {ChatColors.Green}{d.RelativePath}{ChatColors.Default} and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items)."
                     : $"Failed installing {d.RelativePath}. Check server logs.");
-                OpenSyncDefaultConfigsMenu(a, prev);
+
+                int remainingCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
+                if (remainingCount > 0)
+                    OpenSyncDefaultConfigsMenu(a, prev, restoreIndex: Math.Min(itemIndex, remainingCount));
+                else
+                    OpenAdminMenu(a, prev?.PrevMenu);
             });
             SetOptionDescription(menu, opt, d.IsNew
                 ? "Not yet installed in configs/ — copy from defaults/."
                 : "Differs from defaults/ — overwrite configs/ with default.");
         }
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin, restoreIndex);
     }
 
     private void OpenSyncAllConfirmMenu(CCSPlayerController admin, int count, IMenu? prev = null)
@@ -1648,12 +1703,17 @@ public sealed class WcsMenuService
             if (!_updater.IsRootAdmin(a)) return;
             int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
             _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
-            OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
+
+            int remainingCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
+            if (remainingCount > 0)
+                OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
+            else
+                OpenAdminMenu(a, prev?.PrevMenu?.PrevMenu);
         });
         SetOptionDescription(menu, yesOpt, "Overwrites modified default races/items in configs/.");
         menu.AddItem("Cancel", (a, _) => OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu));
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 
     // Displays cached GitHub release status and gates update installation behind a confirmation prompt
@@ -1665,36 +1725,72 @@ public sealed class WcsMenuService
             return;
         }
 
-        var cached = _updater.CachedResult;
-        string statusLine = _updater.IsUpdating
-            ? "Status: Update currently in progress..."
-            : cached == null
-                ? "Status: Not checked yet"
-                : cached.Success && cached.UpdateAvailable && !string.IsNullOrWhiteSpace(cached.LatestVersion)
-                    ? $"Latest: v{cached.LatestVersion} (UPDATE AVAILABLE)"
-                    : cached.Success && !string.IsNullOrWhiteSpace(cached.LatestVersion)
-                        ? $"Latest: v{cached.LatestVersion} (Up to date)"
-                        : "Status: Check failed (select to view)";
+        string FormatStatusLine()
+        {
+            var cached = _updater.CachedResult;
+            return _updater.IsUpdating
+                ? "Status: Update currently in progress..."
+                : cached == null
+                    ? "Status: Not checked yet"
+                    : cached.Success && cached.UpdateAvailable && !string.IsNullOrWhiteSpace(cached.LatestVersion)
+                        ? $"Latest: v{cached.LatestVersion} (UPDATE AVAILABLE)"
+                        : cached.Success && !string.IsNullOrWhiteSpace(cached.LatestVersion)
+                            ? $"Latest: v{cached.LatestVersion} (Up to date)"
+                            : "Status: Check failed (select to view)";
+        }
 
         var menu = CreateMenu(admin, $"WCS2 Updates (Current v{_updater.CurrentVersion})", prev);
-        menu.AddItem($"Current Version: v{_updater.CurrentVersion}", (a, _) =>
+        var versionOpt = menu.AddItem($"Current Version: v{_updater.CurrentVersion}", (a, _) =>
         {
             _effects.PrintChat(a, $"Current WCS2 version: v{_updater.CurrentVersion}.");
         });
-        menu.AddItem(statusLine, (a, _) =>
+        versionOpt.PostSelectAction = PostSelectAction.Nothing;
+
+        ItemOption? statusOpt = null;
+        statusOpt = menu.AddItem(FormatStatusLine(), (a, _) =>
         {
+            if (statusOpt != null)
+                statusOpt.Text = FormatStatusLine();
             var c = _updater.CachedResult;
             _effects.PrintChat(a, c != null ? c.StatusMessage : "No cached update check yet. Select 'Check for Updates Now'.");
         });
-        menu.AddItem("Check for Updates Now", (a, _) =>
+        statusOpt.PostSelectAction = PostSelectAction.Nothing;
+
+        var checkOpt = menu.AddItem("Check for Updates Now", (a, opt) =>
         {
-            if (!_updater.IsRootAdmin(a)) return;
+            if (!_updater.IsRootAdmin(a))
+            {
+                opt.PostSelectAction = PostSelectAction.Close;
+                return;
+            }
+            if (statusOpt != null)
+                statusOpt.Text = FormatStatusLine();
             _effects.PrintChat(a, "Checking GitHub for WCS2 updates...");
             _updater.TriggerManualCheck(a);
         });
-        menu.AddItem("Download & Install Update + Reload", (a, _) => OpenUpdateConfirmMenu(a, menu));
+        checkOpt.PostSelectAction = PostSelectAction.Nothing;
 
-        menu.Display(admin, 30);
+        menu.AddItem("Download & Install Update + Reload", (a, opt) =>
+        {
+            if (!_updater.IsRootAdmin(a))
+            {
+                _effects.PrintChat(a, "Only Root Admins (@css/root or admin_steam_ids) can install updates.");
+                opt.PostSelectAction = PostSelectAction.Close;
+                return;
+            }
+            if (_updater.IsUpdating)
+            {
+                if (statusOpt != null)
+                    statusOpt.Text = FormatStatusLine();
+                _effects.PrintChat(a, "An update is already in progress.");
+                opt.PostSelectAction = PostSelectAction.Nothing;
+                return;
+            }
+            opt.PostSelectAction = PostSelectAction.Close;
+            OpenUpdateConfirmMenu(a, menu);
+        });
+
+        DisplayAdminMenu(menu, admin);
     }
 
     private void OpenUpdateConfirmMenu(CCSPlayerController admin, IMenu? prev = null)
@@ -1724,7 +1820,7 @@ public sealed class WcsMenuService
         });
         menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev?.PrevMenu));
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 
     private List<(CCSPlayerController Player, PlayerSession Session)> GetLoadedOnlineHumans()
@@ -1741,11 +1837,15 @@ public sealed class WcsMenuService
         return list;
     }
 
-    private void GrantBankLevelsToPlayer(CCSPlayerController admin, int targetSlot, ulong targetSteamId, int amount)
+    private bool GrantBankLevelsToPlayer(CCSPlayerController admin, int targetSlot, ulong targetSteamId, int amount)
     {
-        if (!IsWcsAdmin(admin)) return;
+        if (!IsWcsAdmin(admin)) return false;
         var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-        if (target == null) { _effects.PrintChat(admin, "Target player disconnected."); return; }
+        if (target == null)
+        {
+            _effects.PrintChat(admin, "Target player disconnected.");
+            return false;
+        }
         var s = _progression.GetTypedSession(target);
         if (s != null && s.IsLoaded)
         {
@@ -1756,6 +1856,7 @@ public sealed class WcsMenuService
             if (target.Slot != admin.Slot)
                 _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
         }
+        return true;
     }
 
     private void GrantBankLevelsToAll(CCSPlayerController admin, int amount)
@@ -1778,40 +1879,51 @@ public sealed class WcsMenuService
         if (!IsWcsAdmin(admin)) return;
         var menu = CreateMenu(admin, "Admin: All Online Players", prev);
 
-        menu.AddItem("Give +100 XP (All)", (a, _) =>
+        void AddPersistentAllAction(string label, Action<CCSPlayerController> action)
         {
-            if (!IsWcsAdmin(a)) return;
+            var opt = menu.AddItem(label, (a, item) =>
+            {
+                if (!IsWcsAdmin(a))
+                {
+                    item.PostSelectAction = PostSelectAction.Close;
+                    return;
+                }
+                action(a);
+            });
+            opt.PostSelectAction = PostSelectAction.Nothing;
+        }
+
+        AddPersistentAllAction("Give +100 XP (All)", a =>
+        {
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveXp(p, 100, "admin grant");
             _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
         });
-        menu.AddItem("Give +1 Level (All)", (a, _) =>
+        AddPersistentAllAction("Give +1 Level (All)", a =>
         {
-            if (!IsWcsAdmin(a)) return;
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveLevels(p, 1);
             _effects.PrintChat(a, $"Gave +1 level to {targets.Count} online player(s).");
         });
-        menu.AddItem("Give +5 Levels (All)", (a, _) =>
+        AddPersistentAllAction("Give +5 Levels (All)", a =>
         {
-            if (!IsWcsAdmin(a)) return;
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveLevels(p, 5);
             _effects.PrintChat(a, $"Gave +5 levels to {targets.Count} online player(s).");
         });
-        menu.AddItem("Give +10 Bank Levels (All)", (a, _) => GrantBankLevelsToAll(a, 10));
-        menu.AddItem("Give +32 Bank Levels (All)", (a, _) => GrantBankLevelsToAll(a, 32));
+        AddPersistentAllAction("Give +10 Bank Levels (All)", a => GrantBankLevelsToAll(a, 10));
+        AddPersistentAllAction("Give +32 Bank Levels (All)", a => GrantBankLevelsToAll(a, 32));
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 
-    // Re-validates admin rights and target identity on every click since menus remain open for 30s
+    // Re-validates admin rights and target identity on every click since admin menus remain open until explicitly closed
     private void OpenAdminPlayerActions(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
     {
         if (!IsWcsAdmin(admin)) return;
@@ -1819,50 +1931,58 @@ public sealed class WcsMenuService
         if (initialTarget == null)
         {
             _effects.PrintChat(admin, "Target player is no longer connected.");
+            OpenAdminMenu(admin, prev?.PrevMenu);
             return;
         }
         var menu = CreateMenu(admin, $"Admin: {initialTarget.PlayerName}", prev);
 
-        menu.AddItem("Give +100 XP", (a, _) =>
+        void AddPersistentTargetAction(string label, Action<CCSPlayerController, CCSPlayerController> action)
         {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
+            var opt = menu.AddItem(label, (a, item) =>
+            {
+                if (!IsWcsAdmin(a))
+                {
+                    item.PostSelectAction = PostSelectAction.Close;
+                    return;
+                }
+                var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
+                if (target == null)
+                {
+                    _effects.PrintChat(a, "Target player disconnected.");
+                    item.PostSelectAction = PostSelectAction.Close;
+                    OpenAdminMenu(a, prev?.PrevMenu);
+                    return;
+                }
+                action(a, target);
+            });
+            opt.PostSelectAction = PostSelectAction.Nothing;
+        }
+
+        AddPersistentTargetAction("Give +100 XP", (a, target) =>
+        {
             _progression.GiveXp(target, 100, "admin grant");
             _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
         });
-        menu.AddItem("Give +1 Level", (a, _) =>
+        AddPersistentTargetAction("Give +1 Level", (a, target) =>
         {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, 1);
             _effects.PrintChat(a, $"Gave +1 level to {target.PlayerName}.");
         });
-        menu.AddItem("Give +5 Levels", (a, _) =>
+        AddPersistentTargetAction("Give +5 Levels", (a, target) =>
         {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, 5);
             _effects.PrintChat(a, $"Gave +5 levels to {target.PlayerName}.");
         });
-        menu.AddItem("Take -1 Level", (a, _) =>
+        AddPersistentTargetAction("Take -1 Level", (a, target) =>
         {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             _progression.GiveLevels(target, -1);
             _effects.PrintChat(a, $"Removed 1 level from {target.PlayerName}.");
         });
-        menu.AddItem("Give +10 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 10));
-        menu.AddItem("Give +32 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 32));
+        AddPersistentTargetAction("Give +10 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 10));
+        AddPersistentTargetAction("Give +32 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 32));
         menu.AddItem("Force Change Race", (a, _) => OpenAdminForceRaceMenu(a, targetSlot, targetSteamId, menu));
-        menu.AddItem("Reset Target Skills", (a, _) =>
+        AddPersistentTargetAction("Reset Target Skills", (a, target) =>
         {
-            if (!IsWcsAdmin(a)) return;
-            var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-            if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
             var s = _progression.GetTypedSession(target);
             if (s != null && s.IsLoaded)
             {
@@ -1871,7 +1991,7 @@ public sealed class WcsMenuService
             }
         });
 
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 
     private void OpenAdminForceRaceMenu(CCSPlayerController admin, int targetSlot, ulong targetSteamId, IMenu? prev)
@@ -1881,6 +2001,7 @@ public sealed class WcsMenuService
         if (initialTarget == null)
         {
             _effects.PrintChat(admin, "Target player is no longer connected.");
+            OpenAdminMenu(admin, prev?.PrevMenu?.PrevMenu);
             return;
         }
 
@@ -1888,16 +2009,27 @@ public sealed class WcsMenuService
         foreach (var race in _registry.Races)
         {
             var r = race;
-            menu.AddItem(r.Name, (a, _) =>
+            var opt = menu.AddItem(r.Name, (a, item) =>
             {
-                if (!IsWcsAdmin(a)) return;
+                if (!IsWcsAdmin(a))
+                {
+                    item.PostSelectAction = PostSelectAction.Close;
+                    return;
+                }
                 var target = ResolveVerifiedTarget(targetSlot, targetSteamId, isBot: false);
-                if (target == null) { _effects.PrintChat(a, "Target player disconnected."); return; }
+                if (target == null)
+                {
+                    _effects.PrintChat(a, "Target player disconnected.");
+                    item.PostSelectAction = PostSelectAction.Close;
+                    OpenAdminMenu(a, prev?.PrevMenu?.PrevMenu);
+                    return;
+                }
                 _progression.TryChangeRace(target, r.Key, forceAdmin: true, out var msg);
                 _effects.PrintChat(a, $"Set {target.PlayerName}'s race to {r.Name}.");
                 _effects.PrintChat(target, $"Admin changed your race: {msg}");
             });
+            opt.PostSelectAction = PostSelectAction.Nothing;
         }
-        menu.Display(admin, 30);
+        DisplayAdminMenu(menu, admin);
     }
 }
