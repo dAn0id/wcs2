@@ -603,7 +603,8 @@ public sealed class RegenPrimitive : ISkillPrimitive
 
             if (healedAny)
             {
-                services.Effects.DrawBeamRing(origin, Math.Min(radius, 180f), Color.FromArgb(200, 80, 255, 140), 2.5f, 0.6f, 16, 15f);
+                float endRadius = MathF.Max(35f, MathF.Min(radius, 180f));
+                services.Effects.DrawShockwave(origin, 28f, endRadius, Color.FromArgb(200, 80, 255, 140), waves: 2, waveInterval: 0.14f, ringLife: 0.35f, width: 2.0f, zOffset: 16f);
             }
         }, repeat: true, tag: tag);
     }
@@ -1239,8 +1240,9 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            effects.DrawBeamRing(origin, MathF.Min(blastRadius, 240f), glowColor, 3.5f, 0.9f, 16, 25f);
-            effects.DrawBeamRing(origin, 75f, glowColor, 3.0f, 0.9f, 14, 45f);
+            effects.DrawPillar(origin, radius: 50f, height: 160f, color: glowColor, duration: 1.3f, rays: 6, width: 3.8f);
+            effects.DrawShockwave(origin, 35f, MathF.Max(45f, MathF.Min(blastRadius, 240f)), glowColor, waves: 3, waveInterval: 0.11f, ringLife: 0.38f, width: 3.4f, zOffset: 24f);
+            effects.DrawPlayerTrail(owner, glowColor, MathF.Min(duration, 8f), interval: 0.12f, segmentLife: 0.50f, width: 3.2f, zOffset: 38f);
             effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.0f);
             effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 2.0f);
 

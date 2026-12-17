@@ -277,6 +277,7 @@ public sealed class RaceRegistry
         {
             var json = File.ReadAllText(path);
             var cfg = JsonSerializer.Deserialize<WcsConfig>(json, JsonOpts) ?? new WcsConfig();
+            cfg.ValidateAndSanitize(_logger);
             _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
                 cfg.DefaultRace, cfg.XpInterval);
             return cfg;
@@ -374,6 +375,7 @@ public sealed class RaceRegistry
                     SanitizeActions(skill.Actions);
                 }
 
+                race.ValidateAndSanitize(_logger);
                 race.PrecomputeMetadata();
 
                 if (newRaces.ContainsKey(race.Key))
@@ -467,6 +469,7 @@ public sealed class RaceRegistry
                 item.Category = string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category;
                 item.Actions ??= new List<SkillActionConfig>();
                 SanitizeActions(item.Actions);
+                item.ValidateAndSanitize(_logger);
                 item.PrecomputeMetadata();
                 if (newItems.ContainsKey(item.Key))
                 {
@@ -514,6 +517,93 @@ public sealed class RaceRegistry
         return _items.TryGetValue(key.Trim(), out var i) ? i : null;
     }
 
+    private static readonly HashSet<string> KnownTargetSelectors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "self",
+        "owner",
+        "victim",
+        "attacker",
+        "enemy",
+        "team",
+        "nearby_enemies",
+        "nearby_teammates",
+        "nearby_allies",
+        "all_teammates",
+        "all_allies",
+        "all"
+    };
+
+    /// <summary>
+    /// Cross-checks all loaded races and shop items against the skill engine's registered
+    /// primitives and custom handlers, logging warnings for unknown references or target selectors.
+    /// </summary>
+    public void ValidateAgainstEngine(
+        IReadOnlyCollection<string> knownPrimitives,
+        IReadOnlyCollection<string> knownHandlers)
+    {
+        var primitives = knownPrimitives != null
+            ? new HashSet<string>(knownPrimitives, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var handlers = knownHandlers != null
+            ? new HashSet<string>(knownHandlers, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var race in _orderedRaces)
+        {
+            if (!string.IsNullOrWhiteSpace(race.CustomHandler) && !handlers.Contains(race.CustomHandler.Trim()))
+            {
+                _logger.LogWarning("[WCS2] Race '{RaceKey}' references unknown custom_handler '{Handler}'.",
+                    race.Key, race.CustomHandler);
+            }
+
+            ValidateActionList(race.SpawnActions, $"race '{race.Key}' spawn_actions", primitives);
+            ValidateActionList(race.DeathActions, $"race '{race.Key}' death_actions", primitives);
+            ValidateActionList(race.RoundStartActions, $"race '{race.Key}' round_start_actions", primitives);
+            ValidateActionList(race.RoundEndActions, $"race '{race.Key}' round_end_actions", primitives);
+
+            foreach (var skill in race.Skills)
+            {
+                if (!string.IsNullOrWhiteSpace(skill.CustomHandler) && !handlers.Contains(skill.CustomHandler.Trim()))
+                {
+                    _logger.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' references unknown custom_handler '{Handler}'.",
+                        race.Key, skill.Key, skill.CustomHandler);
+                }
+
+                ValidateActionList(skill.Actions, $"race '{race.Key}' skill '{skill.Key}'", primitives);
+            }
+        }
+
+        foreach (var item in _orderedItems)
+        {
+            ValidateActionList(item.Actions, $"shop item '{item.Key}'", primitives);
+        }
+    }
+
+    private void ValidateActionList(
+        List<SkillActionConfig>? actions,
+        string context,
+        HashSet<string> knownPrimitives)
+    {
+        if (actions == null) return;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            var action = actions[i];
+            if (action == null) continue;
+
+            if (string.IsNullOrWhiteSpace(action.Type) || !knownPrimitives.Contains(action.Type.Trim()))
+            {
+                _logger.LogWarning("[WCS2] Unknown primitive type '{Type}' in {Context}.",
+                    action.Type ?? string.Empty, context);
+            }
+
+            if (!string.IsNullOrWhiteSpace(action.Target) && !KnownTargetSelectors.Contains(action.Target.Trim()))
+            {
+                _logger.LogWarning("[WCS2] Unrecognized target selector '{Target}' in {Context} (action '{Type}').",
+                    action.Target, context, action.Type ?? string.Empty);
+            }
+        }
+    }
+
     private static void SanitizeActions(List<SkillActionConfig> actions)
     {
         actions.RemoveAll(a => a == null);
@@ -522,6 +612,8 @@ public sealed class RaceRegistry
             var a = actions[i];
             a.Type ??= string.Empty;
             a.Target = string.IsNullOrWhiteSpace(a.Target) ? "self" : a.Target;
+            if (!float.IsFinite(a.Delay) || a.Delay < 0f)
+                a.Delay = 0f;
             a.LevelValues ??= new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
             a.Params ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         }

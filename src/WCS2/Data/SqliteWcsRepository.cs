@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -11,6 +12,9 @@ namespace WCS2.Data;
 /// </summary>
 public sealed class SqliteWcsRepository : IWcsRepository
 {
+    private const int MaxDisconnectedRecoveryAttempts = 2;
+    private static int _nativeResolverRegistered;
+
     private readonly string _connectionString;
     private readonly ILogger _logger;
     private readonly Channel<Func<Task>> _writeChannel;
@@ -22,13 +26,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     /// <summary>
     /// Fired on a background thread if a queued player save fails after transient retries,
-    /// passing the player's SteamID and the race keys whose updates were not persisted.
+    /// passing the player's SteamID, failed race keys, and a bounded recovery callback to invoke
+    /// when the player has already disconnected and no live session remains to mark dirty.
     /// </summary>
-    public event Action<ulong, IReadOnlyList<string>>? OnSaveFailed;
+    public event Action<ulong, IReadOnlyList<string>, Action>? OnSaveFailed;
 
     public SqliteWcsRepository(string databasePath, ILogger logger)
     {
         _logger = logger;
+        EnsureNativeLibraryResolver(databasePath, logger);
+
         var dir = Path.GetDirectoryName(databasePath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
@@ -48,6 +55,61 @@ public sealed class SqliteWcsRepository : IWcsRepository
             SingleWriter = false
         });
         _writerTask = Task.Run(ProcessWritesAsync);
+    }
+
+    /// <summary>
+    /// Registers a one-time fallback <see cref="NativeLibrary"/> resolver for <c>e_sqlite3</c> so cold-boot
+    /// loads resolve <c>libe_sqlite3.so</c> even if <c>WCS2.deps.json</c> lacks a RID-specific asset mapping.
+    /// </summary>
+    private static void EnsureNativeLibraryResolver(string databasePath, ILogger logger)
+    {
+        if (Interlocked.Exchange(ref _nativeResolverRegistered, 1) != 0)
+            return;
+
+        var searchRoots = new List<string>(2);
+        var assemblyDir = Path.GetDirectoryName(typeof(SqliteWcsRepository).Assembly.Location);
+        if (!string.IsNullOrEmpty(assemblyDir))
+            searchRoots.Add(assemblyDir);
+
+        var dataDir = Path.GetDirectoryName(databasePath);
+        var pluginDir = !string.IsNullOrEmpty(dataDir) ? Path.GetDirectoryName(dataDir) : null;
+        if (!string.IsNullOrEmpty(pluginDir) && !searchRoots.Contains(pluginDir, StringComparer.Ordinal))
+            searchRoots.Add(pluginDir);
+
+        if (searchRoots.Count == 0)
+            return;
+
+        try
+        {
+            NativeLibrary.SetDllImportResolver(
+                typeof(SQLitePCL.SQLite3Provider_e_sqlite3).Assembly,
+                (libraryName, _, _) =>
+                {
+                    if (!string.Equals(libraryName, "e_sqlite3", StringComparison.OrdinalIgnoreCase))
+                        return IntPtr.Zero;
+
+                    foreach (var root in searchRoots)
+                    {
+                        string flatCandidate = Path.Combine(root, "libe_sqlite3.so");
+                        if (File.Exists(flatCandidate) && NativeLibrary.TryLoad(flatCandidate, out IntPtr handle))
+                            return handle;
+
+                        string ridCandidate = Path.Combine(root, "runtimes", "linux-x64", "native", "libe_sqlite3.so");
+                        if (File.Exists(ridCandidate) && NativeLibrary.TryLoad(ridCandidate, out handle))
+                            return handle;
+                    }
+
+                    return IntPtr.Zero;
+                });
+        }
+        catch (InvalidOperationException)
+        {
+            // Resolver already registered for this assembly (e.g. shared ALC across hot-reloads)
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[WCS2] Failed to register fallback native resolver for e_sqlite3.");
+        }
     }
 
     // --- Initialization & Schema Migrations ---
@@ -84,7 +146,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 inspect_ultimate INTEGER NOT NULL DEFAULT 0,
                 ultimate_notifications TEXT NOT NULL DEFAULT '',
                 ultimate_sounds INTEGER NOT NULL DEFAULT 1,
-                kill_recap_enabled INTEGER NOT NULL DEFAULT 1
+                kill_recap_enabled INTEGER NOT NULL DEFAULT 1,
+                total_level INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS races (
@@ -148,9 +211,24 @@ public sealed class SqliteWcsRepository : IWcsRepository
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added prestige column.");
         }
 
+        // Run total_level migration after races.prestige exists so older databases backfill cleanly
+        if (!existingCols.Contains("total_level"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN total_level INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync(
+                """
+                UPDATE players
+                SET total_level = COALESCE(
+                    (SELECT SUM(r.level + r.prestige * 32) FROM races r WHERE r.steamid = players.steamid),
+                    0
+                );
+                """);
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added and backfilled total_level column.");
+        }
+
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '3') ON CONFLICT(setting) DO UPDATE SET value = '3';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '4') ON CONFLICT(setting) DO UPDATE SET value = '4';");
 
         string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
         if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
@@ -190,7 +268,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    inspect_ultimate AS InspectUltimate,
                    ultimate_notifications AS UltimateNotifications,
                    ultimate_sounds AS UltimateSounds,
-                   kill_recap_enabled AS KillRecapEnabled
+                   kill_recap_enabled AS KillRecapEnabled,
+                   total_level AS TotalLevel
             FROM players WHERE steamid = @sid
             """,
             new { sid },
@@ -222,12 +301,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
         };
     }
 
-    public void EnqueueSavePlayer(
+    public bool EnqueueSavePlayer(
         PlayerRecord player,
         IReadOnlyCollection<RaceRecord> races,
         IReadOnlyCollection<SkillRecord> skills)
     {
-        if (IsDisposed) return;
+        if (IsDisposed) return false;
 
         // Snapshot copies so caller mutations never race with async DB write
         var pCopy = new PlayerRecord
@@ -238,6 +317,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             LastConnect = player.LastConnect,
             BankLevel = player.BankLevel,
             RestedXp = player.RestedXp,
+            TotalLevel = player.TotalLevel,
             MenuType = player.MenuType,
             MenuSelectKey = player.MenuSelectKey,
             InspectUltimate = player.InspectUltimate,
@@ -262,7 +342,14 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Level = s.Level
         }).ToList();
 
-        _writeChannel.Writer.TryWrite(async () =>
+        return EnqueueSaveJob(pCopy, rCopy, sCopy, recoveryAttempt: 0);
+    }
+
+    private bool EnqueueSaveJob(PlayerRecord pCopy, List<RaceRecord> rCopy, List<SkillRecord> sCopy, int recoveryAttempt)
+    {
+        if (IsDisposed) return false;
+
+        return _writeChannel.Writer.TryWrite(async () =>
         {
             try
             {
@@ -270,15 +357,69 @@ public sealed class SqliteWcsRepository : IWcsRepository
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "[WCS2] SQLite save failed for SteamID {SteamId} after retries; re-marking session dirty.", pCopy.SteamId);
+                _logger.LogError(ex,
+                    "[WCS2] SQLite save failed for SteamID {SteamId} after retries (recoveryAttempt={Attempt}).",
+                    pCopy.SteamId, recoveryAttempt);
+
                 var failedRaces = rCopy.Count > 0
                     ? rCopy.Select(r => r.RaceKey).ToList()
                     : (IReadOnlyList<string>)Array.Empty<string>();
-                try
+
+                int recoveryScheduled = 0;
+                void ScheduleDisconnectedRecovery()
                 {
-                    OnSaveFailed?.Invoke(pCopy.SteamId, failedRaces);
+                    if (Interlocked.Exchange(ref recoveryScheduled, 1) != 0 || IsDisposed)
+                        return;
+
+                    if (recoveryAttempt >= MaxDisconnectedRecoveryAttempts)
+                    {
+                        _logger.LogError(
+                            "[WCS2] Exhausted {Max} disconnected recovery attempt(s) for SteamID {SteamId}; dropping snapshot.",
+                            MaxDisconnectedRecoveryAttempts, pCopy.SteamId);
+                        return;
+                    }
+
+                    int nextAttempt = recoveryAttempt + 1;
+                    int delayMs = nextAttempt * 1500;
+                    _logger.LogWarning(
+                        "[WCS2] Player {SteamId} already disconnected; scheduling delayed save recovery {Attempt}/{Max} in {Delay}ms.",
+                        pCopy.SteamId, nextAttempt, MaxDisconnectedRecoveryAttempts, delayMs);
+
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(delayMs, _cts.Token);
+                            if (!IsDisposed)
+                                EnqueueSaveJob(pCopy, rCopy, sCopy, nextAttempt);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Shutting down
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            // Shutting down
+                        }
+                    });
                 }
-                catch { /* ignore callback failure */ }
+
+                var handler = OnSaveFailed;
+                if (handler != null)
+                {
+                    try
+                    {
+                        handler.Invoke(pCopy.SteamId, failedRaces, ScheduleDisconnectedRecovery);
+                    }
+                    catch
+                    {
+                        ScheduleDisconnectedRecovery();
+                    }
+                }
+                else
+                {
+                    ScheduleDisconnectedRecovery();
+                }
             }
         });
     }
@@ -316,8 +457,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -329,7 +470,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 inspect_ultimate = excluded.inspect_ultimate,
                 ultimate_notifications = excluded.ultimate_notifications,
                 ultimate_sounds = excluded.ultimate_sounds,
-                kill_recap_enabled = excluded.kill_recap_enabled;
+                kill_recap_enabled = excluded.kill_recap_enabled,
+                total_level = excluded.total_level;
             """,
             new
             {
@@ -344,7 +486,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 InspectUltimate = player.InspectUltimate ? 1 : 0,
                 UltimateNotifications = player.UltimateNotifications ?? string.Empty,
                 UltimateSounds = player.UltimateSounds ? 1 : 0,
-                KillRecapEnabled = player.KillRecapEnabled ? 1 : 0
+                KillRecapEnabled = player.KillRecapEnabled ? 1 : 0,
+                TotalLevel = Math.Max(0, player.TotalLevel)
             },
             tx);
 
@@ -394,13 +537,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
         if (IsDisposed)
             return new List<TopPlayerEntry>();
 
+        limit = Math.Clamp(limit, 1, 100);
+
         using var conn = OpenConnection();
         var rows = await conn.QueryAsync<TopPlayerEntry>(
             """
             SELECT p.steamid AS SteamId,
                    p.name AS Name,
                    p.current_race AS CurrentRace,
-                   COALESCE(SUM(r.level + r.prestige * 32), 0) AS TotalLevel,
+                   CASE
+                       WHEN p.total_level > 0 THEN p.total_level
+                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                   END AS TotalLevel,
                    COALESCE(SUM(r.prestige), 0) AS TotalPrestige
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
@@ -423,7 +571,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
         long sid = unchecked((long)steamId);
 
         int totalLevel = await conn.ExecuteScalarAsync<int>(
-            "SELECT COALESCE(SUM(level + prestige * 32), 0) FROM races WHERE steamid = @sid;",
+            """
+            SELECT CASE
+                       WHEN p.total_level > 0 THEN p.total_level
+                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                   END
+            FROM players p
+            LEFT JOIN races r ON r.steamid = p.steamid
+            WHERE p.steamid = @sid
+            GROUP BY p.steamid;
+            """,
             new { sid },
             tx);
 
@@ -432,7 +589,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
         int higherCount = await conn.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(*) FROM (
-                SELECT p.steamid, COALESCE(SUM(r.level + r.prestige * 32), 0) AS tl
+                SELECT p.steamid,
+                       CASE
+                           WHEN p.total_level > 0 THEN p.total_level
+                           ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                       END AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid
                 GROUP BY p.steamid

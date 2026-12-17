@@ -62,6 +62,13 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
 // Reflects flat or rolled skill damage back to the attacker ("damage", "min_damage"/"max_damage", "ignore_armor").
 public sealed class ReflectDamagePrimitive : ISkillPrimitive
 {
+    private readonly RoundTracker? _roundTracker;
+
+    internal ReflectDamagePrimitive(RoundTracker? roundTracker = null)
+    {
+        _roundTracker = roundTracker;
+    }
+
     public string Type => "reflect_damage";
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
@@ -73,19 +80,73 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
             return;
 
         float damage = BonusDamagePrimitive.ResolveDamage(ctx, action);
-        if (damage <= 0f) return;
+        if (!float.IsFinite(damage) || damage <= 0f) return;
 
         bool ignoreArmor = action.GetBool("ignore_armor", false);
-        ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true);
-
         string dmgText = ((int)Math.Round(damage)).ToString();
         string centerMsg = action.GetString("center_message");
-        if (!string.IsNullOrEmpty(centerMsg))
-            ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(centerMsg, ctx, dmgText));
-
+        string formattedCenter = !string.IsNullOrEmpty(centerMsg) ? SkillHelpers.FormatMessage(centerMsg, ctx, dmgText) : string.Empty;
         string attackerMsg = action.GetString("attacker_message");
-        if (!string.IsNullOrEmpty(attackerMsg))
-            ctx.Services.Effects.PrintCenter(attacker, SkillHelpers.FormatMessage(attackerMsg, ctx, dmgText));
+        string formattedAttacker = !string.IsNullOrEmpty(attackerMsg) ? SkillHelpers.FormatMessage(attackerMsg, ctx, dmgText) : string.Empty;
+
+        // Defer DealDamage out of OnPlayerTakeDamagePre so lethal reflection never nests CommitSuicide + EventPlayerDeath.
+        if (ctx.DamageInfo != null)
+        {
+            var services = ctx.Services;
+            int capturedRound = _roundTracker?.CurrentRoundId ?? 0;
+            int attackerSlot = attacker.Slot;
+            ulong attackerSteamId = attacker.SteamID;
+            bool attackerIsBot = attacker.IsBot;
+            int ownerSlot = ctx.Owner.Slot;
+            ulong ownerSteamId = ctx.Owner.SteamID;
+            bool ownerIsBot = ctx.Owner.IsBot;
+
+            services.RunNextFrame(() =>
+            {
+                try
+                {
+                    if (_roundTracker != null && (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive))
+                        return;
+
+                    var liveAttacker = Utilities.GetPlayerFromSlot(attackerSlot);
+                    if (!SkillHelpers.IsAlive(liveAttacker)
+                        || liveAttacker!.IsBot != attackerIsBot
+                        || (!attackerIsBot && liveAttacker.SteamID != attackerSteamId))
+                        return;
+
+                    var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
+                    if (!SkillHelpers.IsValidPlayer(liveOwner)
+                        || liveOwner!.IsBot != ownerIsBot
+                        || (!ownerIsBot && liveOwner.SteamID != ownerSteamId))
+                        return;
+
+                    if (!SkillHelpers.IsEnemy(liveOwner, liveAttacker, services.Sessions.IsFriendlyFireAllowed()))
+                        return;
+
+                    if (!services.Combat.DealDamage(liveAttacker, liveOwner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true))
+                        return;
+
+                    if (!string.IsNullOrEmpty(formattedCenter) && SkillHelpers.IsValidPlayer(liveOwner))
+                        services.Effects.PrintCenter(liveOwner, formattedCenter);
+
+                    if (!string.IsNullOrEmpty(formattedAttacker))
+                        services.Effects.PrintCenter(liveAttacker, formattedAttacker);
+                }
+                catch (Exception ex)
+                {
+                    services.LogWarning($"[WCS2] Deferred reflect_damage failed: {ex.Message}");
+                }
+            });
+            return;
+        }
+
+        ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true);
+
+        if (!string.IsNullOrEmpty(formattedCenter))
+            ctx.Services.Effects.PrintCenter(ctx.Owner, formattedCenter);
+
+        if (!string.IsNullOrEmpty(formattedAttacker))
+            ctx.Services.Effects.PrintCenter(attacker, formattedAttacker);
     }
 }
 
@@ -169,7 +230,13 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             return;
         }
 
-        float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 250f);
+        float rawRadius = action.GetLevelFloat("radius", ctx.SkillLevel, 250f);
+        if (!float.IsFinite(rawRadius) || rawRadius <= 0f)
+        {
+            if (ShouldRefund(ctx, action)) ctx.Activated = false;
+            return;
+        }
+        float radius = MathF.Max(0f, rawRadius);
         int maxTargets = action.GetLevelInt("max_targets", ctx.SkillLevel, 20);
         bool respectImmunity = action.GetBool("respect_immunity", true);
         bool refundIfNone = ShouldRefund(ctx, action);
@@ -271,7 +338,10 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
 
         if (drawRings)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, Math.Min(radius, 255f), ringColor, 3.5f, 0.8f, 20, 25f);
+            float endRadius = MathF.Max(35f, MathF.Min(radius, 240f));
+            ctx.Services.Effects.DrawShockwave(origin, 30f, endRadius, ringColor, waves: 3, waveInterval: 0.10f, ringLife: 0.35f, width: 3.5f, zOffset: 22f);
+            if (radius >= 150f)
+                ctx.Services.Effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
         }
 
         if (!string.IsNullOrEmpty(sound))
@@ -496,9 +566,15 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
             return;
         }
 
-        int healAmount = action.GetLevelInt("amount", ctx.SkillLevel, 15);
-        int cost = action.GetLevelInt("cost", ctx.SkillLevel, 100);
+        int healAmount = Math.Max(0, action.GetLevelInt("amount", ctx.SkillLevel, 15));
+        int cost = Math.Max(0, action.GetLevelInt("cost", ctx.SkillLevel, 100));
         int maxHpThreshold = action.GetLevelInt("max_hp_threshold", ctx.SkillLevel, 175);
+
+        if (healAmount <= 0)
+        {
+            ctx.Activated = false;
+            return;
+        }
 
         if (pawn.Health > maxHpThreshold)
         {
@@ -515,7 +591,8 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
             return;
         }
 
-        ctx.Services.State.SetCash(owner, -cost, add: true);
+        if (cost > 0)
+            ctx.Services.State.SetCash(owner, -cost, add: true);
         int newHp = pawn.Health + healAmount;
         ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
 
@@ -611,8 +688,20 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, 65f, Color.FromArgb(220, 0, 80, 220), 3f, 1.0f, 16, 20f);
-            ctx.Services.Effects.DrawBeamRing(origin, 70f, Color.FromArgb(220, 0, 120, 255), 3f, 1.0f, 16, 40f);
+            ctx.Services.Effects.DrawHelix(
+                origin,
+                radius: 52f,
+                height: 95f,
+                color: Color.FromArgb(230, 0, 120, 255),
+                secondaryColor: Color.FromArgb(230, 80, 220, 255),
+                duration: 1.15f,
+                width: 2.8f,
+                doubleHelix: true,
+                turns: 1.5f);
+            ctx.Services.Effects.SpawnParticle(
+                new Vector(origin.X, origin.Y, origin.Z + 20f),
+                "particles/ui/ui_electric_exp_glow.vpcf",
+                1.4f);
         }
     }
 }
@@ -693,7 +782,12 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, 60f, Color.FromArgb(230, 255, 225, 110), 3.0f, 0.8f, 16, 20f);
+            Color beaconColor = SkillHelpers.ReadColor(action, "color", Color.FromArgb(240, 255, 200, 70));
+            ctx.Services.Effects.DrawPillar(origin, radius: 42f, height: 130f, color: beaconColor, duration: 1.1f, rays: 4, width: 3.5f);
+            ctx.Services.Effects.SpawnParticle(
+                new Vector(origin.X, origin.Y, origin.Z + 20f),
+                "particles/ui/ui_electric_exp_glow.vpcf",
+                1.5f);
         }
 
         ctx.Activated = true;
@@ -772,7 +866,10 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
         if (hitCount > 0 && (action.Params.ContainsKey("ring_color") || action.Params.ContainsKey("r")))
         {
             Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 140, 40));
-            ctx.Services.Effects.DrawBeamRing(victimOrigin, MathF.Min(radius, 255f), ringColor, 2.5f, 0.6f, 16, 18f);
+            float endRadius = MathF.Max(35f, MathF.Min(radius, 240f));
+            ctx.Services.Effects.DrawShockwave(victimOrigin, 30f, endRadius, ringColor, waves: 2, waveInterval: 0.10f, ringLife: 0.32f, width: 2.8f, zOffset: 18f);
+            if (radius >= 150f)
+                ctx.Services.Effects.SpawnParticle(victimOrigin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.2f);
         }
     }
 }
@@ -1132,7 +1229,8 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
                 if (targetOrigin != null)
                 {
                     var targetChest = new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 45f);
-                    ctx.Services.Effects.DrawBeamPoints(prevBeamPos, targetChest, beamColor, 3.0f, 0.7f);
+                    ctx.Services.Effects.DrawJaggedLightning(prevBeamPos, targetChest, beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
+                    ctx.Services.Effects.SpawnParticle(targetOrigin, "particles/ui/ui_electric_exp_glow.vpcf", 1.2f);
                     prevBeamPos = targetChest;
                 }
 
@@ -1341,7 +1439,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
             if (enemyOrigin != null)
             {
                 var enemyChest = new Vector(enemyOrigin.X, enemyOrigin.Y, enemyOrigin.Z + 40f);
-                ctx.Services.Effects.DrawBeamPoints(enemyChest, casterChest, fxColor, 3.0f, 0.8f);
+                ctx.Services.Effects.DrawJaggedLightning(enemyChest, casterChest, fxColor, width: 2.8f, duration: 0.75f, segments: 5, jitter: 18f);
             }
 
             if (!string.IsNullOrEmpty(sound))
@@ -1366,7 +1464,8 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
                 ctx.Services.State.SetSpeedMultiplier(owner, "soul_harvest", 1f + stacks * spdBonusPerStack, duration);
 
             ctx.Services.Effects.SendFade(owner, Color.FromArgb(65, fxColor.R, fxColor.G, fxColor.B), 350, 150);
-            ctx.Services.Effects.DrawBeamRing(origin, MathF.Min(radius, 255f), fxColor, 3.0f, 0.7f, 18, 20f);
+            ctx.Services.Effects.DrawShockwave(origin, MathF.Min(radius, 255f), 30f, fxColor, waves: 3, waveInterval: 0.11f, ringLife: 0.35f, width: 3.0f, zOffset: 20f);
+            ctx.Services.Effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
         }
 
         if (!string.IsNullOrEmpty(sound))

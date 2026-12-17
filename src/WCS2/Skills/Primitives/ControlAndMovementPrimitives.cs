@@ -52,13 +52,17 @@ public sealed class FreezePrimitive : ISkillPrimitive
 
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
-        if (start != null && end != null)
+        if (end != null)
         {
-            ctx.Services.Effects.DrawBeamPoints(
-                new Vector(start.X, start.Y, start.Z + 20f),
-                new Vector(end.X, end.Y, end.Z + 20f),
-                Color.FromArgb(255, 255, 255, 255), 2.5f, 0.5f);
-            ctx.Services.Effects.DrawBeamRing(end, 45f, Color.FromArgb(255, 255, 255, 255), 2.5f, 0.5f, 14, 25f);
+            Color fxColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(240, 130, 230, 255));
+            if (start != null)
+            {
+                ctx.Services.Effects.DrawJaggedLightning(
+                    new Vector(start.X, start.Y, start.Z + 32f),
+                    new Vector(end.X, end.Y, end.Z + 32f),
+                    fxColor, width: 2.5f, duration: 0.5f, segments: 5, jitter: 18f);
+            }
+            ctx.Services.Effects.DrawCage(end, radius: 38f, height: 82f, color: fxColor, duration: Math.Clamp(duration, 0.5f, 3.0f), pillars: 6, width: 2.5f);
         }
 
         string centerMsg = action.GetString("center_message");
@@ -87,12 +91,17 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         }
 
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 250f);
+        if (!float.IsFinite(radius) || radius <= 0f)
+        {
+            ctx.Activated = false;
+            return;
+        }
         float duration = Math.Max(0.25f, action.GetLevelFloat("duration", ctx.SkillLevel, 2.0f));
         float damage = Math.Max(0f, action.GetLevelFloat("damage", ctx.SkillLevel, 0f));
         bool ignoreArmor = action.GetBool("ignore_armor", false);
         int maxTargets = action.GetLevelInt("max_targets", ctx.SkillLevel, 20);
         bool respectImmunity = action.GetBool("respect_immunity", true);
-        bool drawCasterRing = action.GetBool("draw_caster_ring", damage > 0f);
+        bool drawCasterRing = action.GetBool("draw_caster_ring", true);
         string sound = action.GetString("sound");
         string immunityLabel = action.GetString("immunity_label", "Entangling Roots");
         string noTargetsMsg = action.GetString("no_targets_message", "No enemies within range to entangle.");
@@ -120,6 +129,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(255, 0, 180, 0));
 
         int affected = 0;
+        int cagesDrawn = 0;
         int immuneCount = 0;
         int freezeImmuneCount = 0;
         var casterPos = new Vector(origin.X, origin.Y, origin.Z + 38f);
@@ -193,9 +203,12 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             var enemyPos = SkillHelpers.CloneOrigin(enemy);
             if (enemyPos != null)
             {
-                ctx.Services.Effects.DrawBeamPoints(casterPos, new Vector(enemyPos.X, enemyPos.Y, enemyPos.Z + 38f), beamColor, 3.0f, 1.0f);
-                ctx.Services.Effects.DrawBeamRing(enemyPos, 45f, ringColor, 2.5f, 1.0f, 14, 25f);
-                ctx.Services.Effects.DrawBeamRing(enemyPos, 55f, ringColor, 2.5f, 1.0f, 14, 38f);
+                ctx.Services.Effects.DrawBeamPoints(casterPos, new Vector(enemyPos.X, enemyPos.Y, enemyPos.Z + 38f), beamColor, 2.5f, 0.8f);
+                if (cagesDrawn < 4)
+                {
+                    ctx.Services.Effects.DrawCage(enemyPos, radius: 38f, height: 82f, color: ringColor, duration: Math.Clamp(duration, 0.5f, 3.0f), pillars: 6, width: 2.5f);
+                    cagesDrawn++;
+                }
             }
 
             affected++;
@@ -213,7 +226,9 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
         if (drawCasterRing)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, Math.Min(radius, 255f), ringColor, 3.5f, 0.9f, 20, 25f);
+            float endRadius = MathF.Max(40f, MathF.Min(radius, 250f));
+            ctx.Services.Effects.DrawShockwave(origin, 35f, endRadius, ringColor, waves: 3, waveInterval: 0.10f, ringLife: 0.35f, width: 3.0f, zOffset: 20f);
+            ctx.Services.Effects.SpawnParticle(origin, "particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf", 1.8f);
         }
 
         if (!string.IsNullOrEmpty(sound))
@@ -271,6 +286,8 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         float range = action.GetLevelFloat("range", ctx.SkillLevel, 1200f);
         string mode = action.GetString("mode", "safe").ToLowerInvariant();
         string sound = action.GetString("sound");
+        Color fxColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(230, 150, 215, 255));
+        var fromOrigin = SkillHelpers.CloneOrigin(owner);
 
         bool success;
         if (mode == "push")
@@ -318,7 +335,20 @@ public sealed class TeleportPrimitive : ISkillPrimitive
 
         var landed = SkillHelpers.CloneOrigin(owner);
         if (landed != null)
-            ctx.Services.Effects.DrawBeamRing(landed, 55f, Color.FromArgb(220, 180, 220, 255), 2.5f, 0.7f, 16, 20f);
+        {
+            if (fromOrigin != null)
+            {
+                float distSq = SwapPositionPrimitive.DistSq(fromOrigin, landed);
+                if (distSq >= 16f * 16f && distSq <= 1600f * 1600f)
+                {
+                    ctx.Services.Effects.DrawJaggedLightning(
+                        new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
+                        new Vector(landed.X, landed.Y, landed.Z + 35f),
+                        fxColor, width: 2.6f, duration: 0.55f, segments: 5, jitter: 20f);
+                }
+            }
+            ctx.Services.Effects.DrawHelix(landed, radius: 42f, height: 88f, color: fxColor, secondaryColor: Color.FromArgb(220, 220, 245, 255), duration: 0.9f, width: 2.4f, doubleHelix: true, turns: 1.5f);
+        }
     }
 }
 
@@ -362,6 +392,7 @@ public sealed class TeleportDashPrimitive : ISkillPrimitive
         var newVel = new Vector(velX, velY, MathF.Max(currentVelZ, velZ + zBoost));
 
         pawn.Teleport(null, null, newVel);
+        ctx.Services.Effects.DrawPlayerTrail(owner, Color.FromArgb(230, 160, 240, 255), duration: 0.55f, interval: 0.08f, segmentLife: 0.45f, width: 3.0f, zOffset: 36f);
 
         string sound = action.GetString("sound", DefaultSound);
         float soundVolume = Math.Clamp(action.GetLevelFloat("sound_volume", ctx.SkillLevel, 0.5f), 0.05f, 1.0f);
@@ -439,6 +470,10 @@ public sealed class AirDashPrimitive : ISkillPrimitive
             Message: message);
 
         ctx.Services.State.SetAirDash(target!, cfg, duration);
+        if (ctx.Trigger != SkillTrigger.PlayerSpawn)
+        {
+            ctx.Services.Effects.DrawPlayerTrail(target!, Color.FromArgb(230, 160, 240, 255), duration: 0.55f, interval: 0.08f, segmentLife: 0.45f, width: 3.0f, zOffset: 36f);
+        }
         ctx.Activated = true;
     }
 }
@@ -473,7 +508,8 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(owner.Slot, procKey) >= maxPerRound)
             return;
 
-        float delay = Math.Max(0.5f, action.GetLevelFloat("delay", ctx.SkillLevel, 3.0f));
+        float rawDelay = action.GetLevelFloat("delay", ctx.SkillLevel, 3.0f);
+        float delay = float.IsFinite(rawDelay) ? Math.Clamp(rawDelay, 0.1f, 15.0f) : 3.0f;
         bool atDeathOrigin = action.GetBool("at_death_origin", true);
         bool restoreWeapons = action.GetBool("restore_weapons", false);
         bool countdown = action.GetBool("countdown", true);
@@ -501,7 +537,7 @@ public sealed class RespawnPrimitive : ISkillPrimitive
 
         if (deathOrigin != null)
         {
-            services.Effects.DrawBeamRing(deathOrigin, 110f, ringColor, 3.0f, delay, 18, 15f);
+            services.Effects.DrawPillar(deathOrigin, radius: 44f, height: 120f, color: ringColor, duration: Math.Clamp(delay, 0.8f, 3.0f), rays: 4, width: 3.0f);
         }
 
         if (countdown && delay >= 1.5f)
@@ -546,6 +582,13 @@ public sealed class RespawnPrimitive : ISkillPrimitive
             if (services.Teleport.RespawnPlayer(live, deathOrigin, savedWeapons))
             {
                 services.Effects.PrintCenter(live, "You have been reincarnated!");
+                var spawnOrigin = SkillHelpers.CloneOrigin(live) ?? deathOrigin;
+                if (spawnOrigin != null)
+                {
+                    services.Effects.DrawPillar(spawnOrigin, radius: 46f, height: 130f, color: ringColor, duration: 1.2f, rays: 4, width: 3.5f);
+                    services.Effects.DrawHelix(spawnOrigin, radius: 50f, height: 100f, color: ringColor, secondaryColor: Color.FromArgb(230, 255, 220, 130), duration: 1.3f, width: 2.6f, doubleHelix: true, turns: 1.5f);
+                    services.Effects.SpawnParticle(new Vector(spawnOrigin.X, spawnOrigin.Y, spawnOrigin.Z + 20f), "particles/ui/ui_electric_exp_glow.vpcf", 1.5f);
+                }
             }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
@@ -648,7 +691,11 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             var fxOrigin = SkillHelpers.CloneOrigin(mate) ?? casterOrigin;
             if (fxOrigin != null)
             {
-                services.Effects.DrawBeamRing(fxOrigin, 80f, Color.FromArgb(220, 80, 255, 160), 3.0f, 1.0f, 16, 20f);
+                Color revivePrimary = Color.FromArgb(230, 80, 255, 160);
+                Color reviveSecondary = Color.FromArgb(230, 180, 255, 210);
+                services.Effects.DrawPillar(fxOrigin, radius: 46f, height: 130f, color: revivePrimary, duration: 1.2f, rays: 4, width: 3.5f);
+                services.Effects.DrawHelix(fxOrigin, radius: 52f, height: 100f, color: revivePrimary, secondaryColor: reviveSecondary, duration: 1.3f, width: 2.6f, doubleHelix: true, turns: 1.5f);
+                services.Effects.SpawnParticle(new Vector(fxOrigin.X, fxOrigin.Y, fxOrigin.Z + 20f), "particles/ui/ui_electric_exp_glow.vpcf", 1.5f);
             }
         }
 
@@ -784,14 +831,15 @@ public sealed class RewindPrimitive : ISkillPrimitive
         // Wipe history after a successful rewind so consecutive casts cannot jump back to stale positions
         ctx.Services.State.ClearRewindHistory(owner);
 
-        if (fromOrigin != null)
+        if (fromOrigin != null && SwapPositionPrimitive.DistSq(fromOrigin, snap.Origin) <= 1600f * 1600f)
         {
-            ctx.Services.Effects.DrawBeamPoints(
+            ctx.Services.Effects.DrawJaggedLightning(
                 new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
                 new Vector(snap.Origin.X, snap.Origin.Y, snap.Origin.Z + 35f),
-                beamColor, 3.0f, 0.75f);
+                beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
         }
-        ctx.Services.Effects.DrawBeamRing(snap.Origin, 55f, beamColor, 3.0f, 0.8f, 16, 25f);
+        ctx.Services.Effects.DrawHelix(snap.Origin, radius: 46f, height: 90f, color: beamColor, secondaryColor: null, duration: 1.0f, width: 2.5f, doubleHelix: true, turns: 1.5f);
+        ctx.Services.Effects.SpawnParticle(snap.Origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
         ctx.Services.Effects.SendFade(owner, fadeColor, 300, 100);
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);
@@ -915,8 +963,11 @@ public sealed class VortexPrimitive : ISkillPrimitive
                 pulled++;
             }
 
-            services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius, 255f), ringColor, 3.0f, MathF.Max(0.45f, interval + 0.15f), 16, 20f);
-            services.Effects.DrawBeamRing(pullCenter, MathF.Min(radius * 0.45f, 120f), ringColor, 2.5f, MathF.Max(0.45f, interval + 0.15f), 12, 35f);
+            if (pulled > 0 || duration > 0.01f)
+            {
+                float startRadius = MathF.Max(40f, MathF.Min(radius, 240f));
+                services.Effects.DrawShockwave(pullCenter, startRadius, 30f, ringColor, waves: 2, waveInterval: 0.10f, ringLife: MathF.Max(0.30f, interval + 0.10f), width: 2.8f, zOffset: 22f);
+            }
             return pulled;
         }
 
@@ -927,6 +978,8 @@ public sealed class VortexPrimitive : ISkillPrimitive
             services.Effects.PrintCenter(owner, "No enemies within Vortex radius.");
             return;
         }
+
+        services.Effects.DrawPillar(center, radius: 34f, height: 125f, color: ringColor, duration: Math.Clamp(duration > 0.01f ? duration : 1.0f, 0.8f, 3.0f), rays: 4, width: 3.2f);
 
         if (!string.IsNullOrWhiteSpace(particle))
             services.Effects.SpawnParticle(center, particle, MathF.Max(1.5f, duration));
@@ -1119,11 +1172,14 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
             return;
         }
 
-        ctx.Services.Effects.DrawBeamPoints(
-            new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
-            new Vector(landed.X, landed.Y, landed.Z + 35f),
-            beamColor, 2.5f, 0.5f);
-        ctx.Services.Effects.DrawBeamRing(landed, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
+        if (SwapPositionPrimitive.DistSq(fromOrigin, landed) <= 1600f * 1600f)
+        {
+            ctx.Services.Effects.DrawJaggedLightning(
+                new Vector(fromOrigin.X, fromOrigin.Y, fromOrigin.Z + 35f),
+                new Vector(landed.X, landed.Y, landed.Z + 35f),
+                beamColor, width: 2.6f, duration: 0.55f, segments: 5, jitter: 20f);
+        }
+        ctx.Services.Effects.DrawHelix(landed, radius: 40f, height: 86f, color: beamColor, secondaryColor: null, duration: 0.85f, width: 2.4f, doubleHelix: true, turns: 1.5f);
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);
 
@@ -1307,12 +1363,17 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             return;
         }
 
-        ctx.Services.Effects.DrawBeamPoints(
-            new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 40f),
-            new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 40f),
-            beamColor, 3.0f, 0.7f);
-        ctx.Services.Effects.DrawBeamRing(ownerOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
-        ctx.Services.Effects.DrawBeamRing(targetOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 20f);
+        if (DistSq(ownerOrigin, targetOrigin) <= 1600f * 1600f)
+        {
+            ctx.Services.Effects.DrawJaggedLightning(
+                new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 40f),
+                new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 40f),
+                beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
+        }
+        ctx.Services.Effects.DrawHelix(ownerOrigin, radius: 42f, height: 88f, color: beamColor, secondaryColor: null, duration: 0.95f, width: 2.5f, doubleHelix: true, turns: 1.5f);
+        ctx.Services.Effects.DrawHelix(targetOrigin, radius: 42f, height: 88f, color: beamColor, secondaryColor: null, duration: 0.95f, width: 2.5f, doubleHelix: true, turns: 1.5f);
+        ctx.Services.Effects.SpawnParticle(ownerOrigin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
+        ctx.Services.Effects.SpawnParticle(targetOrigin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
 
         if (!string.IsNullOrEmpty(sound))
         {
@@ -1334,7 +1395,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         ctx.Activated = true;
     }
 
-    private static float DistSq(Vector a, Vector b)
+    internal static float DistSq(Vector a, Vector b)
     {
         float dx = a.X - b.X;
         float dy = a.Y - b.Y;
@@ -1492,14 +1553,15 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
 
         ctx.Services.State.SetHexChicken(target, duration, damageAmp, knifeOnly, model);
 
+        var ownerStart = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + 40f);
         var targetOrigin = SkillHelpers.CloneOrigin(target);
         if (targetOrigin != null)
         {
-            ctx.Services.Effects.DrawBeamPoints(
-                new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + 40f),
+            ctx.Services.Effects.DrawJaggedLightning(
+                ownerStart,
                 new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 32f),
-                beamColor, 3.0f, 0.7f);
-            ctx.Services.Effects.DrawBeamRing(targetOrigin, 45f, beamColor, 2.5f, 0.6f, 14, 18f);
+                beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
+            ctx.Services.Effects.DrawCage(targetOrigin, radius: 36f, height: 70f, color: beamColor, duration: 0.9f, pillars: 6, width: 2.4f);
         }
 
         if (!string.IsNullOrEmpty(sound))
@@ -1548,6 +1610,10 @@ public sealed class SpiritWalkPrimitive : ISkillPrimitive
 
         ctx.Services.State.SetSpiritWalk(owner, duration, speedMult, alpha, breakOnAttack, tintColor);
         ctx.Services.Effects.SendFade(owner, Color.FromArgb(40, tintColor.R, tintColor.G, tintColor.B), 300, (int)MathF.Round(duration * 1000f));
+        ctx.Services.Effects.DrawPlayerTrail(owner, tintColor, duration, interval: 0.12f, segmentLife: 0.50f, width: 2.8f, zOffset: 36f);
+        var spiritOrigin = SkillHelpers.CloneOrigin(owner);
+        if (spiritOrigin != null)
+            ctx.Services.Effects.SpawnParticle(spiritOrigin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
 
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);

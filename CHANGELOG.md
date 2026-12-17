@@ -4,6 +4,43 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-17 — 3D Visual Effects Upgrade, Security & Stability Hardening, Tests & CI
+
+### Added
+- **3D Visual Effects Upgrade (`EffectsService`, `WeaponAndEffectPrimitives`, `CombatPrimitives`, `ControlAndMovementPrimitives`, `AttributePrimitives`, Custom Handlers, `WcsPlugin`, `ProgressionService`, `wcs2-race-builder.html`):**
+  - Added 6 server-side composite 3D effects (zero client downloads, zero camera shake or FOV changes): **`DrawHelix`**, expanding/imploding **`DrawShockwave`**, **`DrawJaggedLightning`**, **`DrawCage`**, **`DrawPillar`**, and **`DrawPlayerTrail`**.
+  - Integrated the new 3D visuals across Level-Up, Level Bank withdrawals, Prestige, combat/control/movement skills (`chain_lightning`, `aoe_damage`, `aoe_freeze`, `vortex`, `swap_position`, `hex_chicken`, `spirit_walk`, `soul_harvest`, `teleport`, `rewind`, `shadow_step`, `archon`, `respawn`, `revive_teammate`), Serpent Ward, Blood Mage Phoenix, Succubus Skulls, Poison Smoke, and Decoy Teleport.
+  - Added backwards-compatible 3D `style` parameters to **`beam`** (`style: "straight"|"lightning"`, `segments`, `jitter`) and **`beam_ring`** (`style: "ring"|"shockwave"|"helix"|"cage"|"pillar"`, `end_radius`, `waves`, `height`, `pillars`, `secondary_color`), with full `CATALOG` support in the offline HTML Race Builder (`configs/races/wcs2-race-builder.html`).
+- **Testing, CI & Licensing (`tests/WCS2.Tests`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `LICENSE`):**
+  - Added the `WCS2.Tests` xUnit test suite covering core progression, config validation, SQLite persistence, and schema v4 migration (18 unit tests).
+  - Added Push/PR GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `dotnet build` and `dotnet test` on `.NET 10`.
+  - Updated `.github/workflows/release.yml` to run `dotnet test` before publishing and verify all 16 bundled default race JSONs.
+  - Added the MIT `LICENSE`.
+
+### Security & Hardening
+- **Config, Audio & HTML Race Builder (`configs/wcs.json`, `WcsConfig`, `EffectsService`, `wcs2-race-builder.html`):**
+  - Changed default `admin_steam_ids` in `configs/wcs.json` to an empty array `[]` so no external SteamID is pre-authorized out of the box.
+  - Enforced a strict sound-event character/format allowlist in `EffectsService` before dispatching client/global sound commands.
+  - Hardened the offline HTML Race Builder (`configs/races/wcs2-race-builder.html`) against XSS, prototype pollution (`__proto__`/`constructor`/`prototype` stripping), and malformed/oversized JSONC imports.
+- **In-Game Updater (`UpdateService`):**
+  - Made `SHA256SUMS.txt` verification mandatory before installing any release archive (aborting if missing or mismatched).
+  - Enforced an official GitHub host allowlist for API/asset downloads and added zip-bomb extraction caps (entry count and total extracted byte limits).
+- **Native Tracing & Diagnostics (`ElfSymbolResolver`, `Source2TraceEngine`, `WcsPlugin`):**
+  - Switched native symbol resolution to all-or-nothing activation so partial symbol sets never invoke native traces.
+  - Restricted `wcs_tracetest` to Root Admins (`@css/root` / `admin_steam_ids` / server console / RCON) and made it respect the `use_native_trace` kill-switch.
+
+### Fixed
+- **Skill Execution, Combat & Weapons (`SkillExecutionEngine`, `CombatService`, `WeaponService`, `CombatPrimitives`, `ControlAndMovementPrimitives`, `WeaponAndEffectPrimitives`, `ShadowHunterWardHandler`, `SuccubusSkullsHandler`):**
+  - Isolated per-action and custom-handler exceptions in `SkillExecutionEngine` so one faulty action cannot break the rest of an event pipeline.
+  - Deferred `damage_absorb` mirror reflect damage to avoid re-entrant `OnTakeDamage` mutation and added finite-value (`float.IsFinite`) damage guards.
+  - Fixed active skill (`PlayerUltimate` / `PlayerAbility`) chance rolls so configured per-level `chances` are properly evaluated.
+  - Cleaned up weapon restriction tracking and enforced allowed/restricted weapon checks inside `GiveWeapon`.
+  - Enforced per-round Shadow Hunter Serpent Ward charges and Succubus Incantation usage limits.
+  - Re-validated player slot/SteamID/bot identity and liveness in delayed skill actions before execution.
+- **Config Validation & Persistence (`WcsConfig`, `RaceDefinition`, `ItemDefinition`, `RaceRegistry`, `ProgressionService`, `SqliteWcsRepository`, `PlayerSession`):**
+  - Added centralized config validation and `RaceRegistry.ValidateAgainstEngine` to catch invalid primitives, handlers, and parameters on load and `wcs_reload`.
+  - Fixed reconnect/disconnect save recovery, unified `TotalLevel` calculation with SQLite schema v4 migration, and added a resilient native `e_sqlite3` resolver fallback.
+
 ## [1.6.0] - 2026-12-12 — Hex Chicken, Spirit Walk, Soul Harvest & Decoy Teleport (63 Built-In Primitives)
 
 ### Added

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace WCS2.Config;
 
@@ -217,5 +218,110 @@ public sealed class WcsConfig
 
         [JsonPropertyName("key_file")]
         public string KeyFile { get; set; } = "telemetry_key.pkcs8";
+    }
+
+    /// <summary>
+    /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
+    /// logging warnings for any malformed values encountered in <c>wcs.json</c>.
+    /// </summary>
+    public void ValidateAndSanitize(ILogger? logger = null)
+    {
+        if (string.IsNullOrWhiteSpace(DefaultRace))
+        {
+            logger?.LogWarning("[WCS2] Config default_race is null/empty; defaulting to 'undead_scourge'.");
+            DefaultRace = "undead_scourge";
+        }
+
+        if (string.IsNullOrWhiteSpace(DatabaseFile))
+        {
+            logger?.LogWarning("[WCS2] Config database_file is null/empty; defaulting to 'wcs2.sqlite'.");
+            DatabaseFile = "wcs2.sqlite";
+        }
+
+        if (ChatPrefix == null)
+        {
+            logger?.LogWarning("[WCS2] Config chat_prefix is null; defaulting to '[WCS]'.");
+            ChatPrefix = "[WCS]";
+        }
+
+        if (ServerTag == null)
+        {
+            logger?.LogWarning("[WCS2] Config server_tag is null; coalescing to empty string.");
+            ServerTag = string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(GitHubRepo))
+        {
+            logger?.LogWarning("[WCS2] Config github_repo is null/empty; defaulting to 'dAn0id/wcs2'.");
+            GitHubRepo = "dAn0id/wcs2";
+        }
+
+        GitHubToken ??= string.Empty;
+
+        if (string.IsNullOrWhiteSpace(DefaultMenuType))
+            DefaultMenuType = "wasd";
+
+        if (string.IsNullOrWhiteSpace(UltimateNotifications))
+            UltimateNotifications = "infobox";
+
+        AdminSteamIds ??= new List<ulong>();
+
+        if (string.IsNullOrWhiteSpace(DefaultBarrelModel))
+            DefaultBarrelModel = "models/props/containers/barrels/steel_drum_barrel_01a.vmdl";
+        if (string.IsNullOrWhiteSpace(DefaultTAgentModel))
+            DefaultTAgentModel = "characters/models/tm_phoenix/tm_phoenix.vmdl";
+        if (string.IsNullOrWhiteSpace(DefaultCtAgentModel))
+            DefaultCtAgentModel = "characters/models/ctm_sas/ctm_sas.vmdl";
+
+        if (XpInterval < 1)
+        {
+            logger?.LogWarning("[WCS2] Config xp_interval ({Value}) must be >= 1; clamping to 1.", XpInterval);
+            XpInterval = 1;
+        }
+
+        if (PrestigeBankBonus < 0)
+        {
+            logger?.LogWarning("[WCS2] Config prestige_bank_bonus ({Value}) cannot be negative; clamping to 0.", PrestigeBankBonus);
+            PrestigeBankBonus = 0;
+        }
+
+        if (PrestigeMax < 0)
+        {
+            logger?.LogWarning("[WCS2] Config prestige_max ({Value}) cannot be negative; clamping to 0.", PrestigeMax);
+            PrestigeMax = 0;
+        }
+
+        if (!float.IsFinite(BotAbilityChance) || BotAbilityChance < 0f || BotAbilityChance > 1f)
+        {
+            float clamped = float.IsFinite(BotAbilityChance) ? Math.Clamp(BotAbilityChance, 0f, 1f) : 0.15f;
+            logger?.LogWarning("[WCS2] Config bot_ability_chance ({Value}) out of [0, 1]; clamping to {Clamped}.", BotAbilityChance, clamped);
+            BotAbilityChance = clamped;
+        }
+
+        if (NewPlayerBankBonus < 0)
+        {
+            logger?.LogWarning("[WCS2] Config new_player_bank_bonus ({Value}) cannot be negative; clamping to 0.", NewPlayerBankBonus);
+            NewPlayerBankBonus = 0;
+        }
+
+        if (RestedXpOnlineIntervalSeconds < 0)
+            RestedXpOnlineIntervalSeconds = 0;
+        if (RestedXpOfflineIntervalSeconds < 0)
+            RestedXpOfflineIntervalSeconds = 0;
+        if (RestedXpOfflineMaxSeconds < 0)
+            RestedXpOfflineMaxSeconds = 0;
+        if (TopAnnouncementLimit < 1)
+            TopAnnouncementLimit = 1;
+
+        Telemetry ??= new TelemetryConfig();
+        if (string.IsNullOrWhiteSpace(Telemetry.Endpoint))
+            Telemetry.Endpoint = "https://wcs2stats.tactical-waiting.com/api/v1/report";
+        if (string.IsNullOrWhiteSpace(Telemetry.KeyFile))
+            Telemetry.KeyFile = "telemetry_key.pkcs8";
+        if (Telemetry.IntervalSeconds < 60)
+        {
+            logger?.LogWarning("[WCS2] Config telemetry.interval_seconds ({Value}) must be >= 60; clamping to 60.", Telemetry.IntervalSeconds);
+            Telemetry.IntervalSeconds = 60;
+        }
     }
 }

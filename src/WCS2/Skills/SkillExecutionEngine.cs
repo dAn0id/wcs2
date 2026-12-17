@@ -59,7 +59,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new HeadshotBlockPrimitive());
 
         RegisterPrimitive(new BonusDamagePrimitive());
-        RegisterPrimitive(new ReflectDamagePrimitive());
+        RegisterPrimitive(new ReflectDamagePrimitive(_roundTracker));
         RegisterPrimitive(new VampiricPrimitive());
         RegisterPrimitive(new AoEDamagePrimitive());
         RegisterPrimitive(new BurnDotPrimitive(_roundTracker));
@@ -104,7 +104,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         // Register all bespoke Phase 1 custom handlers
         _phoenixHandler = new BloodMagePhoenixHandler(_roundTracker);
         _wardHandler = new ShadowHunterWardHandler(_roundTracker, _services.Sessions);
-        _succubusHandler = new SuccubusSkullsHandler(_services.Sessions);
+        _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions);
         _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions);
 
         RegisterHandler(new ArchmageLiftOffHandler());
@@ -149,8 +149,18 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (ctx.Attacker != null && !IsValidCombatPair(ctx.Attacker, ctx.Owner))
                 return;
 
-            if (!ctx.IsLethalSavePhase && ProcessVictimPassives(ctx))
-                return; // Damage was completely evaded — skip victim skills
+            if (!ctx.IsLethalSavePhase)
+            {
+                try
+                {
+                    if (ProcessVictimPassives(ctx))
+                        return; // Damage was completely evaded — skip victim skills
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[WCS2] Passive victim processing failed for race '{ctx.Race.Key}': {ex.Message}");
+                }
+            }
         }
 
         if (trigger == SkillTrigger.PlayerAttacker)
@@ -236,7 +246,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 if (handler != null)
                 {
-                    handler.Execute(execCtx);
+                    try
+                    {
+                        handler.Execute(execCtx);
+                    }
+                    catch (Exception ex)
+                    {
+                        execCtx.Activated = false;
+                        LogWarning($"[WCS2] Skill handler '{handler.Key}' failed on {trigger} (skill='{skill.Key}', race='{execCtx.Race.Key}'): {ex.Message}");
+                        continue;
+                    }
                 }
                 else
                 {
@@ -282,10 +301,17 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 ctx.SkillLevel = 1;
                 for (int i = 0; i < count; i++)
                 {
-                    if (!SkillHelpers.RollChance(_services.Rng, item.Chance))
-                        continue;
-                    ctx.Activated = true;
-                    ExecuteActionList(ctx, item.Actions);
+                    try
+                    {
+                        if (!SkillHelpers.RollChance(_services.Rng, item.Chance))
+                            continue;
+                        ctx.Activated = true;
+                        ExecuteActionList(ctx, item.Actions);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogWarning($"[WCS2] Item action '{itemKey}' failed on {trigger}: {ex.Message}");
+                    }
                     if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
                         break;
                 }
@@ -297,7 +323,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         // Global Blood Mage Phoenix team revival check on EVERY player death (regardless of victim's race)
         if (trigger == SkillTrigger.PlayerDeath)
         {
-            _phoenixHandler.TryConsumeTeamPhoenix(ctx);
+            try
+            {
+                _phoenixHandler.TryConsumeTeamPhoenix(ctx);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{_phoenixHandler.Key}' failed during TryConsumeTeamPhoenix: {ex.Message}");
+            }
         }
     }
 
@@ -315,7 +348,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (!SkillHelpers.IsAlive(player))
                 return;
 
-            // Enforce declarative weapon allowlist / denylist
+            // Always clear prior race restrictions before applying current race rules so switching to
+            // an unrestricted race never retains stale blocks.
+            _services.Weapons.ClearRestrictions(player);
             if (race.AllowedWeapons.Count > 0)
             {
                 _services.Weapons.RestrictAllExcept(player, race.AllowedWeapons);
@@ -329,8 +364,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (race.Skills.Any(s => string.Equals(s.CustomHandler, _wardHandler.Key, StringComparison.OrdinalIgnoreCase))
                 && !string.Equals(race.CustomHandler, _wardHandler.Key, StringComparison.OrdinalIgnoreCase))
             {
-                int charges = ShadowHunterWardHandler.ResolveConfiguredCharges(race, session);
-                _wardHandler.InitializeSpawnCharges(player, _services, charges);
+                try
+                {
+                    int charges = ShadowHunterWardHandler.ResolveConfiguredCharges(race, session);
+                    _wardHandler.InitializeSpawnCharges(player, _services, charges);
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[WCS2] Skill handler '{_wardHandler.Key}' failed during InitializeSpawnCharges: {ex.Message}");
+                }
             }
         }
         else if (trigger == SkillTrigger.PlayerRoundEnd && SkillHelpers.IsAlive(player))
@@ -368,15 +410,29 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         if (!string.IsNullOrWhiteSpace(race.CustomHandler) && _handlers.TryGetValue(race.CustomHandler, out var raceHandler))
         {
-            raceHandler.Execute(ctx);
+            try
+            {
+                raceHandler.Execute(ctx);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{raceHandler.Key}' failed on {trigger} (race='{race.Key}'): {ex.Message}");
+            }
         }
         else if (race.Skills.Any(s => string.Equals(s.CustomHandler, _succubusHandler.Key, StringComparison.OrdinalIgnoreCase)))
         {
             // Safety fallback: ensure Succubus Hunter spawn skull status & 33% death skull loss run
-            if (trigger == SkillTrigger.PlayerSpawn)
-                _succubusHandler.HandleRaceSpawn(ctx);
-            else if (trigger == SkillTrigger.PlayerDeath)
-                _succubusHandler.HandleRaceDeath(ctx);
+            try
+            {
+                if (trigger == SkillTrigger.PlayerSpawn)
+                    _succubusHandler.HandleRaceSpawn(ctx);
+                else if (trigger == SkillTrigger.PlayerDeath)
+                    _succubusHandler.HandleRaceDeath(ctx);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{_succubusHandler.Key}' failed on {trigger} (race='{race.Key}'): {ex.Message}");
+            }
         }
     }
 
@@ -406,7 +462,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             SuppressGenericSpawnChat = suppressChat
         };
 
-        ExecuteActionList(ctx, item.Actions);
+        try
+        {
+            ExecuteActionList(ctx, item.Actions);
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"[WCS2] Item action execution for '{item.Key}' failed on {item.Trigger}: {ex.Message}");
+        }
     }
 
     // --- Active Skills (Ultimates & Abilities) & Notifications ---
@@ -535,6 +598,28 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             return false;
         }
 
+        ISkillHandler? handler = null;
+        if (!string.IsNullOrWhiteSpace(skill.CustomHandler))
+            _handlers.TryGetValue(skill.CustomHandler, out handler);
+
+        // Roll active skill chance when configured below 100%; apply normal cooldown on a failed roll
+        // so players cannot spam-click a probabilistic ultimate/ability until it succeeds.
+        if (handler is not IHandlesOwnChance)
+        {
+            float chance = skill.GetChance(level);
+            if (chance < 100f && !SkillHelpers.RollChance(_services.Rng, chance))
+            {
+                NotifyActiveSkill(player, session, $"{skill.Name} failed to activate.", "sounds/common/talk.vsnd");
+                float failCooldown = skill.GetCooldown(level);
+                if (failCooldown > 0f)
+                {
+                    session.SetCooldown(skill.Key, failCooldown);
+                    ScheduleCooldownReadyNotification(player, session, skill, failCooldown);
+                }
+                return false;
+            }
+        }
+
         var ctx = new SkillContext
         {
             Services = _services,
@@ -547,9 +632,17 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             Activated = true
         };
 
-        if (!string.IsNullOrWhiteSpace(skill.CustomHandler) && _handlers.TryGetValue(skill.CustomHandler, out var handler))
+        if (handler != null)
         {
-            handler.Execute(ctx);
+            try
+            {
+                handler.Execute(ctx);
+            }
+            catch (Exception ex)
+            {
+                ctx.Activated = false;
+                LogWarning($"[WCS2] Skill handler '{handler.Key}' failed on {trigger} (skill='{skill.Key}', race='{race.Key}'): {ex.Message}");
+            }
         }
         else
         {
@@ -592,7 +685,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         foreach (var handler in _handlers.Values)
         {
-            handler.OnCleanup(player, session, isDisconnect);
+            try
+            {
+                handler.OnCleanup(player, session, isDisconnect);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{handler.Key}' failed during OnCleanup: {ex.Message}");
+            }
         }
     }
 
@@ -601,7 +701,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _roundTracker.MarkRoundStart();
         foreach (var handler in _handlers.Values)
         {
-            handler.OnRoundStart();
+            try
+            {
+                handler.OnRoundStart();
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{handler.Key}' failed during OnRoundStart: {ex.Message}");
+            }
         }
     }
 
@@ -610,7 +717,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _roundTracker.MarkRoundEnd();
         foreach (var handler in _handlers.Values)
         {
-            handler.OnRoundEnd();
+            try
+            {
+                handler.OnRoundEnd();
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{handler.Key}' failed during OnRoundEnd: {ex.Message}");
+            }
         }
     }
 
@@ -658,15 +772,56 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             ctx.DamageMultiplier *= Math.Clamp(1.0f - absorb, 0.05f, 1.0f);
         }
 
-        // 3. Spiked Carapace passive mirror damage (3..7 damage back to attacker)
+        // 3. Spiked Carapace passive mirror damage (3..7 damage back to attacker).
+        // Deferred via RunNextFrame so lethal reflection never invokes synchronous CommitSuicide + EventPlayerDeath
+        // inside OnPlayerTakeDamagePre.
         if (!ctx.IsSkillDamage && ctx.Attacker != null && SkillHelpers.IsAlive(ctx.Attacker) && ctx.Attacker.Slot != victimSlot)
         {
             _services.State.GetVictimMirror(victimSlot, out int mirrorMin, out int mirrorMax, out string reflectLabel);
             if (mirrorMax > 0)
             {
                 int mirrorDmg = SkillHelpers.RollInclusive(_services.Rng, Math.Max(1, mirrorMin), mirrorMax);
-                _services.Combat.DealDamage(ctx.Attacker, victim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true);
-                _services.Effects.PrintCenter(ctx.Attacker, $"{reflectLabel} reflected {mirrorDmg} damage!");
+                int capturedRound = _roundTracker.CurrentRoundId;
+                int attackerSlot = ctx.Attacker.Slot;
+                ulong attackerSteamId = ctx.Attacker.SteamID;
+                bool attackerIsBot = ctx.Attacker.IsBot;
+                int mirrorVictimSlot = victimSlot;
+                ulong victimSteamId = victim.SteamID;
+                bool victimIsBot = victim.IsBot;
+                string label = reflectLabel;
+
+                _services.RunNextFrame(() =>
+                {
+                    try
+                    {
+                        if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
+                            return;
+
+                        var liveAttacker = Utilities.GetPlayerFromSlot(attackerSlot);
+                        if (!SkillHelpers.IsAlive(liveAttacker)
+                            || liveAttacker!.IsBot != attackerIsBot
+                            || (!attackerIsBot && liveAttacker.SteamID != attackerSteamId))
+                            return;
+
+                        var liveVictim = Utilities.GetPlayerFromSlot(mirrorVictimSlot);
+                        if (!SkillHelpers.IsValidPlayer(liveVictim)
+                            || liveVictim!.IsBot != victimIsBot
+                            || (!victimIsBot && liveVictim.SteamID != victimSteamId))
+                            return;
+
+                        if (!IsValidCombatPair(liveVictim, liveAttacker))
+                            return;
+
+                        if (_services.Combat.DealDamage(liveAttacker, liveVictim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true))
+                        {
+                            _services.Effects.PrintCenter(liveAttacker, $"{label} reflected {mirrorDmg} damage!");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogWarning($"[WCS2] Deferred mirror damage failed: {ex.Message}");
+                    }
+                });
             }
         }
 
@@ -691,7 +846,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 continue;
 
             if (!_primitives.TryGetValue(action.Type, out var primitive))
+            {
+                LogWarning($"[WCS2] Unknown skill action primitive '{action.Type}' on {ctx.Trigger} (skill='{ctx.Skill?.Key ?? "none"}', race='{ctx.Race.Key}').");
                 continue;
+            }
 
             if (action.Delay > 0.001f)
             {
@@ -700,7 +858,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             }
             else
             {
-                primitive.Execute(ctx, action);
+                try
+                {
+                    primitive.Execute(ctx, action);
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[WCS2] Skill action '{action.Type}' failed on {ctx.Trigger} (skill='{ctx.Skill?.Key ?? "none"}', race='{ctx.Race.Key}'): {ex.Message}");
+                    continue;
+                }
+
                 // If a primary action rejected activation (e.g. insufficient HP/cash, target immune, already frozen/slowed),
                 // stop executing trailing visual/secondary actions in this skill's action pipeline.
                 if (!ctx.Activated)
@@ -715,7 +882,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         int ownerSlot = ctx.Owner.Slot;
         ulong ownerSteamId = ctx.Owner.SteamID;
         bool ownerIsBot = ctx.Owner.IsBot;
-        string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
+        string capturedRaceKey = ctx.OwnerSession.CurrentRaceKey;
         var capturedServices = ctx.Services;
         var capturedRace = ctx.Race;
         var capturedTrigger = ctx.Trigger;
@@ -734,6 +901,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         int victimSlot = hasVictim ? ctx.Victim!.Slot : -1;
         ulong victimSteamId = hasVictim ? ctx.Victim!.SteamID : 0;
         bool victimIsBot = hasVictim && ctx.Victim!.IsBot;
+
+        bool isOffensiveTrigger = capturedTrigger is SkillTrigger.PlayerAttacker
+            or SkillTrigger.PlayerVictim
+            or SkillTrigger.PlayerUltimate
+            or SkillTrigger.PlayerAbility;
 
         var scheduleOwner = ctx.Owner;
 
@@ -760,8 +932,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 if (liveSession == null)
                     return;
 
-                if (capturedSkill != null
-                    && !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
+                // Abort if the player switched races (applies to both skill actions and race-lifecycle actions)
+                if (!liveSession.CurrentRaceKey.Equals(capturedRaceKey, StringComparison.OrdinalIgnoreCase))
                     return;
 
                 CCSPlayerController? liveAttacker = null;
@@ -771,7 +943,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     if (SkillHelpers.IsValidPlayer(candAtt)
                         && candAtt!.IsBot == attackerIsBot
                         && (attackerIsBot || candAtt.SteamID == attackerSteamId))
-                        liveAttacker = candAtt;
+                    {
+                        bool isSelf = candAtt.Slot == liveOwner.Slot;
+                        if (!isOffensiveTrigger || (SkillHelpers.IsAlive(candAtt) && (isSelf || IsValidCombatPair(liveOwner, candAtt))))
+                            liveAttacker = candAtt;
+                    }
+
+                    // For offensive triggers with a non-self attacker, abort if target died or switched teams
+                    if (isOffensiveTrigger && attackerSlot != ownerSlot && liveAttacker == null)
+                        return;
                 }
 
                 CCSPlayerController? liveVictim = null;
@@ -781,7 +961,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     if (SkillHelpers.IsValidPlayer(candVic)
                         && candVic!.IsBot == victimIsBot
                         && (victimIsBot || candVic.SteamID == victimSteamId))
-                        liveVictim = candVic;
+                    {
+                        bool isSelf = candVic.Slot == liveOwner.Slot;
+                        if (!isOffensiveTrigger || (SkillHelpers.IsAlive(candVic) && (isSelf || IsValidCombatPair(liveOwner, candVic))))
+                            liveVictim = candVic;
+                    }
+
+                    // For offensive triggers with a non-self victim, abort if target died or switched teams
+                    if (isOffensiveTrigger && victimSlot != ownerSlot && liveVictim == null)
+                        return;
                 }
 
                 var delayedCtx = new SkillContext
@@ -802,7 +990,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     SuppressGenericSpawnChat = capturedSuppressChat
                 };
 
-                capturedPrimitive.Execute(delayedCtx, capturedAction);
+                try
+                {
+                    capturedPrimitive.Execute(delayedCtx, capturedAction);
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[WCS2] Delayed skill action '{capturedAction.Type}' failed on {capturedTrigger} (skill='{capturedSkill?.Key ?? "none"}', race='{capturedRace.Key}'): {ex.Message}");
+                }
             }
 
             if (capturedTrigger == SkillTrigger.PlayerDeath)
@@ -823,6 +1018,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         bool ffa = _services.Sessions.IsFriendlyFireAllowed();
         return SkillHelpers.IsEnemy(attacker, victim, ffa);
     }
+
+    private void LogWarning(string message) => _services.LogWarning(message);
 
     // --- Spawn Chat Summary Formatting ---
 

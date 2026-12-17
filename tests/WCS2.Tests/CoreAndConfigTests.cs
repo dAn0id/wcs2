@@ -1,0 +1,521 @@
+using Microsoft.Extensions.Logging;
+using WCS2.Config;
+using WCS2.Core;
+using WCS2.Data;
+using WCS2.Services;
+using Xunit;
+
+namespace WCS2.Tests;
+
+public sealed class CoreAndConfigTests : IDisposable
+{
+    private readonly List<string> _tempDirs = new();
+
+    public void Dispose()
+    {
+        foreach (string dir in _tempDirs)
+        {
+            try
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort temp cleanup
+            }
+        }
+    }
+
+    private string CreateTempDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"wcs2-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        _tempDirs.Add(dir);
+        return dir;
+    }
+
+    private static string FindBundledConfigDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "WCS2", "configs");
+            if (File.Exists(Path.Combine(candidate, "wcs.json")))
+                return candidate;
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate bundled src/WCS2/configs directory from test base directory.");
+    }
+
+    private sealed class CapturingLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Entries.Add((logLevel, formatter(state, exception)));
+        }
+
+        public IEnumerable<(LogLevel Level, string Message)> ErrorsAndWarnings
+            => Entries.Where(e => e.Level >= LogLevel.Warning);
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    // --- 1. Bundled Configs & Race JSONs ---
+
+    [Fact]
+    public void BundledConfigs_ParseCleanlyWithZeroWarningsOrErrors()
+    {
+        string configDir = FindBundledConfigDir();
+        string racesDir = Path.Combine(configDir, "races");
+        int raceFileCount = Directory.GetFiles(racesDir, "*.json").Length;
+        Assert.True(raceFileCount >= 16, $"Expected at least 16 bundled race JSON files, found {raceFileCount}.");
+
+        var logger = new CapturingLogger();
+        var registry = new RaceRegistry(logger);
+
+        WcsConfig config = registry.LoadConfig(configDir);
+        Assert.NotNull(config);
+        Assert.Empty(config.AdminSteamIds);
+        Assert.False(string.IsNullOrWhiteSpace(config.DefaultRace));
+        Assert.True(config.XpInterval >= 1);
+
+        registry.LoadAll(configDir);
+        Assert.Equal(raceFileCount, registry.Races.Count);
+        Assert.True(registry.Races.Count >= 16);
+        Assert.NotEmpty(registry.Items);
+        Assert.NotNull(registry.GetRace(config.DefaultRace));
+
+        foreach (var race in registry.Races)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(race.Key));
+            Assert.False(string.IsNullOrWhiteSpace(race.Name));
+            Assert.NotEmpty(race.Skills);
+            Assert.True(race.GetEffectiveMaxLevel() > 0);
+        }
+
+        GamedataConfig gamedata = GamedataConfig.Load(configDir, logger);
+        Assert.NotNull(gamedata);
+        Assert.False(string.IsNullOrWhiteSpace(gamedata.ResolutionMode));
+        Assert.NotNull(gamedata.Dynamic);
+        Assert.NotNull(gamedata.LinuxSignatures);
+
+        Assert.Empty(logger.ErrorsAndWarnings);
+    }
+
+    [Fact]
+    public void ValidateAgainstEngine_FlagsUnknownPrimitiveHandlerAndTarget()
+    {
+        string tempDir = CreateTempDir();
+        string racesDir = Path.Combine(tempDir, "races");
+        Directory.CreateDirectory(racesDir);
+
+        File.WriteAllText(
+            Path.Combine(racesDir, "test_race.json"),
+            """
+            {
+              "key": "test_race",
+              "name": "Test Race",
+              "custom_handler": "missing_race_handler",
+              "skills": [
+                {
+                  "key": "bad_skill",
+                  "name": "Bad Skill",
+                  "max_level": 4,
+                  "custom_handler": "missing_skill_handler",
+                  "actions": [
+                    { "type": "nonexistent_primitive", "target": "bogus_target" }
+                  ]
+                }
+              ]
+            }
+            """);
+        File.WriteAllText(Path.Combine(tempDir, "items.json"), "[]");
+
+        var logger = new CapturingLogger();
+        var registry = new RaceRegistry(logger);
+        registry.LoadAll(tempDir);
+        logger.Entries.Clear();
+
+        registry.ValidateAgainstEngine(["health", "speed"], ["blood_mage_phoenix"]);
+
+        Assert.Contains(logger.ErrorsAndWarnings, e => e.Message.Contains("missing_race_handler", StringComparison.Ordinal));
+        Assert.Contains(logger.ErrorsAndWarnings, e => e.Message.Contains("missing_skill_handler", StringComparison.Ordinal));
+        Assert.Contains(logger.ErrorsAndWarnings, e => e.Message.Contains("nonexistent_primitive", StringComparison.Ordinal));
+        Assert.Contains(logger.ErrorsAndWarnings, e => e.Message.Contains("bogus_target", StringComparison.Ordinal));
+    }
+
+    // --- 2. Config Validation & Clamping ---
+
+    [Fact]
+    public void ItemDefinition_ValidateAndSanitize_ClampsNegativeCostAndInvalidEnums()
+    {
+        var logger = new CapturingLogger();
+        var item = new ItemDefinition
+        {
+            Key = "cursed_orb",
+            Cost = -250,
+            RequiredLevel = -10,
+            MaxCount = -3,
+            MaxPerRound = -2,
+            BuyMode = (ItemBuyMode)999,
+            Duration = (ItemDuration)(-42),
+            Chance = 250f
+        };
+
+        item.ValidateAndSanitize(logger);
+
+        Assert.Equal(0, item.Cost);
+        Assert.Equal(0, item.RequiredLevel);
+        Assert.Equal(0, item.MaxCount);
+        Assert.Equal(0, item.MaxPerRound);
+        Assert.Equal(ItemBuyMode.AliveOnly, item.BuyMode);
+        Assert.Equal(ItemDuration.UntilDeath, item.Duration);
+        Assert.Equal(100f, item.Chance);
+        Assert.NotEmpty(logger.ErrorsAndWarnings);
+    }
+
+    [Fact]
+    public void RaceDefinition_ValidateAndSanitize_ClampsZeroSkillMaxLevelToOne()
+    {
+        var logger = new CapturingLogger();
+        var race = new RaceDefinition
+        {
+            Key = "custom_zero",
+            Name = "Custom Zero",
+            RequiredLevel = -5,
+            MaxLevel = -10,
+            TeamLimit = -2,
+            RestrictTeam = 99,
+            Skills =
+            {
+                new SkillDefinition { Key = "s1", Name = "Skill 1", MaxLevel = 0, RequiredLevel = -3 },
+                new SkillDefinition { Key = "s2", Name = "Skill 2", MaxLevel = -4, RequiredLevel = 0 }
+            }
+        };
+
+        race.ValidateAndSanitize(logger);
+
+        Assert.Equal(0, race.RequiredLevel);
+        Assert.Equal(0, race.MaxLevel);
+        Assert.Equal(0, race.TeamLimit);
+        Assert.Equal(0, race.RestrictTeam);
+        Assert.Equal(1, race.Skills[0].MaxLevel);
+        Assert.Equal(0, race.Skills[0].RequiredLevel);
+        Assert.Equal(1, race.Skills[1].MaxLevel);
+        Assert.NotEmpty(logger.ErrorsAndWarnings);
+    }
+
+    [Fact]
+    public void WcsConfig_ValidateAndSanitize_CoalescesNullStringsAndClampsBotAbilityChance()
+    {
+        var logger = new CapturingLogger();
+        var cfg = new WcsConfig
+        {
+            DefaultRace = null!,
+            DatabaseFile = null!,
+            ChatPrefix = null!,
+            ServerTag = null!,
+            GitHubRepo = null!,
+            GitHubToken = null!,
+            DefaultMenuType = null!,
+            UltimateNotifications = null!,
+            AdminSteamIds = null!,
+            DefaultBarrelModel = null!,
+            DefaultTAgentModel = null!,
+            DefaultCtAgentModel = null!,
+            XpInterval = 0,
+            PrestigeBankBonus = -5,
+            PrestigeMax = -1,
+            NewPlayerBankBonus = -20,
+            BotAbilityChance = 2.5f
+        };
+
+        cfg.ValidateAndSanitize(logger);
+
+        Assert.Equal("undead_scourge", cfg.DefaultRace);
+        Assert.Equal("wcs2.sqlite", cfg.DatabaseFile);
+        Assert.Equal("[WCS]", cfg.ChatPrefix);
+        Assert.Equal(string.Empty, cfg.ServerTag);
+        Assert.Equal("dAn0id/wcs2", cfg.GitHubRepo);
+        Assert.Equal(string.Empty, cfg.GitHubToken);
+        Assert.Equal("wasd", cfg.DefaultMenuType);
+        Assert.Equal("infobox", cfg.UltimateNotifications);
+        Assert.NotNull(cfg.AdminSteamIds);
+        Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultBarrelModel));
+        Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultTAgentModel));
+        Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultCtAgentModel));
+        Assert.Equal(1, cfg.XpInterval);
+        Assert.Equal(0, cfg.PrestigeBankBonus);
+        Assert.Equal(0, cfg.PrestigeMax);
+        Assert.Equal(0, cfg.NewPlayerBankBonus);
+        Assert.Equal(1f, cfg.BotAbilityChance);
+
+        cfg.BotAbilityChance = -0.25f;
+        cfg.ValidateAndSanitize(logger);
+        Assert.Equal(0f, cfg.BotAbilityChance);
+
+        cfg.BotAbilityChance = float.NaN;
+        cfg.ValidateAndSanitize(logger);
+        Assert.Equal(0.15f, cfg.BotAbilityChance);
+    }
+
+    // --- 3. PlayerSession + TotalLevel + Prestige Math ---
+
+    [Fact]
+    public void PlayerSession_PrestigePreservesTotalLevelForNon32MaxLevelRaces()
+    {
+        var compactRace = new RaceDefinition
+        {
+            Key = "compact_race",
+            Name = "Compact Race",
+            MaxLevel = 0,
+            Skills =
+            {
+                new SkillDefinition { Key = "a", MaxLevel = 5 },
+                new SkillDefinition { Key = "b", MaxLevel = 5 },
+                new SkillDefinition { Key = "c", MaxLevel = 5 },
+                new SkillDefinition { Key = "d", MaxLevel = 5 }
+            }
+        };
+        var epicRace = new RaceDefinition
+        {
+            Key = "epic_race",
+            Name = "Epic Race",
+            MaxLevel = 45,
+            Skills =
+            {
+                new SkillDefinition { Key = "a", MaxLevel = 10 },
+                new SkillDefinition { Key = "b", MaxLevel = 10 },
+                new SkillDefinition { Key = "c", MaxLevel = 10 },
+                new SkillDefinition { Key = "d", MaxLevel = 10 }
+            }
+        };
+
+        Assert.Equal(20, compactRace.GetEffectiveMaxLevel());
+        Assert.Equal(45, epicRace.GetEffectiveMaxLevel());
+
+        var raceLookup = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase)
+        {
+            [compactRace.Key] = compactRace,
+            [epicRace.Key] = epicRace
+        };
+
+        var session = new PlayerSession
+        {
+            SteamId = 76561198000000001UL,
+            PlayerName = "PrestigeTester",
+            CurrentRaceKey = compactRace.Key,
+            IsLoaded = true
+        };
+        session.RecalculateTotalLevel(key => raceLookup.TryGetValue(key, out var r) ? r.GetEffectiveMaxLevel() : 32);
+
+        var compactProg = session.GetOrCreateRaceProgress(compactRace.Key, initializeAtLevelOne: false);
+        compactProg.Level = 20;
+        compactProg.Prestige = 0;
+
+        var epicProg = session.GetOrCreateRaceProgress(epicRace.Key, initializeAtLevelOne: false);
+        epicProg.Level = 15;
+        epicProg.Prestige = 0;
+
+        int totalBeforePrestige = session.TotalLevel;
+        Assert.Equal(35, totalBeforePrestige);
+
+        // Prestige compact_race (effective max level = 20, != 32): TotalLevel must not regress
+        compactProg.Prestige += 1;
+        compactProg.Level = 0;
+        compactProg.Xp = 0;
+        compactProg.Unused = 0;
+
+        Assert.Equal(totalBeforePrestige, session.TotalLevel);
+        Assert.Equal(1, session.TotalPrestige);
+
+        // Level compact_race back up by 6 -> TotalLevel increases by 6
+        compactProg.Level = 6;
+        Assert.Equal(41, session.TotalLevel);
+
+        // Prestige epic_race (effective max level = 45, != 32) from level 45 -> TotalLevel preserved
+        epicProg.Level = 45;
+        int totalBeforeEpicPrestige = session.TotalLevel;
+        Assert.Equal(71, totalBeforeEpicPrestige);
+
+        epicProg.Prestige += 1;
+        epicProg.Level = 0;
+        Assert.Equal(totalBeforeEpicPrestige, session.TotalLevel);
+        Assert.Equal(2, session.TotalPrestige);
+
+        var (playerRec, _, _) = session.ToDbRecords();
+        Assert.Equal(71, playerRec.TotalLevel);
+    }
+
+    // --- 4. SqliteWcsRepository End-to-End ---
+
+    [Fact]
+    public async Task SqliteWcsRepository_RoundTripsPlayerDataAndClampsLeaderboardLimit()
+    {
+        string tempDir = CreateTempDir();
+        string dbPath = Path.Combine(tempDir, "wcs2_test.sqlite");
+        var logger = new CapturingLogger();
+
+        using var repo = new SqliteWcsRepository(dbPath, logger);
+        await repo.InitializeAsync();
+        Assert.Empty(logger.ErrorsAndWarnings);
+
+        var customRace = new RaceDefinition
+        {
+            Key = "custom_20",
+            Name = "Custom 20",
+            Skills =
+            {
+                new SkillDefinition { Key = "alpha", MaxLevel = 10 },
+                new SkillDefinition { Key = "beta", MaxLevel = 10 }
+            }
+        };
+        Assert.Equal(20, customRace.GetEffectiveMaxLevel());
+
+        // Player 1: non-32 race with prestige=2, level=4 => TotalLevel = 44
+        var session1 = new PlayerSession
+        {
+            SteamId = 76561198000000101UL,
+            PlayerName = "MidPlayer",
+            CurrentRaceKey = customRace.Key,
+            BankLevel = 12,
+            RestedXp = 350,
+            KillRecapEnabled = false,
+            IsLoaded = true
+        };
+        session1.RecalculateTotalLevel(k => k.Equals(customRace.Key, StringComparison.OrdinalIgnoreCase) ? customRace.GetEffectiveMaxLevel() : 32);
+        var p1Race = session1.GetOrCreateRaceProgress(customRace.Key, initializeAtLevelOne: false);
+        p1Race.Level = 4;
+        p1Race.Xp = 55;
+        p1Race.Unused = 1;
+        p1Race.Prestige = 2;
+        session1.SetSkillLevel("alpha", 5);
+        session1.SetSkillLevel("beta", 3);
+
+        var (p1Rec, r1Recs, s1Recs) = session1.ToDbRecords();
+        Assert.Equal(44, p1Rec.TotalLevel);
+        Assert.True(repo.EnqueueSavePlayer(p1Rec, r1Recs, s1Recs));
+
+        // Player 2: top player (TotalLevel = 95)
+        var p2Rec = new PlayerRecord
+        {
+            SteamId = 76561198000000102UL,
+            Name = "TopPlayer",
+            CurrentRace = "undead_scourge",
+            LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            BankLevel = 5,
+            TotalLevel = 95,
+            KillRecapEnabled = true
+        };
+        var r2Recs = new List<RaceRecord>
+        {
+            new() { SteamId = p2Rec.SteamId, RaceKey = "undead_scourge", Level = 31, Prestige = 2 }
+        };
+        Assert.True(repo.EnqueueSavePlayer(p2Rec, r2Recs, Array.Empty<SkillRecord>()));
+
+        // Player 3: low player (TotalLevel = 8)
+        var p3Rec = new PlayerRecord
+        {
+            SteamId = 76561198000000103UL,
+            Name = "NewPlayer",
+            CurrentRace = "human_alliance",
+            LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            BankLevel = 15,
+            TotalLevel = 8,
+            KillRecapEnabled = true
+        };
+        var r3Recs = new List<RaceRecord>
+        {
+            new() { SteamId = p3Rec.SteamId, RaceKey = "human_alliance", Level = 8, Prestige = 0 }
+        };
+        Assert.True(repo.EnqueueSavePlayer(p3Rec, r3Recs, Array.Empty<SkillRecord>()));
+
+        await repo.FlushAsync();
+
+        // Round-trip verification for Player 1
+        LoadedPlayerData loaded1 = await repo.LoadPlayerAsync(session1.SteamId);
+        Assert.NotNull(loaded1.Player);
+        Assert.Equal("MidPlayer", loaded1.Player!.Name);
+        Assert.Equal(12, loaded1.Player.BankLevel);
+        Assert.Equal(350, loaded1.Player.RestedXp);
+        Assert.Equal(44, loaded1.Player.TotalLevel);
+        Assert.False(loaded1.Player.KillRecapEnabled);
+
+        RaceRecord loadedRace1 = Assert.Single(loaded1.Races);
+        Assert.Equal(customRace.Key, loadedRace1.RaceKey);
+        Assert.Equal(4, loadedRace1.Level);
+        Assert.Equal(55, loadedRace1.Xp);
+        Assert.Equal(1, loadedRace1.Unused);
+        Assert.Equal(2, loadedRace1.Prestige);
+
+        var skillMap = loaded1.Skills.ToDictionary(s => s.SkillKey, s => s.Level, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2, skillMap.Count);
+        Assert.Equal(5, skillMap["alpha"]);
+        Assert.Equal(3, skillMap["beta"]);
+
+        // Top players ordering & TotalLevel consistency
+        List<TopPlayerEntry> topAll = await repo.GetTopPlayersAsync(10);
+        Assert.Equal(3, topAll.Count);
+        Assert.Equal(p2Rec.SteamId, topAll[0].SteamId);
+        Assert.Equal(95, topAll[0].TotalLevel);
+        Assert.Equal(session1.SteamId, topAll[1].SteamId);
+        Assert.Equal(44, topAll[1].TotalLevel);
+        Assert.Equal(2, topAll[1].TotalPrestige);
+        Assert.Equal(p3Rec.SteamId, topAll[2].SteamId);
+        Assert.Equal(8, topAll[2].TotalLevel);
+
+        // Limit clamping: negative/zero clamped to 1; excessive limit clamped to 100
+        List<TopPlayerEntry> negativeLimit = await repo.GetTopPlayersAsync(-10);
+        Assert.Single(negativeLimit);
+        Assert.Equal(p2Rec.SteamId, negativeLimit[0].SteamId);
+
+        List<TopPlayerEntry> zeroLimit = await repo.GetTopPlayersAsync(0);
+        Assert.Single(zeroLimit);
+        Assert.Equal(p2Rec.SteamId, zeroLimit[0].SteamId);
+
+        List<TopPlayerEntry> excessiveLimit = await repo.GetTopPlayersAsync(99999);
+        Assert.Equal(3, excessiveLimit.Count);
+
+        // Rank query matches persisted TotalLevel
+        var (rank, totalPlayers, totalLevel) = await repo.GetPlayerRankAsync(session1.SteamId);
+        Assert.Equal(2, rank);
+        Assert.Equal(3, totalPlayers);
+        Assert.Equal(44, totalLevel);
+    }
+
+    // --- 5. Telemetry Challenge Tag Validation ---
+
+    [Theory]
+    [InlineData("wcs2v-0123456789ab", true)]
+    [InlineData("wcs2v-abcdef012345", true)]
+    [InlineData("wcs2v-0123456789ab; quit", false)]
+    [InlineData("wcs2v-0123456789ab\" ; rcon_password pwned", false)]
+    [InlineData("wcs2v-0123456789ab\nquit", false)]
+    [InlineData("wcs2v-0123456789AB", false)]
+    [InlineData("wcs2v-012345", false)]
+    [InlineData("wcs2v-0123456789abc", false)]
+    [InlineData("other-0123456789ab", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TelemetryService_IsValidChallengeTag_AcceptsValidAndRejectsInjection(string? tag, bool expected)
+    {
+        Assert.Equal(expected, TelemetryService.IsValidChallengeTag(tag));
+    }
+}

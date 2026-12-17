@@ -18,10 +18,13 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     private static readonly float[] DefaultDamages = { 10f, 13f, 16f, 18f, 20f };
     private static readonly float[] DefaultRadii = { 150f, 155f, 160f, 165f, 175f };
     private const int DefaultChargesPerRound = 3;
+    private const int MaxActiveWardsPerOwner = 6;
 
     private readonly RoundTracker _roundTracker;
     private readonly ISessionProvider _sessions;
     private readonly List<ActiveWard> _activeWards = new();
+    private readonly Dictionary<ulong, int> _lastChargeRound = new();
+    private readonly Dictionary<ulong, int> _remainingCharges = new();
     private int _nextWardId = 1;
 
     private sealed class ActiveWard
@@ -69,7 +72,20 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     public void InitializeSpawnCharges(CCSPlayerController player, ISkillServices services, int charges = DefaultChargesPerRound)
     {
         if (!SkillHelpers.IsValidPlayer(player)) return;
-        services.State.SetCustomData(player, SkillStateKeys.WardCharges, charges);
+
+        ulong ownerKey = GetOwnerKey(player);
+        int currentRound = _roundTracker.CurrentRoundId;
+
+        // Replenish ward charges at most once per round so revive/respawn loops cannot farm extra wards;
+        // on mid-round respawn, restore only the unused charges remaining from earlier in the same round.
+        if (!_lastChargeRound.TryGetValue(ownerKey, out int lastRound) || lastRound != currentRound)
+        {
+            _lastChargeRound[ownerKey] = currentRound;
+            _remainingCharges[ownerKey] = Math.Max(0, charges);
+        }
+
+        int currentRemaining = _remainingCharges.TryGetValue(ownerKey, out int saved) ? saved : 0;
+        services.State.SetCustomData(player, SkillStateKeys.WardCharges, currentRemaining);
     }
 
     public void Execute(SkillContext ctx)
@@ -91,11 +107,27 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             return;
         }
 
-        int remaining = ctx.Services.State.GetCustomData<int>(owner, SkillStateKeys.WardCharges);
+        ulong ownerKey = GetOwnerKey(owner);
+        int remaining = _remainingCharges.TryGetValue(ownerKey, out int storedCharges)
+            ? storedCharges
+            : ctx.Services.State.GetCustomData<int>(owner, SkillStateKeys.WardCharges);
         if (remaining <= 0)
         {
             ctx.Activated = false;
             ctx.Services.Effects.PrintChat(owner, "You have no Serpent Wards remaining this round!");
+            return;
+        }
+
+        int activeForOwner = 0;
+        for (int i = 0; i < _activeWards.Count; i++)
+        {
+            if (_activeWards[i].OwnerKey == ownerKey)
+                activeForOwner++;
+        }
+        if (activeForOwner >= MaxActiveWardsPerOwner)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintChat(owner, $"You already have the maximum of {MaxActiveWardsPerOwner} active Serpent Wards!");
             return;
         }
 
@@ -107,6 +139,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         }
 
         remaining--;
+        _remainingCharges[ownerKey] = remaining;
         ctx.Services.State.SetCustomData(owner, SkillStateKeys.WardCharges, remaining);
 
         // Resolve level-scaled ward stats with fallback to built-in defaults
@@ -206,10 +239,10 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
                 var enemyPos = SkillHelpers.CloneOrigin(enemy);
                 if (enemyPos != null)
                 {
-                    ward.Services.Effects.DrawBeamPoints(
+                    ward.Services.Effects.DrawJaggedLightning(
                         wardTop,
                         new Vector(enemyPos.X, enemyPos.Y, enemyPos.Z + 38f),
-                        Color.FromArgb(255, 255, 160, 50), 2.5f, 0.4f);
+                        Color.FromArgb(255, 255, 175, 60), width: 2.6f, duration: 0.4f, segments: 4, jitter: 16f);
                 }
             }
         }
@@ -221,9 +254,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             ? Color.FromArgb(255, 255, 60, 40)
             : Color.FromArgb(255, 60, 140, 255);
 
-        var bottom = new Vector(ward.Origin.X, ward.Origin.Y, ward.Origin.Z + 4f);
-        var top = new Vector(ward.Origin.X, ward.Origin.Y, ward.Origin.Z + 120f);
-        ward.Services.Effects.DrawBeamPoints(bottom, top, pillarColor, 4.0f, 1.05f);
+        ward.Services.Effects.DrawPillar(ward.Origin, radius: 18f, height: 120f, color: pillarColor, duration: 1.05f, rays: 4, width: 3.2f);
         ward.Services.Effects.DrawBeamRing(ward.Origin, ward.Radius, Color.FromArgb(220, 255, 150, 70), 2.5f, 1.05f, 16, 12f);
     }
 
@@ -251,6 +282,10 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             return;
 
         ulong key = session.SteamId != 0 ? session.SteamId : (ulong)(session.Slot + 1);
+        _remainingCharges.Remove(key);
+        if (disconnected)
+            _lastChargeRound.Remove(key);
+
         for (int i = _activeWards.Count - 1; i >= 0; i--)
         {
             if (_activeWards[i].OwnerKey == key)
@@ -258,8 +293,19 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         }
     }
 
-    public void OnRoundStart() => DestroyAllWards();
-    public void OnRoundEnd() => DestroyAllWards();
+    public void OnRoundStart()
+    {
+        DestroyAllWards();
+        _lastChargeRound.Clear();
+        _remainingCharges.Clear();
+    }
+
+    public void OnRoundEnd()
+    {
+        DestroyAllWards();
+        _lastChargeRound.Clear();
+        _remainingCharges.Clear();
+    }
 
     private void DestroyAllWards()
     {

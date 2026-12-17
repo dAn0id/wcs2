@@ -17,11 +17,14 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     private static readonly float[] DefaultIncantationChances = { 15f, 30f, 45f, 60f, 70f, 80f, 90f, 100f };
 
     // Persists across rounds in a match; cleared on disconnect or race change away from any race using this handler
+    private readonly RoundTracker _roundTracker;
     private readonly ISessionProvider _sessions;
     private readonly Dictionary<ulong, int> _skullsByPlayer = new();
+    private readonly Dictionary<ulong, int> _lastIncantationRound = new();
 
-    internal SuccubusSkullsHandler(ISessionProvider sessions)
+    internal SuccubusSkullsHandler(RoundTracker roundTracker, ISessionProvider sessions)
     {
+        _roundTracker = roundTracker;
         _sessions = sessions;
     }
 
@@ -119,11 +122,13 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         var end = SkillHelpers.CloneOrigin(victim);
         if (start != null && end != null)
         {
-            ctx.Services.Effects.DrawBeamPoints(
-                new Vector(start.X, start.Y, start.Z + 20f),
-                new Vector(end.X, end.Y, end.Z + 20f),
-                Color.FromArgb(220, 255, 128, 50), 3.0f, 0.7f);
-            ctx.Services.Effects.DrawBeamRing(end, 45f, Color.FromArgb(220, 255, 220, 180), 2.5f, 0.6f, 12, 20f);
+            Color crimson = Color.FromArgb(240, 220, 30, 60);
+            Color ember = Color.FromArgb(230, 255, 110, 70);
+            ctx.Services.Effects.DrawJaggedLightning(
+                new Vector(start.X, start.Y, start.Z + 32f),
+                new Vector(end.X, end.Y, end.Z + 32f),
+                crimson, width: 2.8f, duration: 0.6f, segments: 5, jitter: 20f);
+            ctx.Services.Effects.DrawHelix(end, radius: 38f, height: 82f, color: crimson, secondaryColor: ember, duration: 0.9f, width: 2.4f, doubleHelix: true, turns: 1.5f);
         }
 
         int skulls = GetSkulls(owner);
@@ -152,6 +157,15 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
             return;
         }
 
+        // Apply Incantation spawn bonus at most once per round per player to prevent revive-loop HP/cash farming
+        ulong ownerKey = GetKey(owner);
+        int currentRound = _roundTracker.CurrentRoundId;
+        if (_lastIncantationRound.TryGetValue(ownerKey, out int lastRound) && lastRound == currentRound)
+        {
+            ctx.Activated = false;
+            return;
+        }
+
         float chance = ctx.Skill is { Chances.Count: > 0 }
             ? ctx.Skill.GetChance(ctx.SkillLevel)
             : DefaultIncantationChances[Math.Clamp(Math.Max(1, ctx.SkillLevel) - 1, 0, DefaultIncantationChances.Length - 1)];
@@ -161,6 +175,8 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
             ctx.Activated = false;
             return;
         }
+
+        _lastIncantationRound[ownerKey] = currentRound;
 
         int bonusHp = skulls * 10;
         int bonusCash = skulls * 150;
@@ -173,8 +189,16 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, 75f, Color.FromArgb(200, 255, 128, 30), 2.5f, 1.0f, 16, 20f);
-            ctx.Services.Effects.DrawBeamRing(origin, 95f, Color.FromArgb(200, 255, 150, 50), 2.5f, 1.0f, 16, 32f);
+            ctx.Services.Effects.DrawHelix(
+                origin,
+                radius: 48f,
+                height: 92f,
+                color: Color.FromArgb(230, 220, 35, 65),
+                secondaryColor: Color.FromArgb(230, 255, 130, 60),
+                duration: 1.1f,
+                width: 2.5f,
+                doubleHelix: true,
+                turns: 1.5f);
         }
     }
 
@@ -252,9 +276,10 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, 70f, Color.FromArgb(200, 255, 128, 30), 2.5f, 0.8f, 16, 15f);
-            ctx.Services.Effects.DrawBeamRing(origin, 85f, Color.FromArgb(200, 255, 140, 40), 2.5f, 0.8f, 16, 28f);
-            ctx.Services.Effects.DrawBeamRing(origin, 100f, Color.FromArgb(200, 255, 160, 60), 2.5f, 0.8f, 16, 41f);
+            Color crimson = Color.FromArgb(245, 220, 25, 55);
+            Color ember = Color.FromArgb(235, 255, 120, 55);
+            ctx.Services.Effects.DrawPillar(origin, radius: 44f, height: 135f, color: crimson, duration: 1.15f, rays: 4, width: 3.4f);
+            ctx.Services.Effects.DrawHelix(origin, radius: 54f, height: 105f, color: crimson, secondaryColor: ember, duration: 1.25f, width: 2.6f, doubleHelix: true, turns: 1.5f);
         }
 
         ctx.Activated = true;
@@ -276,8 +301,13 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         {
             ulong key = session.SteamId != 0 ? session.SteamId : (ulong)(session.Slot + 1);
             _skullsByPlayer.Remove(key);
+            if (disconnected)
+                _lastIncantationRound.Remove(key);
         }
     }
+
+    public void OnRoundStart() => _lastIncantationRound.Clear();
+    public void OnRoundEnd() => _lastIncantationRound.Clear();
 
     private int GetSkulls(CCSPlayerController player)
     {

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CounterStrikeSharp.API;
@@ -40,8 +41,20 @@ public sealed class UpdateService : IDisposable
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ChecksumTimeout = TimeSpan.FromSeconds(15);
-    private const long MaxDownloadBytes = 100L * 1024 * 1024; // 100 MiB safety cap
+    private const long MaxDownloadBytes = 100L * 1024 * 1024; // 100 MiB archive download cap
+    private const int MaxMetadataJsonBytes = 4 * 1024 * 1024; // 4 MiB GitHub release JSON cap
+    private const int MaxChecksumsBytes = 256 * 1024;         // 256 KiB SHA256SUMS.txt cap
+    private const int MaxArchiveEntries = 500;                // Zip-bomb entry count cap
+    private const long MaxArchiveUncompressedBytes = 150L * 1024 * 1024; // 150 MiB uncompressed extraction cap
+    private const int MaxRedirects = 5;
     private static readonly Regex RepoFormatRegex = new(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.Compiled);
+    private static readonly HashSet<string> AllowedDownloadHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    };
 
     private readonly BasePlugin _plugin;
     private readonly ILogger _logger;
@@ -70,7 +83,9 @@ public sealed class UpdateService : IDisposable
         var handler = new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-            AllowAutoRedirect = true
+            // Manual redirect handling validates every redirect hop against the GitHub host allowlist
+            // and ensures Authorization headers are never forwarded off api.github.com.
+            AllowAutoRedirect = false
         };
         // Per-request timeouts are enforced via linked CancellationTokenSources rather than HttpClient.Timeout.
         _http = new HttpClient(handler, disposeHandler: true)
@@ -311,18 +326,8 @@ public sealed class UpdateService : IDisposable
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken);
             cts.CancelAfter(CheckTimeout);
 
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.UserAgent.ParseAdd($"WCS2-Updater/{CurrentVersion}");
-            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-            req.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-
             string token = (cfg.GitHubToken ?? string.Empty).Trim();
-            if (!string.IsNullOrEmpty(token))
-            {
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            }
-
-            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var resp = await SendWithValidatedRedirectsAsync(url, "application/vnd.github+json", token, cts.Token);
 
             if (resp.StatusCode == HttpStatusCode.NotFound)
             {
@@ -358,8 +363,8 @@ public sealed class UpdateService : IDisposable
                 return CacheResult(MakeError(msg, now), configGen);
             }
 
-            // Parse release tag and locate the linux-x64 release zip plus optional SHA256SUMS.txt asset.
-            string json = await resp.Content.ReadAsStringAsync(cts.Token);
+            // Parse release tag and locate the linux-x64 release zip plus required SHA256SUMS.txt asset.
+            string json = await ReadContentAsStringBoundedAsync(resp.Content, MaxMetadataJsonBytes, "GitHub release metadata", cts.Token);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -380,9 +385,13 @@ public sealed class UpdateService : IDisposable
                 return CacheResult(MakeError($"Could not parse current plugin version '{CurrentVersion}'.", now), configGen);
             }
 
+            string exactTagAsset = $"WCS2-{tagName.Trim()}-linux-x64.zip";
             string? assetName = null;
             string? browserUrl = null;
             string? apiAssetUrl = null;
+            string? fallbackAssetName = null;
+            string? fallbackBrowserUrl = null;
+            string? fallbackApiAssetUrl = null;
             string? sha256BrowserUrl = null;
             string? sha256ApiUrl = null;
 
@@ -394,21 +403,34 @@ public sealed class UpdateService : IDisposable
                     string bUrl = asset.TryGetProperty("browser_download_url", out var bu) ? (bu.GetString() ?? string.Empty) : string.Empty;
                     string aUrl = asset.TryGetProperty("url", out var au) ? (au.GetString() ?? string.Empty) : string.Empty;
 
-                    if (assetName == null
-                        && name.StartsWith("WCS2-", StringComparison.OrdinalIgnoreCase)
-                        && name.EndsWith("-linux-x64.zip", StringComparison.OrdinalIgnoreCase))
+                    if (name.Equals(exactTagAsset, StringComparison.OrdinalIgnoreCase))
                     {
                         assetName = name;
                         browserUrl = bUrl;
                         apiAssetUrl = aUrl;
                     }
-                    else if (sha256BrowserUrl == null
+                    else if (fallbackAssetName == null
+                             && name.StartsWith("WCS2-", StringComparison.OrdinalIgnoreCase)
+                             && name.EndsWith("-linux-x64.zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackAssetName = name;
+                        fallbackBrowserUrl = bUrl;
+                        fallbackApiAssetUrl = aUrl;
+                    }
+                    else if (sha256BrowserUrl == null && sha256ApiUrl == null
                              && name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                     {
                         sha256BrowserUrl = bUrl;
                         sha256ApiUrl = aUrl;
                     }
                 }
+            }
+
+            if (assetName == null && fallbackAssetName != null)
+            {
+                assetName = fallbackAssetName;
+                browserUrl = fallbackBrowserUrl;
+                apiAssetUrl = fallbackApiAssetUrl;
             }
 
             bool updateAvailable = latestVer > currentVer;
@@ -480,7 +502,9 @@ public sealed class UpdateService : IDisposable
                     && !string.IsNullOrWhiteSpace(_cachedResult.LatestVersion)
                     && !string.IsNullOrWhiteSpace(_cachedResult.AssetName)
                     && (!string.IsNullOrWhiteSpace(_cachedResult.BrowserDownloadUrl)
-                        || !string.IsNullOrWhiteSpace(_cachedResult.ApiAssetUrl)))
+                        || !string.IsNullOrWhiteSpace(_cachedResult.ApiAssetUrl))
+                    && (!string.IsNullOrWhiteSpace(_cachedResult.Sha256AssetBrowserUrl)
+                        || !string.IsNullOrWhiteSpace(_cachedResult.Sha256AssetApiUrl)))
                 {
                     check = _cachedResult;
                 }
@@ -518,6 +542,15 @@ public sealed class UpdateService : IDisposable
                 return;
             }
 
+            // SHA256SUMS.txt verification is mandatory — never install an unverified archive.
+            if (string.IsNullOrWhiteSpace(check.Sha256AssetApiUrl) && string.IsNullOrWhiteSpace(check.Sha256AssetBrowserUrl))
+            {
+                NotifyRequester(requesterSlot, requesterSteamId,
+                    $"Release v{check.LatestVersion} is missing required SHA256SUMS.txt checksum asset. Update aborted for safety.",
+                    isError: true);
+                return;
+            }
+
             var cfg = _config;
             string token = (cfg.GitHubToken ?? string.Empty).Trim();
 
@@ -534,15 +567,14 @@ public sealed class UpdateService : IDisposable
                 await DownloadAssetToFileAsync(check.ApiAssetUrl, check.BrowserDownloadUrl, zipPath, token, dlCts.Token);
             }
 
-            // Optional SHA256SUMS.txt verification (strict abort on mismatch!)
-            if (!string.IsNullOrWhiteSpace(check.Sha256AssetApiUrl) || !string.IsNullOrWhiteSpace(check.Sha256AssetBrowserUrl))
+            // Mandatory SHA256SUMS.txt verification (strict abort on missing entry or mismatch)
+            NotifyRequester(requesterSlot, requesterSteamId, "Verifying SHA256SUMS.txt checksum...");
+            using (var sumCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken))
             {
-                NotifyRequester(requesterSlot, requesterSteamId, "Verifying SHA256SUMS.txt checksum...");
-                using var sumCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeToken);
                 sumCts.CancelAfter(ChecksumTimeout);
 
                 string sumsContent = await DownloadAssetAsStringAsync(
-                    check.Sha256AssetApiUrl, check.Sha256AssetBrowserUrl, token, sumCts.Token);
+                    check.Sha256AssetApiUrl, check.Sha256AssetBrowserUrl, token, MaxChecksumsBytes, "SHA256SUMS.txt", sumCts.Token);
 
                 string? expectedHash = ParseSha256ForAsset(sumsContent, check.AssetName);
                 if (string.IsNullOrWhiteSpace(expectedHash))
@@ -617,6 +649,114 @@ public sealed class UpdateService : IDisposable
 
     // --- HTTP Asset Downloads ---
 
+    private static bool TryValidateAllowedUrl(string? rawUrl, out Uri uri)
+    {
+        uri = null!;
+        if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+        if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var parsed)) return false;
+        if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!parsed.IsDefaultPort || !string.IsNullOrEmpty(parsed.UserInfo)) return false;
+        if (!AllowedDownloadHosts.Contains(parsed.Host)) return false;
+        uri = parsed;
+        return true;
+    }
+
+    private static bool IsRedirectStatus(HttpStatusCode code)
+        => code is HttpStatusCode.MovedPermanently
+            or HttpStatusCode.Found
+            or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect
+            or HttpStatusCode.PermanentRedirect;
+
+    private async Task<HttpResponseMessage> SendWithValidatedRedirectsAsync(
+        string initialUrl,
+        string acceptMediaType,
+        string token,
+        CancellationToken ct)
+    {
+        if (!TryValidateAllowedUrl(initialUrl, out var currentUri))
+            throw new InvalidOperationException($"Refused disallowed update URL: '{initialUrl}'.");
+
+        for (int hop = 0; hop <= MaxRedirects; hop++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, currentUri);
+            req.Headers.UserAgent.ParseAdd($"WCS2-Updater/{CurrentVersion}");
+            if (!string.IsNullOrEmpty(acceptMediaType))
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(acceptMediaType));
+
+            // Strictly scope Bearer token and GitHub API headers to api.github.com; never forward to CDN/redirect hosts.
+            if (!string.IsNullOrEmpty(token)
+                && currentUri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                req.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            }
+
+            var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (IsRedirectStatus(resp.StatusCode) && resp.Headers.Location != null)
+            {
+                Uri location = resp.Headers.Location;
+                resp.Dispose();
+
+                if (hop == MaxRedirects)
+                    throw new InvalidOperationException($"Update request exceeded maximum redirect count ({MaxRedirects}).");
+
+                if (!Uri.TryCreate(currentUri, location, out var nextUri)
+                    || !TryValidateAllowedUrl(nextUri.AbsoluteUri, out var validatedNext))
+                {
+                    throw new InvalidOperationException($"Refused redirect to disallowed host: '{location}'.");
+                }
+
+                currentUri = validatedNext;
+                continue;
+            }
+
+            return resp;
+        }
+
+        throw new InvalidOperationException("Update request failed during redirect handling.");
+    }
+
+    private static string SelectAssetDownloadUrl(string? apiUrl, string? browserUrl, string token)
+    {
+        // Private repositories require fetching via the api.github.com asset endpoint with Bearer auth;
+        // public repositories can download directly from browser_download_url.
+        bool useApiAuth = !string.IsNullOrEmpty(token) && !string.IsNullOrWhiteSpace(apiUrl);
+        string? targetUrl = useApiAuth
+            ? apiUrl
+            : (!string.IsNullOrWhiteSpace(browserUrl) ? browserUrl : apiUrl);
+
+        if (!TryValidateAllowedUrl(targetUrl, out var validated))
+            throw new InvalidOperationException($"Refused disallowed update asset URL: '{targetUrl}'.");
+
+        return validated.AbsoluteUri;
+    }
+
+    private static async Task<string> ReadContentAsStringBoundedAsync(
+        HttpContent content,
+        int maxBytes,
+        string label,
+        CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is > 0 && content.Headers.ContentLength.Value > maxBytes)
+            throw new InvalidOperationException($"{label} exceeds maximum allowed size ({maxBytes} bytes).");
+
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        byte[] buffer = new byte[16384];
+        int total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new InvalidOperationException($"{label} exceeded maximum allowed size ({maxBytes} bytes).");
+            ms.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+
     private async Task DownloadAssetToFileAsync(
         string? apiUrl,
         string? browserUrl,
@@ -624,8 +764,8 @@ public sealed class UpdateService : IDisposable
         string token,
         CancellationToken ct)
     {
-        using var req = BuildAssetDownloadRequest(apiUrl, browserUrl, token);
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        string targetUrl = SelectAssetDownloadUrl(apiUrl, browserUrl, token);
+        using var resp = await SendWithValidatedRedirectsAsync(targetUrl, "application/octet-stream", token, ct);
         resp.EnsureSuccessStatusCode();
 
         if (resp.Content.Headers.ContentLength is > MaxDownloadBytes)
@@ -650,32 +790,14 @@ public sealed class UpdateService : IDisposable
         string? apiUrl,
         string? browserUrl,
         string token,
+        int maxBytes,
+        string label,
         CancellationToken ct)
     {
-        using var req = BuildAssetDownloadRequest(apiUrl, browserUrl, token);
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        string targetUrl = SelectAssetDownloadUrl(apiUrl, browserUrl, token);
+        using var resp = await SendWithValidatedRedirectsAsync(targetUrl, "application/octet-stream", token, ct);
         resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStringAsync(ct);
-    }
-
-    private HttpRequestMessage BuildAssetDownloadRequest(string? apiUrl, string? browserUrl, string token)
-    {
-        // Private repositories require fetching via the GitHub API asset endpoint with Bearer auth;
-        // public repositories can download directly from browser_download_url.
-        bool useApiAuth = !string.IsNullOrEmpty(token) && !string.IsNullOrWhiteSpace(apiUrl);
-        string targetUrl = useApiAuth
-            ? apiUrl!
-            : (!string.IsNullOrWhiteSpace(browserUrl) ? browserUrl : apiUrl)!;
-
-        var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
-        req.Headers.UserAgent.ParseAdd($"WCS2-Updater/{CurrentVersion}");
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
-        if (useApiAuth)
-        {
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            req.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-        }
-        return req;
+        return await ReadContentAsStringBoundedAsync(resp.Content, maxBytes, label, ct);
     }
 
     // --- Archive Extraction & Atomic Deployment ---
@@ -688,6 +810,12 @@ public sealed class UpdateService : IDisposable
             fullExtractRoot += Path.DirectorySeparatorChar;
 
         using var archive = ZipFile.OpenRead(zipPath);
+
+        if (archive.Entries.Count > MaxArchiveEntries)
+        {
+            error = $"Release archive exceeds maximum entry count ({archive.Entries.Count} > {MaxArchiveEntries}). Update aborted.";
+            return 0;
+        }
 
         // Detect whether archive wraps files under "WCS2/" (standard release archive) or root
         bool hasWcs2Prefix = false;
@@ -713,6 +841,8 @@ public sealed class UpdateService : IDisposable
         }
 
         int extracted = 0;
+        long totalUncompressedBytes = 0;
+        byte[] copyBuffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             // Skip directory entries
@@ -761,11 +891,32 @@ public sealed class UpdateService : IDisposable
                 return 0;
             }
 
+            if (entry.Length < 0 || entry.Length > MaxArchiveUncompressedBytes - totalUncompressedBytes)
+            {
+                error = $"Release archive exceeds maximum uncompressed size ({MaxArchiveUncompressedBytes / (1024 * 1024)} MiB). Update aborted.";
+                return 0;
+            }
+
             string? parent = Path.GetDirectoryName(destPath);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
 
-            entry.ExtractToFile(destPath, overwrite: true);
+            // Stream extraction with live byte accounting to defeat zip bombs with forged central-directory sizes.
+            using (var entryStream = entry.Open())
+            using (var outStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
+            {
+                int n;
+                while ((n = entryStream.Read(copyBuffer, 0, copyBuffer.Length)) > 0)
+                {
+                    totalUncompressedBytes += n;
+                    if (totalUncompressedBytes > MaxArchiveUncompressedBytes)
+                    {
+                        error = $"Release archive exceeded maximum uncompressed size ({MaxArchiveUncompressedBytes / (1024 * 1024)} MiB). Update aborted.";
+                        return 0;
+                    }
+                    outStream.Write(copyBuffer, 0, n);
+                }
+            }
             extracted++;
         }
 

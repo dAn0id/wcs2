@@ -33,20 +33,34 @@ public sealed class BotRaceService
     {
         if (!bot.IsValid || !bot.IsBot || bot.IsHLTV) return;
 
+        int ResolveEffectiveMax(string raceKey) => _registry.GetRace(raceKey)?.GetEffectiveMaxLevel() ?? 32;
+        session.RecalculateTotalLevel(ResolveEffectiveMax);
+
         // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
         if (_config.BotRandomRace && _registry.Races.Count > 0 && session.LastBotRandomizedRound != _roundCounter)
         {
-            // Prefer races matching both level and team constraints; fall back to team-only if none qualify
-            var eligible = _registry.Races
-                .Where(r => (_config.BotIgnoreLevelRequirement || r.RequiredLevel == 0)
-                            && _progression.CheckTeamConstraintsForBot(bot, r))
+            var teamAllowed = _registry.Races
+                .Where(r => _progression.CheckTeamConstraintsForBot(bot, r))
                 .ToList();
 
-            if (eligible.Count == 0)
+            List<RaceDefinition> eligible;
+            if (_config.BotIgnoreLevelRequirement)
             {
-                eligible = _registry.Races
-                    .Where(r => _progression.CheckTeamConstraintsForBot(bot, r))
+                eligible = teamAllowed;
+            }
+            else
+            {
+                int botTotalLevel = session.TotalLevel;
+                eligible = teamAllowed
+                    .Where(r => r.RequiredLevel <= botTotalLevel)
                     .ToList();
+
+                if (eligible.Count == 0 && teamAllowed.Count > 0)
+                {
+                    // Fall back only to the lowest-requirement team-allowed race(s) rather than ignoring level gates
+                    int minReq = teamAllowed.Min(r => r.RequiredLevel);
+                    eligible = teamAllowed.Where(r => r.RequiredLevel == minReq).ToList();
+                }
             }
 
             if (eligible.Count > 0)
@@ -69,11 +83,12 @@ public sealed class BotRaceService
         // Give bots reasonable skill levels so bot fights showcase WCS abilities (works even when BotRandomRace == false)
         if (prog.Level <= 1 && prog.Skills.Count == 0)
         {
-            int skillSumCap = Math.Max(4, activeRace.ComputedMaxLevel);
-            int cap = activeRace.MaxLevel > 0 ? Math.Min(activeRace.MaxLevel, skillSumCap) : skillSumCap;
-            int targetLvl = Math.Min(cap, _rng.Next(4, 14));
+            int effectiveMax = Math.Max(1, activeRace.GetEffectiveMaxLevel());
+            int cap = activeRace.MaxLevel > 0 ? Math.Min(activeRace.MaxLevel, effectiveMax) : effectiveMax;
+            int targetLvl = Math.Min(Math.Max(1, cap), _rng.Next(4, 14));
             prog.Level = targetLvl;
             prog.Unused = targetLvl;
+            session.RecalculateTotalLevel(ResolveEffectiveMax);
         }
 
         // Auto-spend bot skill points randomly (initial points + XP level-ups)
@@ -81,11 +96,11 @@ public sealed class BotRaceService
         _progression.ApplyClanTag(bot, session);
     }
 
-    // Distribute unspent points randomly across eligible skills; guard caps iterations if points remain unspendable
+    // Distribute unspent points randomly across eligible skills; guard scales with unspent points so large banks finish
     private void AutoSpendBotSkills(PlayerSession session, RaceDefinition race)
     {
         var prog = session.CurrentProgress;
-        int guard = 100;
+        int guard = Math.Max(100, session.UnusedPoints + 16);
         while (prog.Unused > 0 && guard-- > 0)
         {
             var upgradable = race.Skills
@@ -101,12 +116,13 @@ public sealed class BotRaceService
     // Periodically rolls alive bots to trigger their ultimate (70%) or secondary ability (30%)
     public void TryTriggerBotAbilities()
     {
-        if (_engine == null || _config.BotAbilityChance <= 0f) return;
+        float chance = float.IsFinite(_config.BotAbilityChance) ? Math.Clamp(_config.BotAbilityChance, 0f, 1f) : 0f;
+        if (_engine == null || chance <= 0f) return;
 
         foreach (var p in Utilities.GetPlayers())
         {
             if (p == null || !p.IsValid || !p.IsBot || p.IsHLTV || !p.PawnIsAlive) continue;
-            if (_rng.NextDouble() > _config.BotAbilityChance) continue;
+            if (_rng.NextDouble() >= chance) continue;
 
             var session = _progression.GetTypedSession(p);
             if (session == null) continue;

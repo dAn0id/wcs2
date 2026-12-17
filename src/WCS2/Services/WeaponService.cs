@@ -111,6 +111,7 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
         var normalized = NormalizeWeaponName(weaponName);
         if (string.IsNullOrEmpty(normalized)) return;
+        if (!IsWeaponAllowed(player, normalized)) return;
         player.GiveNamedItem(normalized);
     }
 

@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.6.0";
+    public override string ModuleVersion => "1.7.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -77,6 +77,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private readonly List<int> _ctHiddenEntityIndices = new(64);
     private readonly List<(int OwnerSlot, CDynamicProp Prop)> _ctDisguiseProps = new(8);
     private CounterStrikeSharp.API.Modules.Timers.Timer? _restedXpTimer;
+    private CounterStrikeSharp.API.Modules.Timers.Timer? _saveTimer;
+    private CounterStrikeSharp.API.Modules.Timers.Timer? _botAbilityTimer;
     private bool _unloaded;
 
     // ISkillServices implementation
@@ -96,6 +98,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     public override void Load(bool hotReload)
     {
+        _unloaded = false;
+
         // Seed missing defaults, load wcs.json + race/item definitions, and initialize SQLite schema synchronously
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry = new RaceRegistry(Logger);
@@ -154,6 +158,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         _telemetry.Start();
 
+        _registry.ValidateAgainstEngine(_engine.RegisteredPrimitives, _engine.RegisteredHandlers);
+
         Logger.LogInformation("[WCS2] Loaded cleanly: {Races} races, {Items} items, {Prims} primitives, {Handlers} custom handlers.",
             _registry.Races.Count, _registry.Items.Count, _engine.RegisteredPrimitives.Count, _engine.RegisteredHandlers.Count);
     }
@@ -166,6 +172,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _teleport?.MarkUnloaded();
         try { _restedXpTimer?.Kill(); } catch { }
         _restedXpTimer = null;
+        try { _saveTimer?.Kill(); } catch { }
+        _saveTimer = null;
+        try { _botAbilityTimer?.Kill(); } catch { }
+        _botAbilityTimer = null;
         ClearAllPoisonSmokes();
         _teleportedDecoys.Clear();
 
@@ -957,6 +967,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var cfg = pending.Config;
             float expiresAt = Server.CurrentTime + cfg.MaxCloudDuration;
 
+            var toxicColor = Color.FromArgb(
+                210,
+                Math.Clamp(cfg.ColorR, 0, 255),
+                Math.Clamp(cfg.ColorG, 0, 255),
+                Math.Clamp(cfg.ColorB, 0, 255));
+            _effects.DrawShockwave(
+                center,
+                35f,
+                MathF.Min(cfg.Radius, 220f),
+                toxicColor,
+                waves: 2,
+                waveInterval: 0.14f,
+                ringLife: 0.45f,
+                width: 2.5f,
+                zOffset: 12f);
+
             StopPoisonCloud(entityId);
             _activePoisonClouds[entityId] = AddTimer(
                 cfg.Interval,
@@ -1202,12 +1228,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             Math.Clamp(cfg.ColorR, 0, 255),
             Math.Clamp(cfg.ColorG, 0, 255),
             Math.Clamp(cfg.ColorB, 0, 255));
-        _effects.DrawBeamPoints(
+        _effects.DrawJaggedLightning(
             new Vector(startSnapshot.X, startSnapshot.Y, startSnapshot.Z + 40f),
             new Vector(dest.X, dest.Y, dest.Z + 40f),
             beamColor,
-            width: 3f,
-            duration: 1.0f);
+            width: 3.2f,
+            duration: 0.65f,
+            segments: 6,
+            jitter: 24f);
+        _effects.DrawHelix(dest, 42f, 82f, beamColor, Color.White, duration: 1.0f, width: 2.5f, doubleHelix: true);
+        _effects.SpawnParticle(dest, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
 
         if (!string.IsNullOrWhiteSpace(cfg.Sound))
             _effects.PlaySound(player, cfg.Sound);
@@ -1253,18 +1283,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Handled;
         }
 
-        // 3. Headshot immunity & finite headshot-block charges (e.g. Helm of Excellence)
+        // 3. Permanent headshot immunity (finite headshot-block charges are evaluated after PvP validation below)
         bool isHeadshot = info.GetHitGroup() == HitGroup_t.HITGROUP_HEAD;
         if (isHeadshot && _state.IsHeadshotImmune(victim))
         {
             info.Damage = 0f;
-            return HookResult.Handled;
-        }
-        if (isHeadshot && _state.TryConsumeHeadshotBlock(victim))
-        {
-            info.Damage = 0f;
-            _effects.PlaySound(victim, "sounds/player/bhit_helmet-1.vsnd");
-            _effects.PrintChat(victim, $"{ChatColors.Gold}Helm of Excellence{ChatColors.Default} blocked a headshot!");
             return HookResult.Handled;
         }
 
@@ -1312,9 +1335,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
-        bool isPvp = attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
-                     && (_config.FfaEnabled || attacker.Team != victim.Team);
+        bool isPvp = attacker != null && attacker.IsValid && attacker != victim && attacker.Slot != victim.Slot
+                     && (_config.FfaEnabled || attacker.TeamNum != victim.TeamNum);
         if (!isPvp) return HookResult.Continue;
+
+        // 3c. Finite headshot-block charges (e.g. Helm of Excellence) — only consumed on actual PvP enemy hits
+        if (isHeadshot && info.Damage > 0f && _state.TryConsumeHeadshotBlock(victim))
+        {
+            info.Damage = 0f;
+            _effects.PlaySound(victim, "sounds/player/bhit_helmet-1.vsnd");
+            _effects.PrintChat(victim, $"{ChatColors.Gold}Helm of Excellence{ChatColors.Default} blocked a headshot!");
+            return HookResult.Handled;
+        }
 
         // Hex knife-only enforcement: block non-melee attacks while hexed and force knife slot
         if (_state.IsHexKnifeOnly(attacker!.Slot))
@@ -1721,7 +1753,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_bank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
         AddCommand("css_settings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
         AddCommand("css_wcssettings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
-        AddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) => { if (p != null) _menus.OpenAdminMenu(p); });
+        AddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) =>
+        {
+            if (p == null) return;
+            if (!_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Admin only.");
+                return;
+            }
+            _menus.OpenAdminMenu(p);
+        });
 
         // Active Ultimate & Ability Binds (console & chat!)
         void TriggerUlt(CCSPlayerController? p, CommandInfo _)
@@ -1881,10 +1922,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         });
 
-        // Diagnostic command (server console or WCS admin) to safely verify aligned Source2TraceEngine live
-        AddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/admin only)", (p, _) =>
+        // Diagnostic command (server console or Root Admin) to safely verify aligned Source2TraceEngine live
+        AddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/root-admin only)", (p, _) =>
         {
-            if (p != null && !_menus.IsWcsAdmin(p)) return;
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_tracetest.");
+                return;
+            }
             var spawnOrigin = _teleport.GetRandomTeamSpawn(CsTeam.CounterTerrorist)
                               ?? _teleport.GetRandomTeamSpawn(CsTeam.Terrorist)
                               ?? new Vector(0f, 0f, 64f);
@@ -2291,6 +2336,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         EnsureServerTag();
         RestartRestedXpTimer();
+        _registry.ValidateAgainstEngine(_engine.RegisteredPrimitives, _engine.RegisteredHandlers);
         string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
@@ -2327,10 +2373,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RestartRestedXpTimer();
 
         // Periodic background flush of dirty player sessions
-        AddTimer(60f, () => _progression.SaveAllDirty(), TimerFlags.REPEAT);
+        try { _saveTimer?.Kill(); } catch { }
+        _saveTimer = AddTimer(60f, () => _progression.SaveAllDirty(), TimerFlags.REPEAT);
 
         // Periodic bot ability / ultimate triggers
-        AddTimer(8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
+        try { _botAbilityTimer?.Kill(); } catch { }
+        _botAbilityTimer = AddTimer(8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
     }
 
     // --- Race/Skill Lifecycle & Audio Hooks ---

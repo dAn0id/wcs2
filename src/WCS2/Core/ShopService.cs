@@ -25,9 +25,21 @@ public sealed class ShopService
 
     public bool TryBuyItem(CCSPlayerController player, string itemKey, out string feedback)
     {
-        if (!player.IsValid)
+        if (player == null || !player.IsValid)
         {
             feedback = "Invalid player.";
+            return false;
+        }
+
+        if (player.Team is CsTeam.Spectator or CsTeam.None)
+        {
+            feedback = "You must join a team before buying shop items.";
+            return false;
+        }
+
+        if (_engine == null)
+        {
+            feedback = "Shop engine is not ready.";
             return false;
         }
 
@@ -78,32 +90,49 @@ public sealed class ShopService
         }
 
         // Verify funds and deduct purchase cost from CS2 economy state
+        int cost = Math.Max(0, item.Cost);
         var moneyServices = player.InGameMoneyServices;
-        if (moneyServices == null || moneyServices.Account < item.Cost)
+        if (moneyServices == null || moneyServices.Account < cost)
         {
             int have = moneyServices?.Account ?? 0;
-            feedback = $"Not enough money for {item.Name} (need ${item.Cost}, have ${have}).";
+            feedback = $"Not enough money for {item.Name} (need ${cost}, have ${have}).";
             return false;
         }
 
-        moneyServices.Account -= item.Cost;
+        moneyServices.Account -= cost;
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
         session.RecordRoundPurchase(item.Key);
 
         // Persist non-instant items in the session so spawn/passive hooks and expiry logic can track them
-        if (item.Duration != ItemDuration.Instant)
+        bool addedToInventory = item.Duration != ItemDuration.Instant;
+        if (addedToInventory)
         {
             session.AddItemCount(item.Key, 1);
         }
 
-        // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items
+        // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items;
+        // roll back economy and inventory mutations if instant execution throws.
         if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && isAlive))
         {
-            _engine?.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+            try
+            {
+                _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+            }
+            catch
+            {
+                moneyServices.Account += cost;
+                Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
+                session.RevertRoundPurchase(item.Key);
+                if (addedToInventory)
+                    session.AddItemCount(item.Key, -1);
+
+                feedback = $"Failed to apply {item.Name}; your ${cost} has been refunded.";
+                return false;
+            }
         }
 
         char itemColor = SkillExecutionEngine.GetActionBuffColor(item.Actions);
-        feedback = $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${item.Cost}!";
+        feedback = $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${cost}!";
         return true;
     }
 

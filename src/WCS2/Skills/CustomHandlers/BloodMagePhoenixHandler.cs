@@ -138,7 +138,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
 
         if (deathOrigin != null)
         {
-            services.Effects.DrawBeamRing(deathOrigin, 120f, Color.FromArgb(200, 10, 213, 255), 3.0f, 3.0f, 18, 15f);
+            services.Effects.DrawPillar(deathOrigin, radius: 44f, height: 115f, color: Color.FromArgb(225, 255, 110, 30), duration: 2.8f, rays: 4, width: 3.0f);
         }
 
         // Revalidate slot, SteamID, team, and dead state on every countdown tick to ignore reconnects or mid-round respawns
@@ -179,6 +179,15 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             if (services.Teleport.RespawnPlayer(live, deathOrigin))
             {
                 services.Effects.PrintCenter(live, "Resurrected by Phoenix!");
+                var reviveOrigin = SkillHelpers.CloneOrigin(live) ?? deathOrigin;
+                if (reviveOrigin != null)
+                {
+                    Color flamePrimary = Color.FromArgb(245, 255, 95, 25);
+                    Color flameSecondary = Color.FromArgb(245, 255, 215, 70);
+                    services.Effects.DrawPillar(reviveOrigin, radius: 46f, height: 145f, color: flamePrimary, duration: 1.3f, rays: 4, width: 3.6f);
+                    services.Effects.DrawHelix(reviveOrigin, radius: 52f, height: 110f, color: flamePrimary, secondaryColor: flameSecondary, duration: 1.4f, width: 2.8f, doubleHelix: true, turns: 1.5f);
+                    services.Effects.SpawnParticle(new Vector(reviveOrigin.X, reviveOrigin.Y, reviveOrigin.Z + 22f), "particles/ui/ui_electric_exp_glow.vpcf", 1.6f);
+                }
             }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }

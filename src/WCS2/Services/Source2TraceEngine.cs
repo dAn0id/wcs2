@@ -289,71 +289,93 @@ public sealed unsafe class Source2TraceEngine
             string mode = (_gamedata.ResolutionMode ?? "auto").Trim().ToLowerInvariant();
             bool allowDynamic = mode is "auto" or "dynamic";
             bool allowGamedata = mode is "auto" or "gamedata";
+            if (!allowDynamic && !allowGamedata)
+            {
+                _logger.LogError("[WCS2] Source2TraceEngine: invalid resolution_mode '{Mode}' (expected auto, dynamic, or gamedata). Native tracing disabled safely.", mode);
+                return false;
+            }
+
+            if (!ElfSymbolResolver.TryLoadModule(serverPath, _logger, out var elfModule) || elfModule == null)
+            {
+                _logger.LogError("[WCS2] Source2TraceEngine: failed to load ELF64 metadata/bounds for '{Path}'. Native tracing disabled safely.", serverPath);
+                return false;
+            }
+
+            IntPtr runtimeBase = elfModule.RuntimeBase;
+            ElfModuleBounds moduleBounds = elfModule.Bounds;
 
             IntPtr traceShapeAddr = IntPtr.Zero;
             IntPtr gtmPtrAddr = IntPtr.Zero;
             IntPtr vtableAddr = IntPtr.Zero;
-            IntPtr runtimeBase = IntPtr.Zero;
+            bool resolvedComplete = false;
 
-            // 1. Dynamic ELF64 resolution (survives compiler/register updates across CS2 patches)
+            // 1. Dynamic ELF64 resolution (all-or-nothing: require all 3 symbols within loaded module bounds)
             if (allowDynamic)
             {
-                var dyn = ElfSymbolResolver.Resolve(
-                    serverPath,
+                var dyn = elfModule.ResolveDynamic(
                     _gamedata.Dynamic.TraceShapeVprofString,
                     _gamedata.Dynamic.TraceFilterRttiName,
                     _logger);
 
-                runtimeBase = dyn.RuntimeBase;
+                bool dynComplete = dyn.TraceShapeAddress != IntPtr.Zero
+                                   && dyn.GameTraceManagerAddress != IntPtr.Zero
+                                   && dyn.TraceFilterVtableAddress != IntPtr.Zero
+                                   && (!moduleBounds.HasBounds
+                                       || (moduleBounds.ContainsAddress(dyn.TraceShapeAddress)
+                                           && moduleBounds.ContainsAddress(dyn.GameTraceManagerAddress)
+                                           && moduleBounds.ContainsAddress(dyn.TraceFilterVtableAddress)));
 
-                if (dyn.TraceShapeAddress != IntPtr.Zero)
+                if (dynComplete)
                 {
                     traceShapeAddr = dyn.TraceShapeAddress;
-                    _traceShapeSource = "dynamic-elf";
-                }
-                if (dyn.GameTraceManagerAddress != IntPtr.Zero)
-                {
                     gtmPtrAddr = dyn.GameTraceManagerAddress;
-                    _gtmSource = "dynamic-elf";
-                }
-                if (dyn.TraceFilterVtableAddress != IntPtr.Zero)
-                {
                     vtableAddr = dyn.TraceFilterVtableAddress;
+                    _traceShapeSource = "dynamic-elf";
+                    _gtmSource = "dynamic-elf";
                     _vtableSource = "dynamic-elf";
+                    resolvedComplete = true;
+                }
+                else if (allowGamedata)
+                {
+                    // Discard any partial dynamic matches to prevent mixing dynamic ELF and gamedata.json symbols.
+                    _logger.LogWarning(
+                        "[WCS2] Source2TraceEngine: dynamic ELF64 resolution incomplete (TraceShape=0x{T:X}, GTM*=0x{G:X}, FilterVtable=0x{V:X}); discarding partial dynamic results and falling back to gamedata.json.",
+                        dyn.TraceShapeAddress.ToInt64(), dyn.GameTraceManagerAddress.ToInt64(), dyn.TraceFilterVtableAddress.ToInt64());
                 }
             }
 
-            if (runtimeBase == IntPtr.Zero)
-                runtimeBase = ElfSymbolResolver.FindModuleRuntimeBase(serverPath);
-
-            // 2. Fallback / override via configs/gamedata.json signatures
-            if (allowGamedata)
+            // 2. Fallback / override via configs/gamedata.json signatures (all-or-nothing: require all 3 unique, bounds-checked)
+            if (!resolvedComplete && allowGamedata)
             {
                 var sigs = _gamedata.LinuxSignatures;
+                IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape");
+                IntPtr gdGtm = ResolveSignatureEntry(elfModule, sigs?.GameTraceManager, "game_trace_manager");
+                IntPtr gdVtable = ResolveSignatureEntry(elfModule, sigs?.TraceFilterVtable, "trace_filter_vtable");
 
-                if (traceShapeAddr == IntPtr.Zero)
-                {
-                    traceShapeAddr = ResolveSignatureEntry(serverPath, sigs.TraceShape);
-                    if (traceShapeAddr != IntPtr.Zero) _traceShapeSource = "gamedata";
-                }
+                bool gdComplete = gdTraceShape != IntPtr.Zero
+                                  && gdGtm != IntPtr.Zero
+                                  && gdVtable != IntPtr.Zero
+                                  && (!moduleBounds.HasBounds
+                                      || (moduleBounds.ContainsAddress(gdTraceShape)
+                                          && moduleBounds.ContainsAddress(gdGtm)
+                                          && moduleBounds.ContainsAddress(gdVtable)));
 
-                if (gtmPtrAddr == IntPtr.Zero)
+                if (gdComplete)
                 {
-                    gtmPtrAddr = ResolveSignatureEntry(serverPath, sigs.GameTraceManager);
-                    if (gtmPtrAddr != IntPtr.Zero) _gtmSource = "gamedata";
-                }
-
-                if (vtableAddr == IntPtr.Zero)
-                {
-                    vtableAddr = ResolveSignatureEntry(serverPath, sigs.TraceFilterVtable);
-                    if (vtableAddr != IntPtr.Zero) _vtableSource = "gamedata";
+                    traceShapeAddr = gdTraceShape;
+                    gtmPtrAddr = gdGtm;
+                    vtableAddr = gdVtable;
+                    _traceShapeSource = "gamedata";
+                    _gtmSource = "gamedata";
+                    _vtableSource = "gamedata";
+                    resolvedComplete = true;
                 }
             }
 
-            if (traceShapeAddr == IntPtr.Zero || gtmPtrAddr == IntPtr.Zero || vtableAddr == IntPtr.Zero)
+            if (!resolvedComplete || traceShapeAddr == IntPtr.Zero || gtmPtrAddr == IntPtr.Zero || vtableAddr == IntPtr.Zero)
             {
                 _logger.LogError(
-                    "[WCS2] Source2TraceEngine: resolution incomplete (mode={Mode}, TraceShape=[{TS}] 0x{T:X}, GTM*=[{GS}] 0x{G:X}, FilterVtable=[{VS}] 0x{V:X}). Native tracing disabled safely.",
+                    "[WCS2] Source2TraceEngine: all-or-nothing symbol resolution failed (mode={Mode}, TraceShape=[{TS}] 0x{T:X}, GTM*=[{GS}] 0x{G:X}, FilterVtable=[{VS}] 0x{V:X}). Native tracing disabled safely.",
                     mode, _traceShapeSource, traceShapeAddr.ToInt64(), _gtmSource, gtmPtrAddr.ToInt64(), _vtableSource, vtableAddr.ToInt64());
                 return false;
             }
@@ -381,18 +403,21 @@ public sealed unsafe class Source2TraceEngine
         }
     }
 
-    private static IntPtr ResolveSignatureEntry(string serverPath, SignatureEntry? entry)
+    private IntPtr ResolveSignatureEntry(ElfLoadedModule elfModule, SignatureEntry? entry, string symbolName)
     {
         if (entry == null || string.IsNullOrWhiteSpace(entry.Pattern))
             return IntPtr.Zero;
 
-        IntPtr match = NativeAPI.FindSignature(serverPath, entry.Pattern);
-        if (match == IntPtr.Zero) return IntPtr.Zero;
+        bool isRipRelative = entry.RipOffset != 0 || entry.InstrSize != 0;
+        if (isRipRelative && !ElfSymbolResolver.IsValidRipBounds(entry.RipOffset, entry.InstrSize))
+        {
+            _logger.LogWarning(
+                "[WCS2] Source2TraceEngine: rejected invalid gamedata RIP bounds for '{Symbol}' (rip_offset={Rip}, instr_size={Instr}).",
+                symbolName, entry.RipOffset, entry.InstrSize);
+            return IntPtr.Zero;
+        }
 
-        if (entry.InstrSize > 0)
-            return ResolveRipRelative(match, entry.RipOffset, entry.InstrSize);
-
-        return match;
+        return elfModule.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, symbolName, _logger);
     }
 
     private static string FormatRelOffset(IntPtr addr, IntPtr runtimeBase)
@@ -402,22 +427,17 @@ public sealed unsafe class Source2TraceEngine
         return diff >= 0 ? $"+0x{diff:x}" : $"-0x{-diff:x}";
     }
 
-    // Resolves an x86_64 RIP-relative displacement from the address immediately following the instruction.
-    private static IntPtr ResolveRipRelative(IntPtr instructionAddress, int relOffset, int instructionSize)
-    {
-        if (instructionAddress == IntPtr.Zero) return IntPtr.Zero;
-        int rel = *(int*)(instructionAddress + relOffset);
-        return instructionAddress + rel + instructionSize;
-    }
-
     // --- Public Tracing & Diagnostics API ---
 
     /// <summary>
     /// Diagnostic self-test invoked ONLY via explicit server console/admin command `wcs_tracetest`.
-    /// Tests both Line and Player-BBox Hull traces from a known map origin using 32-byte aligned native buffers.
+    /// Honors the use_native_trace kill-switch and tests Line and Player-BBox Hull traces using 32-byte aligned buffers.
     /// </summary>
     public string RunDiagnosticSelfTest(Vector3 testOrigin)
     {
+        if (!IsEnabled)
+            return "Native tracing is disabled via use_native_trace=false (kill-switch active).";
+
         if (!EnsureInitialized(forceReinitialize: false))
             return "FAIL: Source2TraceEngine failed to initialize symbols.";
 
@@ -428,16 +448,16 @@ public sealed unsafe class Source2TraceEngine
         var lineStart = testOrigin + new Vector3(0f, 0f, 64f);
         var lineEnd = testOrigin - new Vector3(0f, 0f, 256f);
         var lineRay = NativeRay.Line();
-        bool lineOk = TryTraceInternal(ref lineRay, lineStart, lineEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, bypassEnabledCheck: true, out var lineHit);
+        bool lineOk = TryTraceInternal(ref lineRay, lineStart, lineEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var lineHit);
 
         // 2. Player-BBox hull clearance check at spawn origin + 4z
         var hullPos = testOrigin + new Vector3(0f, 0f, 4f);
         var hullRay = NativeRay.Hull(mins, maxs);
-        bool hullClearOk = TryTraceInternal(ref hullRay, hullPos, hullPos + new Vector3(0f, 0f, 0.25f), null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, bypassEnabledCheck: true, out var hullClearHit);
+        bool hullClearOk = TryTraceInternal(ref hullRay, hullPos, hullPos + new Vector3(0f, 0f, 0.25f), null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullClearHit);
 
         // 3. Player-BBox hull sweep horizontally (+X 1500u) to hit map wall/prop
         var sweepEnd = hullPos + new Vector3(1500f, 0f, 0f);
-        bool hullSweepOk = TryTraceInternal(ref hullRay, hullPos, sweepEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, bypassEnabledCheck: true, out var hullSweepHit);
+        bool hullSweepOk = TryTraceInternal(ref hullRay, hullPos, sweepEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullSweepHit);
 
         return $"OK [{_traceShapeSource}/{_gtmSource}/{_vtableSource} " +
                $"({FormatRelOffset(_traceShapeAddr, _moduleRuntimeBase)}/{FormatRelOffset(_gameTraceManagerPtrAddr, _moduleRuntimeBase)}/{FormatRelOffset(_traceFilterVtable, _moduleRuntimeBase)})]: " +
@@ -454,7 +474,7 @@ public sealed unsafe class Source2TraceEngine
         Cs2InteractionLayers mask = Cs2InteractionLayers.MaskPlayerSolid)
     {
         var ray = NativeRay.Line();
-        return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, bypassEnabledCheck: false, out result);
+        return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, out result);
     }
 
     public bool TryTraceHull(
@@ -467,7 +487,7 @@ public sealed unsafe class Source2TraceEngine
         Cs2InteractionLayers mask = Cs2InteractionLayers.MaskPlayerSolid)
     {
         var ray = NativeRay.Hull(mins, maxs);
-        return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, bypassEnabledCheck: false, out result);
+        return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, out result);
     }
 
     // --- Aligned Native Trace Invocation ---
@@ -481,11 +501,10 @@ public sealed unsafe class Source2TraceEngine
         Vector3 end,
         CCSPlayerPawn? ignorePawn,
         ulong interactsWith,
-        bool bypassEnabledCheck,
         out TraceHitResult result)
     {
         result = default;
-        if ((!bypassEnabledCheck && !IsAvailable) || !_initialized || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
+        if (!IsAvailable || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
             return false;
 
         if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))

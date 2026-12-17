@@ -103,7 +103,8 @@ public sealed class SetClipAmmoPrimitive : ISkillPrimitive
 
 // --- Visual, Audio & Messaging Primitives ---
 
-// Draws a point-to-point beam between two resolved players ("from", "to", "color", "width", "duration", "z_offset").
+// Draws a point-to-point beam between two resolved players ("from", "to", "color", "width", "duration", "z_offset"),
+// optionally styled as jagged lightning ("style": "straight"|"lightning", "segments", "jitter").
 public sealed class BeamPrimitive : ISkillPrimitive
 {
     public string Type => "beam";
@@ -122,16 +123,26 @@ public sealed class BeamPrimitive : ISkillPrimitive
         float zOffset = action.GetLevelFloat("z_offset", ctx.SkillLevel, 25f);
         float width = action.GetLevelFloat("width", ctx.SkillLevel, 2.5f);
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 0.7f);
-        Color color = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 255, 255, 255));
+        Color color = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 255, 255, 255));
+        string style = action.GetString("style", "straight").Trim().ToLowerInvariant();
 
-        ctx.Services.Effects.DrawBeamPoints(
-            new Vector(start.X, start.Y, start.Z + zOffset),
-            new Vector(end.X, end.Y, end.Z + zOffset),
-            color, width, duration);
+        var startPoint = new Vector(start.X, start.Y, start.Z + zOffset);
+        var endPoint = new Vector(end.X, end.Y, end.Z + zOffset);
+
+        if (style == "lightning")
+        {
+            int segments = Math.Clamp(action.GetLevelInt("segments", ctx.SkillLevel, 5), 2, 10);
+            float jitter = Math.Clamp(action.GetLevelFloat("jitter", ctx.SkillLevel, 22f), 0f, 80f);
+            ctx.Services.Effects.DrawJaggedLightning(startPoint, endPoint, color, width, duration, segments, jitter);
+            return;
+        }
+
+        ctx.Services.Effects.DrawBeamPoints(startPoint, endPoint, color, width, duration);
     }
 }
 
-// Draws one or more vertically stacked beam rings around a target ("radius", "count", "z_offset", "z_step", "color").
+// Draws beam rings or 3D geometric formations around a target ("style": "ring"|"shockwave"|"helix"|"cage"|"pillar",
+// "radius", "end_radius", "waves", "height", "pillars", "count", "z_offset", "z_step", "color", "secondary_color").
 public sealed class BeamRingPrimitive : ISkillPrimitive
 {
     public string Type => "beam_ring";
@@ -146,14 +157,96 @@ public sealed class BeamRingPrimitive : ISkillPrimitive
         float width = action.GetLevelFloat("width", ctx.SkillLevel, 2.5f);
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 1.0f);
         float zOffset = action.GetLevelFloat("z_offset", ctx.SkillLevel, 15f);
-        int count = Math.Clamp(action.GetLevelInt("count", ctx.SkillLevel, 1), 1, 6);
-        float zStep = action.GetLevelFloat("z_step", ctx.SkillLevel, 10f);
-        Color color = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 255, 255, 255));
+        Color color = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 255, 255, 255));
+        string style = action.GetString("style", "ring").Trim().ToLowerInvariant();
 
-        for (int i = 0; i < count; i++)
+        switch (style)
         {
-            ctx.Services.Effects.DrawBeamRing(origin, radius, color, width, duration, 14, zOffset + i * zStep);
+            case "shockwave":
+            {
+                float endRadius = SkillHelpers.HasKey(action, "end_radius")
+                    ? action.GetLevelFloat("end_radius", ctx.SkillLevel, radius * 2f)
+                    : radius * 2f;
+                int waves = Math.Clamp(action.GetLevelInt("waves", ctx.SkillLevel, 3), 1, 6);
+                float ringLife = Math.Clamp(duration * 0.45f, 0.25f, 1.5f);
+                ctx.Services.Effects.DrawShockwave(origin, radius, endRadius, color, waves: waves, waveInterval: 0.12f, ringLife: ringLife, width: width, zOffset: zOffset);
+                return;
+            }
+            case "helix":
+            {
+                float height = Math.Clamp(action.GetLevelFloat("height", ctx.SkillLevel, 85f), 20f, 260f);
+                Color? secondaryColor = TryParseOptionalColor(action, "secondary_color");
+                ctx.Services.Effects.DrawHelix(origin, radius, height, color, secondaryColor: secondaryColor, duration: duration, width: width, doubleHelix: true, turns: 1.5f);
+                return;
+            }
+            case "cage":
+            {
+                float height = Math.Clamp(action.GetLevelFloat("height", ctx.SkillLevel, 85f), 20f, 260f);
+                int pillars = Math.Clamp(action.GetLevelInt("pillars", ctx.SkillLevel, 6), 3, 12);
+                ctx.Services.Effects.DrawCage(origin, radius, height, color, duration: duration, pillars: pillars, width: width);
+                return;
+            }
+            case "pillar":
+            {
+                float height = Math.Clamp(action.GetLevelFloat("height", ctx.SkillLevel, 85f), 20f, 260f);
+                int rays = Math.Clamp(action.GetLevelInt("pillars", ctx.SkillLevel, 6), 3, 12);
+                ctx.Services.Effects.DrawPillar(origin, radius, height, color, duration: duration, rays: rays, width: width);
+                return;
+            }
+            default:
+            {
+                int count = Math.Clamp(action.GetLevelInt("count", ctx.SkillLevel, 1), 1, 6);
+                float zStep = action.GetLevelFloat("z_step", ctx.SkillLevel, 10f);
+                for (int i = 0; i < count; i++)
+                {
+                    ctx.Services.Effects.DrawBeamRing(origin, radius, color, width, duration, 14, zOffset + i * zStep);
+                }
+                return;
+            }
         }
+    }
+
+    private static Color? TryParseOptionalColor(SkillActionConfig action, string key)
+    {
+        if (!action.Params.TryGetValue(key, out var el))
+            return null;
+
+        if (el.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var raw = el.GetString();
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+
+            var parts = raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3
+                && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int r)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int g)
+                && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int b))
+            {
+                int a = parts.Length >= 4 && int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedA)
+                    ? parsedA
+                    : 255;
+                return Color.FromArgb(Math.Clamp(a, 0, 255), Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+            }
+            return null;
+        }
+
+        if (el.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            var vals = new List<int>(4);
+            foreach (var item in el.EnumerateArray())
+            {
+                if (item.ValueKind == System.Text.Json.JsonValueKind.Number)
+                    vals.Add(Math.Clamp(item.GetInt32(), 0, 255));
+            }
+            if (vals.Count >= 3)
+            {
+                int a = vals.Count >= 4 ? vals[3] : 255;
+                return Color.FromArgb(a, vals[0], vals[1], vals[2]);
+            }
+        }
+
+        return null;
     }
 }
 

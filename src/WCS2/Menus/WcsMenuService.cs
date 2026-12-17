@@ -762,7 +762,10 @@ public sealed class WcsMenuService
                 _effects.PlaySound(p, "UI.XP.LevelUp");
                 if (_config.LevelUpEffect && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin is { } origin)
                 {
-                    _effects.DrawBeamRing(origin, 85f, System.Drawing.Color.Gold, 3f, 1.5f, 16, 15f);
+                    _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
+                    _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
+                    _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.2f);
+                    _effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.8f);
                 }
 
                 _effects.PrintChat(p, msg);
@@ -1277,20 +1280,31 @@ public sealed class WcsMenuService
         }
         else
         {
+            void PlayLevelBankWithdrawEffect(CCSPlayerController target)
+            {
+                if (_config.LevelUpEffect && target.PawnIsAlive && target.PlayerPawn.Value?.AbsOrigin is { } origin)
+                {
+                    _effects.DrawHelix(origin, 52f, 92f, System.Drawing.Color.Gold, System.Drawing.Color.Cyan, 1.4f, 2.8f, doubleHelix: true);
+                    _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 1.8f);
+                }
+            }
+
             foreach (int amt in new[] { 1, 5, 10, 32 })
             {
                 if (amt >= session.BankLevel) continue;
                 int a = amt;
                 menu.AddItem($"Withdraw {a} level(s)", (p, _) =>
                 {
-                    _progression.TryWithdrawBankLevels(p, a, out var feedback);
+                    if (_progression.TryWithdrawBankLevels(p, a, out var feedback))
+                        PlayLevelBankWithdrawEffect(p);
                     _effects.PrintChat(p, feedback);
                 });
             }
             int all = session.BankLevel;
             menu.AddItem($"Withdraw All ({all})", (p, _) =>
             {
-                _progression.TryWithdrawBankLevels(p, all, out var feedback);
+                if (_progression.TryWithdrawBankLevels(p, all, out var feedback))
+                    PlayLevelBankWithdrawEffect(p);
                 _effects.PrintChat(p, feedback);
             });
         }
@@ -1520,6 +1534,11 @@ public sealed class WcsMenuService
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
         menu.AddItem("Reload WCS Mod", (a, _) =>
         {
+            if (!IsWcsAdmin(a))
+            {
+                _effects.PrintChat(a, "You do not have WCS admin permissions.");
+                return;
+            }
             _reloadWcs(a);
             OpenAdminMenu(a, prev);
         });

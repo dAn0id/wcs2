@@ -13,6 +13,8 @@ namespace WCS2.Core;
 // progression, level-bank withdrawals, skill spending/resets, and race-change validation.
 public sealed class ProgressionService : ISessionProvider
 {
+    private static readonly TimeSpan DbLoadRetryCooldown = TimeSpan.FromSeconds(15);
+
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -48,16 +50,28 @@ public sealed class ProgressionService : ISessionProvider
 
     public void MarkUnloaded() => _unloaded = true;
 
-    // Re-marks failed race writes dirty on the game thread so the next save pass retries them
-    private void HandleSaveFailed(ulong steamId, IReadOnlyList<string> failedRaceKeys)
+    // Re-marks failed race writes dirty on the game thread, or triggers bounded snapshot recovery if the player disconnected
+    private void HandleSaveFailed(ulong steamId, IReadOnlyList<string> failedRaceKeys, Action retryDisconnectedSnapshot)
     {
-        if (_unloaded) return;
+        if (_unloaded)
+        {
+            retryDisconnectedSnapshot();
+            return;
+        }
         Server.NextFrame(() =>
         {
-            if (_unloaded) return;
+            if (_unloaded)
+            {
+                retryDisconnectedSnapshot();
+                return;
+            }
             if (_sessionsBySteam.TryGetValue(steamId, out var session))
             {
                 session.MarkRacesDirty(failedRaceKeys);
+            }
+            else
+            {
+                retryDisconnectedSnapshot();
             }
         });
     }
@@ -172,10 +186,11 @@ public sealed class ProgressionService : ISessionProvider
     private int ResolveRaceMaxLevel(string raceKey)
     {
         var race = _registry.GetRace(raceKey);
-        if (race == null) return 32;
-        int skillSum = race.Skills.Sum(s => s.MaxLevel);
-        return skillSum > 0 ? skillSum : 32;
+        return race?.GetEffectiveMaxLevel() ?? 32;
     }
+
+    private static bool CanRetryDbLoad(PlayerSession session)
+        => session.LastLoadFailedAt == null || (DateTimeOffset.UtcNow - session.LastLoadFailedAt.Value) >= DbLoadRetryCooldown;
 
     public int GetRequiredXp(int currentLevel)
     {
@@ -198,14 +213,21 @@ public sealed class ProgressionService : ISessionProvider
             if (existing.IsBot == isBot && (isBot || existing.SteamId == steamId))
             {
                 existing.PlayerName = player.PlayerName ?? existing.PlayerName;
+                if (!isBot && !existing.IsLoaded && !existing.IsLoadingFromDb && CanRetryDbLoad(existing))
+                {
+                    existing.SpawnedBeforeDbLoad |= player.PawnIsAlive;
+                    LoadHumanFromDb(player, existing, attempt: 0);
+                }
                 return;
             }
 
             // Stale session from a previous occupant (e.g. missed disconnect or human authorized after steamId==0)
-            if (!existing.IsBot && existing.IsLoaded)
+            if (!existing.IsBot)
             {
-                SaveSession(existing);
-                _sessionsBySteam.Remove(existing.SteamId);
+                if (existing.IsLoaded)
+                    SaveSession(existing);
+                if (_sessionsBySteam.TryGetValue(existing.SteamId, out var mapped) && ReferenceEquals(mapped, existing))
+                    _sessionsBySteam.Remove(existing.SteamId);
             }
             _sessionsBySlot.Remove(slot);
         }
@@ -213,11 +235,22 @@ public sealed class ProgressionService : ISessionProvider
         // Reattach an existing human session if the player reconnected or moved to a different server slot
         if (!isBot && steamId > 0 && _sessionsBySteam.TryGetValue(steamId, out var existingSteam))
         {
-            if (existingSteam.Slot != slot && _sessionsBySlot.TryGetValue(existingSteam.Slot, out var oldRef) && ReferenceEquals(oldRef, existingSteam))
+            bool slotChanged = existingSteam.Slot != slot;
+            if (slotChanged && _sessionsBySlot.TryGetValue(existingSteam.Slot, out var oldRef) && ReferenceEquals(oldRef, existingSteam))
                 _sessionsBySlot.Remove(existingSteam.Slot);
             existingSteam.Slot = slot;
             existingSteam.PlayerName = player.PlayerName ?? existingSteam.PlayerName;
             _sessionsBySlot[slot] = existingSteam;
+
+            // Restart DB hydration if still unloaded and either the slot changed (invalidating any in-flight load)
+            // or no load is currently running and the failure retry cooldown has elapsed.
+            if (!existingSteam.IsLoaded && (slotChanged || (!existingSteam.IsLoadingFromDb && CanRetryDbLoad(existingSteam))))
+            {
+                if (slotChanged)
+                    existingSteam.LastLoadFailedAt = null;
+                existingSteam.SpawnedBeforeDbLoad |= player.PawnIsAlive;
+                LoadHumanFromDb(player, existingSteam, attempt: 0);
+            }
             return;
         }
 
@@ -253,6 +286,8 @@ public sealed class ProgressionService : ISessionProvider
     private void LoadHumanFromDb(CCSPlayerController player, PlayerSession session, int attempt)
     {
         if (_unloaded) return;
+        session.IsLoadingFromDb = true;
+        int loadGen = ++session.DbLoadGeneration;
         ulong steamId = session.SteamId;
         int slot = session.Slot;
         string playerName = session.PlayerName;
@@ -268,12 +303,19 @@ public sealed class ProgressionService : ISessionProvider
                 // Hydrate session immediately before running optional rank query so spawn skills are never delayed
                 Server.NextFrame(() =>
                 {
-                    if (_unloaded) return;
+                    if (_unloaded || session.DbLoadGeneration != loadGen) return;
                     if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
+                    {
+                        session.IsLoadingFromDb = false;
                         return;
+                    }
 
                     var p = Utilities.GetPlayerFromSlot(slot);
-                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
+                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId)
+                    {
+                        cur.IsLoadingFromDb = false;
+                        return;
+                    }
 
                     cur.PlayerName = p.PlayerName ?? playerName;
 
@@ -286,6 +328,8 @@ public sealed class ProgressionService : ISessionProvider
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
                         cur.RecalculateTotalLevel(ResolveRaceMaxLevel);
                         cur.IsLoaded = true;
+                        cur.IsLoadingFromDb = false;
+                        cur.LastLoadFailedAt = null;
                         cur.SpawnedBeforeDbLoad = false;
                         cur.MarkRaceDirty(cur.CurrentRaceKey);
                         SaveSession(cur);
@@ -345,6 +389,8 @@ public sealed class ProgressionService : ISessionProvider
 
                         cur.LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                         cur.IsLoaded = true;
+                        cur.IsLoadingFromDb = false;
+                        cur.LastLoadFailedAt = null;
                         if (createdCurrentRace)
                             cur.MarkRaceDirty(cur.CurrentRaceKey);
 
@@ -400,44 +446,56 @@ public sealed class ProgressionService : ISessionProvider
             {
                 if (_unloaded) return;
                 _logger.LogError(ex, "[WCS2] Failed loading player {SteamId} (attempt {Attempt})", steamId, attempt + 1);
-                // Retry once after 2s for transient DB errors before alerting the player
+                // Retry once after 2s for transient DB errors before cooling down for automatic retry
                 if (attempt < 1)
                 {
                     await Task.Delay(2000);
                     if (_unloaded) return;
                     Server.NextFrame(() =>
                     {
-                        if (_unloaded) return;
+                        if (_unloaded || session.DbLoadGeneration != loadGen) return;
                         if (_sessionsBySlot.TryGetValue(slot, out var cur) && ReferenceEquals(cur, session) && !cur.IsLoaded)
                         {
                             var p = Utilities.GetPlayerFromSlot(slot);
                             if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
+                            {
                                 LoadHumanFromDb(p, cur, attempt + 1);
+                                return;
+                            }
                         }
+                        session.IsLoadingFromDb = false;
                     });
                 }
                 else
                 {
                     Server.NextFrame(() =>
                     {
-                        if (_unloaded) return;
+                        if (_unloaded || session.DbLoadGeneration != loadGen) return;
+                        session.IsLoadingFromDb = false;
+                        session.LastLoadFailedAt = DateTimeOffset.UtcNow;
                         var p = Utilities.GetPlayerFromSlot(slot);
                         if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
-                            _effects.PrintChat(p, $"{ChatColors.LightRed}Warning: Failed to load your WCS2 profile from the database. Please reconnect.");
+                            _effects.PrintChat(p, $"{ChatColors.LightRed}Warning: Failed to load your WCS2 profile from the database. Retrying automatically shortly.");
                     });
                 }
             }
         });
     }
 
-    // Enqueues an incremental DB save for dirty races only; failed writes are re-marked dirty via HandleSaveFailed
+    // Enqueues an incremental DB save for dirty races only; clears dirty flags only when accepted by the write channel
     public void SaveSession(PlayerSession session)
     {
         if (session.IsBot || session.SteamId == 0 || !session.IsLoaded) return;
         var (p, r, s) = session.ToDbRecords(dirtyRacesOnly: true);
-        session.ClearDirtyRaces();
-        session.IsDirty = false;
-        _repo.EnqueueSavePlayer(p, r, s);
+        if (_repo.EnqueueSavePlayer(p, r, s))
+        {
+            session.ClearDirtyRaces();
+            session.IsDirty = false;
+        }
+        else
+        {
+            _logger.LogWarning("[WCS2] Failed to enqueue DB save for SteamID {SteamId}; keeping session dirty.", session.SteamId);
+        }
     }
 
     public void SaveAllDirty()
@@ -572,6 +630,9 @@ public sealed class ProgressionService : ISessionProvider
     }
 
     public void GiveLevels(CCSPlayerController player, int levels)
+        => GiveLevelsInternal(player, levels, suppressVfx: false);
+
+    private void GiveLevelsInternal(CCSPlayerController player, int levels, bool suppressVfx)
     {
         if (levels == 0 || player == null || !player.IsValid) return;
         var session = GetTypedSession(player);
@@ -593,7 +654,7 @@ public sealed class ProgressionService : ISessionProvider
             session.RecalculateTotalLevel(ResolveRaceMaxLevel);
             session.MarkRaceDirty(prog.RaceKey);
             if (!session.IsBot)
-                OnLevelUp(player, session, race, add, oldTotal);
+                OnLevelUp(player, session, race, add, oldTotal, suppressVfx);
         }
         else
         {
@@ -618,13 +679,17 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
     }
 
-    private void OnLevelUp(CCSPlayerController player, PlayerSession session, RaceDefinition race, int levelsGained, int oldTotalLevel)
+    private void OnLevelUp(CCSPlayerController player, PlayerSession session, RaceDefinition race, int levelsGained, int oldTotalLevel, bool suppressVfx = false)
     {
         _effects.PrintChat(player, $"{ChatColors.Gold}LEVEL UP! {ChatColors.Default}{race.Name} is now level {ChatColors.Green}{session.RaceLevel}{ChatColors.Default} ({session.UnusedPoints} unspent skill points — type !spendskills).");
 
         if (_config.LevelUpEffect && player.PawnIsAlive && player.PlayerPawn.Value?.AbsOrigin is { } origin)
         {
-            _effects.DrawBeamRing(origin, 75f, System.Drawing.Color.Gold, 3f, 1.2f, 16, 15f);
+            if (!suppressVfx)
+            {
+                _effects.DrawHelix(origin, 48f, 88f, System.Drawing.Color.Gold, System.Drawing.Color.FromArgb(255, 255, 250, 200), 1.3f, 2.8f, doubleHelix: true);
+                _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 1.8f);
+            }
             _effects.PlaySound(player, "UI.XP.LevelUp");
         }
 
@@ -1070,7 +1135,7 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         session.BankLevel -= actual;
-        GiveLevels(player, actual);
+        GiveLevelsInternal(player, actual, suppressVfx: true);
         feedback = $"Withdrew {actual} level(s) into {race.Name}. Bank remaining: {session.BankLevel}.";
         return true;
     }

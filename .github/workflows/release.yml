@@ -44,6 +44,11 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Using release tag: ${TAG}"
 
+      - name: Run unit tests
+        shell: bash
+        run: |
+          dotnet test src/WCS2.sln -c Release
+
       - name: Restore & publish Linux x64 bundle
         shell: bash
         run: |
@@ -67,7 +72,7 @@ jobs:
           test -f stage/WCS2/defaults/configs/races/wcs2-race-builder.html
           RACE_COUNT=$(find stage/WCS2/defaults/configs/races -maxdepth 1 -name '*.json' | wc -l)
           echo "Bundled default race JSON files: ${RACE_COUNT}"
-          test "${RACE_COUNT}" -ge 11
+          test "${RACE_COUNT}" -ge 16
           # Ensure no top-level configs/ directory is shipped so updates never overwrite admin configs
           test ! -e stage/WCS2/configs
           # Ensure runtime-provided CSS / shared DLLs are NOT duplicated inside plugin folder

@@ -35,6 +35,9 @@ public sealed class PlayerSession : IPlayerSession
     public string PlayerName { get; set; } = string.Empty;
     public bool IsBot { get; set; }
     public bool IsLoaded { get; set; }
+    public bool IsLoadingFromDb { get; set; }
+    public DateTimeOffset? LastLoadFailedAt { get; set; }
+    public int DbLoadGeneration { get; set; }
     public bool IsDirty { get; set; }
     public bool SpawnedBeforeDbLoad { get; set; }
 
@@ -208,6 +211,16 @@ public sealed class PlayerSession : IPlayerSession
         _roundPurchases[itemKey] = GetRoundPurchaseCount(itemKey) + 1;
     }
 
+    public void RevertRoundPurchase(string itemKey)
+    {
+        if (string.IsNullOrWhiteSpace(itemKey)) return;
+        int cur = GetRoundPurchaseCount(itemKey);
+        if (cur <= 1)
+            _roundPurchases.Remove(itemKey);
+        else
+            _roundPurchases[itemKey] = cur - 1;
+    }
+
     public void ClearRoundPurchases() => _roundPurchases.Clear();
 
     public int GetItemCount(string itemKey) => _activeItems.TryGetValue(itemKey, out var c) ? c : 0;
@@ -274,6 +287,7 @@ public sealed class PlayerSession : IPlayerSession
             LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             BankLevel = BankLevel,
             RestedXp = RestedXp,
+            TotalLevel = TotalLevel,
             MenuType = MenuType,
             MenuSelectKey = MenuSelectKey,
             InspectUltimate = InspectUltimate,

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using WCS2.Skills;
 
 namespace WCS2.Config;
@@ -106,5 +107,55 @@ public sealed class ItemDefinition
         }
         HasCheatDeath = hasCheatDeath;
         HasRewind = hasRewind;
+    }
+
+    /// <summary>
+    /// Validates and clamps numeric and enum fields to safe bounds to prevent economy exploits
+    /// or undefined enum values from malformed shop item configs.
+    /// </summary>
+    public void ValidateAndSanitize(ILogger? logger = null)
+    {
+        if (Cost < 0)
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative cost ({Cost}); clamping to 0.", Key, Cost);
+            Cost = 0;
+        }
+
+        if (RequiredLevel < 0)
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
+            RequiredLevel = 0;
+        }
+
+        if (MaxCount < 0)
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_count ({MaxCount}); clamping to 0.", Key, MaxCount);
+            MaxCount = 0;
+        }
+
+        if (MaxPerRound < 0)
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_per_round ({MaxPerRound}); clamping to 0.", Key, MaxPerRound);
+            MaxPerRound = 0;
+        }
+
+        if (!Enum.IsDefined(BuyMode))
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has invalid buy_mode ({BuyMode}); defaulting to AliveOnly.", Key, (int)BuyMode);
+            BuyMode = ItemBuyMode.AliveOnly;
+        }
+
+        if (!Enum.IsDefined(Duration))
+        {
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has invalid duration ({Duration}); defaulting to UntilDeath.", Key, (int)Duration);
+            Duration = ItemDuration.UntilDeath;
+        }
+
+        if (!float.IsFinite(Chance) || Chance < 0f || Chance > 100f)
+        {
+            float clamped = float.IsFinite(Chance) ? Math.Clamp(Chance, 0f, 100f) : 100f;
+            logger?.LogWarning("[WCS2] Shop item '{Key}' has out-of-range chance ({Chance}); clamping to {Clamped}.", Key, Chance, clamped);
+            Chance = clamped;
+        }
     }
 }

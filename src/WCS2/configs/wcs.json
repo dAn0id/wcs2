@@ -44,9 +44,7 @@
   "bot_random_race": true,
   "bot_ability_chance": 0.15,
   "bot_ignore_level_requirement": false,
-  "admin_steam_ids": [
-    76561197960265728
-  ],
+  "admin_steam_ids": [],
   "update_check_enabled": true,
   "github_repo": "dAn0id/wcs2",
   "github_token": "",

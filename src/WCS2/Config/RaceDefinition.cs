@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using WCS2.Skills;
 
 namespace WCS2.Config;
@@ -73,8 +74,90 @@ public sealed class RaceDefinition
 
     // --- Precomputed Hot-Path Metadata ---
 
+    /// <summary>
+    /// Canonical effective max level for this race used uniformly by TotalLevel, Prestige
+    /// preservation, and bot setup.
+    /// </summary>
+    public int GetEffectiveMaxLevel()
+    {
+        int skillSum = 0;
+        if (Skills != null)
+        {
+            for (int i = 0; i < Skills.Count; i++)
+            {
+                var s = Skills[i];
+                if (s != null && s.MaxLevel > 0)
+                    skillSum += s.MaxLevel;
+            }
+        }
+
+        if (skillSum <= 0)
+            return Math.Max(MaxLevel, 32);
+
+        return MaxLevel <= 0 ? skillSum : Math.Max(MaxLevel, skillSum);
+    }
+
     [JsonIgnore]
-    public int ComputedMaxLevel => MaxLevel > 0 ? MaxLevel : Skills.Sum(s => s.MaxLevel);
+    public int ComputedMaxLevel => GetEffectiveMaxLevel();
+
+    /// <summary>
+    /// Validates and clamps race and skill constraints (preventing max_level <= 0 prestige exploits
+    /// and negative level requirements) and logs warnings for duplicate skill keys.
+    /// </summary>
+    public void ValidateAndSanitize(ILogger? logger = null)
+    {
+        if (RequiredLevel < 0)
+        {
+            logger?.LogWarning("[WCS2] Race '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
+            RequiredLevel = 0;
+        }
+
+        if (MaxLevel < 0)
+        {
+            logger?.LogWarning("[WCS2] Race '{Key}' has negative max_level ({MaxLevel}); clamping to 0.", Key, MaxLevel);
+            MaxLevel = 0;
+        }
+
+        if (TeamLimit < 0)
+        {
+            logger?.LogWarning("[WCS2] Race '{Key}' has negative team_limit ({TeamLimit}); clamping to 0.", Key, TeamLimit);
+            TeamLimit = 0;
+        }
+
+        if (RestrictTeam < 0 || RestrictTeam > 3)
+        {
+            logger?.LogWarning("[WCS2] Race '{Key}' has invalid restrict_team ({RestrictTeam}); clamping to 0.", Key, RestrictTeam);
+            RestrictTeam = 0;
+        }
+
+        if (Skills == null) return;
+
+        var seenSkillKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < Skills.Count; i++)
+        {
+            var skill = Skills[i];
+            if (skill == null) continue;
+
+            if (skill.MaxLevel < 1)
+            {
+                logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has invalid max_level ({MaxLevel}); clamping to 1.",
+                    Key, skill.Key, skill.MaxLevel);
+                skill.MaxLevel = 1;
+            }
+
+            if (skill.RequiredLevel < 0)
+            {
+                logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has negative required_level ({RequiredLevel}); clamping to 0.",
+                    Key, skill.Key, skill.RequiredLevel);
+                skill.RequiredLevel = 0;
+            }
+
+            if (!string.IsNullOrWhiteSpace(skill.Key) && !seenSkillKeys.Add(skill.Key))
+            {
+                logger?.LogWarning("[WCS2] Race '{RaceKey}' defines duplicate skill key '{SkillKey}'.", Key, skill.Key);
+            }
+        }
+    }
 
     [JsonIgnore]
     public bool HasAttackerSkills { get; internal set; }

@@ -192,6 +192,7 @@ public interface ISkillServices
     Random Rng { get; }
     CounterStrikeSharp.API.Modules.Timers.Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null);
     void RunNextFrame(Action action);
+    void LogWarning(string message) => Console.WriteLine(message);
 }
 
 // --- Value Records for Specialized Mechanics ---
@@ -415,6 +416,12 @@ public interface IEffectsService
 {
     void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f);
     void DrawBeamRing(Vector center, float radius, Color color, float width = 2f, float duration = 1f, int segments = 16, float zOffset = 10f);
+    void DrawHelix(Vector origin, float radius, float height, Color color, Color? secondaryColor = null, float duration = 1.2f, float width = 2.5f, bool doubleHelix = true, float turns = 1.5f);
+    void DrawShockwave(Vector center, float startRadius, float endRadius, Color color, int waves = 3, float waveInterval = 0.12f, float ringLife = 0.35f, float width = 3.0f, float zOffset = 18f);
+    void DrawJaggedLightning(Vector start, Vector end, Color color, float width = 3.0f, float duration = 0.55f, int segments = 5, float jitter = 22f);
+    void DrawCage(Vector origin, float radius, float height, Color color, float duration = 1.2f, int pillars = 6, float width = 2.5f);
+    void DrawPillar(Vector origin, float radius, float height, Color color, float duration = 1.0f, int rays = 4, float width = 3.5f);
+    void DrawPlayerTrail(CCSPlayerController player, Color color, float duration, float interval = 0.10f, float segmentLife = 0.45f, float width = 3.0f, float zOffset = 36f);
     void SpawnParticle(string effectName, Vector origin, float duration = 2f);
     void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null);
     void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001);

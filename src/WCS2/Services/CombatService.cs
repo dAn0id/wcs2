@@ -63,7 +63,7 @@ public sealed class CombatService : ICombatService
         bool isSkillDamage = true,
         bool allowFriendlyFire = false)
     {
-        if (damage <= 0f) return false;
+        if (!float.IsFinite(damage) || damage <= 0f) return false;
         if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return false;
         if (_state.IsGodMode(victim)) return false;
         if (_state.IsBurnImmune(victim)
@@ -146,7 +146,7 @@ public sealed class CombatService : ICombatService
         string weaponHint = "hegrenade",
         Action<CCSPlayerController>? onHit = null)
     {
-        if (radius <= 0f || damage <= 0f || !attacker.IsValid) return 0;
+        if (!float.IsFinite(radius) || !float.IsFinite(damage) || radius <= 0f || damage <= 0f || !attacker.IsValid) return 0;
 
         // Restrict AoE targets to the opposing team unless friendly fire or explicit ally-hit is enabled.
         CsTeam? teamFilter;
@@ -191,7 +191,8 @@ public sealed class CombatService : ICombatService
     {
         if (!PlayerStateManager.TryGetAlivePawn(victim, out _)) return;
         if (_state.IsBurnImmune(victim)) return;
-        if (duration <= 0f || interval <= 0.1f) return;
+        if (!float.IsFinite(duration) || !float.IsFinite(damagePerTick) || !float.IsFinite(interval)
+            || duration <= 0f || damagePerTick <= 0f || interval <= 0.1f) return;
 
         // Snapshot slot/SteamID/bot identity so repeating ticks safely cancel if a slot is reused.
         int victimSlot = victim.Slot;
@@ -328,6 +329,7 @@ public sealed class CombatService : ICombatService
         bool aliveOnly = true)
     {
         var result = new List<CCSPlayerController>();
+        if (!float.IsFinite(radius) || radius < 0f) return result;
         float r2 = radius * radius;
         foreach (var p in Utilities.GetPlayers())
         {

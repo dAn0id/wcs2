@@ -69,9 +69,11 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
            │   └── races/
            │       ├── archmage_proudmoore.json
            │       ├── archon_sorcerer.json
+           │       ├── barbarian.json
            │       ├── blood_mage.json
            │       ├── cryomancer.json
            │       ├── crypt_lord.json
+           │       ├── cyclone_strike_monk.json
            │       ├── flame_predator.json
            │       ├── human_alliance.json
            │       ├── night_elves.json
@@ -95,8 +97,8 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
-| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills), `wcs_reload`, `wcs_tracetest` |
-| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases) and **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults` — install/update default races & `items.json` from `defaults/configs/`) |
+| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills), `wcs_reload` |
+| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults` — install/update default races & `items.json` from `defaults/configs/`), and `wcs_tracetest` |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
 
@@ -115,7 +117,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
    }
    ```
 2. **Plugin config `plugins/WCS2/configs/wcs.json` (`admin_steam_ids`):**
-   Replace the placeholder `76561197960265728` in `admin_steam_ids` with your own 17-digit **SteamID64** integer(s) (grants Root Admin access; look up your SteamID64 via e.g. [steamid.io](https://steamid.io/)):
+   Ships empty (`"admin_steam_ids": []`) by default so no SteamID is pre-authorized. Add your own 17-digit **SteamID64** integer(s) to grant Root Admin access (look up your SteamID64 via e.g. [steamid.io](https://steamid.io/)):
    ```json
    "admin_steam_ids": [
      76561197960265728
@@ -136,20 +138,20 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 - **Optional Dash-Style Teleport (`teleport_dash`):** Races with the `teleport` skill (such as `configs/races/human_alliance.json`) include a commented-out `"type": "teleport_dash"` alternative right next to `"teleport"` that launches the player forward with velocity + electric/distort particles instead of instant point-to-point teleport. To switch, comment out `"teleport"`, uncomment `"teleport_dash"`, and run `wcs_reload`.
 - **Hot-Reload, Diagnostics & In-Game Updater:**
   - `wcs_reload` — Reloads `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` live without restarting the server.
-  - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace on the current map and logs symbol resolution sources and hit results.
+  - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace on the current map and logs symbol resolution sources and hit results (`@css/root` / `admin_steam_ids` / server console / RCON; respects the `use_native_trace` kill-switch).
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
   - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest `WCS2` release (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_sync_defaults [list|all|<file>]` — Lists pending `[NEW]`/`[UPDATED]` default configs (`list` / no args), installs all (`all`), or installs a specific default race / `items.json` (e.g. `barbarian`, `barbarian.json`, `races/barbarian.json`, `items.json`) from `defaults/configs/` and live-reloads `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
-- **Anonymous Server Statistics / Opt-Out:**
-  - By default, `WCS2` sends a periodic anonymous server heartbeat to help track active `WCS2` servers and version adoption.
-  - **Information collected:** public server IP (derived from the outbound connection), game port, `WCS2` plugin version, number of installed races, and public A2S server info (server name, current map, player count, max slots — password-protected servers are excluded; **no** player names, SteamIDs, chat logs, or gameplay statistics are ever collected).
+- **Pseudonymous Server Statistics (Stable Server Key) / Opt-Out:**
+  - By default, `WCS2` sends a periodic pseudonymous server heartbeat (identified by a stable per-server key) to help track active `WCS2` servers and version adoption.
+  - **Information collected:** persistent per-server ECDSA public key (generated locally on first run), public server IP (derived from the outbound connection), game port, `WCS2` plugin version, number of installed races, and public A2S server info (server name, current map, player count, max slots — password-protected servers are excluded; **no** player names, SteamIDs, chat logs, or gameplay statistics are ever collected).
   - **How to opt out:** In `configs/wcs.json`, set `"telemetry": { "enabled": false }` and run `wcs_reload` (or restart the server).
 
 ### 5. Start & Verify
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.6.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.7.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 16 races across 3 categories.`
   - `[WCS2] Loaded 14 shop items.`
@@ -189,7 +191,7 @@ bind c ability
 - `wcs_update_check` — Trigger an immediate async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_update` / `wcs_update_install` — Check GitHub (when needed), download, SHA256-verify, atomically install the latest `WCS2` release, and trigger hot-reload (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_sync_defaults [list|all|<file>]` — List pending default configs (`list` / no args), install all (`all`), or install a single default race / `items.json` from `defaults/configs/` and live-reload `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
-- `wcs_tracetest` — Run a live Source 2 Line + Player-BBox Hull trace self-test (admin / server console).
+- `wcs_tracetest` — Run a live Source 2 Line + Player-BBox Hull trace self-test (`@css/root` / `admin_steam_ids` / server console / RCON; respects `use_native_trace`).
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
@@ -209,3 +211,9 @@ Full guides and references live in the **[WCS2 Wiki](https://github.com/dAn0id/w
 ## Building from Source
 
 Developer build instructions (`.NET 10.0 SDK`, Linux x64 publish command, and C# project structure) are documented in the Wiki: **[Building from Source](https://github.com/dAn0id/wcs2/wiki/Building-from-Source)**.
+
+---
+
+## License
+
+`WCS2` is licensed under the **[MIT License](LICENSE)**.

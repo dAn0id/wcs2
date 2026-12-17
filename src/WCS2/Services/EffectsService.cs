@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.RegularExpressions;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
@@ -18,7 +19,10 @@ public sealed class EffectsService : IEffectsService
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private int _activeBeamCount;
-    private const int MaxConcurrentBeams = 120;
+    private const int MaxConcurrentBeams = 200;
+    private const int MaxSoundEventLength = 192;
+    // Strict allowlist prevents client console command injection via ExecuteClientCommand("play ...").
+    private static readonly Regex SafeSoundEventRegex = new(@"\A[A-Za-z0-9_./-]+\z", RegexOptions.Compiled);
 
     public EffectsService(BasePlugin plugin, WcsConfig config)
     {
@@ -48,8 +52,31 @@ public sealed class EffectsService : IEffectsService
         return beam;
     }
 
+    private void ScheduleBeamCleanup(List<CBeam> beams, float duration)
+    {
+        if (beams.Count == 0) return;
+
+        int spawnedCount = beams.Count;
+        _activeBeamCount += spawnedCount;
+        float life = Math.Clamp(duration, 0.1f, 3.5f);
+        _plugin.AddTimer(life, () =>
+        {
+            _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
+            for (int i = 0; i < beams.Count; i++)
+            {
+                try
+                {
+                    var beam = beams[i];
+                    if (beam.IsValid) beam.Remove();
+                }
+                catch { /* already removed */ }
+            }
+        }, TimerFlags.STOP_ON_MAPCHANGE);
+    }
+
     public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
     {
+        if (start == null || end == null) return;
         if (_activeBeamCount >= MaxConcurrentBeams) return;
         var beam = CreateBeamEntity(start, end.X, end.Y, end.Z, color, width);
         if (beam == null) return;
@@ -76,6 +103,8 @@ public sealed class EffectsService : IEffectsService
         int segments = 16,
         float zOffset = 10f)
     {
+        if (center == null) return;
+
         // Clamp ring segment count to the remaining beam budget (minimum 6 segments to form a recognizable ring).
         int segs = Math.Clamp(segments, 6, 16);
         if (_activeBeamCount + segs > MaxConcurrentBeams)
@@ -99,24 +128,450 @@ public sealed class EffectsService : IEffectsService
             startVec.Y = nextY;
         }
 
-        if (ringBeams.Count == 0) return;
+        ScheduleBeamCleanup(ringBeams, Math.Clamp(duration, 0.1f, 3.0f));
+    }
 
-        int spawnedCount = ringBeams.Count;
-        _activeBeamCount += spawnedCount;
-        float life = Math.Clamp(duration, 0.1f, 3.0f);
-        _plugin.AddTimer(life, () =>
+    public void DrawHelix(
+        Vector origin,
+        float radius,
+        float height,
+        Color color,
+        Color? secondaryColor = null,
+        float duration = 1.2f,
+        float width = 2.5f,
+        bool doubleHelix = true,
+        float turns = 1.5f)
+    {
+        if (origin == null) return;
+
+        // Snapshot origin coordinates so staged timers never read a live pawn AbsOrigin
+        float ox = origin.X;
+        float oy = origin.Y;
+        float oz = origin.Z;
+        float r = Math.Clamp(radius, 12f, 250f);
+        float h = Math.Clamp(height, 24f, 300f);
+        float totalTurns = Math.Clamp(turns, 0.5f, 4.0f);
+        float beamWidth = Math.Clamp(width, 0.5f, 15f);
+        float totalLife = Math.Clamp(duration, 0.3f, 3.5f);
+        Color secondColor = secondaryColor ?? color;
+
+        const int stages = 5;
+        const float stepInterval = 0.07f;
+        int segsPerStage = doubleHelix ? 2 : 3;
+        int totalSegs = stages * segsPerStage;
+        float zStart = oz + 8f;
+        float zSpan = MathF.Max(16f, h - 8f);
+        float totalAngle = totalTurns * 2f * MathF.PI;
+        int strandCount = doubleHelix ? 2 : 1;
+
+        void SpawnStage(int stage)
         {
-            _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
-            for (int i = 0; i < ringBeams.Count; i++)
+            int available = MaxConcurrentBeams - _activeBeamCount;
+            if (available <= 0) return;
+
+            var stageBeams = new List<CBeam>(segsPerStage * strandCount);
+            var startVec = new Vector(0f, 0f, 0f);
+            int segBegin = stage * segsPerStage;
+
+            for (int strand = 0; strand < strandCount; strand++)
             {
-                try
+                float phase = strand == 0 ? 0f : MathF.PI;
+                Color strandColor = strand == 0 ? color : secondColor;
+
+                for (int s = 0; s < segsPerStage; s++)
                 {
-                    var beam = ringBeams[i];
-                    if (beam.IsValid) beam.Remove();
+                    if (stageBeams.Count >= available) break;
+
+                    float t0 = (float)(segBegin + s) / totalSegs;
+                    float t1 = (float)(segBegin + s + 1) / totalSegs;
+
+                    float a0 = t0 * totalAngle + phase;
+                    float a1 = t1 * totalAngle + phase;
+
+                    startVec.X = ox + MathF.Cos(a0) * r;
+                    startVec.Y = oy + MathF.Sin(a0) * r;
+                    startVec.Z = zStart + zSpan * t0;
+
+                    float endX = ox + MathF.Cos(a1) * r;
+                    float endY = oy + MathF.Sin(a1) * r;
+                    float endZ = zStart + zSpan * t1;
+
+                    var beam = CreateBeamEntity(startVec, endX, endY, endZ, strandColor, beamWidth);
+                    if (beam != null)
+                        stageBeams.Add(beam);
                 }
-                catch { /* already removed */ }
             }
-        }, TimerFlags.STOP_ON_MAPCHANGE);
+
+            float stageLife = Math.Clamp(totalLife - (stage * stepInterval * 0.5f), 0.25f, 3.5f);
+            ScheduleBeamCleanup(stageBeams, stageLife);
+        }
+
+        SpawnStage(0);
+        for (int stage = 1; stage < stages; stage++)
+        {
+            int capturedStage = stage;
+            _plugin.AddTimer(stage * stepInterval, () => SpawnStage(capturedStage), TimerFlags.STOP_ON_MAPCHANGE);
+        }
+    }
+
+    public void DrawShockwave(
+        Vector center,
+        float startRadius,
+        float endRadius,
+        Color color,
+        int waves = 3,
+        float waveInterval = 0.12f,
+        float ringLife = 0.35f,
+        float width = 3.0f,
+        float zOffset = 18f)
+    {
+        if (center == null) return;
+
+        // Snapshot center so deferred wave rings never read a mutated entity origin
+        var snapCenter = new Vector(center.X, center.Y, center.Z);
+        int waveCount = Math.Clamp(waves, 2, 5);
+        float rStart = Math.Clamp(startRadius, 8f, 500f);
+        float rEnd = Math.Clamp(endRadius, 8f, 500f);
+        float interval = Math.Clamp(waveInterval, 0.04f, 0.5f);
+        float life = Math.Clamp(ringLife, 0.12f, 2.0f);
+        float baseWidth = Math.Clamp(width, 0.5f, 15f);
+
+        for (int i = 0; i < waveCount; i++)
+        {
+            float t = (float)i / (waveCount - 1);
+            float waveRadius = rStart + (rEnd - rStart) * t;
+            float waveWidth = Math.Clamp(baseWidth * (1f - 0.45f * t), 0.8f, 15f);
+            int segs = waveRadius < 80f ? 10 : waveRadius < 160f ? 12 : 14;
+
+            if (i == 0)
+            {
+                DrawBeamRing(snapCenter, waveRadius, color, waveWidth, life, segs, zOffset);
+            }
+            else
+            {
+                float delay = i * interval;
+                _plugin.AddTimer(delay, () =>
+                {
+                    DrawBeamRing(snapCenter, waveRadius, color, waveWidth, life, segs, zOffset);
+                }, TimerFlags.STOP_ON_MAPCHANGE);
+            }
+        }
+    }
+
+    public void DrawJaggedLightning(
+        Vector start,
+        Vector end,
+        Color color,
+        float width = 3.0f,
+        float duration = 0.55f,
+        int segments = 5,
+        float jitter = 22f)
+    {
+        if (start == null || end == null) return;
+
+        int available = MaxConcurrentBeams - _activeBeamCount;
+        if (available <= 0) return;
+
+        int segs = Math.Min(Math.Clamp(segments, 2, 8), available);
+        float sx = start.X, sy = start.Y, sz = start.Z;
+        float ex = end.X, ey = end.Y, ez = end.Z;
+
+        float dx = ex - sx;
+        float dy = ey - sy;
+        float dz = ez - sz;
+        float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist < 1f) return;
+
+        float invDist = 1f / dist;
+        float dirX = dx * invDist;
+        float dirY = dy * invDist;
+        float dirZ = dz * invDist;
+
+        // Build an orthonormal perpendicular basis (right, up) for randomized lateral bolt offsets
+        float rx, ry, rz;
+        if (MathF.Abs(dirZ) < 0.9f)
+        {
+            rx = dirY;
+            ry = -dirX;
+            rz = 0f;
+        }
+        else
+        {
+            rx = 0f;
+            ry = dirZ;
+            rz = -dirY;
+        }
+        float rLen = MathF.Sqrt(rx * rx + ry * ry + rz * rz);
+        if (rLen > 0.0001f)
+        {
+            float invRLen = 1f / rLen;
+            rx *= invRLen;
+            ry *= invRLen;
+            rz *= invRLen;
+        }
+
+        float ux = ry * dirZ - rz * dirY;
+        float uy = rz * dirX - rx * dirZ;
+        float uz = rx * dirY - ry * dirX;
+
+        float maxJitter = MathF.Min(Math.Clamp(jitter, 0f, 100f), dist * 0.25f);
+        float beamWidth = Math.Clamp(width, 0.5f, 15f);
+
+        var beams = new List<CBeam>(segs);
+        var curVec = new Vector(sx, sy, sz);
+
+        for (int i = 1; i <= segs; i++)
+        {
+            float nextX, nextY, nextZ;
+            if (i == segs)
+            {
+                nextX = ex;
+                nextY = ey;
+                nextZ = ez;
+            }
+            else
+            {
+                float t = (float)i / segs;
+                float amp = maxJitter * (0.45f + 0.55f * MathF.Sin(t * MathF.PI));
+                float offR = ((float)Random.Shared.NextDouble() * 2f - 1f) * amp;
+                float offU = ((float)Random.Shared.NextDouble() * 2f - 1f) * amp;
+
+                nextX = sx + dx * t + rx * offR + ux * offU;
+                nextY = sy + dy * t + ry * offR + uy * offU;
+                nextZ = sz + dz * t + rz * offR + uz * offU;
+            }
+
+            var beam = CreateBeamEntity(curVec, nextX, nextY, nextZ, color, beamWidth);
+            if (beam != null)
+                beams.Add(beam);
+
+            curVec.X = nextX;
+            curVec.Y = nextY;
+            curVec.Z = nextZ;
+        }
+
+        ScheduleBeamCleanup(beams, duration);
+    }
+
+    public void DrawCage(
+        Vector origin,
+        float radius,
+        float height,
+        Color color,
+        float duration = 1.2f,
+        int pillars = 6,
+        float width = 2.5f)
+    {
+        if (origin == null) return;
+
+        float ox = origin.X;
+        float oy = origin.Y;
+        float oz = origin.Z;
+        float r = Math.Clamp(radius, 12f, 250f);
+        float h = Math.Clamp(height, 24f, 250f);
+        int pillarCount = Math.Clamp(pillars, 4, 8);
+        float beamWidth = Math.Clamp(width, 0.5f, 15f);
+
+        int available = MaxConcurrentBeams - _activeBeamCount;
+        while (pillarCount > 4 && pillarCount * 3 > available)
+            pillarCount--;
+        if (available < pillarCount * 3) return;
+
+        Span<float> vx = stackalloc float[pillarCount];
+        Span<float> vy = stackalloc float[pillarCount];
+        float step = (2f * MathF.PI) / pillarCount;
+        for (int i = 0; i < pillarCount; i++)
+        {
+            float angle = i * step;
+            vx[i] = ox + MathF.Cos(angle) * r;
+            vy[i] = oy + MathF.Sin(angle) * r;
+        }
+
+        float zBottom = oz + 8f;
+        float zTop = oz + h;
+        var beams = new List<CBeam>(pillarCount * 3);
+        var startVec = new Vector(0f, 0f, 0f);
+
+        for (int i = 0; i < pillarCount; i++)
+        {
+            int next = (i + 1) % pillarCount;
+
+            startVec.X = vx[i];
+            startVec.Y = vy[i];
+            startVec.Z = zBottom;
+            var bottomBeam = CreateBeamEntity(startVec, vx[next], vy[next], zBottom, color, beamWidth);
+            if (bottomBeam != null) beams.Add(bottomBeam);
+
+            var pillarBeam = CreateBeamEntity(startVec, vx[i], vy[i], zTop, color, beamWidth);
+            if (pillarBeam != null) beams.Add(pillarBeam);
+
+            startVec.Z = zTop;
+            var topBeam = CreateBeamEntity(startVec, vx[next], vy[next], zTop, color, beamWidth);
+            if (topBeam != null) beams.Add(topBeam);
+        }
+
+        ScheduleBeamCleanup(beams, duration);
+    }
+
+    public void DrawPillar(
+        Vector origin,
+        float radius,
+        float height,
+        Color color,
+        float duration = 1.0f,
+        int rays = 4,
+        float width = 3.5f)
+    {
+        if (origin == null) return;
+
+        float ox = origin.X;
+        float oy = origin.Y;
+        float oz = origin.Z;
+        float r = Math.Clamp(radius, 12f, 250f);
+        float h = Math.Clamp(height, 40f, 600f);
+        int rayCount = Math.Clamp(rays, 3, 6);
+        float baseWidth = Math.Clamp(width, 0.5f, 15f);
+        float coreWidth = Math.Clamp(baseWidth * 1.4f, 1.5f, 15f);
+        float rayWidth = Math.Clamp(baseWidth * 0.55f, 0.8f, 12f);
+        float ringWidth = Math.Clamp(baseWidth * 0.65f, 0.8f, 12f);
+
+        int available = MaxConcurrentBeams - _activeBeamCount;
+        if (available < 1 + rayCount) return;
+
+        int ringSegs = Math.Min(10, available - (1 + rayCount));
+        if (ringSegs < 6) ringSegs = 0;
+
+        var beams = new List<CBeam>(1 + rayCount + ringSegs);
+        var startVec = new Vector(ox, oy, oz + 5f);
+
+        // Thick central skyward beacon beam
+        var coreBeam = CreateBeamEntity(startVec, ox, oy, oz + h, color, coreWidth);
+        if (coreBeam != null) beams.Add(coreBeam);
+
+        // Surrounding vertical rays at half radius
+        float rayRadius = r * 0.5f;
+        float rayStep = (2f * MathF.PI) / rayCount;
+        float rayZStart = oz + 8f;
+        float rayZEnd = oz + MathF.Max(32f, h * 0.9f);
+        for (int i = 0; i < rayCount; i++)
+        {
+            float angle = i * rayStep;
+            float rx = ox + MathF.Cos(angle) * rayRadius;
+            float ry = oy + MathF.Sin(angle) * rayRadius;
+            startVec.X = rx;
+            startVec.Y = ry;
+            startVec.Z = rayZStart;
+            var rayBeam = CreateBeamEntity(startVec, rx, ry, rayZEnd, color, rayWidth);
+            if (rayBeam != null) beams.Add(rayBeam);
+        }
+
+        // Base ring at Z+10
+        if (ringSegs >= 6)
+        {
+            float ringZ = oz + 10f;
+            float ringStep = (2f * MathF.PI) / ringSegs;
+            startVec.X = ox + r;
+            startVec.Y = oy;
+            startVec.Z = ringZ;
+            for (int i = 1; i <= ringSegs; i++)
+            {
+                float angle = i * ringStep;
+                float nextX = ox + MathF.Cos(angle) * r;
+                float nextY = oy + MathF.Sin(angle) * r;
+                var ringBeam = CreateBeamEntity(startVec, nextX, nextY, ringZ, color, ringWidth);
+                if (ringBeam != null) beams.Add(ringBeam);
+                startVec.X = nextX;
+                startVec.Y = nextY;
+            }
+        }
+
+        ScheduleBeamCleanup(beams, duration);
+    }
+
+    public void DrawPlayerTrail(
+        CCSPlayerController player,
+        Color color,
+        float duration,
+        float interval = 0.10f,
+        float segmentLife = 0.45f,
+        float width = 3.0f,
+        float zOffset = 36f)
+    {
+        if (player == null || !player.IsValid || !player.PawnIsAlive) return;
+        var initPawn = player.PlayerPawn?.Value;
+        if (initPawn == null || !initPawn.IsValid || initPawn.AbsOrigin is not { } initOrigin) return;
+
+        // Capture player identity rather than live controller/pawn references across repeating ticks
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+
+        float clampedDur = Math.Clamp(duration, 0.2f, 10.0f);
+        float clampedInterval = Math.Clamp(interval, 0.05f, 0.5f);
+        float clampedSegLife = Math.Clamp(segmentLife, 0.1f, 3.0f);
+        float clampedWidth = Math.Clamp(width, 0.5f, 15f);
+        float expiresAt = Server.CurrentTime + clampedDur;
+
+        float prevX = initOrigin.X;
+        float prevY = initOrigin.Y;
+        float prevZ = initOrigin.Z + zOffset;
+
+        CounterStrikeSharp.API.Modules.Timers.Timer? trailTimer = null;
+        trailTimer = _plugin.AddTimer(clampedInterval, () =>
+        {
+            if (Server.CurrentTime >= expiresAt)
+            {
+                try { trailTimer?.Kill(); } catch { }
+                return;
+            }
+
+            var p = Utilities.GetPlayerFromSlot(slot);
+            if (p == null || !p.IsValid
+                || p.Connected != PlayerConnectedState.Connected
+                || p.IsBot != isBot
+                || (!isBot && p.SteamID != steamId)
+                || !p.PawnIsAlive
+                || p.PlayerPawn?.Value is not { IsValid: true } pawn
+                || pawn.LifeState != (byte)LifeState_t.LIFE_ALIVE
+                || pawn.AbsOrigin is not { } curOrigin)
+            {
+                try { trailTimer?.Kill(); } catch { }
+                return;
+            }
+
+            float curX = curOrigin.X;
+            float curY = curOrigin.Y;
+            float curZ = curOrigin.Z + zOffset;
+
+            float dx = curX - prevX;
+            float dy = curY - prevY;
+            float dz = curZ - prevZ;
+            float distSq = dx * dx + dy * dy + dz * dz;
+
+            // Reset anchor without drawing across teleport/respawn jumps (> 450u)
+            if (distSq > 450f * 450f)
+            {
+                prevX = curX;
+                prevY = curY;
+                prevZ = curZ;
+                return;
+            }
+
+            // Skip sub-threshold micro-movement (< 14u)
+            if (distSq < 14f * 14f)
+                return;
+
+            DrawBeamPoints(
+                new Vector(prevX, prevY, prevZ),
+                new Vector(curX, curY, curZ),
+                color,
+                clampedWidth,
+                clampedSegLife);
+
+            prevX = curX;
+            prevY = curY;
+            prevZ = curZ;
+        }, TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
     }
 
     // --- Particle Systems ---
@@ -191,10 +646,15 @@ public sealed class EffectsService : IEffectsService
 
     // --- Audio Playback ---
 
+    private static bool IsValidSoundEvent(string? soundEvent)
+        => !string.IsNullOrEmpty(soundEvent)
+           && soundEvent.Length <= MaxSoundEventLength
+           && SafeSoundEventRegex.IsMatch(soundEvent);
+
     // Plays a sound event locally on a single client via console command.
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
-        if (player == null || !player.IsValid || player.IsBot || string.IsNullOrWhiteSpace(soundEvent)) return;
+        if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
         player.ExecuteClientCommand($"play {soundEvent}");
     }
 
@@ -213,7 +673,7 @@ public sealed class EffectsService : IEffectsService
 
     public void PlaySoundAll(string soundEvent)
     {
-        if (string.IsNullOrWhiteSpace(soundEvent)) return;
+        if (!IsValidSoundEvent(soundEvent)) return;
         foreach (var p in Utilities.GetPlayers())
         {
             if (p != null && p.IsValid && !p.IsBot && p.Connected == PlayerConnectedState.Connected)

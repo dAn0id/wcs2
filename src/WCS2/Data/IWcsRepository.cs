@@ -11,6 +11,7 @@ public sealed class PlayerRecord
     public long LastConnect { get; set; }
     public int BankLevel { get; set; }
     public int RestedXp { get; set; }
+    public int TotalLevel { get; set; }
     public string MenuType { get; set; } = "wasd";
     public string MenuSelectKey { get; set; } = "F";
     public bool InspectUltimate { get; set; }
@@ -73,7 +74,7 @@ public interface IWcsRepository : IDisposable
 {
     Task InitializeAsync();
     Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId);
-    void EnqueueSavePlayer(PlayerRecord player, IReadOnlyCollection<RaceRecord> races, IReadOnlyCollection<SkillRecord> skills);
+    bool EnqueueSavePlayer(PlayerRecord player, IReadOnlyCollection<RaceRecord> races, IReadOnlyCollection<SkillRecord> skills);
     Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10);
     Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId);
     Task FlushAsync();

@@ -6,11 +6,43 @@ using Microsoft.Extensions.Logging;
 namespace WCS2.Services;
 
 /// <summary>
+/// Half-open virtual address range [Start, End) of a loaded ELF segment.
+/// </summary>
+public readonly record struct ElfAddressRange(ulong Start, ulong End)
+{
+    public bool Contains(ulong addr) => End > Start && addr >= Start && addr < End;
+}
+
+/// <summary>
+/// Runtime load bias and mapped PT_LOAD virtual address ranges for a loaded ELF64 module.
+/// </summary>
+public sealed class ElfModuleBounds
+{
+    public static readonly ElfModuleBounds Empty = new();
+
+    public IntPtr RuntimeBase { get; init; }
+    public IReadOnlyList<ElfAddressRange> LoadRanges { get; init; } = Array.Empty<ElfAddressRange>();
+    public bool HasBounds => LoadRanges.Count > 0;
+
+    public bool ContainsAddress(IntPtr addr)
+    {
+        if (addr == IntPtr.Zero || LoadRanges.Count == 0) return false;
+        ulong value = unchecked((ulong)addr.ToInt64());
+        for (int i = 0; i < LoadRanges.Count; i++)
+        {
+            if (LoadRanges[i].Contains(value)) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>
 /// Resolved virtual offsets and runtime load bias for Source 2 trace symbols inside libserver.so.
 /// </summary>
 public sealed class ElfResolvedSymbols
 {
     public IntPtr RuntimeBase { get; init; }
+    public ElfModuleBounds ModuleBounds { get; init; } = ElfModuleBounds.Empty;
     public ulong TraceShapeOffset { get; init; }
     public ulong GameTraceManagerOffset { get; init; }
     public ulong TraceFilterVtableOffset { get; init; }
@@ -29,6 +61,47 @@ public sealed class ElfResolvedSymbols
 }
 
 /// <summary>
+/// Parsed disk image and runtime load bounds for a Linux x86_64 ELF64 module.
+/// Reused across dynamic resolution and bounded byte-signature scanning so the binary is read once.
+/// </summary>
+public sealed class ElfLoadedModule
+{
+    private readonly byte[] _data;
+    private readonly Dictionary<string, ElfSymbolResolver.ElfSection> _sections;
+
+    public IntPtr RuntimeBase { get; }
+    public ElfModuleBounds Bounds { get; }
+
+    internal ElfLoadedModule(
+        byte[] data,
+        IntPtr runtimeBase,
+        ElfModuleBounds bounds,
+        Dictionary<string, ElfSymbolResolver.ElfSection> sections)
+    {
+        _data = data;
+        RuntimeBase = runtimeBase;
+        Bounds = bounds;
+        _sections = sections;
+    }
+
+    public ElfResolvedSymbols ResolveDynamic(
+        string traceShapeVprofString,
+        string traceFilterRttiName,
+        ILogger logger)
+        => ElfSymbolResolver.ResolveDynamicFromLoaded(
+            _data, RuntimeBase, Bounds, _sections, traceShapeVprofString, traceFilterRttiName, logger);
+
+    public IntPtr ResolveUniqueSignature(
+        string pattern,
+        int ripOffset,
+        int instrSize,
+        string symbolName,
+        ILogger logger)
+        => ElfSymbolResolver.ResolveUniqueSignatureFromLoaded(
+            _data, RuntimeBase, Bounds, _sections, pattern, ripOffset, instrSize, symbolName, logger);
+}
+
+/// <summary>
 /// Pure-managed, disk-only ELF64 analyzer for Linux x86_64 libserver.so.
 /// Resolves TraceShape (via VProf string xref + .eh_frame_hdr/prologue),
 /// GameTraceManager (via TraceShape caller consensus), and CTraceFilter vtable
@@ -42,7 +115,7 @@ public static class ElfSymbolResolver
     private const uint PtLoad = 1;
     private const uint RelTypeX8664Relative = 8;
 
-    private readonly struct ElfSection
+    internal readonly struct ElfSection
     {
         public string Name { get; init; }
         public uint Type { get; init; }
@@ -52,6 +125,9 @@ public static class ElfSymbolResolver
 
         public bool ContainsVaddr(ulong addr) => Size > 0 && addr >= Vaddr && addr < Vaddr + Size;
     }
+
+    internal static bool IsValidRipBounds(int ripOffset, int instrSize)
+        => ripOffset >= 1 && ripOffset <= 16 && instrSize >= ripOffset + 4 && instrSize <= 24;
 
     // --- Runtime Base Discovery (/proc/self/maps) ---
 
@@ -104,18 +180,15 @@ public static class ElfSymbolResolver
         }
     }
 
-    // --- Top-Level Resolution Orchestrator ---
+    // --- Top-Level Module Loading & Resolution Orchestrators ---
 
-    public static ElfResolvedSymbols Resolve(
-        string serverPath,
-        string traceShapeVprofString,
-        string traceFilterRttiName,
-        ILogger logger)
+    public static bool TryLoadModule(string serverPath, ILogger logger, out ElfLoadedModule? module)
     {
+        module = null;
         if (string.IsNullOrWhiteSpace(serverPath) || !File.Exists(serverPath))
         {
             logger.LogWarning("[WCS2] ElfSymbolResolver: server binary not found at '{Path}'.", serverPath);
-            return new ElfResolvedSymbols();
+            return false;
         }
 
         byte[] data;
@@ -126,22 +199,64 @@ public static class ElfSymbolResolver
         catch (Exception ex)
         {
             logger.LogError(ex, "[WCS2] ElfSymbolResolver: failed reading '{Path}'.", serverPath);
-            return new ElfResolvedSymbols();
+            return false;
         }
 
-        if (!TryParseElf64(data, out ulong firstLoadVaddr, out var sections))
+        if (!TryParseElf64(data, out ulong firstLoadVaddr, out var loadSegments, out var sections))
         {
             logger.LogError("[WCS2] ElfSymbolResolver: '{Path}' is not a valid Linux x86_64 ELF64 binary.", serverPath);
-            return new ElfResolvedSymbols();
+            return false;
         }
 
         IntPtr runtimeBase = FindModuleRuntimeBase(serverPath, firstLoadVaddr);
         if (runtimeBase == IntPtr.Zero)
         {
             logger.LogError("[WCS2] ElfSymbolResolver: could not locate runtime base of '{Path}' in /proc/self/maps.", serverPath);
-            return new ElfResolvedSymbols();
+            return false;
         }
 
+        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss) into runtime bounds.
+        var runtimeRanges = new List<ElfAddressRange>(loadSegments.Count);
+        long bias = runtimeBase.ToInt64();
+        foreach (var (segVaddr, segMemSize) in loadSegments)
+        {
+            ulong start = unchecked((ulong)(bias + (long)segVaddr));
+            ulong end = unchecked(start + segMemSize);
+            if (end > start)
+                runtimeRanges.Add(new ElfAddressRange(start, end));
+        }
+
+        var bounds = new ElfModuleBounds
+        {
+            RuntimeBase = runtimeBase,
+            LoadRanges = runtimeRanges
+        };
+
+        module = new ElfLoadedModule(data, runtimeBase, bounds, sections);
+        return true;
+    }
+
+    public static ElfResolvedSymbols Resolve(
+        string serverPath,
+        string traceShapeVprofString,
+        string traceFilterRttiName,
+        ILogger logger)
+    {
+        if (!TryLoadModule(serverPath, logger, out var module) || module == null)
+            return new ElfResolvedSymbols();
+
+        return module.ResolveDynamic(traceShapeVprofString, traceFilterRttiName, logger);
+    }
+
+    internal static ElfResolvedSymbols ResolveDynamicFromLoaded(
+        byte[] data,
+        IntPtr runtimeBase,
+        ElfModuleBounds bounds,
+        Dictionary<string, ElfSection> sections,
+        string traceShapeVprofString,
+        string traceFilterRttiName,
+        ILogger logger)
+    {
         sections.TryGetValue(".text", out var textSec);
         sections.TryGetValue(".data.rel.ro", out var dataRelRoSec);
         sections.TryGetValue(".data", out var dataSec);
@@ -183,10 +298,198 @@ public static class ElfSymbolResolver
         return new ElfResolvedSymbols
         {
             RuntimeBase = runtimeBase,
+            ModuleBounds = bounds,
             TraceShapeOffset = traceShapeOff,
             GameTraceManagerOffset = gtmOff,
             TraceFilterVtableOffset = filterVtableOff
         };
+    }
+
+    // --- Bounded Disk-Only Unique Signature Scanning ---
+
+    internal static IntPtr ResolveUniqueSignatureFromLoaded(
+        byte[] data,
+        IntPtr runtimeBase,
+        ElfModuleBounds bounds,
+        Dictionary<string, ElfSection> sections,
+        string pattern,
+        int ripOffset,
+        int instrSize,
+        string symbolName,
+        ILogger logger)
+    {
+        if (runtimeBase == IntPtr.Zero || string.IsNullOrWhiteSpace(pattern))
+            return IntPtr.Zero;
+
+        bool isRipRelative = ripOffset != 0 || instrSize != 0;
+        if (isRipRelative && !IsValidRipBounds(ripOffset, instrSize))
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: invalid RIP-relative bounds for '{Symbol}' (rip_offset={Rip}, instr_size={Instr}; expected rip_offset in 1..16 and instr_size in rip_offset+4..24).",
+                symbolName, ripOffset, instrSize);
+            return IntPtr.Zero;
+        }
+
+        if (!TryParseBytePattern(pattern, out byte[] patBytes, out bool[] patMask, out int anchorIdx))
+        {
+            logger.LogWarning("[WCS2] ElfSymbolResolver: invalid byte pattern for '{Symbol}'.", symbolName);
+            return IntPtr.Zero;
+        }
+
+        if (!sections.TryGetValue(".text", out var textSec) || textSec.Size < (ulong)patBytes.Length)
+            return IntPtr.Zero;
+
+        ReadOnlySpan<byte> textSpan = data.AsSpan((int)textSec.FileOffset, (int)textSec.Size);
+        int matchCount = 0;
+        int matchOffset = -1;
+        int patLen = patBytes.Length;
+        byte anchorByte = patBytes[anchorIdx];
+        int lastCandidateStart = textSpan.Length - patLen;
+        int searchStart = anchorIdx;
+
+        // Scan .text for exact pattern occurrences, aborting early once ambiguity (> 1 match) is proven.
+        while (searchStart <= lastCandidateStart + anchorIdx)
+        {
+            int relHit = textSpan.Slice(searchStart).IndexOf(anchorByte);
+            if (relHit < 0) break;
+
+            int candidateStart = searchStart + relHit - anchorIdx;
+            if (candidateStart > lastCandidateStart) break;
+
+            bool matched = true;
+            for (int k = 0; k < patLen; k++)
+            {
+                if (patMask[k] && textSpan[candidateStart + k] != patBytes[k])
+                {
+                    matched = false;
+                    break;
+                }
+            }
+
+            if (matched)
+            {
+                matchCount++;
+                matchOffset = candidateStart;
+                if (matchCount > 1)
+                {
+                    logger.LogWarning(
+                        "[WCS2] ElfSymbolResolver: ambiguous signature for '{Symbol}' matched multiple locations in .text (expected exactly 1); rejecting.",
+                        symbolName);
+                    return IntPtr.Zero;
+                }
+            }
+
+            searchStart = candidateStart + anchorIdx + 1;
+        }
+
+        if (matchCount != 1 || matchOffset < 0)
+        {
+            logger.LogWarning("[WCS2] ElfSymbolResolver: signature for '{Symbol}' matched 0 locations in .text.", symbolName);
+            return IntPtr.Zero;
+        }
+
+        ulong matchVaddr = textSec.Vaddr + (ulong)matchOffset;
+        IntPtr resolvedAddr;
+
+        if (isRipRelative)
+        {
+            if ((ulong)matchOffset + (ulong)ripOffset + 4UL > textSec.Size)
+            {
+                logger.LogWarning("[WCS2] ElfSymbolResolver: RIP displacement for '{Symbol}' extends past .text section bounds.", symbolName);
+                return IntPtr.Zero;
+            }
+
+            int disp32 = BinaryPrimitives.ReadInt32LittleEndian(textSpan.Slice(matchOffset + ripOffset, 4));
+            ulong targetVaddr = unchecked(matchVaddr + (ulong)instrSize + (ulong)(long)disp32);
+            resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)targetVaddr);
+        }
+        else
+        {
+            resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)matchVaddr);
+        }
+
+        if (bounds.HasBounds && !bounds.ContainsAddress(resolvedAddr))
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: signature '{Symbol}' resolved target 0x{Addr:X} outside loaded libserver.so module bounds; rejecting.",
+                symbolName, resolvedAddr.ToInt64());
+            return IntPtr.Zero;
+        }
+
+        return resolvedAddr;
+    }
+
+    private static bool TryParseBytePattern(
+        string pattern,
+        out byte[] bytes,
+        out bool[] mask,
+        out int firstNonWildcardIdx)
+    {
+        bytes = Array.Empty<byte>();
+        mask = Array.Empty<bool>();
+        firstNonWildcardIdx = -1;
+
+        string trimmed = pattern.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return false;
+
+        var byteList = new List<byte>(32);
+        var maskList = new List<bool>(32);
+
+        if (trimmed.Contains("\\x", StringComparison.OrdinalIgnoreCase))
+        {
+            // Support escaped \xNN syntax (\x2A treated as wildcard per CSSharp convention).
+            int idx = 0;
+            while (idx < trimmed.Length)
+            {
+                if (char.IsWhiteSpace(trimmed[idx])) { idx++; continue; }
+                if (idx + 3 >= trimmed.Length || trimmed[idx] != '\\' || (trimmed[idx + 1] != 'x' && trimmed[idx + 1] != 'X'))
+                    return false;
+                string hex = trimmed.Substring(idx + 2, 2);
+                if (!byte.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+                    return false;
+                bool isWildcard = b == 0x2A;
+                byteList.Add(isWildcard ? (byte)0 : b);
+                maskList.Add(!isWildcard);
+                idx += 4;
+            }
+        }
+        else
+        {
+            string[] tokens = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string tok in tokens)
+            {
+                if (tok is "?" or "??")
+                {
+                    byteList.Add(0);
+                    maskList.Add(false);
+                }
+                else if (tok.Length == 2 && byte.TryParse(tok, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+                {
+                    byteList.Add(b);
+                    maskList.Add(true);
+                }
+                else
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (byteList.Count == 0) return false;
+        for (int i = 0; i < maskList.Count; i++)
+        {
+            if (maskList[i])
+            {
+                firstNonWildcardIdx = i;
+                break;
+            }
+        }
+
+        if (firstNonWildcardIdx < 0) return false;
+
+        bytes = byteList.ToArray();
+        mask = maskList.ToArray();
+        return true;
     }
 
     // --- ELF64 Header & Section Table Parsing ---
@@ -194,9 +497,11 @@ public static class ElfSymbolResolver
     private static bool TryParseElf64(
         byte[] data,
         out ulong firstLoadVaddr,
+        out List<(ulong Vaddr, ulong MemSize)> loadSegments,
         out Dictionary<string, ElfSection> sections)
     {
         firstLoadVaddr = 0;
+        loadSegments = new List<(ulong Vaddr, ulong MemSize)>(4);
         sections = new Dictionary<string, ElfSection>(StringComparer.Ordinal);
 
         if (data.Length < 64) return false;
@@ -218,7 +523,8 @@ public static class ElfSymbolResolver
 
         ulong dataLen = (ulong)data.Length;
 
-        // Find first PT_LOAD segment with file offset 0 for exact load-bias calculation
+        // Collect all PT_LOAD segments (for module bounds including .bss) and find first offset-0 segment for load-bias
+        bool foundFirstLoad = false;
         if (phoff > 0 && phentsize >= 56 && phnum > 0)
         {
             for (int i = 0; i < phnum; i++)
@@ -231,10 +537,15 @@ public static class ElfSymbolResolver
                 if (pType != PtLoad) continue;
                 ulong pOffset = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 8), 8));
                 ulong pVaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 16), 8));
-                if (pOffset == 0)
+                ulong pMemsz = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 40), 8));
+                if (!foundFirstLoad && pOffset == 0)
                 {
                     firstLoadVaddr = pVaddr;
-                    break;
+                    foundFirstLoad = true;
+                }
+                if (pMemsz > 0)
+                {
+                    loadSegments.Add((pVaddr, pMemsz));
                 }
             }
         }
