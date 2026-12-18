@@ -157,7 +157,13 @@ public sealed class StrictConfigValidationTests : IDisposable
             string virtualFile = $"races/wcs2-race-builder.html#recommended/{presetKey}";
 
             primitiveSpecs.TryGetValue(presetKey, out JsonElement spec);
-            string exportedJson = SynthesizeRaceJsonFromPreset(presetKey, prop.Value, spec.ValueKind == JsonValueKind.Object ? spec : null, maxLevel: 8);
+            string exportedJson = SynthesizeRaceJsonFromPreset(
+                presetKey,
+                prop.Value,
+                spec.ValueKind == JsonValueKind.Object ? spec : null,
+                maxLevel: 8,
+                virtualFile,
+                errors);
 
             validator.ValidateRaceJson(exportedJson, virtualFile, new HashSet<string>(StringComparer.OrdinalIgnoreCase), errors);
             File.WriteAllText(Path.Combine(racesDir, $"preset_{presetKey}.json"), exportedJson);
@@ -508,6 +514,67 @@ public sealed class StrictConfigValidationTests : IDisposable
             e.Contains("field 'key'", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void RaceBuilderRecommendedPresets_RejectNonTupleLevelValuesAndInvalidDecimals()
+    {
+        const string presetJson = """
+            {
+              "trigger": "PlayerUltimate",
+              "target": "self",
+              "skill_key": "bad_preset",
+              "skill_name": "Bad Preset",
+              "cooldowns": [20, 10, 0],
+              "level_values": {
+                "valid_field": [1.5, 3.5, 1],
+                "literal_array": [10, 20, 30, 40, 50, 60],
+                "short_tuple": [100, 200],
+                "negative_decimals": [10, 50, -1],
+                "huge_decimals": [10, 50, 7],
+                "fractional_decimals": [10, 50, 1.5],
+                "bad_start": ["10", 50, 0]
+              }
+            }
+            """;
+
+        const string fileLabel = "races/wcs2-race-builder.html#recommended/bad_preset";
+        using JsonDocument doc = JsonDocument.Parse(presetJson);
+        var errors = new List<string>();
+
+        SynthesizeRaceJsonFromPreset("health", doc.RootElement, spec: null, maxLevel: 8, fileLabel, errors);
+
+        Assert.DoesNotContain(errors, e => e.Contains("level_values.valid_field", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.literal_array'", StringComparison.Ordinal) &&
+            e.Contains("3-element [start, end, decimals] tuple", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.short_tuple'", StringComparison.Ordinal) &&
+            e.Contains("3-element [start, end, decimals] tuple", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.negative_decimals'", StringComparison.Ordinal) &&
+            e.Contains("decimals", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.huge_decimals'", StringComparison.Ordinal) &&
+            e.Contains("decimals", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.fractional_decimals'", StringComparison.Ordinal) &&
+            e.Contains("decimals", StringComparison.Ordinal));
+        Assert.Contains(errors, e =>
+            e.Contains(fileLabel, StringComparison.Ordinal) &&
+            e.Contains("preset 'health'", StringComparison.Ordinal) &&
+            e.Contains("field 'level_values.bad_start'", StringComparison.Ordinal) &&
+            e.Contains("start", StringComparison.Ordinal));
+    }
+
     // --- Helpers ---
 
     private List<string> ValidateSingleRace(string json, string fileLabel)
@@ -636,7 +703,13 @@ public sealed class StrictConfigValidationTests : IDisposable
         return keys;
     }
 
-    private static string SynthesizeRaceJsonFromPreset(string primKey, JsonElement preset, JsonElement? spec, int maxLevel)
+    private static string SynthesizeRaceJsonFromPreset(
+        string primKey,
+        JsonElement preset,
+        JsonElement? spec,
+        int maxLevel,
+        string fileLabel,
+        List<string> errors)
     {
         int ml = Math.Clamp(maxLevel, 1, 16);
         string trigger = GetStringOrDefault(preset, "trigger",
@@ -647,10 +720,20 @@ public sealed class StrictConfigValidationTests : IDisposable
             spec.HasValue ? GetStringOrDefault(spec.Value, "default_target", "self") : "self");
 
         var levelValues = new JsonObject();
-        if (preset.TryGetProperty("level_values", out JsonElement lvEl) && lvEl.ValueKind == JsonValueKind.Object)
+        if (preset.TryGetProperty("level_values", out JsonElement lvEl))
         {
-            foreach (JsonProperty kv in lvEl.EnumerateObject())
-                levelValues[kv.Name] = InterpolateScaledArray(kv.Value, ml);
+            if (lvEl.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add($"[{fileLabel}] preset '{primKey}' field 'level_values': expected JSON object.");
+            }
+            else
+            {
+                foreach (JsonProperty kv in lvEl.EnumerateObject())
+                {
+                    if (TryInterpolateScaledTuple(kv.Value, ml, fileLabel, primKey, $"level_values.{kv.Name}", errors, out JsonArray? interpolated))
+                        levelValues[kv.Name] = interpolated;
+                }
+            }
         }
 
         var @params = new JsonObject();
@@ -718,10 +801,16 @@ public sealed class StrictConfigValidationTests : IDisposable
             ["actions"] = new JsonArray(action)
         };
 
-        if (preset.TryGetProperty("cooldowns", out JsonElement cdEl) && cdEl.ValueKind == JsonValueKind.Array && cdEl.GetArrayLength() >= 2)
-            skill["cooldowns"] = InterpolateScaledArray(cdEl, ml);
-        if (preset.TryGetProperty("chances", out JsonElement chEl) && chEl.ValueKind == JsonValueKind.Array && chEl.GetArrayLength() >= 2)
-            skill["chances"] = InterpolateScaledArray(chEl, ml);
+        if (preset.TryGetProperty("cooldowns", out JsonElement cdEl) && cdEl.ValueKind != JsonValueKind.Null)
+        {
+            if (TryInterpolateScaledTuple(cdEl, ml, fileLabel, primKey, "cooldowns", errors, out JsonArray? cdArr))
+                skill["cooldowns"] = cdArr;
+        }
+        if (preset.TryGetProperty("chances", out JsonElement chEl) && chEl.ValueKind != JsonValueKind.Null)
+        {
+            if (TryInterpolateScaledTuple(chEl, ml, fileLabel, primKey, "chances", errors, out JsonArray? chArr))
+                skill["chances"] = chArr;
+        }
 
         var race = new JsonObject
         {
@@ -740,27 +829,45 @@ public sealed class StrictConfigValidationTests : IDisposable
         return race.ToJsonString();
     }
 
-    private static JsonArray InterpolateScaledArray(JsonElement rangeArr, int count)
+    private static bool TryInterpolateScaledTuple(
+        JsonElement rangeArr,
+        int count,
+        string fileLabel,
+        string presetKey,
+        string fieldPath,
+        List<string> errors,
+        out JsonArray? result)
     {
-        if (rangeArr.ValueKind != JsonValueKind.Array || rangeArr.GetArrayLength() < 2)
-            return new JsonArray();
-
-        // Four existing presets in wcs2-race-builder.html (rewind, vortex, shadow_step, archon)
-        // encode explicit per-level arrays (>3 entries) instead of [start, end, decimals] tuples.
-        if (rangeArr.GetArrayLength() > 3)
+        result = null;
+        if (rangeArr.ValueKind != JsonValueKind.Array || rangeArr.GetArrayLength() != 3)
         {
-            var literal = new JsonArray();
-            foreach (JsonElement item in rangeArr.EnumerateArray())
-                literal.Add(item.GetDouble());
-            return literal;
+            string actual = rangeArr.ValueKind == JsonValueKind.Array
+                ? $"array of length {rangeArr.GetArrayLength()}"
+                : rangeArr.ValueKind.ToString();
+            errors.Add($"[{fileLabel}] preset '{presetKey}' field '{fieldPath}': expected a 3-element [start, end, decimals] tuple (found {actual}).");
+            return false;
         }
 
-        double start = rangeArr[0].GetDouble();
-        double end = rangeArr[1].GetDouble();
-        int decimals = rangeArr.GetArrayLength() == 3 && rangeArr[2].ValueKind == JsonValueKind.Number
-            ? Math.Max(0, rangeArr[2].GetInt32())
-            : 0;
-        return InterpolateScaled(start, end, count, decimals);
+        if (rangeArr[0].ValueKind != JsonValueKind.Number || !rangeArr[0].TryGetDouble(out double start) || !double.IsFinite(start))
+        {
+            errors.Add($"[{fileLabel}] preset '{presetKey}' field '{fieldPath}': tuple start value must be a finite number (found {rangeArr[0].GetRawText()}).");
+            return false;
+        }
+
+        if (rangeArr[1].ValueKind != JsonValueKind.Number || !rangeArr[1].TryGetDouble(out double end) || !double.IsFinite(end))
+        {
+            errors.Add($"[{fileLabel}] preset '{presetKey}' field '{fieldPath}': tuple end value must be a finite number (found {rangeArr[1].GetRawText()}).");
+            return false;
+        }
+
+        if (rangeArr[2].ValueKind != JsonValueKind.Number || !rangeArr[2].TryGetInt32(out int decimals) || decimals is < 0 or > 6)
+        {
+            errors.Add($"[{fileLabel}] preset '{presetKey}' field '{fieldPath}': tuple decimals must be an integer between 0 and 6 (found {rangeArr[2].GetRawText()}).");
+            return false;
+        }
+
+        result = InterpolateScaled(start, end, count, decimals);
+        return true;
     }
 
     private static JsonArray InterpolateScaled(double start, double end, int count, int decimals)
