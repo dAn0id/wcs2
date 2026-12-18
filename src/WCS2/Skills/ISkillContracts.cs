@@ -350,6 +350,7 @@ public interface IPlayerStateManager
     void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null);
     void CancelPlayerTimers(CCSPlayerController player, string? tag = null);
     void CancelPlayerTimersBySlot(int slot, string? tag = null);
+    void CancelPlayerTimersBySlot(int slot, string? tag, ulong steamId, bool isBot);
     void SetCustomData<T>(CCSPlayerController player, string key, T value);
     T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default);
 

@@ -1085,6 +1085,7 @@ public sealed class StrictConfigValidationTests : IDisposable
             if (raw.RestedXpOnlineIntervalSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_online_interval_seconds': value {raw.RestedXpOnlineIntervalSeconds} must be >= 0.");
             if (raw.RestedXpOfflineIntervalSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_offline_interval_seconds': value {raw.RestedXpOfflineIntervalSeconds} must be >= 0.");
             if (raw.RestedXpOfflineMaxSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_offline_max_seconds': value {raw.RestedXpOfflineMaxSeconds} must be >= 0.");
+            if (raw.RestedXpPoolCap < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_pool_cap': value {raw.RestedXpPoolCap} must be >= 0.");
             if (raw.TopAnnouncementLimit < 1) errors.Add($"[{fileLabel}] config field 'top_announcement_limit': value {raw.TopAnnouncementLimit} must be >= 1.");
 
             CheckRequiredString(raw.Telemetry.Endpoint, fileLabel, "config", "telemetry.endpoint", errors);

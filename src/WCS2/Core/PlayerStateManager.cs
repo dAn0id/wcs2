@@ -65,6 +65,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // A player-scoped timer plus the identity that scheduled it, so slot reuse can never let
+    // an old timer act on (or cancel) the new occupant's timers.
+    private readonly record struct PlayerTimerEntry(
+        string? Tag,
+        CounterStrikeSharp.API.Modules.Timers.Timer Timer,
+        ulong SteamId,
+        bool IsBot,
+        long Generation);
+
     // Per-slot mutable container for all active buffs, overrides, immunities, and tracked resources
     private sealed class TransientPlayerState
     {
@@ -159,7 +168,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool UltimateImmune { get; set; }
         public bool HasLegacyVictimPassive { get; set; }
 
-        public List<(string? Tag, CounterStrikeSharp.API.Modules.Timers.Timer Timer)> Timers { get; } = new();
+        // Owner identity of the player this state belongs to; Generation increments when a
+        // different player starts using a state whose cleanup was missed, invalidating old timers.
+        public ulong OwnerSteamId { get; set; }
+        public bool OwnerIsBot { get; set; }
+        public bool HasOwner { get; set; }
+        public long Generation { get; set; }
+        public List<PlayerTimerEntry> Timers { get; } = new();
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -242,9 +257,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         foreach (var state in _states.Values)
         {
-            foreach (var (_, timer) in state.Timers)
+            foreach (var entry in state.Timers)
             {
-                try { timer.Kill(); } catch { }
+                try { entry.Timer.Kill(); } catch { }
             }
             state.Timers.Clear();
             state.SpawnedEntities.Clear();
@@ -267,9 +282,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         _rewindBuffers.Remove(slot);
         RemoveAttackerFromDamageRecaps(slot);
         if (!_states.TryGetValue(slot, out var state)) return;
-        foreach (var (_, timer) in state.Timers)
+        foreach (var entry in state.Timers)
         {
-            try { timer.Kill(); } catch { }
+            try { entry.Timer.Kill(); } catch { }
         }
         state.Timers.Clear();
 
@@ -297,9 +312,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!_states.TryGetValue(slot, out var state)) return;
 
         // 1. Kill all player-scoped timers
-        foreach (var (_, timer) in state.Timers)
+        foreach (var entry in state.Timers)
         {
-            try { timer.Kill(); } catch { }
+            try { entry.Timer.Kill(); } catch { }
         }
         state.Timers.Clear();
 
@@ -382,6 +397,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         else
         {
             // Reset fields in place to reuse the slot's TransientPlayerState and its collections
+            state.HasOwner = false;
             state.BaseSpeed = 1.0f;
             state.AdditiveSpeed = 0f;
             state.EffectiveSpeed = 1.0f;
@@ -1751,16 +1767,64 @@ public sealed class PlayerStateManager : IPlayerStateManager
         GetOrCreate(player.Slot).SpawnedEntities.Add(entity);
     }
 
-    // Schedules a map-change-safe, player-scoped timer that self-removes from state.Timers on one-shot completion
+    /// <summary>
+    /// Identity check for slot-based timers: same bot flag, and for humans the same SteamID.
+    /// Bots carry no stable SteamID, so bot-to-bot slot reuse is additionally guarded by the
+    /// state reference/generation check in <see cref="SchedulePlayerTimer"/>.
+    /// </summary>
+    public static bool IsSamePlayerIdentity(ulong capturedSteamId, bool capturedIsBot, ulong liveSteamId, bool liveIsBot)
+        => capturedIsBot == liveIsBot && (capturedIsBot || capturedSteamId == liveSteamId);
+
+    // Schedules a map-change-safe, player-scoped timer that self-removes from state.Timers on one-shot completion.
+    // The scheduling player's identity (slot, SteamID, bot flag) plus the state generation are
+    // captured here once, centrally: if the slot has been reused by someone else when the timer
+    // fires, the callback is skipped and the timer kills itself instead of acting on the new
+    // occupant (or removing their same-tagged effects). This covers every timed effect
+    // (speed/gravity/render/freeze/godmode/jetpack/FOV/scale/damage/...) without each callback
+    // having to re-implement the check.
     public void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null)
     {
         if (!player.IsValid || delaySeconds <= 0f) return;
-        var state = GetOrCreate(player.Slot);
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        bool isBot = player.IsBot;
+        var state = GetOrCreate(slot);
+
+        if (!state.HasOwner)
+        {
+            state.OwnerSteamId = steamId;
+            state.OwnerIsBot = isBot;
+            state.HasOwner = true;
+        }
+        else if (!IsSamePlayerIdentity(state.OwnerSteamId, state.OwnerIsBot, steamId, isBot))
+        {
+            // A different player is using a state whose disconnect cleanup was missed:
+            // invalidate every timer the previous occupant scheduled.
+            state.Generation++;
+            state.OwnerSteamId = steamId;
+            state.OwnerIsBot = isBot;
+        }
+        long generation = state.Generation;
+
         TimerFlags flags = repeat ? (TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE) : TimerFlags.STOP_ON_MAPCHANGE;
 
         CounterStrikeSharp.API.Modules.Timers.Timer? created = null;
         created = _plugin.AddTimer(delaySeconds, () =>
         {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            bool stillOwner = _states.TryGetValue(slot, out var current)
+                && ReferenceEquals(current, state)
+                && state.Generation == generation
+                && live != null && live.IsValid
+                && IsSamePlayerIdentity(steamId, isBot, live.SteamID, live.IsBot);
+            if (!stillOwner)
+            {
+                // Slot reused (or state replaced): never run against the new occupant.
+                state.Timers.RemoveAll(t => ReferenceEquals(t.Timer, created));
+                try { created?.Kill(); } catch { }
+                return;
+            }
+
             if (!repeat && created != null)
             {
                 state.Timers.RemoveAll(t => ReferenceEquals(t.Timer, created));
@@ -1768,26 +1832,46 @@ public sealed class PlayerStateManager : IPlayerStateManager
             callback();
         }, flags);
 
-        state.Timers.Add((tag, created));
+        state.Timers.Add(new PlayerTimerEntry(tag, created, steamId, isBot, generation));
     }
 
     public void CancelPlayerTimers(CCSPlayerController player, string? tag = null)
     {
         if (!player.IsValid) return;
-        CancelPlayerTimersBySlot(player.Slot, tag);
+        CancelPlayerTimersBySlot(player.Slot, tag, player.SteamID, player.IsBot);
     }
 
+    // Cancels timers of the slot's current occupant only. A stale callback that tries to cancel
+    // "its" timer after the slot was reused must not delete the new player's same-tagged timer;
+    // its own timer is already self-killed by the SchedulePlayerTimer wrapper. When the slot is
+    // empty, all matching entries are orphans and are cancelled as cleanup.
     public void CancelPlayerTimersBySlot(int slot, string? tag = null)
+    {
+        var live = Utilities.GetPlayerFromSlot(slot);
+        if (live != null && live.IsValid)
+            CancelPlayerTimersBySlot(slot, tag, live.SteamID, live.IsBot);
+        else
+            CancelPlayerTimersBySlot(slot, tag, steamId: null, isBot: null);
+    }
+
+    // Identity-scoped cancel: only timers scheduled by exactly this player are removed.
+    public void CancelPlayerTimersBySlot(int slot, string? tag, ulong steamId, bool isBot)
+        => CancelPlayerTimersBySlot(slot, tag, (ulong?)steamId, (bool?)isBot);
+
+    private void CancelPlayerTimersBySlot(int slot, string? tag, ulong? steamId, bool? isBot)
     {
         if (!_states.TryGetValue(slot, out var state)) return;
 
         for (int i = state.Timers.Count - 1; i >= 0; i--)
         {
-            if (tag == null || string.Equals(state.Timers[i].Tag, tag, StringComparison.OrdinalIgnoreCase))
-            {
-                try { state.Timers[i].Timer.Kill(); } catch { }
-                state.Timers.RemoveAt(i);
-            }
+            var entry = state.Timers[i];
+            if (tag != null && !string.Equals(entry.Tag, tag, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (steamId.HasValue && isBot.HasValue
+                && !IsSamePlayerIdentity(entry.SteamId, entry.IsBot, steamId.Value, isBot.Value))
+                continue;
+            try { entry.Timer.Kill(); } catch { }
+            state.Timers.RemoveAt(i);
         }
     }
 
@@ -2069,8 +2153,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (sampleNow >= _nextRewindSampleTime)
             {
                 _nextRewindSampleTime = sampleNow + RewindSampleInterval;
-                foreach (var (slot, buf) in _rewindBuffers)
+                // Snapshot: native calls below (teleport/sound/chat) can re-enter event
+                // handlers that add/remove state; never enumerate a mutating dictionary.
+                foreach (var (slot, buf) in _rewindBuffers.ToArray())
                 {
+                    if (!_rewindBuffers.TryGetValue(slot, out var curBuf) || !ReferenceEquals(curBuf, buf)) continue;
                     var p = Utilities.GetPlayerFromSlot(slot);
                     if (!TryGetAlivePawn(p, out var livePawn)) continue;
                     var orig = livePawn.AbsOrigin;
@@ -2087,8 +2174,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (_states.Count == 0) return;
 
-        foreach (var (slot, state) in _states)
+        foreach (var (slot, state) in _states.ToArray())
         {
+            // Skip states removed/replaced mid-tick so a reused slot is never ticked with stale state.
+            if (!_states.TryGetValue(slot, out var currentState) || !ReferenceEquals(currentState, state)) continue;
             // Fast skip if nothing tick-relevant is active for this player
             bool needsGravityCheck = Math.Abs(state.TargetGravity - 1.0f) > 0.01f || state.WasOnLadder;
             bool needsSpeedEnforce = state.SpeedMultipliers.Count > 0 || state.TimedSpeedEffects.Count > 0;
