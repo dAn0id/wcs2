@@ -527,6 +527,7 @@ public sealed class CoreAndConfigTests : IDisposable
     [InlineData(100, 75, "add", 175, 175)]   // Stoneform Plate on full kevlar hits its cap exactly
     [InlineData(0, 75, "add", 175, 75)]      // no kevlar bought: bonus pool only
     [InlineData(160, 75, "add", 175, 175)]   // re-applying on respawn does not stack past the cap
+    [InlineData(200, 75, "add", 175, 200)]   // adding does not lower armor already above max_cap
     [InlineData(100, 50, "add", 0, 150)]     // uncapped bonus pool above vanilla 100
     [InlineData(100, 200, "add", 0, 250)]    // engine clamp
     [InlineData(100, 30, "set", 0, 30)]      // set replaces current armor

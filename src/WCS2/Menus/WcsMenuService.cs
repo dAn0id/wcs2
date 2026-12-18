@@ -242,6 +242,15 @@ public sealed class WcsMenuService
             {
                 switch (type)
                 {
+                    case "armor":
+                    {
+                        int nAmt = action.GetLevelInt("amount", nextLevel, 0);
+                        string armorMode = action.GetString("mode", "add").Trim().ToLowerInvariant();
+                        string helmetSuffix = action.GetBool("helmet", false) ? " (+Helmet)" : "";
+                        if (nAmt != 0 || (armorMode == "set" && action.Params.ContainsKey("amount")))
+                            AddPart(armorMode == "set" ? $"{nAmt} Armor{helmetSuffix}" : $"{(nAmt > 0 ? "+" : "")}{nAmt} Armor{helmetSuffix}");
+                        break;
+                    }
                     case "hex_chicken":
                     {
                         float nDur = action.GetLevelFloat("duration", nextLevel, 2.5f);
@@ -333,6 +342,15 @@ public sealed class WcsMenuService
 
                 switch (type)
                 {
+                    case "armor" when k == "amount":
+                    {
+                        string armorMode = action.GetString("mode", "add").Trim().ToLowerInvariant();
+                        string helmetSuffix = action.GetBool("helmet", false) ? " (+Helmet)" : "";
+                        string curStr = armorMode == "set" ? $"{FmtNum(curVal)} Armor" : $"{(curVal > 0f ? "+" : "")}{FmtNum(curVal)} Armor";
+                        string nextStr = armorMode == "set" ? $"{FmtNum(nextVal)} Armor" : $"{(nextVal > 0f ? "+" : "")}{FmtNum(nextVal)} Armor";
+                        AddPart(isFirst ? $"{nextStr}{helmetSuffix}" : $"{curStr} → {nextStr}{helmetSuffix}");
+                        break;
+                    }
                     case "speed" when k == "value":
                     {
                         if (mode == "add")

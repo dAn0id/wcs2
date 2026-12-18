@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **`armor` Skill Primitive & Stoneform Plate Shop Item (`AttributePrimitives`, `SkillExecutionEngine`, `configs/items.json`, `wcs2-race-builder.html`):**
-  - New composable `armor` primitive (64 primitives total): add or set a target's armor with `amount` (level-scaled), `mode` (`add`/`set`), `max_cap`, and optional `helmet`. Armor above the vanilla 100 is kept, so races and items can grant bonus armor pools; previously armor could only be granted as a side effect of `soul_harvest`.
+  - New composable `armor` primitive (64 primitives total): add or set a target's armor with `amount` (level-scaled), `mode` (`add`/`set`), `max_cap`, and optional `helmet`. Armor above the vanilla 100 is kept, so races and items can grant bonus armor pools; previously armor could not be granted directly by race or item configs.
   - New shop item **Stoneform Plate** ($3500, 15 shop items total): +75 bonus armor (cap 175) and a helmet until death, at the cost of -10% movement speed — a deliberate tank-versus-mobility trade-off.
   - Added the `armor` entry to the offline HTML Race Editor catalog and unit tests for the armor resolution rules.
 

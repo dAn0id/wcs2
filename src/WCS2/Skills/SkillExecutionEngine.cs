@@ -1043,6 +1043,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                         tags.Add(mode == "add" ? $"{(amt > 0 ? "+" : "")}{amt} HP" : $"{amt} HP");
                     break;
                 }
+                case "armor":
+                {
+                    int amt = action.GetLevelInt("amount", level, 0);
+                    string armorMode = action.GetString("mode", "add").Trim().ToLowerInvariant();
+                    if (amt != 0 || (armorMode == "set" && SkillHelpers.HasKey(action, "amount")))
+                        tags.Add(armorMode == "set" ? $"{amt} Armor" : $"{(amt > 0 ? "+" : "")}{amt} Armor");
+                    break;
+                }
                 case "speed":
                 {
                     float val = action.GetLevelFloat("value", level, 1.0f);
@@ -1178,7 +1186,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             {
                 "health" or "regen" or "respawn" or "revive_teammate" => ChatColors.Lime,
                 "speed" or "longjump" or "air_dash" or "teleport_dash" or "attack_speed" => ChatColors.Yellow,
-                "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" or "chain_lightning" or "spirit_walk" => ChatColors.LightBlue,
+                "armor" or "gravity" or "freeze_immunity" or "fall_dmg_immunity" or "rewind" or "chain_lightning" or "spirit_walk" => ChatColors.LightBlue,
                 "invisibility" or "silent_footsteps" => ChatColors.Silver,
                 "evasion" or "ultimate_immunity" or "damage_absorb" or "vortex" or "shadow_step" or "archon" or "swap_position" or "headshot_block" or "hex_chicken" or "decoy_teleport" => ChatColors.LightPurple,
                 "vampiric" or "bonus_damage" or "burn_dot" or "explosive_molotov" or "burn_immunity" => ChatColors.LightRed,

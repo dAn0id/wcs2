@@ -67,11 +67,16 @@ public sealed class ArmorPrimitive : ISkillPrimitive
     // Pure resolution so the add/set/cap rules stay unit-testable without a live pawn.
     public static int ResolveArmor(int currentArmor, int amount, string mode, int maxCap)
     {
-        int desired = string.Equals(mode, "set", StringComparison.OrdinalIgnoreCase)
+        bool isSet = string.Equals(mode, "set", StringComparison.OrdinalIgnoreCase);
+        int desired = isSet
             ? amount
             : currentArmor + amount;
         if (maxCap > 0)
-            desired = Math.Min(desired, maxCap);
+        {
+            desired = !isSet && amount > 0
+                ? Math.Max(currentArmor, Math.Min(desired, maxCap))
+                : Math.Min(desired, maxCap);
+        }
         return Math.Clamp(desired, 0, 250);
     }
 
