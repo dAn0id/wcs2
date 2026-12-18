@@ -173,6 +173,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 value TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS race_stats (
+                race_key TEXT PRIMARY KEY,
+                picks INTEGER NOT NULL DEFAULT 0,
+                kills INTEGER NOT NULL DEFAULT 0,
+                deaths INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE INDEX IF NOT EXISTS idx_races_steamid ON races(steamid);
             CREATE INDEX IF NOT EXISTS idx_skills_steamid_race ON skills(steamid, race_key);
             """;
@@ -605,6 +612,64 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         tx.Commit();
         return (higherCount + 1, Math.Max(1, totalPlayers), totalLevel);
+    }
+
+    // --- Race Statistics (local balance data, no player identity) ---
+
+    public bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas)
+    {
+        if (IsDisposed || deltas.Count == 0) return false;
+
+        // Snapshot so caller-side buffer reuse never races with the async write
+        var copy = deltas
+            .Where(d => !string.IsNullOrWhiteSpace(d.RaceKey) && (d.Picks != 0 || d.Kills != 0 || d.Deaths != 0))
+            .Select(d => new RaceStatsRecord { RaceKey = d.RaceKey, Picks = d.Picks, Kills = d.Kills, Deaths = d.Deaths })
+            .ToList();
+        if (copy.Count == 0) return false;
+
+        return _writeChannel.Writer.TryWrite(async () =>
+        {
+            try
+            {
+                using var conn = OpenConnection();
+                using var tx = conn.BeginTransaction();
+                foreach (var d in copy)
+                {
+                    await conn.ExecuteAsync(
+                        """
+                        INSERT INTO race_stats (race_key, picks, kills, deaths)
+                        VALUES (@RaceKey, @Picks, @Kills, @Deaths)
+                        ON CONFLICT(race_key) DO UPDATE SET
+                            picks = picks + excluded.picks,
+                            kills = kills + excluded.kills,
+                            deaths = deaths + excluded.deaths;
+                        """,
+                        d,
+                        tx);
+                }
+                tx.Commit();
+            }
+            catch (Exception ex)
+            {
+                // Stats are best-effort balance data; a failed flush must never affect gameplay
+                _logger.LogWarning(ex, "[WCS2] Race stats flush failed; dropping {Count} delta row(s).", copy.Count);
+            }
+        });
+    }
+
+    public async Task<List<RaceStatsRecord>> GetRaceStatsAsync()
+    {
+        if (IsDisposed)
+            return new List<RaceStatsRecord>();
+
+        using var conn = OpenConnection();
+        var rows = await conn.QueryAsync<RaceStatsRecord>(
+            """
+            SELECT race_key AS RaceKey, picks AS Picks, kills AS Kills, deaths AS Deaths
+            FROM race_stats
+            ORDER BY picks DESC, kills DESC, race_key ASC;
+            """);
+        return rows.ToList();
     }
 
     // --- Background Writer Queue & Shutdown ---

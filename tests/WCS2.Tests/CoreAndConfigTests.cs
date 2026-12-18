@@ -666,4 +666,100 @@ public sealed class CoreAndConfigTests : IDisposable
         var nanHullFraction = ValidClearHullHit() with { Fraction = float.NaN };
         Assert.False(Source2TraceEngine.IsProbeResultSane(true, ValidFloorLineHit(), true, nanHullFraction, out _));
     }
+
+    // --- 5. Race statistics (WCS-5) ---
+
+    [Fact]
+    public async Task RaceStats_AggregatesFlushesAndPersistsAcrossRepositoryInstances()
+    {
+        string tempDir = CreateTempDir();
+        string dbPath = Path.Combine(tempDir, "wcs2_race_stats.sqlite");
+        var logger = new CapturingLogger();
+
+        using (var repo = new SqliteWcsRepository(dbPath, logger))
+        {
+            await repo.InitializeAsync();
+            // Idempotent migration: initializing again must neither fail nor wipe data
+            await repo.InitializeAsync();
+
+            var stats = new RaceStatsService(repo);
+            stats.RecordPick("undead_scourge");
+            stats.RecordPick("undead_scourge");
+            stats.RecordPick("orcish_horde");
+            stats.RecordKill("undead_scourge");
+            stats.RecordKill("undead_scourge");
+            stats.RecordKill("undead_scourge");
+            stats.RecordDeath("orcish_horde");
+            stats.RecordDeath("orcish_horde");
+            stats.RecordPick(null);
+            stats.RecordKill("");
+            stats.RecordDeath("   ");
+
+            var pending = stats.PendingSnapshot();
+            Assert.Equal(2, pending.Count);
+            Assert.Equal("undead_scourge", pending[0].RaceKey);
+            Assert.Equal(2, pending[0].Picks);
+            Assert.Equal(3, pending[0].Kills);
+            Assert.Equal(0, pending[0].Deaths);
+            Assert.Equal(3.0, pending[0].KdRatio);
+
+            stats.Flush();
+            Assert.Empty(stats.PendingSnapshot());
+
+            // Second flush accumulates on top of stored rows instead of overwriting
+            stats.RecordPick("orcish_horde");
+            stats.RecordKill("orcish_horde");
+            stats.RecordDeath("undead_scourge");
+            stats.Flush();
+            await repo.FlushAsync();
+
+            var rows = await repo.GetRaceStatsAsync();
+            Assert.Equal(2, rows.Count);
+            // Tie on picks (2 each) breaks by kills, so undead_scourge stays first
+            Assert.Equal("undead_scourge", rows[0].RaceKey);
+            Assert.Equal(2, rows[0].Picks);
+            Assert.Equal(3, rows[0].Kills);
+            Assert.Equal(1, rows[0].Deaths);
+            Assert.Equal(3.0, rows[0].KdRatio);
+            Assert.Equal("orcish_horde", rows[1].RaceKey);
+            Assert.Equal(2, rows[1].Picks);
+            Assert.Equal(1, rows[1].Kills);
+            Assert.Equal(2, rows[1].Deaths);
+            Assert.Equal(0.5, rows[1].KdRatio);
+        }
+
+        // Rows survive a fresh repository instance on the same database file
+        using (var repo = new SqliteWcsRepository(dbPath, logger))
+        {
+            await repo.InitializeAsync();
+            var rows = await repo.GetRaceStatsAsync();
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(4, rows.Sum(r => r.Picks));
+            Assert.Equal(4, rows.Sum(r => r.Kills));
+            Assert.Equal(3, rows.Sum(r => r.Deaths));
+        }
+
+        Assert.Empty(logger.ErrorsAndWarnings);
+    }
+
+    [Fact]
+    public void RaceStats_FormatTableSortsByPicksAndHandlesEmpty()
+    {
+        var lines = RaceStatsService.FormatTable(new[]
+        {
+            new RaceStatsRecord { RaceKey = "orcish_horde", Picks = 2, Kills = 1, Deaths = 2 },
+            new RaceStatsRecord { RaceKey = "undead_scourge", Picks = 10, Kills = 7, Deaths = 5 }
+        });
+
+        Assert.Equal(3, lines.Count);
+        Assert.Contains("race", lines[0]);
+        Assert.Contains("K/D", lines[0]);
+        Assert.StartsWith("undead_scourge", lines[1]);
+        Assert.Contains("1.40", lines[1]);
+        Assert.StartsWith("orcish_horde", lines[2]);
+        Assert.Contains("0.50", lines[2]);
+
+        var empty = RaceStatsService.FormatTable(Array.Empty<RaceStatsRecord>());
+        Assert.Single(empty);
+    }
 }
