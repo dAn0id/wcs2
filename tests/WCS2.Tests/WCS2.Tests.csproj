@@ -17,6 +17,8 @@
     </PackageReference>
     <PackageReference Include="CounterStrikeSharp.API" Version="1.0.381" />
     <PackageReference Include="CS2MenuManager" Version="1.0.43" />
+    <!-- Pin past GHSA-473q-m89c-ghf8, see src/WCS2/WCS2.csproj. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
   </ItemGroup>
 
   <ItemGroup>

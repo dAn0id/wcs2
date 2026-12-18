@@ -21,6 +21,13 @@
       <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
+    <!-- Pin past GHSA-473q-m89c-ghf8 (fixed in 2.6.1): CS2MenuManager 1.0.43 pulls in
+         MySqlConnector 2.4.0 transitively, which triggers NU1902 on every restore.
+         Not used directly by WCS2; remove once CS2MenuManager updates its dependency. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
     <PackageReference Include="Dapper" Version="2.1.72" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
   </ItemGroup>
