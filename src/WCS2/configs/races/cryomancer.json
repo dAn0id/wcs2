@@ -117,19 +117,19 @@
     {
       "key": "frost_nova",
       "name": "Frost Nova (Ultimate)",
-      "description": "AoE (220-400u): 1.0-2.4s freeze + 20-55 dmg (15-4s CD).",
+      "description": "AoE (220-350u): 1.0-2.0s freeze + 20-45 dmg (18-10s CD).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,
-      "cooldowns": [15.0, 13.5, 12.0, 10.5, 9.0, 7.5, 5.5, 4.0],
+      "cooldowns": [18.0, 16.9, 15.7, 14.6, 13.4, 12.3, 11.1, 10.0],
       "actions": [
         {
           "type": "aoe_freeze",
           "target": "self",
           "level_values": {
-            "radius": [220, 245, 270, 295, 320, 345, 370, 400],
-            "duration": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4],
-            "damage": [20, 25, 30, 35, 40, 45, 50, 55]
+            "radius": [220, 239, 257, 276, 294, 313, 331, 350],
+            "duration": [1.0, 1.14, 1.29, 1.43, 1.57, 1.71, 1.86, 2.0],
+            "damage": [20, 24, 27, 31, 34, 38, 41, 45]
           },
           "params": {
             "beam_color": [80, 200, 255],

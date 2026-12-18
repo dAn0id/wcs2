@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added a per-player **Shop Auto-Buy** toggle in `!shop` (live in-place toggle) and `!settings` (default `false`), persisted in SQLite (`players.shop_auto_buy`, idempotent migration to `schema_version = 5`). When enabled, automatically rebuys after spawn (0.15s delay with live/identity/round guards) and stays silent when nothing is purchased.
   - Added pure `ShopService.PlanRebuy` helper and xUnit tests covering rebuy planning rules and SQLite `ShopAutoBuyEnabled` persistence round-trip.
 
+### Changed
+- **Cryomancer Frost Nova Balance (`configs/races/cryomancer.json`):** Ultimate cooldown 15–4s → 18–10s, radius 220–400u → 220–350u, freeze 1.0–2.4s → 1.0–2.0s and damage 20–55 → 20–45, ending the permastun outlier versus Night Elf Entangling Roots (30s cooldown, no damage) while keeping Frost Nova the stronger, level-60 ultimate.
+
 ## [1.7.3] - 2026-12-18 — Armor Primitive, Stoneform Plate & Build Polish
 
 ### Added
