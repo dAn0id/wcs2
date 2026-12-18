@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using WCS2.Config;
 
 namespace WCS2.Core;
@@ -22,6 +23,7 @@ public sealed class RaceRegistry
 
     private readonly ILogger _logger;
     private readonly Dictionary<string, RaceDefinition> _races = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _raceSourceFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RaceDefinition> _orderedRaces = new();
     private readonly Dictionary<string, List<RaceDefinition>> _categories = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ItemDefinition> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -264,12 +266,20 @@ public sealed class RaceRegistry
     // --- Core Config Persistence (wcs.json) ---
 
     public WcsConfig LoadConfig(string configDir, WcsConfig? fallback = null)
+        => LoadConfigInternal(configDir, fallback, issues: null);
+
+    private WcsConfig LoadConfigInternal(string configDir, WcsConfig? fallback, List<ConfigValidationIssue>? issues)
     {
         var path = Path.Combine(configDir, "wcs.json");
         if (!File.Exists(path))
         {
             _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using {Mode}.",
                 path, fallback != null ? "previous config" : "defaults");
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "wcs.json",
+                "<file>",
+                "File not found; defaults would be used."));
             return fallback ?? new WcsConfig();
         }
 
@@ -277,7 +287,9 @@ public sealed class RaceRegistry
         {
             var json = File.ReadAllText(path);
             var cfg = JsonSerializer.Deserialize<WcsConfig>(json, JsonOpts) ?? new WcsConfig();
-            cfg.ValidateAndSanitize(_logger);
+            cfg.ValidateAndSanitize(_logger, issues != null
+                ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
+                : null);
             _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
                 cfg.DefaultRace, cfg.XpInterval);
             return cfg;
@@ -286,6 +298,11 @@ public sealed class RaceRegistry
         {
             _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping {Mode}.",
                 path, fallback != null ? "previous config" : "defaults");
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Error,
+                "wcs.json",
+                "<json>",
+                $"Failed to parse: {ex.Message}"));
             return fallback ?? new WcsConfig();
         }
     }
@@ -314,22 +331,85 @@ public sealed class RaceRegistry
 
     public void LoadAll(string configDir)
     {
-        LoadRaces(Path.Combine(configDir, "races"));
-        LoadItems(Path.Combine(configDir, "items.json"));
+        LoadRaces(Path.Combine(configDir, "races"), issues: null);
+        LoadItems(Path.Combine(configDir, "items.json"), issues: null);
     }
 
-    private void LoadRaces(string racesDir)
+    /// <summary>
+    /// Performs a side-effect-free dry-run validation of <c>wcs.json</c>, <c>gamedata.json</c>,
+    /// <c>races/*.json</c>, and <c>items.json</c> using a disposable registry and checks all
+    /// loaded definitions against the engine's registered primitives and custom handlers.
+    /// Does not seed files on disk or mutate any live registry or player session state.
+    /// </summary>
+    public static ConfigValidationReport ValidateConfigDirectory(
+        string configDir,
+        IReadOnlyCollection<string> knownPrimitives,
+        IReadOnlyCollection<string> knownHandlers)
+    {
+        var issues = new List<ConfigValidationIssue>();
+        var scratch = new RaceRegistry(NullLogger.Instance);
+
+        scratch.LoadConfigInternal(configDir, fallback: null, issues);
+        ValidateGamedataFile(Path.Combine(configDir, "gamedata.json"), issues);
+        int skippedRaces = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
+        scratch.LoadItems(Path.Combine(configDir, "items.json"), issues);
+        scratch.ValidateAgainstEngineInternal(knownPrimitives, knownHandlers, issues);
+
+        return new ConfigValidationReport(
+            scratch.Races.Count,
+            scratch.Categories.Count,
+            scratch.Items.Count,
+            skippedRaces,
+            issues);
+    }
+
+    private static void ValidateGamedataFile(string path, List<ConfigValidationIssue> issues)
+    {
+        if (!File.Exists(path))
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "gamedata.json",
+                "<file>",
+                "File not found; built-in defaults would be used."));
+            return;
+        }
+
+        try
+        {
+            string json = File.ReadAllText(path);
+            _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Error,
+                "gamedata.json",
+                "<json>",
+                $"Failed to parse: {ex.Message}"));
+        }
+    }
+
+    private int LoadRaces(string racesDir, List<ConfigValidationIssue>? issues)
     {
         if (!Directory.Exists(racesDir))
         {
             _logger.LogWarning("[WCS2] Races directory not found: {Dir}", racesDir);
-            return;
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "races/",
+                "<directory>",
+                "Races directory not found."));
+            return 0;
         }
 
         var newRaces = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase);
+        var newSourceFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int skipped = 0;
 
         foreach (var file in Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
+            string relFile = $"races/{Path.GetFileName(file)}";
             try
             {
                 var json = File.ReadAllText(file);
@@ -337,6 +417,12 @@ public sealed class RaceRegistry
                 if (race == null || string.IsNullOrWhiteSpace(race.Key))
                 {
                     _logger.LogWarning("[WCS2] Skipping invalid race JSON: {File}", file);
+                    issues?.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Error,
+                        relFile,
+                        "key",
+                        "Missing or empty race key; file skipped."));
+                    skipped++;
                     continue;
                 }
 
@@ -357,13 +443,14 @@ public sealed class RaceRegistry
                 race.Skills ??= new List<SkillDefinition>();
                 race.Skills.RemoveAll(s => s == null);
 
-                SanitizeActions(race.SpawnActions);
-                SanitizeActions(race.DeathActions);
-                SanitizeActions(race.RoundStartActions);
-                SanitizeActions(race.RoundEndActions);
+                SanitizeActions(race.SpawnActions, relFile, "spawn_actions", issues);
+                SanitizeActions(race.DeathActions, relFile, "death_actions", issues);
+                SanitizeActions(race.RoundStartActions, relFile, "round_start_actions", issues);
+                SanitizeActions(race.RoundEndActions, relFile, "round_end_actions", issues);
 
-                foreach (var skill in race.Skills)
+                for (int si = 0; si < race.Skills.Count; si++)
                 {
+                    var skill = race.Skills[si];
                     if (string.IsNullOrWhiteSpace(skill.Key))
                         skill.Key = (skill.Name ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_');
                     skill.Name ??= skill.Key;
@@ -372,21 +459,36 @@ public sealed class RaceRegistry
                     skill.Chances ??= new List<float>();
                     skill.Weapons ??= new List<string>();
                     skill.Actions ??= new List<SkillActionConfig>();
-                    SanitizeActions(skill.Actions);
+                    SanitizeActions(skill.Actions, relFile, $"skills[{si}].actions", issues);
                 }
 
-                race.ValidateAndSanitize(_logger);
+                race.ValidateAndSanitize(_logger, issues != null
+                    ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, relFile, field, msg))
+                    : null);
                 race.PrecomputeMetadata();
 
                 if (newRaces.ContainsKey(race.Key))
                 {
                     _logger.LogWarning("[WCS2] Duplicate race key '{Key}' in {File}; overwriting previous definition.", race.Key, file);
+                    string prevFile = newSourceFiles.TryGetValue(race.Key, out var pf) ? pf : "previous file";
+                    issues?.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        relFile,
+                        "key",
+                        $"Duplicate race key '{race.Key}'; overwrites '{prevFile}'."));
                 }
                 newRaces[race.Key] = race;
+                newSourceFiles[race.Key] = relFile;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "[WCS2] Error loading race file {File}", file);
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Error,
+                    relFile,
+                    "<json>",
+                    $"Failed to parse; file skipped: {ex.Message}"));
+                skipped++;
             }
         }
 
@@ -394,7 +496,7 @@ public sealed class RaceRegistry
         if (newRaces.Count == 0 && _races.Count > 0)
         {
             _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
-            return;
+            return skipped;
         }
 
         // Sort races by required level then name, and build category indices (guaranteeing inclusion in "All races")
@@ -436,6 +538,8 @@ public sealed class RaceRegistry
         // Atomically swap rebuilt race tables into the live registry
         _races.Clear();
         foreach (var kv in newRaces) _races[kv.Key] = kv.Value;
+        _raceSourceFiles.Clear();
+        foreach (var kv in newSourceFiles) _raceSourceFiles[kv.Key] = kv.Value;
         _orderedRaces.Clear();
         _orderedRaces.AddRange(newOrdered);
         _categories.Clear();
@@ -443,13 +547,19 @@ public sealed class RaceRegistry
 
         _logger.LogInformation("[WCS2] Loaded {Count} races across {Cats} categories.",
             _orderedRaces.Count, _categories.Count);
+        return skipped;
     }
 
-    private void LoadItems(string itemsPath)
+    private void LoadItems(string itemsPath, List<ConfigValidationIssue>? issues)
     {
         if (!File.Exists(itemsPath))
         {
             _logger.LogWarning("[WCS2] items.json not found at {Path}", itemsPath);
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "items.json",
+                "<file>",
+                "File not found."));
             return;
         }
 
@@ -460,20 +570,37 @@ public sealed class RaceRegistry
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
             var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
             var newOrder = new List<string>();
-            foreach (var item in list)
+            for (int idx = 0; idx < list.Count; idx++)
             {
-                if (item == null || string.IsNullOrWhiteSpace(item.Key)) continue;
+                var item = list[idx];
+                if (item == null || string.IsNullOrWhiteSpace(item.Key))
+                {
+                    issues?.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        "items.json",
+                        $"[{idx}].key",
+                        "Missing or empty item key; entry skipped."));
+                    continue;
+                }
                 item.Key = item.Key.Trim().ToLowerInvariant();
                 item.Name = string.IsNullOrWhiteSpace(item.Name) ? item.Key : item.Name;
                 item.Description ??= string.Empty;
                 item.Category = string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category;
                 item.Actions ??= new List<SkillActionConfig>();
-                SanitizeActions(item.Actions);
-                item.ValidateAndSanitize(_logger);
+                string itemKey = item.Key;
+                SanitizeActions(item.Actions, "items.json", $"[{idx}].actions", issues);
+                item.ValidateAndSanitize(_logger, issues != null
+                    ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "items.json", $"items['{itemKey}'].{field}", msg))
+                    : null);
                 item.PrecomputeMetadata();
                 if (newItems.ContainsKey(item.Key))
                 {
                     _logger.LogWarning("[WCS2] Duplicate shop item key '{Key}' in {Path}; overwriting previous definition.", item.Key, itemsPath);
+                    issues?.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        "items.json",
+                        $"items['{itemKey}'].key",
+                        $"Duplicate shop item key '{itemKey}'; overwrites previous definition."));
                 }
                 else
                 {
@@ -495,6 +622,11 @@ public sealed class RaceRegistry
         catch (Exception ex)
         {
             _logger.LogError(ex, "[WCS2] Error loading {Path}; keeping {Count} previously loaded items.", itemsPath, _orderedItems.Count);
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Error,
+                "items.json",
+                "<json>",
+                $"Failed to parse: {ex.Message}"));
         }
     }
 
@@ -540,6 +672,12 @@ public sealed class RaceRegistry
     public void ValidateAgainstEngine(
         IReadOnlyCollection<string> knownPrimitives,
         IReadOnlyCollection<string> knownHandlers)
+        => ValidateAgainstEngineInternal(knownPrimitives, knownHandlers, issues: null);
+
+    private void ValidateAgainstEngineInternal(
+        IReadOnlyCollection<string> knownPrimitives,
+        IReadOnlyCollection<string> knownHandlers,
+        List<ConfigValidationIssue>? issues)
     {
         var primitives = knownPrimitives != null
             ? new HashSet<string>(knownPrimitives, StringComparer.OrdinalIgnoreCase)
@@ -550,39 +688,55 @@ public sealed class RaceRegistry
 
         foreach (var race in _orderedRaces)
         {
+            string raceFile = _raceSourceFiles.TryGetValue(race.Key, out var src) ? src : $"races/{race.Key}.json";
+
             if (!string.IsNullOrWhiteSpace(race.CustomHandler) && !handlers.Contains(race.CustomHandler.Trim()))
             {
                 _logger.LogWarning("[WCS2] Race '{RaceKey}' references unknown custom_handler '{Handler}'.",
                     race.Key, race.CustomHandler);
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    raceFile,
+                    "custom_handler",
+                    $"Unknown custom_handler '{race.CustomHandler}'."));
             }
 
-            ValidateActionList(race.SpawnActions, $"race '{race.Key}' spawn_actions", primitives);
-            ValidateActionList(race.DeathActions, $"race '{race.Key}' death_actions", primitives);
-            ValidateActionList(race.RoundStartActions, $"race '{race.Key}' round_start_actions", primitives);
-            ValidateActionList(race.RoundEndActions, $"race '{race.Key}' round_end_actions", primitives);
+            ValidateActionList(race.SpawnActions, $"race '{race.Key}' spawn_actions", raceFile, "spawn_actions", primitives, issues);
+            ValidateActionList(race.DeathActions, $"race '{race.Key}' death_actions", raceFile, "death_actions", primitives, issues);
+            ValidateActionList(race.RoundStartActions, $"race '{race.Key}' round_start_actions", raceFile, "round_start_actions", primitives, issues);
+            ValidateActionList(race.RoundEndActions, $"race '{race.Key}' round_end_actions", raceFile, "round_end_actions", primitives, issues);
 
-            foreach (var skill in race.Skills)
+            for (int si = 0; si < race.Skills.Count; si++)
             {
+                var skill = race.Skills[si];
                 if (!string.IsNullOrWhiteSpace(skill.CustomHandler) && !handlers.Contains(skill.CustomHandler.Trim()))
                 {
                     _logger.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' references unknown custom_handler '{Handler}'.",
                         race.Key, skill.Key, skill.CustomHandler);
+                    issues?.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        raceFile,
+                        $"skills[{si}].custom_handler",
+                        $"Skill '{skill.Key}' references unknown custom_handler '{skill.CustomHandler}'."));
                 }
 
-                ValidateActionList(skill.Actions, $"race '{race.Key}' skill '{skill.Key}'", primitives);
+                ValidateActionList(skill.Actions, $"race '{race.Key}' skill '{skill.Key}'", raceFile, $"skills[{si}].actions", primitives, issues);
             }
         }
 
         foreach (var item in _orderedItems)
         {
-            ValidateActionList(item.Actions, $"shop item '{item.Key}'", primitives);
+            ValidateActionList(item.Actions, $"shop item '{item.Key}'", "items.json", $"items['{item.Key}'].actions", primitives, issues);
         }
     }
 
     private void ValidateActionList(
         List<SkillActionConfig>? actions,
         string context,
-        HashSet<string> knownPrimitives)
+        string file,
+        string fieldPrefix,
+        HashSet<string> knownPrimitives,
+        List<ConfigValidationIssue>? issues)
     {
         if (actions == null) return;
         for (int i = 0; i < actions.Count; i++)
@@ -594,17 +748,31 @@ public sealed class RaceRegistry
             {
                 _logger.LogWarning("[WCS2] Unknown primitive type '{Type}' in {Context}.",
                     action.Type ?? string.Empty, context);
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    file,
+                    $"{fieldPrefix}[{i}].type",
+                    $"Unknown primitive type '{action.Type ?? string.Empty}'."));
             }
 
             if (!string.IsNullOrWhiteSpace(action.Target) && !KnownTargetSelectors.Contains(action.Target.Trim()))
             {
                 _logger.LogWarning("[WCS2] Unrecognized target selector '{Target}' in {Context} (action '{Type}').",
                     action.Target, context, action.Type ?? string.Empty);
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    file,
+                    $"{fieldPrefix}[{i}].target",
+                    $"Unrecognized target selector '{action.Target}' (action '{action.Type ?? string.Empty}')."));
             }
         }
     }
 
-    private static void SanitizeActions(List<SkillActionConfig> actions)
+    private static void SanitizeActions(
+        List<SkillActionConfig> actions,
+        string file,
+        string fieldPrefix,
+        List<ConfigValidationIssue>? issues)
     {
         actions.RemoveAll(a => a == null);
         for (int i = 0; i < actions.Count; i++)
@@ -613,7 +781,14 @@ public sealed class RaceRegistry
             a.Type ??= string.Empty;
             a.Target = string.IsNullOrWhiteSpace(a.Target) ? "self" : a.Target;
             if (!float.IsFinite(a.Delay) || a.Delay < 0f)
+            {
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    file,
+                    $"{fieldPrefix}[{i}].delay",
+                    $"Invalid delay ({a.Delay}); clamping to 0."));
                 a.Delay = 0f;
+            }
             a.LevelValues ??= new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
             a.Params ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         }

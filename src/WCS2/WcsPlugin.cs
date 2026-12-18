@@ -1853,10 +1853,25 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         }, HookMode.Pre);
 
-        // Admin reload command (server console or WCS admin)
-        AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items", (p, _) =>
+        // Admin reload command (server console or WCS admin); 'validate' performs a side-effect-free dry-run
+        AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p)) return;
+            if (info.ArgCount > 1)
+            {
+                string arg = info.GetArg(1).Trim();
+                if (arg.Equals("validate", StringComparison.OrdinalIgnoreCase))
+                {
+                    ValidateWcsConfig(p);
+                    return;
+                }
+
+                const string usage = "Usage: wcs_reload [validate]";
+                if (p != null) _effects.PrintChat(p, usage);
+                else Server.PrintToConsole($"[WCS2] {usage}");
+                return;
+            }
+
             ReloadWcs(p);
         });
 
@@ -2451,6 +2466,38 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
+    }
+
+    // Dry-run config validation using a disposable RaceRegistry; never seeds files or mutates live state/sessions
+    internal void ValidateWcsConfig(CCSPlayerController? caller = null)
+    {
+        if (caller != null && !_menus.IsWcsAdmin(caller)) return;
+        string configDir = Path.Combine(ModuleDirectory, "configs");
+        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
+            configDir,
+            _engine.RegisteredPrimitives,
+            _engine.RegisteredHandlers);
+
+        IReadOnlyList<string> lines = report.FormatLines();
+        if (report.IsClean)
+            Logger.LogInformation("[WCS2] {Msg}", lines[0]);
+        else
+            Logger.LogWarning("[WCS2] {Msg}", lines[0]);
+
+        if (caller != null)
+        {
+            string chatSummary = report.IsClean
+                ? lines[0]
+                : $"{lines[0]} Full list printed to your console.";
+            _effects.PrintChat(caller, chatSummary);
+            for (int i = 0; i < lines.Count; i++)
+                caller.PrintToConsole($"[WCS2] {lines[i]}");
+        }
+        else
+        {
+            for (int i = 0; i < lines.Count; i++)
+                Server.PrintToConsole($"[WCS2] {lines[i]}");
+        }
     }
 
     // Runs a silent, once-per-map native tracer probe at first round start and falls back to Dash-Teleport on failure

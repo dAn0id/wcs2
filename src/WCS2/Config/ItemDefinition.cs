@@ -113,41 +113,47 @@ public sealed class ItemDefinition
     /// Validates and clamps numeric and enum fields to safe bounds to prevent economy exploits
     /// or undefined enum values from malformed shop item configs.
     /// </summary>
-    public void ValidateAndSanitize(ILogger? logger = null)
+    public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
         if (Cost < 0)
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has negative cost ({Cost}); clamping to 0.", Key, Cost);
+            onWarning?.Invoke("cost", $"Negative value ({Cost}); clamping to 0.");
             Cost = 0;
         }
 
         if (RequiredLevel < 0)
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
+            onWarning?.Invoke("required_level", $"Negative value ({RequiredLevel}); clamping to 0.");
             RequiredLevel = 0;
         }
 
         if (MaxCount < 0)
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_count ({MaxCount}); clamping to 0.", Key, MaxCount);
+            onWarning?.Invoke("max_count", $"Negative value ({MaxCount}); clamping to 0.");
             MaxCount = 0;
         }
 
         if (MaxPerRound < 0)
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_per_round ({MaxPerRound}); clamping to 0.", Key, MaxPerRound);
+            onWarning?.Invoke("max_per_round", $"Negative value ({MaxPerRound}); clamping to 0.");
             MaxPerRound = 0;
         }
 
         if (!Enum.IsDefined(BuyMode))
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has invalid buy_mode ({BuyMode}); defaulting to AliveOnly.", Key, (int)BuyMode);
+            onWarning?.Invoke("buy_mode", $"Invalid value ({(int)BuyMode}); defaulting to AliveOnly.");
             BuyMode = ItemBuyMode.AliveOnly;
         }
 
         if (!Enum.IsDefined(Duration))
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has invalid duration ({Duration}); defaulting to UntilDeath.", Key, (int)Duration);
+            onWarning?.Invoke("duration", $"Invalid value ({(int)Duration}); defaulting to UntilDeath.");
             Duration = ItemDuration.UntilDeath;
         }
 
@@ -155,6 +161,7 @@ public sealed class ItemDefinition
         {
             float clamped = float.IsFinite(Chance) ? Math.Clamp(Chance, 0f, 100f) : 100f;
             logger?.LogWarning("[WCS2] Shop item '{Key}' has out-of-range chance ({Chance}); clamping to {Clamped}.", Key, Chance, clamped);
+            onWarning?.Invoke("chance", $"Value {Chance} out of [0, 100]; clamping to {clamped}.");
             Chance = clamped;
         }
     }
