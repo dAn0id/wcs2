@@ -415,9 +415,13 @@ public sealed class ShopService
         if (session.ActiveItems.Count == 0) return;
 
         var snapshot = new List<string>();
-        foreach (var (itemKey, count) in session.ActiveItems)
+        // Snapshot: executing item actions runs config-driven primitives, which can
+        // synchronously mutate ActiveItems (death/round-end clearing) during enumeration.
+        foreach (var (itemKey, count) in session.ActiveItems.ToArray())
         {
             if (count <= 0) continue;
+            // Removed mid-pass (e.g. owner died from an earlier item): do not re-apply.
+            if (session.GetItemCount(itemKey) <= 0) continue;
             var item = _registry.GetItem(itemKey);
             if (item == null || item.Duration == ItemDuration.Instant) continue;
 

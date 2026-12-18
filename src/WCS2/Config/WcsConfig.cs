@@ -88,6 +88,11 @@ public sealed class WcsConfig
     [JsonPropertyName("rested_xp_offline_max_seconds")]
     public int RestedXpOfflineMaxSeconds { get; set; } = 604800;
 
+    // Maximum rested-XP pool a player can accumulate (0 = unlimited). Accrual stops at the cap
+    // instead of growing without bound; existing pools above the cap are never reduced.
+    [JsonPropertyName("rested_xp_pool_cap")]
+    public int RestedXpPoolCap { get; set; } = 5000;
+
     [JsonPropertyName("new_player_bank_bonus")]
     public int NewPlayerBankBonus { get; set; } = 15;
 
@@ -310,6 +315,8 @@ public sealed class WcsConfig
             RestedXpOfflineIntervalSeconds = 0;
         if (RestedXpOfflineMaxSeconds < 0)
             RestedXpOfflineMaxSeconds = 0;
+        if (RestedXpPoolCap < 0)
+            RestedXpPoolCap = 0;
         if (TopAnnouncementLimit < 1)
             TopAnnouncementLimit = 1;
 

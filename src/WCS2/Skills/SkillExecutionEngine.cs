@@ -634,6 +634,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             _services.State.CancelPlayerTimersBySlot(slot, tag);
     }
 
+    private void CancelPendingReadyTimers(IPlayerSession session)
+    {
+        if (!_pendingReadyTimerTags.Remove(session.Slot, out var tags))
+            return;
+        foreach (string tag in tags)
+            _services.State.CancelPlayerTimersBySlot(session.Slot, tag, session.SteamId, session.IsBot);
+    }
+
     private void CancelAllPendingReadyTimers()
     {
         if (_pendingReadyTimerTags.Count == 0)
@@ -819,7 +827,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
         AdvanceLifeGeneration(session.Slot, remove: isDisconnect);
-        CancelPendingReadyTimers(session.Slot);
+        CancelPendingReadyTimers(session);
 
         if (isDisconnect)
         {

@@ -96,7 +96,9 @@ public sealed class ProgressionService : ISessionProvider
     public void ValidateSessionRacesAfterReload()
     {
         string fallbackKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
-        foreach (var session in _sessionsBySlot.Values)
+        // Snapshot: OnRaceChanged runs full lifecycle/primitive execution, which can add or
+        // remove sessions (spawn/disconnect) while this loop is enumerating.
+        foreach (var session in _sessionsBySlot.Values.ToArray())
         {
             if (!string.IsNullOrEmpty(session.PendingRaceKey) && _registry.GetRace(session.PendingRaceKey) == null)
             {
@@ -381,9 +383,10 @@ public sealed class ProgressionService : ISessionProvider
                             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                             long elapsed = Math.Clamp(now - cur.LastConnect, 0, _config.RestedXpOfflineMaxSeconds);
                             int gained = (int)(elapsed / _config.RestedXpOfflineIntervalSeconds);
-                            if (gained > 0)
+                            int capped = ApplyRestedXpAccrual(cur.RestedXp, gained, _config.RestedXpPoolCap);
+                            if (capped != cur.RestedXp)
                             {
-                                cur.RestedXp += gained;
+                                cur.RestedXp = capped;
                                 cur.IsDirty = true;
                             }
                         }
@@ -535,9 +538,26 @@ public sealed class ProgressionService : ISessionProvider
         foreach (var session in _sessionsBySlot.Values)
         {
             if (session.IsBot || !session.IsLoaded) continue;
-            session.RestedXp += 1;
+            int capped = ApplyRestedXpAccrual(session.RestedXp, 1, _config.RestedXpPoolCap);
+            // At (or above) the cap nothing changes: do not mark the session dirty, so the
+            // periodic flush does not rewrite every online session every interval.
+            if (capped == session.RestedXp) continue;
+            session.RestedXp = capped;
             session.IsDirty = true;
         }
+    }
+
+    /// <summary>
+    /// Adds <paramref name="gained"/> to a rested-XP pool, stopping at <paramref name="poolCap"/>
+    /// (values &lt;= 0 mean unlimited). A pool already at or above the cap is returned unchanged,
+    /// so lowering the cap never takes rested XP away from existing players.
+    /// </summary>
+    public static int ApplyRestedXpAccrual(int currentPool, int gained, int poolCap)
+    {
+        if (gained <= 0) return currentPool;
+        if (poolCap <= 0) return currentPool + gained;
+        if (currentPool >= poolCap) return currentPool;
+        return Math.Min(poolCap, currentPool + gained);
     }
 
     public void ApplyClanTag(CCSPlayerController player, PlayerSession session)

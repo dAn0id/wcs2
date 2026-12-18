@@ -23,6 +23,7 @@
   "rested_xp_online_interval_seconds": 60,
   "rested_xp_offline_interval_seconds": 120,
   "rested_xp_offline_max_seconds": 604800,
+  "rested_xp_pool_cap": 5000,
   "new_player_bank_bonus": 15,
   "prestige_bank_bonus": 10,
   "prestige_max": 0,

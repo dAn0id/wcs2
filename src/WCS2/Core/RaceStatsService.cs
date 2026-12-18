@@ -67,7 +67,25 @@ public sealed class RaceStatsService
             deltas = _pending.Values.ToList();
             _pending.Clear();
         }
-        _repo.EnqueueRaceStats(deltas);
+        if (!_repo.EnqueueRaceStats(deltas))
+        {
+            // Repository rejected the batch (shutting down / queue bound): keep the counts
+            // for the next flush instead of silently dropping them.
+            lock (_gate)
+            {
+                foreach (var d in deltas)
+                {
+                    if (!_pending.TryGetValue(d.RaceKey, out var row))
+                    {
+                        row = new RaceStatsRecord { RaceKey = d.RaceKey };
+                        _pending[d.RaceKey] = row;
+                    }
+                    row.Picks += d.Picks;
+                    row.Kills += d.Kills;
+                    row.Deaths += d.Deaths;
+                }
+            }
+        }
     }
 
     /// <summary>Snapshot of not-yet-flushed counts, for tests and diagnostics.</summary>

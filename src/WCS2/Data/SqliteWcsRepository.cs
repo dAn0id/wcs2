@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Threading.Channels;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -7,22 +6,107 @@ using Microsoft.Extensions.Logging;
 namespace WCS2.Data;
 
 /// <summary>
-/// SQLite-backed <see cref="IWcsRepository"/> using WAL mode, a single-writer background channel
+/// SQLite-backed <see cref="IWcsRepository"/> using WAL mode, a single-writer background queue
 /// for non-blocking saves, transient SQLITE_BUSY/LOCKED retries, and incremental per-race persistence.
+/// The queue coalesces pending saves per player (at most one pending save per SteamID, merged
+/// race/skill subsets) and is bounded, so a stalled writer cannot grow memory without limit
+/// or replay a backlog of stale snapshots.
 /// </summary>
 public sealed class SqliteWcsRepository : IWcsRepository
 {
     private const int MaxDisconnectedRecoveryAttempts = 2;
+    // Hard bounds for the write queue: far above any server's player/race count, so hitting
+    // them means the writer is stalled; new-player saves are then rejected (caller keeps the
+    // session dirty) instead of queueing without limit. Merging into an already-pending save
+    // always succeeds, even at capacity.
+    internal const int MaxPendingPlayers = 512;
+    internal const int MaxPendingRaceStatKeys = 256;
     private static int _nativeResolverRegistered;
 
     private readonly string _connectionString;
     private readonly ILogger _logger;
-    private readonly Channel<Func<Task>> _writeChannel;
     private readonly Task _writerTask;
+    private readonly object _queueGate = new();
+    private readonly Queue<WriteJob> _writeQueue = new();
+    private readonly Dictionary<ulong, PendingPlayerSave> _pendingPlayers = new();
+    private Dictionary<string, RaceStatsRecord> _pendingRaceStats = new(StringComparer.OrdinalIgnoreCase);
+    private bool _raceStatsQueued;
+    private readonly SemaphoreSlim _writeSignal = new(0);
+    private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
+    private long _nextSeq;
+    private long _completedSeq;
+    private bool _accepting = true;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
 
     private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    // One queued unit of work for the background writer. Player jobs reference the pending
+    // save by SteamID; the writer claims (removes) it from _pendingPlayers before executing,
+    // so saves arriving during execution start a fresh pending entry behind it.
+    private sealed class WriteJob
+    {
+        public required long Seq { get; init; }
+        public ulong? PlayerSteamId { get; init; }
+        public bool IsRaceStats { get; init; }
+    }
+
+    /// <summary>
+    /// A not-yet-started player save that later saves for the same player merge into.
+    /// Internal (not private) so the merge rules can be unit-tested without a database.
+    /// </summary>
+    internal sealed class PendingPlayerSave
+    {
+        public required PlayerRecord Player { get; set; }
+        public List<RaceRecord> Races { get; } = new();
+        public List<SkillRecord> Skills { get; } = new();
+        public int RecoveryAttempt { get; set; }
+    }
+
+    /// <summary>
+    /// Merges an incremental save into a pending one. Saves only carry dirty races, so the
+    /// merge is a union by race key, never a wholesale replace: with
+    /// <paramref name="incomingWins"/> the incoming profile and its races (including their
+    /// complete skill sets, where an empty set means a skill reset) replace the pending ones,
+    /// while races only in the pending save keep their data. Without it (disconnected-recovery
+    /// snapshots re-queued behind a newer save) the pending newer data wins and the incoming
+    /// save only contributes races the pending save does not touch.
+    /// </summary>
+    internal static void MergeIntoPending(
+        PendingPlayerSave target,
+        PlayerRecord player,
+        IReadOnlyCollection<RaceRecord> races,
+        IReadOnlyCollection<SkillRecord> skills,
+        bool incomingWins)
+    {
+        if (incomingWins)
+        {
+            target.Player = player;
+            var incomingRaceKeys = new HashSet<string>(races.Select(r => r.RaceKey), StringComparer.OrdinalIgnoreCase);
+            target.Races.RemoveAll(r => incomingRaceKeys.Contains(r.RaceKey));
+            target.Races.AddRange(races);
+            // Skill sets of replaced races are replaced wholesale (empty = reset)
+            target.Skills.RemoveAll(s => incomingRaceKeys.Contains(s.RaceKey));
+            foreach (var skill in skills)
+            {
+                target.Skills.RemoveAll(s =>
+                    string.Equals(s.RaceKey, skill.RaceKey, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(s.SkillKey, skill.SkillKey, StringComparison.OrdinalIgnoreCase));
+                target.Skills.Add(skill);
+            }
+        }
+        else
+        {
+            var existingRaceKeys = new HashSet<string>(target.Races.Select(r => r.RaceKey), StringComparer.OrdinalIgnoreCase);
+            foreach (var race in races)
+            {
+                if (existingRaceKeys.Contains(race.RaceKey)) continue;
+                target.Races.Add(race);
+                target.Skills.AddRange(skills.Where(s =>
+                    string.Equals(s.RaceKey, race.RaceKey, StringComparison.OrdinalIgnoreCase)));
+            }
+        }
+    }
 
     /// <summary>
     /// Fired on a background thread if a queued player save fails after transient retries,
@@ -48,12 +132,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         };
         _connectionString = builder.ToString();
 
-        // Single-reader unbounded channel serializes all writes off the game thread
-        _writeChannel = Channel.CreateUnbounded<Func<Task>>(new UnboundedChannelOptions
-        {
-            SingleReader = true,
-            SingleWriter = false
-        });
+        // Single background writer serializes all writes off the game thread
         _writerTask = Task.Run(ProcessWritesAsync);
     }
 
@@ -360,83 +439,125 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return EnqueueSaveJob(pCopy, rCopy, sCopy, recoveryAttempt: 0);
     }
 
-    private bool EnqueueSaveJob(PlayerRecord pCopy, List<RaceRecord> rCopy, List<SkillRecord> sCopy, int recoveryAttempt)
+    private bool EnqueueSaveJob(
+        PlayerRecord pCopy,
+        List<RaceRecord> rCopy,
+        List<SkillRecord> sCopy,
+        int recoveryAttempt,
+        bool mergeUnderExisting = false)
     {
-        if (IsDisposed) return false;
-
-        return _writeChannel.Writer.TryWrite(async () =>
+        lock (_queueGate)
         {
-            try
+            if (!_accepting || IsDisposed) return false;
+
+            if (_pendingPlayers.TryGetValue(pCopy.SteamId, out var pending))
             {
-                await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+                // Coalesce into the not-yet-started save instead of queueing a second,
+                // soon-stale snapshot behind it. Always accepted, even at capacity.
+                MergeIntoPending(pending, pCopy, rCopy, sCopy, incomingWins: !mergeUnderExisting);
+                if (!mergeUnderExisting)
+                    pending.RecoveryAttempt = recoveryAttempt;
+                return true;
             }
-            catch (Exception ex)
+
+            if (_pendingPlayers.Count >= MaxPendingPlayers)
             {
-                _logger.LogError(ex,
-                    "[WCS2] SQLite save failed for SteamID {SteamId} after retries (recoveryAttempt={Attempt}).",
-                    pCopy.SteamId, recoveryAttempt);
+                _logger.LogError(
+                    "[WCS2] SQLite write queue full ({Max} pending players); rejecting save for SteamID {SteamId}.",
+                    MaxPendingPlayers, pCopy.SteamId);
+                return false;
+            }
 
-                var failedRaces = rCopy.Count > 0
-                    ? rCopy.Select(r => r.RaceKey).ToList()
-                    : (IReadOnlyList<string>)Array.Empty<string>();
+            var entry = new PendingPlayerSave { Player = pCopy, RecoveryAttempt = recoveryAttempt };
+            entry.Races.AddRange(rCopy);
+            entry.Skills.AddRange(sCopy);
+            _pendingPlayers[pCopy.SteamId] = entry;
+            _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, PlayerSteamId = pCopy.SteamId });
+        }
+        _writeSignal.Release();
+        return true;
+    }
 
-                int recoveryScheduled = 0;
-                void ScheduleDisconnectedRecovery()
+    private async Task ExecutePlayerSaveAsync(PendingPlayerSave save)
+    {
+        var pCopy = save.Player;
+        var rCopy = save.Races;
+        var sCopy = save.Skills;
+        int recoveryAttempt = save.RecoveryAttempt;
+        try
+        {
+            await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "[WCS2] SQLite save failed for SteamID {SteamId} after retries (recoveryAttempt={Attempt}).",
+                pCopy.SteamId, recoveryAttempt);
+
+            var failedRaces = rCopy.Count > 0
+                ? rCopy.Select(r => r.RaceKey).ToList()
+                : (IReadOnlyList<string>)Array.Empty<string>();
+
+            int recoveryScheduled = 0;
+            void ScheduleDisconnectedRecovery()
+            {
+                if (Interlocked.Exchange(ref recoveryScheduled, 1) != 0 || IsDisposed)
+                    return;
+
+                if (recoveryAttempt >= MaxDisconnectedRecoveryAttempts)
                 {
-                    if (Interlocked.Exchange(ref recoveryScheduled, 1) != 0 || IsDisposed)
-                        return;
-
-                    if (recoveryAttempt >= MaxDisconnectedRecoveryAttempts)
-                    {
-                        _logger.LogError(
-                            "[WCS2] Exhausted {Max} disconnected recovery attempt(s) for SteamID {SteamId}; dropping snapshot.",
-                            MaxDisconnectedRecoveryAttempts, pCopy.SteamId);
-                        return;
-                    }
-
-                    int nextAttempt = recoveryAttempt + 1;
-                    int delayMs = nextAttempt * 1500;
-                    _logger.LogWarning(
-                        "[WCS2] Player {SteamId} already disconnected; scheduling delayed save recovery {Attempt}/{Max} in {Delay}ms.",
-                        pCopy.SteamId, nextAttempt, MaxDisconnectedRecoveryAttempts, delayMs);
-
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await Task.Delay(delayMs, _cts.Token);
-                            if (!IsDisposed)
-                                EnqueueSaveJob(pCopy, rCopy, sCopy, nextAttempt);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            // Shutting down
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                            // Shutting down
-                        }
-                    });
+                    _logger.LogError(
+                        "[WCS2] Exhausted {Max} disconnected recovery attempt(s) for SteamID {SteamId}; dropping snapshot.",
+                        MaxDisconnectedRecoveryAttempts, pCopy.SteamId);
+                    return;
                 }
 
-                var handler = OnSaveFailed;
-                if (handler != null)
+                int nextAttempt = recoveryAttempt + 1;
+                int delayMs = nextAttempt * 1500;
+                _logger.LogWarning(
+                    "[WCS2] Player {SteamId} already disconnected; scheduling delayed save recovery {Attempt}/{Max} in {Delay}ms.",
+                    pCopy.SteamId, nextAttempt, MaxDisconnectedRecoveryAttempts, delayMs);
+
+                _ = Task.Run(async () =>
                 {
                     try
                     {
-                        handler.Invoke(pCopy.SteamId, failedRaces, ScheduleDisconnectedRecovery);
+                        await Task.Delay(delayMs, _cts.Token);
+                        if (!IsDisposed)
+                        {
+                            // Merge under any newer pending save so the stale recovery
+                            // snapshot cannot overwrite fresher data for the same races.
+                            EnqueueSaveJob(pCopy, rCopy, sCopy, nextAttempt, mergeUnderExisting: true);
+                        }
                     }
-                    catch
+                    catch (OperationCanceledException)
                     {
-                        ScheduleDisconnectedRecovery();
+                        // Shutting down
                     }
+                    catch (ObjectDisposedException)
+                    {
+                        // Shutting down
+                    }
+                });
+            }
+
+            var handler = OnSaveFailed;
+            if (handler != null)
+            {
+                try
+                {
+                    handler.Invoke(pCopy.SteamId, failedRaces, ScheduleDisconnectedRecovery);
                 }
-                else
+                catch
                 {
                     ScheduleDisconnectedRecovery();
                 }
             }
-        });
+            else
+            {
+                ScheduleDisconnectedRecovery();
+            }
+        }
     }
 
     private async Task SavePlayerWithRetryAsync(PlayerRecord player, List<RaceRecord> races, List<SkillRecord> skills)
@@ -630,41 +751,75 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (IsDisposed || deltas.Count == 0) return false;
 
-        // Snapshot so caller-side buffer reuse never races with the async write
-        var copy = deltas
-            .Where(d => !string.IsNullOrWhiteSpace(d.RaceKey) && (d.Picks != 0 || d.Kills != 0 || d.Deaths != 0))
-            .Select(d => new RaceStatsRecord { RaceKey = d.RaceKey, Picks = d.Picks, Kills = d.Kills, Deaths = d.Deaths })
-            .ToList();
-        if (copy.Count == 0) return false;
-
-        return _writeChannel.Writer.TryWrite(async () =>
+        bool accepted = false;
+        bool signal = false;
+        lock (_queueGate)
         {
-            try
+            if (!_accepting) return false;
+
+            // Coalesce into one pending accumulator (additive, never latest-wins) with a
+            // single queued job, instead of one closure per flush.
+            foreach (var d in deltas)
             {
-                using var conn = OpenConnection();
-                using var tx = conn.BeginTransaction();
-                foreach (var d in copy)
+                if (string.IsNullOrWhiteSpace(d.RaceKey) || (d.Picks == 0 && d.Kills == 0 && d.Deaths == 0))
+                    continue;
+                if (!_pendingRaceStats.TryGetValue(d.RaceKey, out var acc))
                 {
-                    await conn.ExecuteAsync(
-                        """
-                        INSERT INTO race_stats (race_key, picks, kills, deaths)
-                        VALUES (@RaceKey, @Picks, @Kills, @Deaths)
-                        ON CONFLICT(race_key) DO UPDATE SET
-                            picks = picks + excluded.picks,
-                            kills = kills + excluded.kills,
-                            deaths = deaths + excluded.deaths;
-                        """,
-                        d,
-                        tx);
+                    if (_pendingRaceStats.Count >= MaxPendingRaceStatKeys)
+                    {
+                        _logger.LogWarning(
+                            "[WCS2] Race stats queue full ({Max} keys); dropping delta for {RaceKey}.",
+                            MaxPendingRaceStatKeys, d.RaceKey);
+                        continue;
+                    }
+                    acc = new RaceStatsRecord { RaceKey = d.RaceKey };
+                    _pendingRaceStats[d.RaceKey] = acc;
                 }
-                tx.Commit();
+                acc.Picks += d.Picks;
+                acc.Kills += d.Kills;
+                acc.Deaths += d.Deaths;
+                accepted = true;
             }
-            catch (Exception ex)
+
+            if (accepted && !_raceStatsQueued)
             {
-                // Stats are best-effort balance data; a failed flush must never affect gameplay
-                _logger.LogWarning(ex, "[WCS2] Race stats flush failed; dropping {Count} delta row(s).", copy.Count);
+                _raceStatsQueued = true;
+                _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, IsRaceStats = true });
+                signal = true;
             }
-        });
+        }
+        if (signal)
+            _writeSignal.Release();
+        return accepted;
+    }
+
+    private async Task ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
+    {
+        try
+        {
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+            foreach (var d in copy)
+            {
+                await conn.ExecuteAsync(
+                    """
+                    INSERT INTO race_stats (race_key, picks, kills, deaths)
+                    VALUES (@RaceKey, @Picks, @Kills, @Deaths)
+                    ON CONFLICT(race_key) DO UPDATE SET
+                        picks = picks + excluded.picks,
+                        kills = kills + excluded.kills,
+                        deaths = deaths + excluded.deaths;
+                    """,
+                    d,
+                    tx);
+            }
+            tx.Commit();
+        }
+        catch (Exception ex)
+        {
+            // Stats are best-effort balance data; a failed flush must never affect gameplay
+            _logger.LogWarning(ex, "[WCS2] Race stats flush failed; dropping {Count} delta row(s).", copy.Count);
+        }
     }
 
     public async Task<List<RaceStatsRecord>> GetRaceStatsAsync()
@@ -688,15 +843,55 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         try
         {
-            await foreach (var work in _writeChannel.Reader.ReadAllAsync(_cts.Token))
+            while (true)
             {
+                await _writeSignal.WaitAsync(_cts.Token);
+
+                WriteJob? job;
+                PendingPlayerSave? playerSave = null;
+                List<RaceStatsRecord>? raceStats = null;
+                lock (_queueGate)
+                {
+                    if (_writeQueue.Count == 0)
+                    {
+                        if (!_accepting)
+                            break; // Dispose signalled and queue drained
+                        continue;
+                    }
+                    job = _writeQueue.Dequeue();
+                    if (job.PlayerSteamId is ulong steamId)
+                    {
+                        // Claim before executing: saves arriving during execution create a
+                        // fresh pending entry that runs after this one (single writer), so
+                        // an older snapshot can never overwrite a newer one.
+                        if (_pendingPlayers.Remove(steamId, out var claimed))
+                            playerSave = claimed;
+                    }
+                    else if (job.IsRaceStats)
+                    {
+                        raceStats = _pendingRaceStats.Values.ToList();
+                        _pendingRaceStats = new Dictionary<string, RaceStatsRecord>(StringComparer.OrdinalIgnoreCase);
+                        _raceStatsQueued = false;
+                    }
+                }
+
                 try
                 {
-                    await work();
+                    if (playerSave != null)
+                        await ExecutePlayerSaveAsync(playerSave);
+                    else if (raceStats is { Count: > 0 })
+                        await ExecuteRaceStatsAsync(raceStats);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "[WCS2] SQLite background write failed.");
+                }
+
+                lock (_queueGate)
+                {
+                    if (job.Seq > _completedSeq)
+                        _completedSeq = job.Seq;
+                    ReleaseFlushWaitersLocked();
                 }
             }
         }
@@ -704,30 +899,53 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             // Normal shutdown
         }
+        finally
+        {
+            lock (_queueGate)
+            {
+                _completedSeq = Math.Max(_completedSeq, _nextSeq);
+                ReleaseFlushWaitersLocked();
+            }
+        }
+    }
+
+    private void ReleaseFlushWaitersLocked()
+    {
+        for (int i = _flushWaiters.Count - 1; i >= 0; i--)
+        {
+            if (_flushWaiters[i].Seq <= _completedSeq)
+            {
+                _flushWaiters[i].Tcs.TrySetResult();
+                _flushWaiters.RemoveAt(i);
+            }
+        }
     }
 
     /// <summary>
-    /// Enqueues a completion sentinel on the FIFO write channel and waits until all preceding
-    /// writes have finished (up to 5 seconds).
+    /// Waits until every write enqueued before this call has finished (up to 5 seconds).
+    /// Sequence-number based, so flushing never adds items to the bounded queue; saves that
+    /// merge into a pre-flush pending entry afterwards are included as a harmless superset.
     /// </summary>
     public async Task FlushAsync()
     {
-        if (IsDisposed) return;
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (_writeChannel.Writer.TryWrite(() =>
+        TaskCompletionSource tcs;
+        lock (_queueGate)
         {
-            tcs.TrySetResult();
-            return Task.CompletedTask;
-        }))
+            if (IsDisposed || !_accepting) return;
+            if (_completedSeq >= _nextSeq) return;
+            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushWaiters.Add((_nextSeq, tcs));
+        }
+
+        try
         {
-            try
-            {
-                await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            }
-            catch (TimeoutException)
-            {
-                _logger.LogWarning("[WCS2] SQLite FlushAsync timed out after 5s.");
-            }
+            await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+            lock (_queueGate)
+                _flushWaiters.RemoveAll(w => ReferenceEquals(w.Tcs, tcs));
+            _logger.LogWarning("[WCS2] SQLite FlushAsync timed out after 5s.");
         }
     }
 
@@ -735,8 +953,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        // Close the channel and give queued writes time to drain before forcing cancellation
-        _writeChannel.Writer.TryComplete();
+        // Stop accepting new writes (atomically vs. enqueue) and give queued writes time
+        // to drain before forcing cancellation
+        lock (_queueGate)
+            _accepting = false;
+        _writeSignal.Release();
 
         bool writerFinished = false;
         try
