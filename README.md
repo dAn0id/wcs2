@@ -137,7 +137,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 - **`configs/races/*.json`**: One JSON file per race (`//` comments and trailing commas are supported).
 - **Optional Dash-Style Teleport (`teleport_dash`):** Races with the `teleport` skill (such as `configs/races/human_alliance.json`) include a commented-out `"type": "teleport_dash"` alternative right next to `"teleport"` that launches the player forward with velocity + electric/distort particles instead of instant point-to-point teleport. To switch, comment out `"teleport"`, uncomment `"teleport_dash"`, and run `wcs_reload`.
 - **Hot-Reload, Diagnostics & In-Game Updater:**
-  - `wcs_reload` — Reloads `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` live without restarting the server.
+  - `wcs_reload [validate]` — Reloads `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` live without restarting the server. Pass `validate` for a dry-run into a disposable registry that reports skipped files, unknown primitives/handlers, and clamped values with file/field without changing live state.
   - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace on the current map and logs symbol resolution sources and hit results (`@css/root` / `admin_steam_ids` / server console / RCON; respects the `use_native_trace` kill-switch).
   - `wcs_race_stats` — Prints per-race balance statistics (picks = human spawns with the race active, kills, deaths, K/D; human-vs-human only, bots/suicides/world deaths excluded) from the local SQLite `race_stats` table (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
@@ -189,7 +189,7 @@ bind c ability
 ```
 - `ultimate` / `css_ultimate` — Activate your race's Ultimate skill. When `allow_inspect_ultimate_bind` is `true` in `wcs.json`, players can also opt in to triggering their Ultimate with the weapon inspect key (`F` / `+lookatweapon`).
 - `ability` / `css_ability` — Activate your race's Ability skill (e.g. Shadow Hunter Serpent Ward).
-- `wcs_reload` — Reload `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` configs (admin / server console / RCON).
+- `wcs_reload [validate]` — Reload `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` configs (admin / server console / RCON); pass `validate` for a dry-run without changing live state.
 - `wcs_update_check` — Trigger an immediate async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_update` / `wcs_update_install` — Check GitHub (when needed), download, SHA256-verify, atomically install the latest `WCS2` release, and trigger hot-reload (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_sync_defaults [list|all|<file>]` — List pending default configs (`list` / no args), install all (`all`), or install a single default race / `items.json` from `defaults/configs/` and live-reload `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).

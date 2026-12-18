@@ -104,29 +104,33 @@ public sealed class RaceDefinition
     /// Validates and clamps race and skill constraints (preventing max_level <= 0 prestige exploits
     /// and negative level requirements) and logs warnings for duplicate skill keys.
     /// </summary>
-    public void ValidateAndSanitize(ILogger? logger = null)
+    public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
         if (RequiredLevel < 0)
         {
             logger?.LogWarning("[WCS2] Race '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
+            onWarning?.Invoke("required_level", $"Negative value ({RequiredLevel}); clamping to 0.");
             RequiredLevel = 0;
         }
 
         if (MaxLevel < 0)
         {
             logger?.LogWarning("[WCS2] Race '{Key}' has negative max_level ({MaxLevel}); clamping to 0.", Key, MaxLevel);
+            onWarning?.Invoke("max_level", $"Negative value ({MaxLevel}); clamping to 0.");
             MaxLevel = 0;
         }
 
         if (TeamLimit < 0)
         {
             logger?.LogWarning("[WCS2] Race '{Key}' has negative team_limit ({TeamLimit}); clamping to 0.", Key, TeamLimit);
+            onWarning?.Invoke("team_limit", $"Negative value ({TeamLimit}); clamping to 0.");
             TeamLimit = 0;
         }
 
         if (RestrictTeam < 0 || RestrictTeam > 3)
         {
             logger?.LogWarning("[WCS2] Race '{Key}' has invalid restrict_team ({RestrictTeam}); clamping to 0.", Key, RestrictTeam);
+            onWarning?.Invoke("restrict_team", $"Invalid value ({RestrictTeam}); clamping to 0.");
             RestrictTeam = 0;
         }
 
@@ -142,6 +146,7 @@ public sealed class RaceDefinition
             {
                 logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has invalid max_level ({MaxLevel}); clamping to 1.",
                     Key, skill.Key, skill.MaxLevel);
+                onWarning?.Invoke($"skills[{i}].max_level", $"Skill '{skill.Key}' has invalid value ({skill.MaxLevel}); clamping to 1.");
                 skill.MaxLevel = 1;
             }
 
@@ -149,12 +154,14 @@ public sealed class RaceDefinition
             {
                 logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has negative required_level ({RequiredLevel}); clamping to 0.",
                     Key, skill.Key, skill.RequiredLevel);
+                onWarning?.Invoke($"skills[{i}].required_level", $"Skill '{skill.Key}' has negative value ({skill.RequiredLevel}); clamping to 0.");
                 skill.RequiredLevel = 0;
             }
 
             if (!string.IsNullOrWhiteSpace(skill.Key) && !seenSkillKeys.Add(skill.Key))
             {
                 logger?.LogWarning("[WCS2] Race '{RaceKey}' defines duplicate skill key '{SkillKey}'.", Key, skill.Key);
+                onWarning?.Invoke($"skills[{i}].key", $"Duplicate skill key '{skill.Key}'.");
             }
         }
     }

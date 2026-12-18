@@ -229,35 +229,40 @@ public sealed class WcsConfig
     /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
     /// logging warnings for any malformed values encountered in <c>wcs.json</c>.
     /// </summary>
-    public void ValidateAndSanitize(ILogger? logger = null)
+    public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
         if (string.IsNullOrWhiteSpace(DefaultRace))
         {
             logger?.LogWarning("[WCS2] Config default_race is null/empty; defaulting to 'undead_scourge'.");
+            onWarning?.Invoke("default_race", "Null/empty; defaulting to 'undead_scourge'.");
             DefaultRace = "undead_scourge";
         }
 
         if (string.IsNullOrWhiteSpace(DatabaseFile))
         {
             logger?.LogWarning("[WCS2] Config database_file is null/empty; defaulting to 'wcs2.sqlite'.");
+            onWarning?.Invoke("database_file", "Null/empty; defaulting to 'wcs2.sqlite'.");
             DatabaseFile = "wcs2.sqlite";
         }
 
         if (ChatPrefix == null)
         {
             logger?.LogWarning("[WCS2] Config chat_prefix is null; defaulting to '[WCS]'.");
+            onWarning?.Invoke("chat_prefix", "Null; defaulting to '[WCS]'.");
             ChatPrefix = "[WCS]";
         }
 
         if (ServerTag == null)
         {
             logger?.LogWarning("[WCS2] Config server_tag is null; coalescing to empty string.");
+            onWarning?.Invoke("server_tag", "Null; coalescing to empty string.");
             ServerTag = string.Empty;
         }
 
         if (string.IsNullOrWhiteSpace(GitHubRepo))
         {
             logger?.LogWarning("[WCS2] Config github_repo is null/empty; defaulting to 'dAn0id/wcs2'.");
+            onWarning?.Invoke("github_repo", "Null/empty; defaulting to 'dAn0id/wcs2'.");
             GitHubRepo = "dAn0id/wcs2";
         }
 
@@ -281,18 +286,21 @@ public sealed class WcsConfig
         if (XpInterval < 1)
         {
             logger?.LogWarning("[WCS2] Config xp_interval ({Value}) must be >= 1; clamping to 1.", XpInterval);
+            onWarning?.Invoke("xp_interval", $"Value {XpInterval} must be >= 1; clamping to 1.");
             XpInterval = 1;
         }
 
         if (PrestigeBankBonus < 0)
         {
             logger?.LogWarning("[WCS2] Config prestige_bank_bonus ({Value}) cannot be negative; clamping to 0.", PrestigeBankBonus);
+            onWarning?.Invoke("prestige_bank_bonus", $"Value {PrestigeBankBonus} cannot be negative; clamping to 0.");
             PrestigeBankBonus = 0;
         }
 
         if (PrestigeMax < 0)
         {
             logger?.LogWarning("[WCS2] Config prestige_max ({Value}) cannot be negative; clamping to 0.", PrestigeMax);
+            onWarning?.Invoke("prestige_max", $"Value {PrestigeMax} cannot be negative; clamping to 0.");
             PrestigeMax = 0;
         }
 
@@ -300,25 +308,47 @@ public sealed class WcsConfig
         {
             float clamped = float.IsFinite(BotAbilityChance) ? Math.Clamp(BotAbilityChance, 0f, 1f) : 0.15f;
             logger?.LogWarning("[WCS2] Config bot_ability_chance ({Value}) out of [0, 1]; clamping to {Clamped}.", BotAbilityChance, clamped);
+            onWarning?.Invoke("bot_ability_chance", $"Value {BotAbilityChance} out of [0, 1]; clamping to {clamped}.");
             BotAbilityChance = clamped;
         }
 
         if (NewPlayerBankBonus < 0)
         {
             logger?.LogWarning("[WCS2] Config new_player_bank_bonus ({Value}) cannot be negative; clamping to 0.", NewPlayerBankBonus);
+            onWarning?.Invoke("new_player_bank_bonus", $"Value {NewPlayerBankBonus} cannot be negative; clamping to 0.");
             NewPlayerBankBonus = 0;
         }
 
         if (RestedXpOnlineIntervalSeconds < 0)
+        {
+            logger?.LogWarning("[WCS2] Config rested_xp_online_interval_seconds ({Value}) cannot be negative; clamping to 0.", RestedXpOnlineIntervalSeconds);
+            onWarning?.Invoke("rested_xp_online_interval_seconds", $"Value {RestedXpOnlineIntervalSeconds} cannot be negative; clamping to 0.");
             RestedXpOnlineIntervalSeconds = 0;
+        }
         if (RestedXpOfflineIntervalSeconds < 0)
+        {
+            logger?.LogWarning("[WCS2] Config rested_xp_offline_interval_seconds ({Value}) cannot be negative; clamping to 0.", RestedXpOfflineIntervalSeconds);
+            onWarning?.Invoke("rested_xp_offline_interval_seconds", $"Value {RestedXpOfflineIntervalSeconds} cannot be negative; clamping to 0.");
             RestedXpOfflineIntervalSeconds = 0;
+        }
         if (RestedXpOfflineMaxSeconds < 0)
+        {
+            logger?.LogWarning("[WCS2] Config rested_xp_offline_max_seconds ({Value}) cannot be negative; clamping to 0.", RestedXpOfflineMaxSeconds);
+            onWarning?.Invoke("rested_xp_offline_max_seconds", $"Value {RestedXpOfflineMaxSeconds} cannot be negative; clamping to 0.");
             RestedXpOfflineMaxSeconds = 0;
+        }
         if (RestedXpPoolCap < 0)
+        {
+            logger?.LogWarning("[WCS2] Config rested_xp_pool_cap ({Value}) cannot be negative; clamping to 0.", RestedXpPoolCap);
+            onWarning?.Invoke("rested_xp_pool_cap", $"Value {RestedXpPoolCap} cannot be negative; clamping to 0.");
             RestedXpPoolCap = 0;
+        }
         if (TopAnnouncementLimit < 1)
+        {
+            logger?.LogWarning("[WCS2] Config top_announcement_limit ({Value}) must be >= 1; clamping to 1.", TopAnnouncementLimit);
+            onWarning?.Invoke("top_announcement_limit", $"Value {TopAnnouncementLimit} must be >= 1; clamping to 1.");
             TopAnnouncementLimit = 1;
+        }
 
         Telemetry ??= new TelemetryConfig();
         if (string.IsNullOrWhiteSpace(Telemetry.Endpoint))
@@ -328,6 +358,7 @@ public sealed class WcsConfig
         if (Telemetry.IntervalSeconds < 60)
         {
             logger?.LogWarning("[WCS2] Config telemetry.interval_seconds ({Value}) must be >= 60; clamping to 60.", Telemetry.IntervalSeconds);
+            onWarning?.Invoke("telemetry.interval_seconds", $"Value {Telemetry.IntervalSeconds} must be >= 60; clamping to 60.");
             Telemetry.IntervalSeconds = 60;
         }
     }
