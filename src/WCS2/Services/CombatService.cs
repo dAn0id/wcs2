@@ -302,10 +302,21 @@ public sealed class CombatService : ICombatService
         }, repeat: true, tag: timerTag);
     }
 
+    /// <summary>
+    /// Resolves the effective health cap for healing: uses <paramref name="maxHealthCap"/> when
+    /// explicitly specified (&gt; 0), otherwise respects the pawn's <paramref name="pawnMaxHealth"/>
+    /// (including lowered race caps such as 40 or 50 HP), falling back to 100 only when
+    /// <paramref name="pawnMaxHealth"/> is non-positive.
+    /// </summary>
+    public static int ResolveHealCap(int pawnMaxHealth, int maxHealthCap = 0)
+        => maxHealthCap > 0
+            ? maxHealthCap
+            : (pawnMaxHealth > 0 ? pawnMaxHealth : 100);
+
     public void HealPlayer(CCSPlayerController player, int amount, int maxHealthCap = 0)
     {
         if (amount <= 0 || !PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
-        int cap = maxHealthCap > 0 ? maxHealthCap : Math.Max(100, pawn.MaxHealth);
+        int cap = ResolveHealCap(pawn.MaxHealth, maxHealthCap);
         if (pawn.Health >= cap) return;
         pawn.Health = Math.Min(cap, pawn.Health + amount);
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");

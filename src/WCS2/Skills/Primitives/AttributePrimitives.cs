@@ -642,7 +642,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
                 if (allyPawn == null) continue;
                 int allyCap = configuredCap > 0
                     ? configuredCap
-                    : (ally.Slot == liveTarget.Slot ? selfMaxCap : Math.Max(100, allyPawn.MaxHealth));
+                    : (ally.Slot == liveTarget.Slot ? selfMaxCap : WCS2.Services.CombatService.ResolveHealCap(allyPawn.MaxHealth));
                 if (allyPawn.Health < allyCap)
                 {
                     services.Combat.HealPlayer(ally, healAmt, allyCap);
