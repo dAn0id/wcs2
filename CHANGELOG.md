@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Witch Doctor Standard Race (`configs/races/witch_doctor.json`, 17 races / 71 skills total):** Diablo 3 inspired voodoo caster (required level 50, 4 skills at max level 8) built on the previously unused `poison_smoke`, `hex_chicken`, `spirit_walk` and `soul_harvest` primitives: Toxic Cloud turns smokes into slowing poison clouds with automatic smoke restock, Hex (ability) polymorphs the aimed enemy into a knife-only chicken, Spirit Walk procs on being hit as a short escape, and Soul Harvest (ultimate) drains nearby enemies for temporary HP and damage per soul. Balance values are deliberately conservative relative to the race-builder presets.
+
 ## [1.7.3] - 2026-12-18 — Armor Primitive, Stoneform Plate & Build Polish
 
 ### Added
