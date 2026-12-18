@@ -1,0 +1,323 @@
+{
+  "author": "dAn!EL",
+  "categories": [
+    "Standard races",
+    "All races"
+  ],
+  "description": "Diablo 3 inspired voodoo caster — toxic smoke clouds, chicken hex, spirit walk escape and a soul-harvesting ultimate",
+  "key": "witch_doctor",
+  "max_level": 0,
+  "name": "Witch Doctor",
+  "required_level": 50,
+  "restrict_team": 0,
+  "skills": [
+    {
+      "actions": [
+        {
+          "level_values": {
+            "damage": [
+              2,
+              2.5,
+              3,
+              3.5,
+              4,
+              4.5,
+              5,
+              6
+            ],
+            "radius": [
+              130,
+              140,
+              150,
+              160,
+              170,
+              180,
+              190,
+              200
+            ],
+            "slow_amount": [
+              0.05,
+              0.07,
+              0.09,
+              0.11,
+              0.13,
+              0.15,
+              0.17,
+              0.2
+            ]
+          },
+          "params": {
+            "affect_self": false,
+            "can_kill": true,
+            "color": "40,220,60",
+            "duration": 0,
+            "fade": true,
+            "hit_allies": false,
+            "ignore_armor": false,
+            "interval": 0.5,
+            "max_cloud_duration": 18,
+            "message": "Toxic Cloud active ({damage} poison dmg/tick)."
+          },
+          "target": "self",
+          "type": "poison_smoke"
+        },
+        {
+          "level_values": {
+            "interval": [
+              14,
+              13,
+              12,
+              11,
+              10,
+              9,
+              8,
+              7
+            ]
+          },
+          "params": {
+            "duration": 0,
+            "immediate": true,
+            "max_grants": 0,
+            "only_if_missing": true,
+            "weapon": "weapon_smokegrenade"
+          },
+          "target": "self",
+          "type": "instant_restock"
+        }
+      ],
+      "description": "Smokes bloom into toxic clouds: 2-6 poison dmg/0.5s, 5-20% slow (130-200u). Smoke restocks every 14-7s.",
+      "key": "toxic_cloud",
+      "max_level": 8,
+      "name": "Toxic Cloud",
+      "required_level": 0,
+      "trigger": "PlayerSpawn"
+    },
+    {
+      "actions": [
+        {
+          "level_values": {
+            "damage_amp": [
+              1.1,
+              1.13,
+              1.16,
+              1.19,
+              1.22,
+              1.25,
+              1.28,
+              1.3
+            ],
+            "duration": [
+              1.2,
+              1.4,
+              1.6,
+              1.8,
+              2.0,
+              2.2,
+              2.4,
+              2.6
+            ],
+            "range": [
+              800,
+              850,
+              900,
+              950,
+              1000,
+              1050,
+              1100,
+              1100
+            ]
+          },
+          "params": {
+            "color": "180,90,255",
+            "knife_only": true,
+            "model": "models/chicken/chicken.vmdl",
+            "require_los": true,
+            "respect_immunity": true
+          },
+          "target": "victim",
+          "type": "hex_chicken"
+        }
+      ],
+      "cooldowns": [
+        24,
+        22,
+        21,
+        19,
+        18,
+        16,
+        15,
+        14
+      ],
+      "description": "Aim at an enemy ('ability' bind): turn them into a knife-only chicken taking +10-30% damage for 1.2-2.6s.",
+      "key": "hex",
+      "max_level": 8,
+      "name": "Hex",
+      "required_level": 0,
+      "trigger": "PlayerAbility"
+    },
+    {
+      "actions": [
+        {
+          "level_values": {
+            "duration": [
+              1.2,
+              1.4,
+              1.6,
+              1.7,
+              1.9,
+              2.0,
+              2.2,
+              2.4
+            ],
+            "speed_multiplier": [
+              1.2,
+              1.24,
+              1.27,
+              1.31,
+              1.34,
+              1.38,
+              1.41,
+              1.45
+            ]
+          },
+          "params": {
+            "alpha": 40,
+            "break_on_attack": true,
+            "color": "80,220,255",
+            "message": "Spirit Walk! ({duration}s, +{pct}% speed)"
+          },
+          "target": "self",
+          "type": "spirit_walk"
+        }
+      ],
+      "chances": [
+        12,
+        14,
+        16,
+        18,
+        20,
+        22,
+        24,
+        26
+      ],
+      "cooldowns": [
+        20,
+        19,
+        18,
+        17,
+        16,
+        15,
+        13,
+        12
+      ],
+      "description": "12-26% when hit: phase into the spirit realm for 1.2-2.4s with +20-45% speed and near-invisibility.",
+      "key": "spirit_walk",
+      "max_level": 8,
+      "name": "Spirit Walk",
+      "required_level": 0,
+      "trigger": "PlayerVictim"
+    },
+    {
+      "actions": [
+        {
+          "level_values": {
+            "damage": [
+              8,
+              10,
+              11,
+              13,
+              15,
+              16,
+              18,
+              20
+            ],
+            "damage_bonus_per_stack": [
+              0.03,
+              0.04,
+              0.04,
+              0.05,
+              0.05,
+              0.06,
+              0.06,
+              0.07
+            ],
+            "hp_per_stack": [
+              8,
+              9,
+              11,
+              12,
+              14,
+              15,
+              17,
+              18
+            ],
+            "max_stacks": [
+              3,
+              3,
+              4,
+              4,
+              4,
+              5,
+              5,
+              5
+            ],
+            "radius": [
+              325,
+              350,
+              375,
+              400,
+              425,
+              450,
+              475,
+              500
+            ]
+          },
+          "params": {
+            "color": "140,255,100",
+            "duration": 5.0,
+            "ignore_armor": false,
+            "message": "Soul Harvest: {count} soul(s), +{heal} HP for {duration}s!",
+            "respect_immunity": true,
+            "speed_bonus_per_stack": 0.03
+          },
+          "target": "self",
+          "type": "soul_harvest"
+        }
+      ],
+      "cooldowns": [
+        30,
+        29,
+        27,
+        26,
+        24,
+        23,
+        21,
+        20
+      ],
+      "description": "Drain up to 3-5 nearby enemies (325-500u) for 8-20 dmg each; gain temp HP and +3-7% damage per soul for 5s.",
+      "key": "soul_harvest",
+      "max_level": 8,
+      "name": "Soul Harvest (Ultimate)",
+      "required_level": 8,
+      "trigger": "PlayerUltimate"
+    }
+  ],
+  "spawn_actions": [
+    {
+      "params": {
+        "b": 60,
+        "count": 3,
+        "duration": 2.0,
+        "g": 220,
+        "r": 40,
+        "radius": 80,
+        "width": 6,
+        "z_offset": 10,
+        "z_step": 15
+      },
+      "target": "self",
+      "type": "beam_ring"
+    }
+  ],
+  "team_limit": 0
+}
