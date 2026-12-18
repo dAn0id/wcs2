@@ -1,3 +1,4 @@
+using System.Numerics;
 using Microsoft.Extensions.Logging;
 using WCS2.Config;
 using WCS2.Core;
@@ -517,5 +518,134 @@ public sealed class CoreAndConfigTests : IDisposable
     public void TelemetryService_IsValidChallengeTag_AcceptsValidAndRejectsInjection(string? tag, bool expected)
     {
         Assert.Equal(expected, TelemetryService.IsValidChallengeTag(tag));
+    }
+
+    // --- 6. Source2TraceEngine Probe Sanity Validation ---
+
+    private static TraceHitResult ValidFloorLineHit() => new()
+    {
+        StartPos = new Vector3(0f, 0f, 64f),
+        EndPos = new Vector3(0f, 0f, 0f),
+        Normal = new Vector3(0f, 0f, 1f),
+        HitPosition = new Vector3(0f, 0f, 0f),
+        Fraction = 0.2f,
+        StartInSolid = false
+    };
+
+    private static TraceHitResult ValidClearHullHit() => new()
+    {
+        StartPos = new Vector3(0f, 0f, 4f),
+        EndPos = new Vector3(0f, 0f, 4.25f),
+        Normal = Vector3.Zero,
+        HitPosition = new Vector3(0f, 0f, 4.25f),
+        Fraction = 1.0f,
+        StartInSolid = false
+    };
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_AcceptsValidFloorHitAndClearHull()
+    {
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: true,
+            lineHit: ValidFloorLineHit(),
+            hullOk: true,
+            hullHit: ValidClearHullHit(),
+            out string reason);
+
+        Assert.True(sane);
+        Assert.Equal("ok", reason);
+    }
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsMissedFloor()
+    {
+        var missedFloor = ValidFloorLineHit() with { Fraction = 1.0f };
+
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: true,
+            lineHit: missedFloor,
+            hullOk: true,
+            hullHit: ValidClearHullHit(),
+            out string reason);
+
+        Assert.False(sane);
+        Assert.Contains("fraction", reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsNaNEndPos()
+    {
+        var nanEndPos = ValidFloorLineHit() with { EndPos = new Vector3(0f, float.NaN, 0f) };
+
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: true,
+            lineHit: nanEndPos,
+            hullOk: true,
+            hullHit: ValidClearHullHit(),
+            out string reason);
+
+        Assert.False(sane);
+        Assert.Contains("EndPos", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsNonFloorNormal()
+    {
+        var wallNormal = ValidFloorLineHit() with { Normal = new Vector3(0.98f, 0f, 0.2f) };
+
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: true,
+            lineHit: wallNormal,
+            hullOk: true,
+            hullHit: ValidClearHullHit(),
+            out string reason);
+
+        Assert.False(sane);
+        Assert.Contains("normal", reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsHullStartInSolid()
+    {
+        var solidHull = ValidClearHullHit() with { StartInSolid = true };
+
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: true,
+            lineHit: ValidFloorLineHit(),
+            hullOk: true,
+            hullHit: solidHull,
+            out string reason);
+
+        Assert.False(sane);
+        Assert.Contains("solid", reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsFailedTraceCall(bool lineOk, bool hullOk)
+    {
+        bool sane = Source2TraceEngine.IsProbeResultSane(
+            lineOk: lineOk,
+            lineHit: ValidFloorLineHit(),
+            hullOk: hullOk,
+            hullHit: ValidClearHullHit(),
+            out string reason);
+
+        Assert.False(sane);
+        Assert.Contains("failed", reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Source2TraceEngine_IsProbeResultSane_RejectsLineStartInSolidAndNonFiniteHullFraction()
+    {
+        var solidLine = ValidFloorLineHit() with { StartInSolid = true };
+        Assert.False(Source2TraceEngine.IsProbeResultSane(true, solidLine, true, ValidClearHullHit(), out _));
+
+        var tinyFractionLine = ValidFloorLineHit() with { Fraction = 0.0005f };
+        Assert.False(Source2TraceEngine.IsProbeResultSane(true, tinyFractionLine, true, ValidClearHullHit(), out _));
+
+        var nanHullFraction = ValidClearHullHit() with { Fraction = float.NaN };
+        Assert.False(Source2TraceEngine.IsProbeResultSane(true, ValidFloorLineHit(), true, nanHullFraction, out _));
     }
 }

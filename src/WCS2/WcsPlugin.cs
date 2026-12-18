@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "1.7.1";
+    public override string ModuleVersion => "1.7.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -80,6 +80,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private CounterStrikeSharp.API.Modules.Timers.Timer? _saveTimer;
     private CounterStrikeSharp.API.Modules.Timers.Timer? _botAbilityTimer;
     private bool _unloaded;
+    private bool _traceVerifiedThisMap;
+    private bool _traceVerifyScheduled;
+    private static readonly string[] TraceProbeSpawnClasses = ["info_player_counterterrorist", "info_player_terrorist"];
 
     // ISkillServices implementation
     WcsConfig ISkillServices.Config => _config;
@@ -99,6 +102,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     public override void Load(bool hotReload)
     {
         _unloaded = false;
+        _traceVerifiedThisMap = false;
+        _traceVerifyScheduled = false;
 
         // Seed missing defaults, load wcs.json + race/item definitions, and initialize SQLite schema synchronously
         string configDir = Path.Combine(ModuleDirectory, "configs");
@@ -247,6 +252,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
+            _traceVerifiedThisMap = false;
+            _traceVerifyScheduled = false;
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
@@ -700,6 +707,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var r = _registry.GetRace(s.CurrentRaceKey);
                 if (r != null)
                     _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerRoundStart, p, s, r);
+            }
+
+            if (!_traceVerifiedThisMap && !_traceVerifyScheduled && _config.UseNativeTrace && _tracer.IsAvailable)
+            {
+                _traceVerifyScheduled = true;
+                AddTimer(0.5f, TryAutoVerifyTracerOnce, TimerFlags.STOP_ON_MAPCHANGE);
             }
             return HookResult.Continue;
         });
@@ -2333,6 +2346,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _progression.ValidateSessionRacesAfterReload();
         var gamedata = GamedataConfig.Load(configDir, Logger);
         _tracer.Reload(_config.UseNativeTrace, gamedata);
+        _traceVerifiedThisMap = false;
+        _traceVerifyScheduled = false;
         ReloadMenuManagerConfig();
         EnsureServerTag();
         RestartRestedXpTimer();
@@ -2340,6 +2355,56 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
+    }
+
+    // Runs a silent, once-per-map native tracer probe at first round start and falls back to Dash-Teleport on failure
+    private void TryAutoVerifyTracerOnce()
+    {
+        _traceVerifyScheduled = false;
+        if (_unloaded || _traceVerifiedThisMap || !_config.UseNativeTrace || !_tracer.IsAvailable)
+            return;
+
+        if (!TrySelectTraceProbeOrigin(out var origin, out var ignorePawn))
+            return;
+
+        _traceVerifiedThisMap = true;
+        _tracer.VerifyAtOrigin(origin, ignorePawn, out _);
+    }
+
+    private static bool TrySelectTraceProbeOrigin(out System.Numerics.Vector3 origin, out CCSPlayerPawn? ignorePawn)
+    {
+        static bool IsFiniteOrigin(Vector? v)
+            => v != null && float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+        // Prefer an alive player/bot origin (ignoring their own pawn); fall back to standard CT/T spawn points
+        foreach (var p in Utilities.GetPlayers())
+        {
+            if (PlayerStateManager.TryGetAlivePawn(p, out var pawn) && IsFiniteOrigin(pawn.AbsOrigin))
+            {
+                var pos = pawn.AbsOrigin!;
+                origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
+                ignorePawn = pawn;
+                return true;
+            }
+        }
+
+        foreach (string spawnClass in TraceProbeSpawnClasses)
+        {
+            foreach (var spawn in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(spawnClass))
+            {
+                if (spawn != null && spawn.IsValid && IsFiniteOrigin(spawn.AbsOrigin))
+                {
+                    var pos = spawn.AbsOrigin!;
+                    origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
+                    ignorePawn = null;
+                    return true;
+                }
+            }
+        }
+
+        origin = default;
+        ignorePawn = null;
+        return false;
     }
 
     private void ReloadMenuManagerConfig()

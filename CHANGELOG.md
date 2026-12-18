@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.2] - 2026-12-18 — Silent Native Tracer Self-Test & Automatic Fallback
+
+### Added
+- **Silent Once-Per-Map Native Tracer Self-Test (`Source2TraceEngine`, `WcsPlugin`):**
+  - Added an automatic, lightweight native tracer self-test (`Source2TraceEngine.VerifyAtOrigin` / `IsProbeResultSane`) scheduled once per map at the first `EventRoundStart` (0.5s delay, probing at an alive player/bot origin or CT/T spawn point when `use_native_trace` is enabled).
+  - Validates both `LineDown` (call success, not starting in solid, finite floor fraction, finite `EndPos`, upward floor normal `Z > 0.5`) and `HullClear` (call success, not starting in solid, finite fraction) probe plausibility.
+  - On failure, automatically logs a warning, marks native tracing unavailable (`IsAvailable = false`), and falls back cleanly to managed **Dash-Teleport** until `wcs_reload` clears the failure state and re-verifies (while `wcs_tracetest` remains usable for diagnostics and reports `selfTestFailed`).
+- **Unit Tests (`tests/WCS2.Tests/CoreAndConfigTests.cs`):**
+  - Added 8 new xUnit tests covering `Source2TraceEngine.IsProbeResultSane` valid and invalid probe cases (26 tests total).
+
 ## [1.7.1] - 2026-12-17 — Persistent `!wcsadmin` Menu & Submenus
 
 ### Changed

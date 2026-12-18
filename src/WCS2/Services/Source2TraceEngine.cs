@@ -184,11 +184,12 @@ public sealed unsafe class Source2TraceEngine
     private string _gtmSource = "unresolved";
     private string _vtableSource = "unresolved";
     private bool _initialized;
+    private bool _selfTestFailed;
     private bool _lastEnabled;
     private string? _lastGamedataFingerprint;
 
     public bool IsEnabled { get; private set; }
-    public bool IsAvailable => IsEnabled && _initialized;
+    public bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed;
 
     public Source2TraceEngine(ILogger logger, bool enabled = false, GamedataConfig? gamedata = null)
     {
@@ -211,6 +212,9 @@ public sealed unsafe class Source2TraceEngine
     {
         var nextGamedata = gamedata ?? new GamedataConfig();
         string nextFingerprint = ComputeGamedataFingerprint(nextGamedata);
+
+        // Clear prior self-test failure so wcs_reload can re-enable and re-verify after gamedata changes.
+        _selfTestFailed = false;
 
         // Skip re-parsing libserver.so when native tracing stays enabled and the gamedata config has not changed.
         if (enabled && _lastEnabled && _initialized
@@ -430,6 +434,124 @@ public sealed unsafe class Source2TraceEngine
     // --- Public Tracing & Diagnostics API ---
 
     /// <summary>
+    /// Validates the LineDown + HullClear probe results from <see cref="VerifyAtOrigin"/> to detect broken
+    /// native trace symbols or ABI drift before gameplay skills rely on native raycasts.
+    /// </summary>
+    public static bool IsProbeResultSane(
+        bool lineOk,
+        TraceHitResult lineHit,
+        bool hullOk,
+        TraceHitResult hullHit,
+        out string reason)
+    {
+        if (!lineOk)
+        {
+            reason = "LineDown trace call failed";
+            return false;
+        }
+        if (lineHit.StartInSolid)
+        {
+            reason = "LineDown started in solid";
+            return false;
+        }
+        if (!float.IsFinite(lineHit.Fraction) || lineHit.Fraction <= 0.001f || lineHit.Fraction >= 0.99f)
+        {
+            reason = $"LineDown invalid floor fraction ({lineHit.Fraction:F4})";
+            return false;
+        }
+        if (!float.IsFinite(lineHit.EndPos.X) || !float.IsFinite(lineHit.EndPos.Y) || !float.IsFinite(lineHit.EndPos.Z))
+        {
+            reason = "LineDown produced non-finite EndPos";
+            return false;
+        }
+        if (!float.IsFinite(lineHit.Normal.Z) || lineHit.Normal.Z <= 0.5f)
+        {
+            reason = $"LineDown non-floor normal Z ({lineHit.Normal.Z:F2})";
+            return false;
+        }
+        if (!hullOk)
+        {
+            reason = "HullClear trace call failed";
+            return false;
+        }
+        if (hullHit.StartInSolid)
+        {
+            reason = "HullClear started in solid";
+            return false;
+        }
+        if (!float.IsFinite(hullHit.Fraction))
+        {
+            reason = "HullClear produced non-finite fraction";
+            return false;
+        }
+
+        reason = "ok";
+        return true;
+    }
+
+    /// <summary>
+    /// Silent, lightweight native tracer self-test (LineDown + HullClear) run once per map at round start.
+    /// Automatically disables native tracing (falling back to managed Dash-Teleport) if probes fail sanity checks.
+    /// </summary>
+    public bool VerifyAtOrigin(Vector3 testOrigin, CCSPlayerPawn? ignorePawn, out string summary)
+    {
+        if (!IsEnabled)
+        {
+            summary = "disabled";
+            return false;
+        }
+
+        if (!EnsureInitialized(forceReinitialize: false))
+        {
+            summary = "uninitialized";
+            return false;
+        }
+
+        if (!IsFiniteVec3(testOrigin))
+        {
+            summary = "non-finite origin";
+            return false;
+        }
+
+        var lineRay = NativeRay.Line();
+        bool lineOk = TryTraceInternal(
+            ref lineRay,
+            testOrigin + new Vector3(0f, 0f, 64f),
+            testOrigin + new Vector3(0f, 0f, -256f),
+            ignorePawn,
+            (ulong)Cs2InteractionLayers.MaskPlayerSolid,
+            out var lineHit,
+            ignoreSelfTestFailure: true);
+
+        var hullRay = NativeRay.Hull(new Vector3(-16f, -16f, 0f), new Vector3(16f, 16f, 72f));
+        bool hullOk = TryTraceInternal(
+            ref hullRay,
+            testOrigin + new Vector3(0f, 0f, 4f),
+            testOrigin + new Vector3(0f, 0f, 4.25f),
+            ignorePawn,
+            (ulong)Cs2InteractionLayers.MaskPlayerSolid,
+            out var hullHit,
+            ignoreSelfTestFailure: true);
+
+        if (!IsProbeResultSane(lineOk, lineHit, hullOk, hullHit, out string reason))
+        {
+            _selfTestFailed = true;
+            _logger.LogWarning(
+                "[WCS2] Native tracer self-test FAILED ({Reason}) — disabling native tracing and falling back to managed Dash-Teleport until wcs_reload.",
+                reason);
+            summary = $"FAIL ({reason})";
+            return false;
+        }
+
+        _selfTestFailed = false;
+        _logger.LogInformation(
+            "[WCS2] Native tracer self-test passed (LineDown frac={Frac:F3}, normZ={NormZ:F2}, HullClear ok).",
+            lineHit.Fraction, lineHit.Normal.Z);
+        summary = $"OK (LineDown frac={lineHit.Fraction:F3}, normZ={lineHit.Normal.Z:F2}, HullClear ok)";
+        return true;
+    }
+
+    /// <summary>
     /// Diagnostic self-test invoked ONLY via explicit server console/admin command `wcs_tracetest`.
     /// Honors the use_native_trace kill-switch and tests Line and Player-BBox Hull traces using 32-byte aligned buffers.
     /// </summary>
@@ -448,19 +570,19 @@ public sealed unsafe class Source2TraceEngine
         var lineStart = testOrigin + new Vector3(0f, 0f, 64f);
         var lineEnd = testOrigin - new Vector3(0f, 0f, 256f);
         var lineRay = NativeRay.Line();
-        bool lineOk = TryTraceInternal(ref lineRay, lineStart, lineEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var lineHit);
+        bool lineOk = TryTraceInternal(ref lineRay, lineStart, lineEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var lineHit, ignoreSelfTestFailure: true);
 
         // 2. Player-BBox hull clearance check at spawn origin + 4z
         var hullPos = testOrigin + new Vector3(0f, 0f, 4f);
         var hullRay = NativeRay.Hull(mins, maxs);
-        bool hullClearOk = TryTraceInternal(ref hullRay, hullPos, hullPos + new Vector3(0f, 0f, 0.25f), null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullClearHit);
+        bool hullClearOk = TryTraceInternal(ref hullRay, hullPos, hullPos + new Vector3(0f, 0f, 0.25f), null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullClearHit, ignoreSelfTestFailure: true);
 
         // 3. Player-BBox hull sweep horizontally (+X 1500u) to hit map wall/prop
         var sweepEnd = hullPos + new Vector3(1500f, 0f, 0f);
-        bool hullSweepOk = TryTraceInternal(ref hullRay, hullPos, sweepEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullSweepHit);
+        bool hullSweepOk = TryTraceInternal(ref hullRay, hullPos, sweepEnd, null, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullSweepHit, ignoreSelfTestFailure: true);
 
         return $"OK [{_traceShapeSource}/{_gtmSource}/{_vtableSource} " +
-               $"({FormatRelOffset(_traceShapeAddr, _moduleRuntimeBase)}/{FormatRelOffset(_gameTraceManagerPtrAddr, _moduleRuntimeBase)}/{FormatRelOffset(_traceFilterVtable, _moduleRuntimeBase)})]: " +
+               $"({FormatRelOffset(_traceShapeAddr, _moduleRuntimeBase)}/{FormatRelOffset(_gameTraceManagerPtrAddr, _moduleRuntimeBase)}/{FormatRelOffset(_traceFilterVtable, _moduleRuntimeBase)}), selfTestFailed={_selfTestFailed}]: " +
                $"LineDown(ok={lineOk}, frac={lineHit.Fraction:F3}, solid={lineHit.StartInSolid}, normZ={lineHit.Normal.Z:F2}, endZ={lineHit.EndPos.Z:F1}) | " +
                $"HullClear(ok={hullClearOk}, frac={hullClearHit.Fraction:F3}, solid={hullClearHit.StartInSolid}) | " +
                $"HullSweepX(ok={hullSweepOk}, frac={hullSweepHit.Fraction:F3}, solid={hullSweepHit.StartInSolid}, end=({hullSweepHit.EndPos.X:F0},{hullSweepHit.EndPos.Y:F0},{hullSweepHit.EndPos.Z:F0}))";
@@ -501,10 +623,12 @@ public sealed unsafe class Source2TraceEngine
         Vector3 end,
         CCSPlayerPawn? ignorePawn,
         ulong interactsWith,
-        out TraceHitResult result)
+        out TraceHitResult result,
+        bool ignoreSelfTestFailure = false)
     {
         result = default;
-        if (!IsAvailable || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
+        bool ready = ignoreSelfTestFailure ? (IsEnabled && _initialized) : IsAvailable;
+        if (!ready || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
             return false;
 
         if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))
