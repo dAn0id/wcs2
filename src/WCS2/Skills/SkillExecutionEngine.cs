@@ -10,17 +10,31 @@ using WCS2.Skills.Primitives;
 namespace WCS2.Skills;
 
 /// <summary>
+/// Resolved delivery channels for an active skill's <c>cooldown -&gt; ready</c> transition alert.
+/// </summary>
+public readonly record struct UltimateReadyDecision(bool SendInfobox, bool SendChat, bool PlaySound);
+
+/// <summary>
 /// Core skill execution runtime that wires declarative primitives and stateful custom handlers
 /// to game triggers, manages pre-damage victim passives and lethal-save partitioning, dispatches
 /// event-driven shop items, and handles active ultimate/ability activation and cooldown notifications.
 /// </summary>
 public sealed class SkillExecutionEngine : ISkillExecutionEngine
 {
+    /// <summary>
+    /// Sound event played when an active ultimate or ability transitions from cooldown to ready.
+    /// Must pass <see cref="WCS2.Services.EffectsService.IsValidSoundEvent"/>.
+    /// </summary>
+    public const string CooldownReadySoundEvent = "sounds/weapons/taser/taser_charge_ready.vsnd";
+
     private readonly ISkillServices _services;
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
+    private readonly Dictionary<int, int> _playerLifeGeneration = new();
+    private readonly Dictionary<int, HashSet<string>> _pendingReadyTimerTags = new();
     private readonly Dictionary<string, ISkillPrimitive> _primitives = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ISkillHandler> _handlers = new(StringComparer.OrdinalIgnoreCase);
+    private int _reloadGeneration;
 
     private readonly BloodMagePhoenixHandler _phoenixHandler;
     private readonly ShadowHunterWardHandler _wardHandler;
@@ -481,36 +495,160 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public bool TryActivateAbility(CCSPlayerController player, IPlayerSession session)
         => TryActivateActiveSkill(player, session, SkillTrigger.PlayerAbility, "ability");
 
-    private bool UseInfoboxUltimateNotifications(IPlayerSession session)
+    /// <summary>
+    /// Resolves the effective ultimate notification mode (<c>"infobox"</c>, <c>"chat"</c>, or <c>"off"</c>)
+    /// from a player preference and the server default, falling back to <c>"infobox"</c>.
+    /// </summary>
+    public static string ResolveUltimateNotificationMode(string? playerPref, string? serverDefault)
     {
-        string pref = session.UltimateNotifications;
-        if (string.Equals(pref, "infobox", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (string.Equals(pref, "chat", StringComparison.OrdinalIgnoreCase))
-            return false;
-        return !string.Equals(_services.Config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
+        if (TryNormalizeNotificationMode(playerPref, out string normalizedPref))
+            return normalizedPref;
+        if (TryNormalizeNotificationMode(serverDefault, out string normalizedDefault))
+            return normalizedDefault;
+        return "infobox";
     }
 
+    private static bool TryNormalizeNotificationMode(string? value, out string normalized)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            string trimmed = value.Trim();
+            if (string.Equals(trimmed, "infobox", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = "infobox";
+                return true;
+            }
+            if (string.Equals(trimmed, "chat", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = "chat";
+                return true;
+            }
+            if (string.Equals(trimmed, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = "off";
+                return true;
+            }
+        }
+
+        normalized = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Evaluates whether a passive cooldown-ready notification should fire and which channels to emit.
+    /// Fires strictly on a genuine <c>cooldown -&gt; ready</c> transition within the same round/life and race,
+    /// and suppresses both text and sound when the resolved mode is <c>"off"</c>.
+    /// </summary>
+    public static bool ShouldNotifyCooldownReady(
+        bool wasOnCooldown,
+        bool isNowReady,
+        bool isPlayerAlive,
+        bool isSameRace,
+        bool isSameRoundOrLife,
+        string? modePref,
+        string? serverDefaultMode,
+        bool soundEnabled,
+        out UltimateReadyDecision decision)
+    {
+        decision = default;
+
+        if (!wasOnCooldown || !isNowReady || !isPlayerAlive || !isSameRace || !isSameRoundOrLife)
+            return false;
+
+        string mode = ResolveUltimateNotificationMode(modePref, serverDefaultMode);
+        if (mode == "off")
+            return false;
+
+        decision = new UltimateReadyDecision(
+            SendInfobox: mode == "infobox",
+            SendChat: mode == "chat",
+            PlaySound: soundEnabled);
+
+        return decision.SendInfobox || decision.SendChat || decision.PlaySound;
+    }
+
+    /// <summary>
+    /// Displays explicit feedback when a player actively presses an ultimate or ability key
+    /// (e.g. cooldown remaining, not leveled, disabled). Per-player <c>"off"</c> suppresses only
+    /// passive cooldown-ready alerts; explicit keypress feedback still renders via the server default channel.
+    /// </summary>
     private void NotifyActiveSkill(CCSPlayerController player, IPlayerSession session, string message, string? soundEvent = null)
     {
         if (!SkillHelpers.IsValidPlayer(player) || player.IsBot)
             return;
 
-        if (UseInfoboxUltimateNotifications(session))
-        {
-            _services.Effects.PrintCenter(player, message);
-            if (session.UltimateSounds && !string.IsNullOrEmpty(soundEvent))
-                _services.Effects.PlaySound(player, soundEvent);
-        }
-        else
-        {
+        string mode = ResolveUltimateNotificationMode(session.UltimateNotifications, _services.Config.UltimateNotifications);
+        if (mode == "off")
+            mode = ResolveUltimateNotificationMode(null, _services.Config.UltimateNotifications);
+
+        if (mode == "chat")
             _services.Effects.PrintChat(player, message);
+        else
+            _services.Effects.PrintCenter(player, message);
+
+        if (session.UltimateSounds && !string.IsNullOrEmpty(soundEvent))
+            _services.Effects.PlaySound(player, soundEvent);
+    }
+
+    private int GetLifeGeneration(int slot)
+        => _playerLifeGeneration.TryGetValue(slot, out int gen) ? gen : 0;
+
+    private void AdvanceLifeGeneration(int slot, bool remove)
+    {
+        if (remove)
+            _playerLifeGeneration.Remove(slot);
+        else
+            _playerLifeGeneration[slot] = GetLifeGeneration(slot) + 1;
+    }
+
+    private void TrackPendingReadyTimer(int slot, string tag)
+    {
+        if (!_pendingReadyTimerTags.TryGetValue(slot, out var tags))
+        {
+            tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _pendingReadyTimerTags[slot] = tags;
         }
+        tags.Add(tag);
+    }
+
+    private void UntrackPendingReadyTimer(int slot, string tag)
+    {
+        if (!_pendingReadyTimerTags.TryGetValue(slot, out var tags))
+            return;
+        tags.Remove(tag);
+        if (tags.Count == 0)
+            _pendingReadyTimerTags.Remove(slot);
+    }
+
+    private void CancelPendingReadyTimer(int slot, string tag)
+    {
+        _services.State.CancelPlayerTimersBySlot(slot, tag);
+        UntrackPendingReadyTimer(slot, tag);
+    }
+
+    private void CancelPendingReadyTimers(int slot)
+    {
+        if (!_pendingReadyTimerTags.Remove(slot, out var tags))
+            return;
+        foreach (string tag in tags)
+            _services.State.CancelPlayerTimersBySlot(slot, tag);
+    }
+
+    private void CancelAllPendingReadyTimers()
+    {
+        if (_pendingReadyTimerTags.Count == 0)
+            return;
+        foreach (var (slot, tags) in _pendingReadyTimerTags)
+        {
+            foreach (string tag in tags)
+                _services.State.CancelPlayerTimersBySlot(slot, tag);
+        }
+        _pendingReadyTimerTags.Clear();
     }
 
     /// <summary>
     /// Schedules a guarded ready toast/sound when an active skill's cooldown expires, verifying round,
-    /// player identity, active race, and cooldown state at fire time to suppress stale notifications.
+    /// life/reload generation, player identity, active race, and cooldown state at fire time to suppress stale notifications.
     /// </summary>
     private void ScheduleCooldownReadyNotification(CCSPlayerController player, IPlayerSession session, SkillDefinition skill, float cooldown)
     {
@@ -523,34 +661,50 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         string skillKey = skill.Key;
         string skillName = skill.Name;
         int capturedRound = _roundTracker.CurrentRoundId;
+        int capturedReloadGen = _reloadGeneration;
+        int capturedLifeGen = GetLifeGeneration(slot);
         string tag = $"cd_ready_{skillKey}";
 
-        _services.State.CancelPlayerTimers(player, tag);
+        CancelPendingReadyTimer(slot, tag);
+        TrackPendingReadyTimer(slot, tag);
         _services.State.SchedulePlayerTimer(player, cooldown, () =>
         {
-            if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
-                return;
+            UntrackPendingReadyTimer(slot, tag);
+
+            bool isSameRoundOrLife = capturedRound == _roundTracker.CurrentRoundId
+                && _roundTracker.IsRoundActive
+                && capturedReloadGen == _reloadGeneration
+                && capturedLifeGen == GetLifeGeneration(slot);
 
             var live = Utilities.GetPlayerFromSlot(slot);
-            if (!SkillHelpers.IsAlive(live) || live!.IsBot || live.SteamID != steamId)
+            bool isPlayerAlive = SkillHelpers.IsAlive(live) && !live!.IsBot && live.SteamID == steamId;
+            var liveSession = isPlayerAlive ? _services.Sessions.GetSession(live!) : null;
+            bool isSameRace = liveSession != null
+                && liveSession.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase)
+                && liveSession.GetSkillLevel(skillKey) > 0;
+            bool isNowReady = liveSession != null
+                && (!liveSession.IsOnCooldown(skillKey, out float rem) || rem <= 0.15f);
+
+            if (!ShouldNotifyCooldownReady(
+                    wasOnCooldown: true,
+                    isNowReady: isNowReady,
+                    isPlayerAlive: isPlayerAlive,
+                    isSameRace: isSameRace,
+                    isSameRoundOrLife: isSameRoundOrLife,
+                    modePref: liveSession?.UltimateNotifications,
+                    serverDefaultMode: _services.Config.UltimateNotifications,
+                    soundEnabled: liveSession?.UltimateSounds ?? false,
+                    out var decision))
+            {
                 return;
+            }
 
-            var liveSession = _services.Sessions.GetSession(live);
-            if (liveSession == null
-                || !liveSession.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase)
-                || liveSession.GetSkillLevel(skillKey) <= 0)
-                return;
-
-            if (liveSession.IsOnCooldown(skillKey, out float rem) && rem > 0.15f)
-                return;
-
-            if (liveSession.UltimateSounds)
-                _services.Effects.PlaySound(live, "sounds/weapons/taser/taser_charge_ready.vsnd");
-
-            if (UseInfoboxUltimateNotifications(liveSession))
-                _services.Effects.PrintCenter(live, $"{skillName} is ready!");
-            else
-                _services.Effects.PrintChat(live, $"{skillName} is ready!");
+            if (decision.PlaySound)
+                _services.Effects.PlaySound(live!, CooldownReadySoundEvent);
+            if (decision.SendInfobox)
+                _services.Effects.PrintCenter(live!, $"{skillName} is ready!");
+            if (decision.SendChat)
+                _services.Effects.PrintChat(live!, $"{skillName} is ready!");
         }, repeat: false, tag: tag);
     }
 
@@ -664,6 +818,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     public void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
+        AdvanceLifeGeneration(session.Slot, remove: isDisconnect);
+        CancelPendingReadyTimers(session.Slot);
+
         if (isDisconnect)
         {
             _roundTracker.ClearPendingRespawn(session.Slot);
@@ -700,6 +857,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public void OnRoundStart()
     {
         _roundTracker.MarkRoundStart();
+        CancelAllPendingReadyTimers();
         foreach (var handler in _handlers.Values)
         {
             try
@@ -727,6 +885,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 LogWarning($"[WCS2] Skill handler '{handler.Key}' failed during OnRoundEnd: {ex.Message}");
             }
         }
+    }
+
+    public void OnConfigReloaded()
+    {
+        _reloadGeneration++;
+        CancelAllPendingReadyTimers();
     }
 
     // --- Victim Passives & Action Pipeline ---

@@ -2344,6 +2344,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus.UpdateConfig(_config);
         _registry.LoadAll(configDir);
         _progression.ValidateSessionRacesAfterReload();
+        _engine.OnConfigReloaded();
         var gamedata = GamedataConfig.Load(configDir, Logger);
         _tracer.Reload(_config.UseNativeTrace, gamedata);
         _traceVerifiedThisMap = false;
