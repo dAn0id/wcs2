@@ -29,6 +29,17 @@ public sealed class CombatService : ICombatService
     // Re-entrancy depth guard so nested lethal skill kills never clear the flag prematurely
     public bool IsApplyingSkillDamage => _skillDamageDepth > 0;
 
+    /// <summary>
+    /// Optional lethal-save hook (wired by WcsPlugin): invoked before lethal skill damage is
+    /// applied so cheat_death can cancel the blow. Weapon evasion/absorb stay bypassed for
+    /// skill damage; only the lethal-save phase runs. Returns true when the victim was saved.
+    /// </summary>
+    public Func<CCSPlayerController, CCSPlayerController?, int, string, bool>? LethalSaveHandler { get; set; }
+
+    /// <summary>Pure gate for the lethal-save hook: only lethal skill damage qualifies.</summary>
+    public static bool IsLethalSkillDamage(bool isSkillDamage, int currentHealth, int damage)
+        => isSkillDamage && currentHealth > 0 && damage >= currentHealth;
+
     public CombatService(IPlayerStateManager state, IEffectsService effects, ISessionProvider sessions)
     {
         _state = state;
@@ -103,6 +114,14 @@ public sealed class CombatService : ICombatService
         {
             victimPawn.Health = remainingHp;
             Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
+            return true;
+        }
+
+        // Cheat Death may cancel lethal skill damage (per-round limit lives in the primitive).
+        // Non-lethal skill damage and weapon evasion/absorb are unaffected.
+        if (IsLethalSkillDamage(isSkillDamage, victimPawn.Health, dmgInt)
+            && LethalSaveHandler?.Invoke(victim, attacker, dmgInt, weaponHint) == true)
+        {
             return true;
         }
 

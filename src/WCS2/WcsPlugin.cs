@@ -136,6 +136,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs);
 
         _engine = new SkillExecutionEngine(this);
+        _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
         _shop.BindEngine(_engine);
         _bots.BindEngine(_engine);
 
@@ -1571,6 +1572,37 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
 
         return modified ? HookResult.Changed : HookResult.Continue;
+    }
+
+    // Lethal-save phase for synthetic skill damage (CombatService.DealDamage): runs only
+    // cheat_death skills/items so a 1-HP burn/ward/chain tick cannot bypass Cheat Death,
+    // while normal weapon evasion/absorb remain bypassed for skill damage.
+    private bool TryLethalSaveAgainstSkillDamage(CCSPlayerController victim, CCSPlayerController? attacker, int damage, string weaponHint)
+    {
+        var vSession = _progression.GetTypedSession(victim);
+        var vRace = vSession != null ? _registry.GetRace(vSession.CurrentRaceKey) : null;
+        if (vSession == null || vRace == null || vSession.SkillsDisabled
+            || !(vRace.HasCheatDeathSkill || vSession.HasActiveItems))
+        {
+            return false;
+        }
+
+        var lethalCtx = new SkillContext
+        {
+            Services = this,
+            Owner = victim,
+            OwnerSession = vSession,
+            Race = vRace,
+            Trigger = SkillTrigger.PlayerVictim,
+            Attacker = attacker,
+            Victim = victim,
+            DamageDealt = damage,
+            WeaponName = weaponHint,
+            IsSkillDamage = true,
+            IsLethalSavePhase = true
+        };
+        _engine.TriggerEvent(SkillTrigger.PlayerVictim, lethalCtx);
+        return lethalCtx.CancelDamage;
     }
 
     // Approximates CS2's post-armor HP loss so lethal-save skills (e.g. cheat_death) only trigger when a hit would actually kill
