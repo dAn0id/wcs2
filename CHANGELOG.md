@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added 9 new xUnit tests covering `ArmorPrimitive.ResolveArmor` add/set, cap, clamp, and preserve-higher-armor rules (35 tests total).
 
 ### Changed
+- **Cheat Death vs. Skill Damage (`CombatService`, `WcsPlugin`):** Lethal synthetic skill damage (burn/ward/chain-lightning ticks) now runs the cheat_death lethal-save phase before killing, respecting the existing per-round limit; normal weapon evasion/absorb remain bypassed for skill damage. Added unit tests for the lethal-skill-damage gate.
 - **Build & Dependency Security (`WCS2.csproj`, `WCS2.Tests.csproj`):**
   - Pinned transitive `MySqlConnector` to `2.6.2` past `GHSA-473q-m89c-ghf8` (fixed in `2.6.1`, pulled in transitively by `CS2MenuManager` `1.0.43`) with runtime assets excluded, eliminating the `NU1902` restore warning.
 - **Documentation (`TeleportService`):**
