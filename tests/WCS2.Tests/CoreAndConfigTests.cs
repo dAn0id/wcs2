@@ -4,6 +4,7 @@ using WCS2.Config;
 using WCS2.Core;
 using WCS2.Data;
 using WCS2.Services;
+using WCS2.Skills.Primitives;
 using Xunit;
 
 namespace WCS2.Tests;
@@ -520,7 +521,23 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.Equal(expected, TelemetryService.IsValidChallengeTag(tag));
     }
 
-    // --- 6. Source2TraceEngine Probe Sanity Validation ---
+    // --- 6. Armor Primitive Resolution ---
+
+    [Theory]
+    [InlineData(100, 75, "add", 175, 175)]   // Stoneform Plate on full kevlar hits its cap exactly
+    [InlineData(0, 75, "add", 175, 75)]      // no kevlar bought: bonus pool only
+    [InlineData(160, 75, "add", 175, 175)]   // re-applying on respawn does not stack past the cap
+    [InlineData(100, 50, "add", 0, 150)]     // uncapped bonus pool above vanilla 100
+    [InlineData(100, 200, "add", 0, 250)]    // engine clamp
+    [InlineData(100, 30, "set", 0, 30)]      // set replaces current armor
+    [InlineData(100, 300, "set", 200, 200)]  // set respects max_cap
+    [InlineData(50, -80, "add", 0, 0)]       // negative amount floors at zero
+    public void ArmorPrimitive_ResolveArmor_AddSetAndCaps(int current, int amount, string mode, int maxCap, int expected)
+    {
+        Assert.Equal(expected, ArmorPrimitive.ResolveArmor(current, amount, mode, maxCap));
+    }
+
+    // --- 7. Source2TraceEngine Probe Sanity Validation ---
 
     private static TraceHitResult ValidFloorLineHit() => new()
     {

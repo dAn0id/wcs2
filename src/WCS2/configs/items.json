@@ -345,5 +345,40 @@
         }
       }
     ]
+  },
+  {
+    "key": "stoneform_plate",
+    "name": "Stoneform Plate",
+    "description": "+75 bonus armor & helmet, but -10% speed.",
+    "category": "Shop",
+    "cost": 3500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "armor",
+        "target": "self",
+        "delay": 0.2,
+        "params": {
+          "amount": 75,
+          "mode": "add",
+          "max_cap": 175,
+          "helmet": true,
+          "message": "Stoneform Plate - {amount} bonus armor (now {value}), but the stone slows you down."
+        }
+      },
+      {
+        "type": "speed",
+        "target": "self",
+        "params": {
+          "value": 0.90,
+          "mode": "multiply",
+          "source": "stoneform_plate"
+        }
+      }
+    ]
   }
 ]

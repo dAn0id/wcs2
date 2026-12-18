@@ -35,6 +35,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         // Register all composable Phase 1 skill primitives
         RegisterPrimitive(new HealthPrimitive());
+        RegisterPrimitive(new ArmorPrimitive());
         RegisterPrimitive(new SpeedPrimitive());
         RegisterPrimitive(new GravityPrimitive());
         RegisterPrimitive(new LongjumpPrimitive());

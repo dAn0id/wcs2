@@ -57,6 +57,50 @@ public sealed class HealthPrimitive : ISkillPrimitive
     }
 }
 
+// Adds to or sets a target's armor ("amount", "mode": "add"|"set", "max_cap", "helmet").
+// Armor above the vanilla 100 is kept, so races and items can grant bonus armor pools;
+// "max_cap" bounds the result (0 = the engine-side clamp of 250 in SetArmor).
+public sealed class ArmorPrimitive : ISkillPrimitive
+{
+    public string Type => "armor";
+
+    // Pure resolution so the add/set/cap rules stay unit-testable without a live pawn.
+    public static int ResolveArmor(int currentArmor, int amount, string mode, int maxCap)
+    {
+        int desired = string.Equals(mode, "set", StringComparison.OrdinalIgnoreCase)
+            ? amount
+            : currentArmor + amount;
+        if (maxCap > 0)
+            desired = Math.Min(desired, maxCap);
+        return Math.Clamp(desired, 0, 250);
+    }
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        var pawn = SkillHelpers.GetAlivePawn(target);
+        if (target == null || pawn == null) return;
+
+        int amount = action.GetLevelInt("amount", ctx.SkillLevel, 0);
+        if (amount == 0 && !SkillHelpers.HasKey(action, "amount")) return;
+
+        string mode = action.GetString("mode", "add").ToLowerInvariant();
+        int maxCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 0);
+        bool helmet = action.GetBool("helmet", false);
+
+        int newArmor = ResolveArmor(pawn.ArmorValue, amount, mode, maxCap);
+        ctx.Services.State.SetArmor(target, newArmor, add: false, giveHelmet: helmet);
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            string amtStr = Math.Abs(amount).ToString();
+            string armorStr = newArmor.ToString();
+            ctx.Services.Effects.PrintChat(target, SkillHelpers.FormatMessage(msg, ctx, value: armorStr, amount: amtStr, count: armorStr));
+        }
+    }
+}
+
 // Modifies movement speed permanently or for "duration" ("value", "mode": "set"|"add"|"multiply", "source"),
 // with an optional non-stacking guard ("prevent_stack_key") cleared by a slot/SteamID-checked timer.
 public sealed class SpeedPrimitive : ISkillPrimitive
