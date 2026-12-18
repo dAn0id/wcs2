@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **Update Install Rollback (`UpdateService`):** Installing an update now backs up every existing destination file to a sibling `.bak` before replacing it. If any file fails mid-install, all already-replaced files are rolled back from their backups (newly created files are removed again) instead of leaving a mix of old and new versions; backups are cleaned up on success, and `configs/`/`data/` remain completely untouched. Added 3 xUnit tests covering success cleanup and rollback after a simulated mid-install failure.
+
 ### Added
 - **Witch Doctor Standard Race (`configs/races/witch_doctor.json`, 17 races / 71 skills total):** Diablo 3 inspired voodoo caster (required level 50, 4 skills at max level 8) built on the previously unused `poison_smoke`, `hex_chicken`, `spirit_walk` and `soul_harvest` primitives: Toxic Cloud turns smokes into slowing poison clouds with automatic smoke restock, Hex (ability) polymorphs the aimed enemy into a knife-only chicken, Spirit Walk procs on being hit as a short escape, and Soul Harvest (ultimate) drains nearby enemies for temporary HP and damage per soul. Balance values are deliberately conservative relative to the race-builder presets.
 - **Race Balance Statistics (`RaceStatsService`, `SqliteWcsRepository`, `WcsPlugin`):**
