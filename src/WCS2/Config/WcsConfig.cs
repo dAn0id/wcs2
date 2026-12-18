@@ -17,6 +17,10 @@ public sealed class WcsConfig
     [JsonPropertyName("database_file")]
     public string DatabaseFile { get; set; } = "wcs2.sqlite";
 
+    // Number of wcs_db_backup snapshots kept next to the database (oldest pruned first)
+    [JsonPropertyName("database_backup_keep")]
+    public int DatabaseBackupKeep { get; set; } = 5;
+
     [JsonPropertyName("chat_prefix")]
     public string ChatPrefix { get; set; } = "[WCS]";
 
@@ -243,6 +247,13 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config database_file is null/empty; defaulting to 'wcs2.sqlite'.");
             onWarning?.Invoke("database_file", "Null/empty; defaulting to 'wcs2.sqlite'.");
             DatabaseFile = "wcs2.sqlite";
+        }
+
+        if (DatabaseBackupKeep < 1)
+        {
+            logger?.LogWarning("[WCS2] Config database_backup_keep ({Value}) must be >= 1; clamping to 1.", DatabaseBackupKeep);
+            onWarning?.Invoke("database_backup_keep", $"Value {DatabaseBackupKeep} must be >= 1; clamping to 1.");
+            DatabaseBackupKeep = 1;
         }
 
         if (ChatPrefix == null)

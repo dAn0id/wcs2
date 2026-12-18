@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -23,6 +25,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     internal const int MaxPendingRaceStatKeys = 256;
     private static int _nativeResolverRegistered;
 
+    private readonly string _databasePath;
     private readonly string _connectionString;
     private readonly ILogger _logger;
     private readonly Task _writerTask;
@@ -117,6 +120,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public SqliteWcsRepository(string databasePath, ILogger logger)
     {
+        _databasePath = databasePath;
         _logger = logger;
         EnsureNativeLibraryResolver(databasePath, logger);
 
@@ -947,6 +951,100 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 _flushWaiters.RemoveAll(w => ReferenceEquals(w.Tcs, tcs));
             _logger.LogWarning("[WCS2] SQLite FlushAsync timed out after 5s.");
         }
+    }
+
+    // --- Online Backup (wcs_db_backup) ---
+
+    /// <summary>
+    /// Snapshot file name for a database file at a point in time, e.g.
+    /// <c>wcs2.backup-20261218-223700Z.sqlite</c>. The UTC timestamp sorts
+    /// lexicographically, which the rotation below relies on.
+    /// </summary>
+    internal static string BuildBackupFileName(string databaseFileName, DateTimeOffset utcNow)
+    {
+        string name = Path.GetFileNameWithoutExtension(databaseFileName);
+        string ext = Path.GetExtension(databaseFileName);
+        return $"{name}.backup-{utcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}Z{ext}";
+    }
+
+    /// <summary>
+    /// Picks the snapshots to delete so only the newest <paramref name="keep"/>
+    /// remain. Only files matching this database's exact backup naming pattern
+    /// are considered; anything else in the directory is never touched.
+    /// </summary>
+    internal static List<string> SelectBackupsToPrune(
+        IEnumerable<string> fileNames, string databaseFileName, int keep)
+    {
+        string name = Regex.Escape(Path.GetFileNameWithoutExtension(databaseFileName));
+        string ext = Regex.Escape(Path.GetExtension(databaseFileName));
+        var pattern = new Regex(
+            $"^{name}\\.backup-\\d{{8}}-\\d{{6}}Z(-\\d+)?{ext}$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        var backups = fileNames
+            .Where(f => pattern.IsMatch(Path.GetFileName(f)))
+            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        int excess = backups.Count - Math.Max(1, keep);
+        return excess <= 0 ? new List<string>() : backups.Take(excess).ToList();
+    }
+
+    public async Task<DbBackupResult> CreateBackupAsync(int keep)
+    {
+        // Drain queued saves first so the snapshot includes everything accepted so far.
+        await FlushAsync();
+
+        string fullDbPath = Path.GetFullPath(_databasePath);
+        string dir = Path.GetDirectoryName(fullDbPath) ?? ".";
+        string dbFileName = Path.GetFileName(fullDbPath);
+        Directory.CreateDirectory(dir);
+
+        string backupPath = Path.Combine(dir, BuildBackupFileName(dbFileName, DateTimeOffset.UtcNow));
+        // VACUUM INTO refuses an existing target; same-second repeats get a suffix.
+        for (int suffix = 2; File.Exists(backupPath); suffix++)
+        {
+            string ext = Path.GetExtension(backupPath);
+            backupPath = backupPath[..^ext.Length] + $"-{suffix}{ext}";
+        }
+
+        try
+        {
+            // Own connection: in WAL mode the read snapshot does not block the
+            // single writer, and VACUUM INTO produces a consistent standalone
+            // copy (unlike copying the file while the WAL is active).
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "VACUUM INTO $path;";
+            cmd.Parameters.AddWithValue("$path", backupPath);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        catch
+        {
+            try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { /* best-effort cleanup */ }
+            throw;
+        }
+
+        long size = new FileInfo(backupPath).Length;
+
+        int pruned = 0;
+        foreach (string stale in SelectBackupsToPrune(Directory.EnumerateFiles(dir), dbFileName, keep))
+        {
+            try
+            {
+                File.Delete(stale);
+                pruned++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[WCS2] Failed to prune old database backup '{Path}'.", stale);
+            }
+        }
+
+        _logger.LogInformation(
+            "[WCS2] Database backup written to '{Path}' ({Size} bytes, {Pruned} old backup(s) pruned).",
+            backupPath, size, pruned);
+        return new DbBackupResult(backupPath, size, pruned);
     }
 
     public void Dispose()

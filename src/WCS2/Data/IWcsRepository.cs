@@ -83,6 +83,12 @@ public sealed class RaceStatsRecord
 }
 
 /// <summary>
+/// Result of an online database backup: snapshot path, its size, and how many
+/// older snapshots rotation pruned to stay within the keep limit.
+/// </summary>
+public sealed record DbBackupResult(string Path, long SizeBytes, int PrunedCount);
+
+/// <summary>
 /// Persistence abstraction for player progression, skill allocations, and leaderboard queries.
 /// Writes are queued asynchronously via <see cref="EnqueueSavePlayer"/> to avoid blocking the game thread.
 /// </summary>
@@ -100,4 +106,11 @@ public interface IWcsRepository : IDisposable
 
     /// <summary>All stored race stats, most-picked first.</summary>
     Task<List<RaceStatsRecord>> GetRaceStatsAsync();
+
+    /// <summary>
+    /// Creates a consistent online snapshot of the database next to it (timestamped
+    /// file name) without stopping the server, then prunes older snapshots beyond
+    /// <paramref name="keep"/>. Only files matching the backup naming pattern are pruned.
+    /// </summary>
+    Task<DbBackupResult> CreateBackupAsync(int keep);
 }
