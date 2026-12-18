@@ -173,6 +173,7 @@ public interface ISkillExecutionEngine
     void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false);
     void OnRoundStart();
     void OnRoundEnd();
+    void OnConfigReloaded();
     IReadOnlyCollection<string> RegisteredPrimitives { get; }
     IReadOnlyCollection<string> RegisteredHandlers { get; }
 }

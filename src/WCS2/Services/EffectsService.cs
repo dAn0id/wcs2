@@ -646,7 +646,7 @@ public sealed class EffectsService : IEffectsService
 
     // --- Audio Playback ---
 
-    private static bool IsValidSoundEvent(string? soundEvent)
+    public static bool IsValidSoundEvent(string? soundEvent)
         => !string.IsNullOrEmpty(soundEvent)
            && soundEvent.Length <= MaxSoundEventLength
            && SafeSoundEventRegex.IsMatch(soundEvent);

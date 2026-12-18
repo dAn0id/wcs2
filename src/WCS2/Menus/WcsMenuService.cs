@@ -1402,23 +1402,24 @@ public sealed class WcsMenuService
             SetOptionDescription(menu, inspectOpt, "Press F (Inspect) to trigger your Ultimate.");
         }
 
-        string serverDefault = string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase)
-            ? "CHAT"
-            : "INFOBOX";
-        string ultNotifLabel = session.UltimateNotifications.ToLowerInvariant() switch
+        string serverDefault = SkillExecutionEngine.ResolveUltimateNotificationMode(
+            string.Empty, _config.UltimateNotifications).ToUpperInvariant();
+        string ultNotifLabel = (session.UltimateNotifications ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "infobox" => "INFOBOX",
             "chat" => "CHAT",
+            "off" => "OFF",
             _ => $"DEFAULT ({serverDefault})"
         };
         var notifOpt = menu.AddItem($"Ultimate Notifications: {ultNotifLabel}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
-            s.UltimateNotifications = s.UltimateNotifications.ToLowerInvariant() switch
+            s.UltimateNotifications = (s.UltimateNotifications ?? string.Empty).Trim().ToLowerInvariant() switch
             {
                 "" => "infobox",
                 "infobox" => "chat",
+                "chat" => "off",
                 _ => ""
             };
             s.IsDirty = true;
@@ -1429,7 +1430,7 @@ public sealed class WcsMenuService
             _effects.PrintChat(p, $"Ultimate notifications set to {ChatColors.Green}{display}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, notifOpt, "Choose toast (INFOBOX), CHAT, or server DEFAULT.");
+        SetOptionDescription(menu, notifOpt, "Choose toast (INFOBOX), CHAT, OFF, or server DEFAULT.");
 
         var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "ON" : "OFF")}", (p, _) =>
         {
