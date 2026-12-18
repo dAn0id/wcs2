@@ -936,7 +936,9 @@ public sealed class UpdateService : IDisposable
             fullModuleRoot += Path.DirectorySeparatorChar;
 
         // Enforce install order: dependencies first, symbols (WCS2.pdb) second, live plugin assembly (WCS2.dll) last.
-        int count = 0;
+        // Collect and validate the full list first (protected configs/ and data/ stay
+        // untouched) so a refused path aborts before any file is replaced.
+        var installs = new List<(string SrcFile, string DestPath)>();
         var orderedFiles = Directory.EnumerateFiles(extractDir, "*", SearchOption.AllDirectories)
             .Select(srcFile => (SrcFile: srcFile, RelPath: Path.GetRelativePath(extractDir, srcFile).Replace('\\', '/')))
             .OrderBy(item =>
@@ -953,34 +955,120 @@ public sealed class UpdateService : IDisposable
             if (!destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Refused write outside module directory: '{relPath}'.");
 
-            string? destDir = Path.GetDirectoryName(destPath);
-            if (!string.IsNullOrEmpty(destDir))
-                Directory.CreateDirectory(destDir);
-
-            // Stage in same directory and atomically rename() so live loaded WCS2.dll inode is never truncated
-            string stagePath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.tmp";
-            try
-            {
-                File.Copy(srcFile, stagePath, overwrite: true);
-                if (OperatingSystem.IsLinux() && destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
-                {
-                    File.SetUnixFileMode(
-                        stagePath,
-                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                        UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                        UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-                }
-                File.Move(stagePath, destPath, overwrite: true);
-                count++;
-            }
-            catch
-            {
-                try { if (File.Exists(stagePath)) File.Delete(stagePath); } catch { /* best-effort cleanup */ }
-                throw;
-            }
+            installs.Add((srcFile, destPath));
         }
 
-        return count;
+        return ApplyFilesWithRollback(installs);
+    }
+
+    /// <summary>
+    /// Replaces each destination with its staged source file. Existing destinations
+    /// are first renamed to a sibling <c>.bak</c> file; if any step fails, every
+    /// already-replaced file is rolled back from its backup (files that did not
+    /// exist before are removed again) so an aborted install never leaves a mix
+    /// of old and new versions. Backups are deleted after a successful install.
+    /// Internal for unit tests, which simulate a mid-install failure.
+    /// </summary>
+    internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs)
+    {
+        var applied = new List<(string DestPath, string? BackupPath)>();
+        try
+        {
+            foreach (var (srcFile, destPath) in installs)
+            {
+                string? destDir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(destDir))
+                    Directory.CreateDirectory(destDir);
+
+                // Stage in same directory and atomically rename() so the live
+                // loaded WCS2.dll inode is never truncated.
+                string stagePath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.tmp";
+                string? backupPath = null;
+                try
+                {
+                    File.Copy(srcFile, stagePath, overwrite: true);
+                    if (OperatingSystem.IsLinux() && destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.SetUnixFileMode(
+                            stagePath,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                    }
+
+                    if (File.Exists(destPath))
+                    {
+                        backupPath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.bak";
+                        File.Move(destPath, backupPath);
+                    }
+
+                    File.Move(stagePath, destPath);
+                }
+                catch
+                {
+                    try { if (File.Exists(stagePath)) File.Delete(stagePath); } catch { /* best-effort cleanup */ }
+                    // The destination was already moved aside but its replacement
+                    // never landed: put the original back before rolling back
+                    // the files applied before it.
+                    if (backupPath != null && File.Exists(backupPath) && !File.Exists(destPath))
+                    {
+                        try { File.Move(backupPath, destPath); }
+                        catch { applied.Add((destPath, backupPath)); }
+                    }
+                    throw;
+                }
+
+                applied.Add((destPath, backupPath));
+            }
+        }
+        catch (Exception installEx)
+        {
+            var rollbackErrors = new List<Exception>();
+            for (int i = applied.Count - 1; i >= 0; i--)
+            {
+                var (destPath, backupPath) = applied[i];
+                try
+                {
+                    if (backupPath != null)
+                    {
+                        if (File.Exists(backupPath))
+                            File.Move(backupPath, destPath, overwrite: true);
+                    }
+                    else if (File.Exists(destPath))
+                    {
+                        File.Delete(destPath);
+                    }
+                }
+                catch (Exception rollbackEx)
+                {
+                    // Keep the .bak file in place so the original can still be
+                    // restored manually; surface it in the error below.
+                    rollbackErrors.Add(new IOException(
+                        $"Rollback of '{destPath}' failed" +
+                        (backupPath != null ? $"; original kept at '{backupPath}'." : "."),
+                        rollbackEx));
+                }
+            }
+
+            if (rollbackErrors.Count > 0)
+            {
+                throw new AggregateException(
+                    "Update install failed and rollback was incomplete; see inner exceptions.",
+                    new[] { installEx }.Concat(rollbackErrors));
+            }
+
+            throw;
+        }
+
+        foreach (var (_, backupPath) in applied)
+        {
+            if (backupPath == null) continue;
+            // Best effort: a still-loaded assembly backup may not be deletable
+            // on Windows; a leftover .bak is harmless and never loaded.
+            try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { /* best-effort cleanup */ }
+        }
+
+        return applied.Count;
     }
 
     private static bool IsProtectedOrExcludedRelativePath(string relPath)
