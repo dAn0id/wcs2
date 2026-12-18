@@ -137,27 +137,25 @@
     {
       "key": "chain_lightning",
       "name": "Chain lightning",
-      "description": "Zap up to 4 enemies within 400-750u for 35 dmg each.",
+      "description": "Chain lightning zaps 2-4 enemies (450-800u range, 280-420u jump) for 38 dmg (-15% per jump).",
       "trigger": "PlayerUltimate",
       "max_level": 8,
       "required_level": 8,
       "cooldowns": [15],
       "actions": [
         {
-          "type": "aoe_damage",
-          "target": "nearby_enemies",
+          "type": "chain_lightning",
+          "target": "enemy",
           "level_values": {
-            "radius": [400, 450, 500, 550, 600, 650, 700, 750],
-            "max_targets": [2, 2, 2, 3, 3, 3, 4, 4]
+            "range": [450, 500, 550, 600, 650, 700, 750, 800],
+            "jump_radius": [280, 300, 320, 340, 360, 380, 400, 420],
+            "max_jumps": [2, 2, 2, 3, 3, 3, 4, 4]
           },
           "params": {
-            "damage": 35,
+            "damage": 38,
+            "damage_decay": 0.85,
             "respect_immunity": true,
-            "refund_if_none": true,
-            "draw_beams": true,
-            "draw_rings": false,
-            "beam_color": [160, 160, 230],
-            "weapon_hint": "taser"
+            "color": "160,180,255"
           }
         }
       ]
