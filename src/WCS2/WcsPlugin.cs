@@ -42,6 +42,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private TeleportService _teleport = null!;
     private ShopService _shop = null!;
     private BotRaceService _bots = null!;
+    private RaceStatsService _raceStats = null!;
     private UpdateService _updater = null!;
     private TelemetryService _telemetry = null!;
     private WcsMenuService _menus = null!;
@@ -127,6 +128,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _teleport = new TeleportService(_weapons, _tracer, _rng);
         _shop = new ShopService(_registry, _progression, _effects);
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
+        _raceStats = new RaceStatsService(_repo);
         _updater = new UpdateService(this, _config, Logger);
         _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
@@ -207,6 +209,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             _progression.SaveAllDirty();
         }
+        _raceStats?.Flush();
 
         // Synchronously drain queued SQLite writes before closing the connection
         if (_repo != null)
@@ -283,6 +286,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _progression.OnMapChange();
             _menus.ClearAllTransientState();
             _progression.SaveAllDirty();
+            _raceStats.Flush();
         });
 
         // Slot-based disconnect fallback in case EventPlayerDisconnect fires after controller invalidation or is skipped
@@ -411,6 +415,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                 var race = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
                 if (race == null) return;
+
+                // Balance stats: one pick per human spawn with the race active (bots excluded)
+                if (!session.IsBot)
+                    _raceStats.RecordPick(race.Key);
 
                 UpdateRewindTracking(p!, session, race);
 
@@ -552,6 +560,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 && attacker.Slot != victim.Slot
                 && (_config.FfaEnabled || attacker.Team != victim.Team))
             {
+                // Balance stats: human-vs-human only; bots, suicides and world deaths never reach this gate
+                if (!attacker.IsBot && !victim.IsBot)
+                {
+                    _raceStats.RecordKill(_progression.GetTypedSession(attacker)?.CurrentRaceKey);
+                    _raceStats.RecordDeath(_progression.GetTypedSession(victim)?.CurrentRaceKey);
+                }
+
                 _progression.AwardKillXp(attacker, victim, ev.Weapon ?? string.Empty, ev.Headshot);
 
                 var aSession = _progression.GetTypedSession(attacker);
@@ -1954,6 +1969,60 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else Server.PrintToConsole(msg);
         });
 
+        // Race balance statistics (server console or Root Admin); local SQLite data only
+        AddCommand("wcs_race_stats", "Show per-race picks/kills/deaths/K-D (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_race_stats.");
+                return;
+            }
+
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+            _raceStats.Flush();
+
+            // Query off the game thread, then marshal output back via Server.NextWorldUpdate
+            // (runs even when the empty server is hibernating, unlike NextFrame, so console/RCON
+            // output is not deferred until the first player connects)
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _repo.FlushAsync();
+                    var rows = await _repo.GetRaceStatsAsync();
+                    var lines = RaceStatsService.FormatTable(rows);
+                    Server.NextWorldUpdate(() =>
+                    {
+                        if (_unloaded) return;
+                        if (slot >= 0)
+                        {
+                            var player = Utilities.GetPlayerFromSlot(slot);
+                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                                return;
+                            _effects.PrintChat(player, "[WCS2] Race stats (picks/kills/deaths/K-D), full table in console:");
+                            foreach (string line in lines)
+                                player.PrintToConsole($"[WCS2] {line}");
+                            if (rows.Count == 0)
+                                _effects.PrintChat(player, "No race stats recorded yet.");
+                        }
+                        else
+                        {
+                            Server.PrintToConsole("[WCS2] Race stats (picks/kills/deaths/K-D):");
+                            foreach (string line in lines)
+                                Server.PrintToConsole($"[WCS2] {line}");
+                            if (rows.Count == 0)
+                                Server.PrintToConsole("[WCS2] No race stats recorded yet.");
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_race_stats query failed.");
+                }
+            });
+        });
+
         // Version query command (server console, RCON, or player console)
         AddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
         {
@@ -2440,7 +2509,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         // Periodic background flush of dirty player sessions
         try { _saveTimer?.Kill(); } catch { }
-        _saveTimer = AddTimer(60f, () => _progression.SaveAllDirty(), TimerFlags.REPEAT);
+        _saveTimer = AddTimer(60f, () => { _progression.SaveAllDirty(); _raceStats.Flush(); }, TimerFlags.REPEAT);
 
         // Periodic bot ability / ultimate triggers
         try { _botAbilityTimer?.Kill(); } catch { }

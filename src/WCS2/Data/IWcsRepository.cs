@@ -67,6 +67,21 @@ public sealed class LoadedPlayerData
 }
 
 /// <summary>
+/// Aggregated per-race balance statistics (local only, no player identity attached).
+/// Used both as a stored row and as an increment delta when flushing buffered counts.
+/// </summary>
+public sealed class RaceStatsRecord
+{
+    public string RaceKey { get; set; } = string.Empty;
+    public long Picks { get; set; }
+    public long Kills { get; set; }
+    public long Deaths { get; set; }
+
+    /// <summary>Kills per death; deaths are floored at 1 so a flawless race shows its kill count.</summary>
+    public double KdRatio => (double)Kills / Math.Max(1, Deaths);
+}
+
+/// <summary>
 /// Persistence abstraction for player progression, skill allocations, and leaderboard queries.
 /// Writes are queued asynchronously via <see cref="EnqueueSavePlayer"/> to avoid blocking the game thread.
 /// </summary>
@@ -78,4 +93,10 @@ public interface IWcsRepository : IDisposable
     Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10);
     Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId);
     Task FlushAsync();
+
+    /// <summary>Queues per-race stat increments on the background writer; never blocks the caller.</summary>
+    bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas);
+
+    /// <summary>All stored race stats, most-picked first.</summary>
+    Task<List<RaceStatsRecord>> GetRaceStatsAsync();
 }
