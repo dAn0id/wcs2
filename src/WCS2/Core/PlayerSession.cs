@@ -54,6 +54,7 @@ public sealed class PlayerSession : IPlayerSession
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
     public bool KillRecapEnabled { get; set; } = true;
+    public bool ShopAutoBuyEnabled { get; set; } = false;
 
     // Round/match transient flags
     public bool UltimateBlocked { get; set; }
@@ -64,6 +65,7 @@ public sealed class PlayerSession : IPlayerSession
     public Vector? LastDeathOrigin { get; set; }
     public List<string> LastDeathWeapons { get; set; } = new();
     public Vector? LastSafeOrigin { get; set; }
+    public List<string> LastPurchasedItems { get; } = new();
 
     public IReadOnlyDictionary<string, RaceProgress> AllRaces => _races;
     public IReadOnlyDictionary<string, int> ActiveItems => _activeItems;
@@ -293,7 +295,8 @@ public sealed class PlayerSession : IPlayerSession
             InspectUltimate = InspectUltimate,
             UltimateNotifications = UltimateNotifications,
             UltimateSounds = UltimateSounds,
-            KillRecapEnabled = KillRecapEnabled
+            KillRecapEnabled = KillRecapEnabled,
+            ShopAutoBuyEnabled = ShopAutoBuyEnabled
         };
 
         var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);

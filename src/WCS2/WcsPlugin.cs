@@ -81,6 +81,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private CounterStrikeSharp.API.Modules.Timers.Timer? _saveTimer;
     private CounterStrikeSharp.API.Modules.Timers.Timer? _botAbilityTimer;
     private bool _unloaded;
+    private int _roundGeneration;
     private bool _traceVerifiedThisMap;
     private bool _traceVerifyScheduled;
     private static readonly string[] TraceProbeSpawnClasses = ["info_player_counterterrorist", "info_player_terrorist"];
@@ -453,6 +454,28 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (!session.IsBot)
                 {
                     ScheduleSpawnSummary(p!, session, spawnSkills);
+                    if (session.IsLoaded && session.ShopAutoBuyEnabled && session.LastPurchasedItems.Count > 0)
+                    {
+                        ulong spawnSteamId = p!.SteamID;
+                        int expectedRound = _roundGeneration;
+                        _state.CancelPlayerTimers(p!, "shop_auto_buy");
+                        // Slight delay ensures CS2 round-start money is awarded and spawn skills/items finish first
+                        _state.SchedulePlayerTimer(p!, 0.15f, () =>
+                        {
+                            if (_unloaded || _roundGeneration != expectedRound) return;
+                            var live = Utilities.GetPlayerFromSlot(slot);
+                            if (live == null || !live.IsValid || live.IsBot || live.SteamID != spawnSteamId || !live.PawnIsAlive)
+                                return;
+                            if (live.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
+                                return;
+
+                            var liveSession = _progression.GetTypedSession(live);
+                            if (liveSession == null || !liveSession.IsLoaded || !liveSession.ShopAutoBuyEnabled || liveSession.LastPurchasedItems.Count == 0)
+                                return;
+
+                            _shop.TryRebuy(live, isAutoBuy: true);
+                        }, repeat: false, tag: "shop_auto_buy");
+                    }
                     if (_config.SpawnText && session.TotalLevel < _config.SpawnTextDisableLevel)
                     {
                         _effects.PrintChat(p!, $"Playing {ChatColors.Green}{race.Name}{ChatColors.Default} (Lvl {session.RaceLevel}). Type {ChatColors.Yellow}!wcs{ChatColors.Default} for menu.");
@@ -705,6 +728,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
+            _roundGeneration++;
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
@@ -734,6 +758,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventRoundEnd>((ev, _) =>
         {
+            _roundGeneration++;
             _engine.OnRoundEnd();
             CsTeam winner = (CsTeam)ev.Winner;
             var sessions = new List<PlayerSession>();
@@ -1754,6 +1779,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_shopmenu", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
         AddCommand("css_shop", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
         AddCommand("css_shopinfo", "Show WCS shop item info", (p, _) => { if (p != null) _menus.PrintShopInfo(p); });
+        AddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;

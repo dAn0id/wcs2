@@ -147,6 +147,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_notifications TEXT NOT NULL DEFAULT '',
                 ultimate_sounds INTEGER NOT NULL DEFAULT 1,
                 kill_recap_enabled INTEGER NOT NULL DEFAULT 1,
+                shop_auto_buy INTEGER NOT NULL DEFAULT 0,
                 total_level INTEGER NOT NULL DEFAULT 0
             );
 
@@ -209,6 +210,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_enabled INTEGER NOT NULL DEFAULT 1;");
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added kill_recap_enabled column.");
         }
+        if (!existingCols.Contains("shop_auto_buy"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN shop_auto_buy INTEGER NOT NULL DEFAULT 0;");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added shop_auto_buy column.");
+        }
 
         var existingRaceCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('races');"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -235,7 +241,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '4') ON CONFLICT(setting) DO UPDATE SET value = '4';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '5') ON CONFLICT(setting) DO UPDATE SET value = '5';");
 
         string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
         if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
@@ -276,6 +282,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    ultimate_notifications AS UltimateNotifications,
                    ultimate_sounds AS UltimateSounds,
                    kill_recap_enabled AS KillRecapEnabled,
+                   shop_auto_buy AS ShopAutoBuyEnabled,
                    total_level AS TotalLevel
             FROM players WHERE steamid = @sid
             """,
@@ -330,7 +337,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             InspectUltimate = player.InspectUltimate,
             UltimateNotifications = player.UltimateNotifications,
             UltimateSounds = player.UltimateSounds,
-            KillRecapEnabled = player.KillRecapEnabled
+            KillRecapEnabled = player.KillRecapEnabled,
+            ShopAutoBuyEnabled = player.ShopAutoBuyEnabled
         };
         var rCopy = races.Select(r => new RaceRecord
         {
@@ -464,8 +472,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, total_level)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @TotalLevel)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, shop_auto_buy, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @ShopAutoBuyEnabled, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -478,6 +486,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_notifications = excluded.ultimate_notifications,
                 ultimate_sounds = excluded.ultimate_sounds,
                 kill_recap_enabled = excluded.kill_recap_enabled,
+                shop_auto_buy = excluded.shop_auto_buy,
                 total_level = excluded.total_level;
             """,
             new
@@ -494,6 +503,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 UltimateNotifications = player.UltimateNotifications ?? string.Empty,
                 UltimateSounds = player.UltimateSounds ? 1 : 0,
                 KillRecapEnabled = player.KillRecapEnabled ? 1 : 0,
+                ShopAutoBuyEnabled = player.ShopAutoBuyEnabled ? 1 : 0,
                 TotalLevel = Math.Max(0, player.TotalLevel)
             },
             tx);

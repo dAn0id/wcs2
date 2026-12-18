@@ -18,6 +18,7 @@ public sealed class PlayerRecord
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
     public bool KillRecapEnabled { get; set; } = true;
+    public bool ShopAutoBuyEnabled { get; set; } = false;
 }
 
 /// <summary>
