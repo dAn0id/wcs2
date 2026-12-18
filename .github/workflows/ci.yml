@@ -23,5 +23,8 @@ jobs:
       - name: Build solution
         run: dotnet build src/WCS2.sln -c Release --no-incremental
 
+      - name: Strict config & Race Builder validation
+        run: dotnet test src/WCS2.sln -c Release --no-build --filter "Category=ConfigValidation" --verbosity normal
+
       - name: Run tests
-        run: dotnet test src/WCS2.sln -c Release --no-build
+        run: dotnet test src/WCS2.sln -c Release --no-build --filter "Category!=ConfigValidation"

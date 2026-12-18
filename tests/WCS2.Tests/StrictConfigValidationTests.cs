@@ -1,0 +1,1372 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CounterStrikeSharp.API.Modules.Timers;
+using Microsoft.Extensions.Logging;
+using WCS2.Config;
+using WCS2.Core;
+using WCS2.Skills;
+using Xunit;
+using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
+
+namespace WCS2.Tests;
+
+[Trait("Category", "ConfigValidation")]
+public sealed class StrictConfigValidationTests : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    private static readonly JsonDocumentOptions JsonDocOpts = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    private static readonly Lazy<EngineMetadata> Engine = new(LoadEngineMetadata);
+    private readonly List<string> _tempDirs = new();
+
+    public void Dispose()
+    {
+        foreach (string dir in _tempDirs)
+        {
+            try
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort temp cleanup
+            }
+        }
+    }
+
+    // --- 1. Bundled Config Validation ---
+
+    [Fact]
+    public void BundledConfigs_PassStrictValidationWithZeroWarningsOrErrors()
+    {
+        string configDir = FindBundledConfigDir();
+        EngineMetadata meta = Engine.Value;
+        var validator = new StrictConfigValidator(meta);
+
+        List<string> errors = validator.ValidateConfigDirectory(configDir);
+
+        Assert.True(
+            errors.Count == 0,
+            $"Strict validation failed with {errors.Count} error(s):{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+    }
+
+    // --- 2. Race Builder Parity & Recommended Presets ---
+
+    [Fact]
+    public void RaceBuilderCatalog_HasBidirectionalParityWithEngine()
+    {
+        string htmlPath = Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html");
+        using JsonDocument catalogDoc = ParseRaceBuilderCatalog(htmlPath);
+        JsonElement root = catalogDoc.RootElement;
+        EngineMetadata meta = Engine.Value;
+        var errors = new List<string>();
+
+        var builderPrimitives = ReadUniqueKeySet(root, "primitives", "wcs2-race-builder.html", errors);
+        var builderHandlers = ReadUniqueKeySet(root, "handlers", "wcs2-race-builder.html", errors);
+        var builderTargets = ReadUniqueKeySet(root, "targets", "wcs2-race-builder.html", errors);
+        var builderTriggers = ReadUniqueKeySet(root, "triggers", "wcs2-race-builder.html", errors);
+
+        foreach (string prim in meta.Primitives.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!builderPrimitives.Contains(prim))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'primitives': missing engine primitive '{prim}'.");
+        }
+
+        foreach (string prim in builderPrimitives.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!meta.Primitives.Contains(prim))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'primitives': unknown primitive '{prim}' not registered in SkillExecutionEngine.");
+        }
+
+        foreach (string handler in meta.Handlers.OrderBy(h => h, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!builderHandlers.Contains(handler))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'handlers': missing engine custom handler '{handler}'.");
+        }
+
+        foreach (string handler in builderHandlers.OrderBy(h => h, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!meta.Handlers.Contains(handler))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'handlers': unknown custom handler '{handler}' not registered in SkillExecutionEngine.");
+        }
+
+        foreach (string target in builderTargets.OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!meta.Targets.Contains(target))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'targets': unknown target selector '{target}'.");
+        }
+
+        foreach (string trigger in builderTriggers.OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<SkillTrigger>(trigger, ignoreCase: true, out SkillTrigger parsed) || !Enum.IsDefined(parsed))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'triggers': invalid trigger '{trigger}'.");
+        }
+
+        Assert.NotEmpty(builderPrimitives);
+        Assert.NotEmpty(builderHandlers);
+        Assert.True(
+            errors.Count == 0,
+            $"Race Builder parity failed with {errors.Count} error(s):{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+    }
+
+    [Fact]
+    public void RaceBuilderRecommendedPresets_ExportValidRacesPassingStrictValidation()
+    {
+        string htmlPath = Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html");
+        using JsonDocument catalogDoc = ParseRaceBuilderCatalog(htmlPath);
+        JsonElement root = catalogDoc.RootElement;
+
+        var primitiveSpecs = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonElement prim in root.GetProperty("primitives").EnumerateArray())
+        {
+            string? key = prim.GetProperty("key").GetString();
+            if (!string.IsNullOrWhiteSpace(key))
+                primitiveSpecs[key] = prim;
+        }
+
+        JsonElement recommended = root.GetProperty("recommended");
+        Assert.Equal(JsonValueKind.Object, recommended.ValueKind);
+
+        var errors = new List<string>();
+        var presetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var validator = new StrictConfigValidator(Engine.Value);
+
+        string tempDir = CreateTempDir();
+        string racesDir = Path.Combine(tempDir, "races");
+        Directory.CreateDirectory(racesDir);
+        File.WriteAllText(Path.Combine(tempDir, "items.json"), "[]");
+
+        foreach (JsonProperty prop in recommended.EnumerateObject())
+        {
+            string presetKey = prop.Name;
+            presetKeys.Add(presetKey);
+            string virtualFile = $"races/wcs2-race-builder.html#recommended/{presetKey}";
+
+            primitiveSpecs.TryGetValue(presetKey, out JsonElement spec);
+            string exportedJson = SynthesizeRaceJsonFromPreset(presetKey, prop.Value, spec.ValueKind == JsonValueKind.Object ? spec : null, maxLevel: 8);
+
+            validator.ValidateRaceJson(exportedJson, virtualFile, new HashSet<string>(StringComparer.OrdinalIgnoreCase), errors);
+            File.WriteAllText(Path.Combine(racesDir, $"preset_{presetKey}.json"), exportedJson);
+        }
+
+        Assert.NotEmpty(presetKeys);
+
+        foreach (string prim in primitiveSpecs.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!presetKeys.Contains(prim))
+                errors.Add($"[races/wcs2-race-builder.html] catalog field 'recommended': missing recommended preset for primitive '{prim}'.");
+        }
+
+        // Also verify all synthesized presets load cleanly together through RaceRegistry + ValidateAgainstEngine
+        var logger = new CapturingLogger();
+        var registry = new RaceRegistry(logger);
+        registry.LoadAll(tempDir);
+        registry.ValidateAgainstEngine(Engine.Value.Primitives, Engine.Value.Handlers);
+
+        foreach (var (level, message) in logger.ErrorsAndWarnings)
+            errors.Add($"[races/wcs2-race-builder.html#recommended] registry {level.ToString().ToLowerInvariant()}: {message}");
+
+        Assert.True(
+            errors.Count == 0,
+            $"Race Builder recommended preset validation failed with {errors.Count} error(s):{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+    }
+
+    // --- 3. Negative Unit Tests ---
+
+    [Fact]
+    public void StrictValidator_RejectsUnknownPrimitive()
+    {
+        const string json = """
+            {
+              "key": "bad_prim_race",
+              "name": "Bad Prim Race",
+              "skills": [
+                {
+                  "key": "vampiric_aura",
+                  "name": "Vampiric Aura",
+                  "trigger": "PlayerAttacker",
+                  "max_level": 4,
+                  "actions": [
+                    { "type": "totally_fake_primitive", "target": "self" }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        List<string> errors = ValidateSingleRace(json, "races/bad_prim_race.json");
+
+        Assert.Contains(errors, e =>
+            e.Contains("races/bad_prim_race.json", StringComparison.Ordinal) &&
+            e.Contains("skill 'vampiric_aura'", StringComparison.Ordinal) &&
+            e.Contains("field 'actions[0].type'", StringComparison.Ordinal) &&
+            e.Contains("totally_fake_primitive", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StrictValidator_RejectsUnknownCustomHandler()
+    {
+        const string json = """
+            {
+              "key": "bad_handler_race",
+              "name": "Bad Handler Race",
+              "custom_handler": "missing_race_handler",
+              "skills": [
+                {
+                  "key": "phoenix_strike",
+                  "name": "Phoenix Strike",
+                  "trigger": "PlayerDeath",
+                  "max_level": 4,
+                  "custom_handler": "missing_skill_handler",
+                  "actions": []
+                }
+              ]
+            }
+            """;
+
+        List<string> errors = ValidateSingleRace(json, "races/bad_handler_race.json");
+
+        Assert.Contains(errors, e =>
+            e.Contains("races/bad_handler_race.json", StringComparison.Ordinal) &&
+            e.Contains("race 'bad_handler_race'", StringComparison.Ordinal) &&
+            e.Contains("field 'custom_handler'", StringComparison.Ordinal) &&
+            e.Contains("missing_race_handler", StringComparison.Ordinal));
+
+        Assert.Contains(errors, e =>
+            e.Contains("races/bad_handler_race.json", StringComparison.Ordinal) &&
+            e.Contains("skill 'phoenix_strike'", StringComparison.Ordinal) &&
+            e.Contains("field 'custom_handler'", StringComparison.Ordinal) &&
+            e.Contains("missing_skill_handler", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StrictValidator_RejectsUnknownTargetSelector()
+    {
+        const string json = """
+            {
+              "key": "bad_target_race",
+              "name": "Bad Target Race",
+              "skills": [
+                {
+                  "key": "frost_nova",
+                  "name": "Frost Nova",
+                  "trigger": "PlayerUltimate",
+                  "max_level": 4,
+                  "actions": [
+                    { "type": "health", "target": "mars_orbit" }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        List<string> errors = ValidateSingleRace(json, "races/bad_target_race.json");
+
+        Assert.Contains(errors, e =>
+            e.Contains("races/bad_target_race.json", StringComparison.Ordinal) &&
+            e.Contains("skill 'frost_nova'", StringComparison.Ordinal) &&
+            e.Contains("field 'actions[0].target'", StringComparison.Ordinal) &&
+            e.Contains("mars_orbit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StrictValidator_RejectsInvalidEnumValues()
+    {
+        const string itemsJson = """
+            [
+              {
+                "key": "cursed_ring",
+                "name": "Cursed Ring",
+                "category": "Shop",
+                "cost": 500,
+                "buy_mode": 99,
+                "duration": -5,
+                "trigger": 777,
+                "actions": [
+                  { "type": "health", "target": "self" }
+                ]
+              }
+            ]
+            """;
+
+        List<string> itemErrors = ValidateItemsJson(itemsJson, "items.json");
+
+        Assert.Contains(itemErrors, e =>
+            e.Contains("items.json", StringComparison.Ordinal) &&
+            e.Contains("item 'cursed_ring'", StringComparison.Ordinal) &&
+            e.Contains("field 'buy_mode'", StringComparison.Ordinal));
+
+        Assert.Contains(itemErrors, e =>
+            e.Contains("items.json", StringComparison.Ordinal) &&
+            e.Contains("item 'cursed_ring'", StringComparison.Ordinal) &&
+            e.Contains("field 'duration'", StringComparison.Ordinal));
+
+        Assert.Contains(itemErrors, e =>
+            e.Contains("items.json", StringComparison.Ordinal) &&
+            e.Contains("item 'cursed_ring'", StringComparison.Ordinal) &&
+            e.Contains("field 'trigger'", StringComparison.Ordinal));
+
+        const string raceIntTriggerJson = """
+            {
+              "key": "bad_enum_race",
+              "name": "Bad Enum Race",
+              "skills": [
+                {
+                  "key": "broken_trigger",
+                  "name": "Broken Trigger",
+                  "trigger": 999,
+                  "max_level": 4,
+                  "actions": []
+                }
+              ]
+            }
+            """;
+
+        List<string> raceIntErrors = ValidateSingleRace(raceIntTriggerJson, "races/bad_enum_race.json");
+        Assert.Contains(raceIntErrors, e =>
+            e.Contains("races/bad_enum_race.json", StringComparison.Ordinal) &&
+            e.Contains("skill 'broken_trigger'", StringComparison.Ordinal) &&
+            e.Contains("field 'trigger'", StringComparison.Ordinal));
+
+        const string raceStrTriggerJson = """
+            {
+              "key": "bad_str_enum_race",
+              "name": "Bad Str Enum Race",
+              "skills": [
+                {
+                  "key": "broken_str_trigger",
+                  "name": "Broken Str Trigger",
+                  "trigger": "OnMoonLanding",
+                  "max_level": 4,
+                  "actions": []
+                }
+              ]
+            }
+            """;
+
+        List<string> raceStrErrors = ValidateSingleRace(raceStrTriggerJson, "races/bad_str_enum_race.json");
+        Assert.Contains(raceStrErrors, e =>
+            e.Contains("races/bad_str_enum_race.json", StringComparison.Ordinal) &&
+            e.Contains("skill 'broken_str_trigger'", StringComparison.Ordinal) &&
+            e.Contains("field 'trigger'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StrictValidator_RejectsNegativeClampedNullAndDuplicateValues()
+    {
+        const string raceJson = """
+            {
+              "key": "clamped_race",
+              "name": "Clamped Race",
+              "required_level": -1,
+              "max_level": -5,
+              "team_limit": -2,
+              "restrict_team": 4,
+              "skills": [
+                {
+                  "key": "dup_skill",
+                  "name": "First",
+                  "trigger": "PlayerSpawn",
+                  "max_level": 0,
+                  "required_level": -3,
+                  "cooldowns": [-1.5],
+                  "chances": [150],
+                  "actions": [
+                    { "type": "health", "target": "self", "delay": -0.5 }
+                  ]
+                },
+                {
+                  "key": "DUP_SKILL",
+                  "name": "Duplicate",
+                  "trigger": "PlayerSpawn",
+                  "max_level": 4,
+                  "actions": []
+                }
+              ]
+            }
+            """;
+
+        List<string> raceErrors = ValidateSingleRace(raceJson, "races/clamped_race.json");
+        Assert.Contains(raceErrors, e => e.Contains("races/clamped_race.json") && e.Contains("field 'required_level'"));
+        Assert.Contains(raceErrors, e => e.Contains("races/clamped_race.json") && e.Contains("field 'max_level'"));
+        Assert.Contains(raceErrors, e => e.Contains("races/clamped_race.json") && e.Contains("field 'team_limit'"));
+        Assert.Contains(raceErrors, e => e.Contains("races/clamped_race.json") && e.Contains("field 'restrict_team'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'dup_skill'") && e.Contains("field 'max_level'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'dup_skill'") && e.Contains("field 'required_level'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'dup_skill'") && e.Contains("field 'cooldowns[0]'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'dup_skill'") && e.Contains("field 'chances[0]'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'dup_skill'") && e.Contains("field 'actions[0].delay'"));
+        Assert.Contains(raceErrors, e => e.Contains("skill 'DUP_SKILL'") && e.Contains("field 'key'"));
+
+        const string itemsJson = """
+            [
+              {
+                "key": "bad_item",
+                "name": null,
+                "category": "Shop",
+                "cost": -100,
+                "required_level": -2,
+                "max_count": -1,
+                "max_per_round": -3,
+                "buy_mode": 1,
+                "duration": 1,
+                "trigger": "PlayerSpawn",
+                "chance": -10,
+                "actions": []
+              }
+            ]
+            """;
+
+        List<string> itemErrors = ValidateItemsJson(itemsJson, "items.json");
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'name'"));
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'cost'"));
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'required_level'"));
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'max_count'"));
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'max_per_round'"));
+        Assert.Contains(itemErrors, e => e.Contains("item 'bad_item'") && e.Contains("field 'chance'"));
+
+        const string wcsJson = """
+            {
+              "default_race": null,
+              "database_file": "",
+              "chat_prefix": null,
+              "xp_interval": 0,
+              "bot_ability_chance": 1.5,
+              "prestige_bank_bonus": -1,
+              "top_announcement_limit": 0,
+              "default_menu_type": "",
+              "telemetry": {
+                "enabled": true,
+                "endpoint": "https://example.invalid/report",
+                "interval_seconds": 10,
+                "key_file": "telemetry_key.pkcs8"
+              }
+            }
+            """;
+
+        var wcsErrors = new List<string>();
+        new StrictConfigValidator(Engine.Value).ValidateWcsConfigJson(wcsJson, "wcs.json", wcsErrors);
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'default_race'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'database_file'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'chat_prefix'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'xp_interval'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'bot_ability_chance'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'prestige_bank_bonus'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'top_announcement_limit'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'default_menu_type'"));
+        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'telemetry.interval_seconds'"));
+    }
+
+    [Fact]
+    public void StrictValidator_RejectsDuplicateRaceKeysAcrossFilesAndCapturesRegistryWarnings()
+    {
+        string tempDir = CreateTempDir();
+        string racesDir = Path.Combine(tempDir, "races");
+        Directory.CreateDirectory(racesDir);
+
+        const string raceJson = """
+            {
+              "key": "undead_scourge",
+              "name": "Undead Scourge",
+              "skills": [
+                {
+                  "key": "vampiric_aura",
+                  "name": "Vampiric Aura",
+                  "trigger": "PlayerSpawn",
+                  "max_level": 4,
+                  "actions": [{ "type": "health", "target": "self" }]
+                }
+              ]
+            }
+            """;
+
+        File.WriteAllText(Path.Combine(racesDir, "a_undead.json"), raceJson);
+        File.WriteAllText(Path.Combine(racesDir, "b_undead.json"), raceJson);
+        File.WriteAllText(Path.Combine(tempDir, "items.json"), "[]");
+        File.WriteAllText(Path.Combine(tempDir, "wcs.json"), """{"default_race":"undead_scourge"}""");
+        File.WriteAllText(Path.Combine(tempDir, "gamedata.json"), File.ReadAllText(Path.Combine(FindBundledConfigDir(), "gamedata.json")));
+
+        List<string> errors = new StrictConfigValidator(Engine.Value).ValidateConfigDirectory(tempDir);
+
+        Assert.Contains(errors, e =>
+            e.Contains("races/b_undead.json", StringComparison.Ordinal) &&
+            e.Contains("race 'undead_scourge'", StringComparison.Ordinal) &&
+            e.Contains("field 'key'", StringComparison.Ordinal));
+    }
+
+    // --- Helpers ---
+
+    private List<string> ValidateSingleRace(string json, string fileLabel)
+    {
+        var errors = new List<string>();
+        new StrictConfigValidator(Engine.Value).ValidateRaceJson(json, fileLabel, new HashSet<string>(StringComparer.OrdinalIgnoreCase), errors);
+        return errors;
+    }
+
+    private List<string> ValidateItemsJson(string json, string fileLabel)
+    {
+        var errors = new List<string>();
+        new StrictConfigValidator(Engine.Value).ValidateItemsJson(json, fileLabel, errors);
+        return errors;
+    }
+
+    private string CreateTempDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"wcs2-strict-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        _tempDirs.Add(dir);
+        return dir;
+    }
+
+    private static string FindBundledConfigDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "WCS2", "configs");
+            if (File.Exists(Path.Combine(candidate, "wcs.json")))
+                return candidate;
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate bundled src/WCS2/configs directory from test base directory.");
+    }
+
+    private static EngineMetadata LoadEngineMetadata()
+    {
+        var engine = new SkillExecutionEngine(new StubSkillServices());
+        var primitives = new HashSet<string>(engine.RegisteredPrimitives, StringComparer.OrdinalIgnoreCase);
+        var handlers = new HashSet<string>(engine.RegisteredHandlers, StringComparer.OrdinalIgnoreCase);
+
+        FieldInfo? targetsField = typeof(RaceRegistry).GetField("KnownTargetSelectors", BindingFlags.NonPublic | BindingFlags.Static);
+        if (targetsField?.GetValue(null) is not HashSet<string> knownTargets)
+            throw new InvalidOperationException("Could not read RaceRegistry.KnownTargetSelectors via reflection.");
+
+        return new EngineMetadata(primitives, handlers, new HashSet<string>(knownTargets, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static JsonDocument ParseRaceBuilderCatalog(string htmlPath)
+    {
+        string html = File.ReadAllText(htmlPath, Encoding.UTF8);
+        const string marker = "const CATALOG = ";
+        int markerIdx = html.IndexOf(marker, StringComparison.Ordinal);
+        if (markerIdx < 0)
+            throw new InvalidOperationException($"Marker '{marker}' not found in {htmlPath}.");
+
+        int start = html.IndexOf('{', markerIdx + marker.Length);
+        if (start < 0)
+            throw new InvalidOperationException($"Opening brace for CATALOG not found in {htmlPath}.");
+
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+        int end = -1;
+
+        for (int i = start; i < html.Length; i++)
+        {
+            char c = html[i];
+            if (inString)
+            {
+                if (escaped)
+                    escaped = false;
+                else if (c == '\\')
+                    escaped = true;
+                else if (c == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (c == '"')
+                inString = true;
+            else if (c == '{')
+                depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    end = i;
+                    break;
+                }
+            }
+        }
+
+        if (end < 0)
+            throw new InvalidOperationException($"Closing brace for CATALOG not found in {htmlPath}.");
+
+        return JsonDocument.Parse(html.AsSpan(start, end - start + 1).ToString());
+    }
+
+    private static HashSet<string> ReadUniqueKeySet(JsonElement root, string arrayProp, string fileLabel, List<string> errors)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!root.TryGetProperty(arrayProp, out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
+        {
+            errors.Add($"[races/{fileLabel}] catalog field '{arrayProp}': expected JSON array.");
+            return keys;
+        }
+
+        int idx = 0;
+        foreach (JsonElement item in arr.EnumerateArray())
+        {
+            string? key = item.TryGetProperty("key", out JsonElement keyEl) && keyEl.ValueKind == JsonValueKind.String
+                ? keyEl.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(key))
+                errors.Add($"[races/{fileLabel}] catalog field '{arrayProp}[{idx}].key': missing or empty key.");
+            else if (!keys.Add(key))
+                errors.Add($"[races/{fileLabel}] catalog field '{arrayProp}[{idx}].key': duplicate key '{key}'.");
+            idx++;
+        }
+
+        return keys;
+    }
+
+    private static string SynthesizeRaceJsonFromPreset(string primKey, JsonElement preset, JsonElement? spec, int maxLevel)
+    {
+        int ml = Math.Clamp(maxLevel, 1, 16);
+        string trigger = GetStringOrDefault(preset, "trigger",
+            spec.HasValue && spec.Value.TryGetProperty("recommended_triggers", out JsonElement rts) && rts.GetArrayLength() > 0
+                ? rts[0].GetString() ?? "PlayerSpawn"
+                : "PlayerSpawn");
+        string target = GetStringOrDefault(preset, "target",
+            spec.HasValue ? GetStringOrDefault(spec.Value, "default_target", "self") : "self");
+
+        var levelValues = new JsonObject();
+        if (preset.TryGetProperty("level_values", out JsonElement lvEl) && lvEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty kv in lvEl.EnumerateObject())
+                levelValues[kv.Name] = InterpolateScaledArray(kv.Value, ml);
+        }
+
+        var @params = new JsonObject();
+        if (preset.TryGetProperty("params", out JsonElement pmEl) && pmEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty kv in pmEl.EnumerateObject())
+                @params[kv.Name] = JsonNode.Parse(kv.Value.GetRawText());
+        }
+
+        // Mirror createActionForPrimitive: populate any required field not already set by the preset
+        if (spec.HasValue && spec.Value.TryGetProperty("fields", out JsonElement fieldsEl) && fieldsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement f in fieldsEl.EnumerateArray())
+            {
+                bool required = f.TryGetProperty("required", out JsonElement reqEl) && reqEl.ValueKind == JsonValueKind.True;
+                if (!required) continue;
+
+                string? fname = f.TryGetProperty("name", out JsonElement fnEl) ? fnEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(fname)) continue;
+                if (levelValues.ContainsKey(fname) || @params.ContainsKey(fname)) continue;
+
+                string storage = GetStringOrDefault(f, "storage", "params");
+                string kind = GetStringOrDefault(f, "kind", "str");
+                if (string.Equals(storage, "level_values", StringComparison.OrdinalIgnoreCase)
+                    && ml > 1
+                    && f.TryGetProperty("suggested_start", out JsonElement ss) && ss.ValueKind == JsonValueKind.Number
+                    && f.TryGetProperty("suggested_end", out JsonElement se) && se.ValueKind == JsonValueKind.Number)
+                {
+                    int decimals = string.Equals(kind, "int", StringComparison.OrdinalIgnoreCase) ? 0 : 3;
+                    levelValues[fname] = InterpolateScaled(ss.GetDouble(), se.GetDouble(), ml, decimals);
+                }
+                else if (f.TryGetProperty("default", out JsonElement defEl))
+                {
+                    @params[fname] = JsonNode.Parse(defEl.GetRawText());
+                }
+            }
+        }
+
+        var action = new JsonObject
+        {
+            ["type"] = primKey,
+            ["target"] = target
+        };
+
+        if (preset.TryGetProperty("delay", out JsonElement delayEl) && delayEl.ValueKind == JsonValueKind.Number && delayEl.GetDouble() != 0)
+            action["delay"] = delayEl.GetDouble();
+        if (levelValues.Count > 0)
+            action["level_values"] = levelValues;
+        if (@params.Count > 0)
+            action["params"] = @params;
+
+        string skillKey = GetStringOrDefault(preset, "skill_key", primKey);
+        string skillName = GetStringOrDefault(preset, "skill_name", primKey);
+        string description = GetStringOrDefault(preset, "description",
+            spec.HasValue ? GetStringOrDefault(spec.Value, "summary", string.Empty) : string.Empty);
+
+        var skill = new JsonObject
+        {
+            ["key"] = skillKey,
+            ["name"] = skillName,
+            ["description"] = description,
+            ["trigger"] = trigger,
+            ["max_level"] = ml,
+            ["required_level"] = string.Equals(trigger, "PlayerUltimate", StringComparison.OrdinalIgnoreCase) ? 8 : 0,
+            ["actions"] = new JsonArray(action)
+        };
+
+        if (preset.TryGetProperty("cooldowns", out JsonElement cdEl) && cdEl.ValueKind == JsonValueKind.Array && cdEl.GetArrayLength() >= 2)
+            skill["cooldowns"] = InterpolateScaledArray(cdEl, ml);
+        if (preset.TryGetProperty("chances", out JsonElement chEl) && chEl.ValueKind == JsonValueKind.Array && chEl.GetArrayLength() >= 2)
+            skill["chances"] = InterpolateScaledArray(chEl, ml);
+
+        var race = new JsonObject
+        {
+            ["key"] = $"preset_{primKey}",
+            ["name"] = $"Preset {skillName}",
+            ["author"] = "WCS2 Race Builder",
+            ["description"] = $"Synthesized test race for recommended preset '{primKey}'.",
+            ["required_level"] = 0,
+            ["max_level"] = 0,
+            ["team_limit"] = 0,
+            ["restrict_team"] = 0,
+            ["categories"] = new JsonArray("Custom races", "All races"),
+            ["skills"] = new JsonArray(skill)
+        };
+
+        return race.ToJsonString();
+    }
+
+    private static JsonArray InterpolateScaledArray(JsonElement rangeArr, int count)
+    {
+        if (rangeArr.ValueKind != JsonValueKind.Array || rangeArr.GetArrayLength() < 2)
+            return new JsonArray();
+
+        // Four existing presets in wcs2-race-builder.html (rewind, vortex, shadow_step, archon)
+        // encode explicit per-level arrays (>3 entries) instead of [start, end, decimals] tuples.
+        if (rangeArr.GetArrayLength() > 3)
+        {
+            var literal = new JsonArray();
+            foreach (JsonElement item in rangeArr.EnumerateArray())
+                literal.Add(item.GetDouble());
+            return literal;
+        }
+
+        double start = rangeArr[0].GetDouble();
+        double end = rangeArr[1].GetDouble();
+        int decimals = rangeArr.GetArrayLength() == 3 && rangeArr[2].ValueKind == JsonValueKind.Number
+            ? Math.Max(0, rangeArr[2].GetInt32())
+            : 0;
+        return InterpolateScaled(start, end, count, decimals);
+    }
+
+    private static JsonArray InterpolateScaled(double start, double end, int count, int decimals)
+    {
+        var arr = new JsonArray();
+        for (int i = 0; i < count; i++)
+        {
+            double raw = count == 1 ? start : start + (end - start) * ((double)i / (count - 1));
+            double rounded = decimals == 0
+                ? Math.Round(raw, MidpointRounding.AwayFromZero)
+                : Math.Round(raw, decimals, MidpointRounding.AwayFromZero);
+            arr.Add(rounded);
+        }
+        return arr;
+    }
+
+    private static string GetStringOrDefault(JsonElement obj, string prop, string fallback)
+        => obj.TryGetProperty(prop, out JsonElement el) && el.ValueKind == JsonValueKind.String
+            ? el.GetString() ?? fallback
+            : fallback;
+
+    private sealed record EngineMetadata(
+        HashSet<string> Primitives,
+        HashSet<string> Handlers,
+        HashSet<string> Targets);
+
+    private sealed class CapturingLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        public IEnumerable<(LogLevel Level, string Message)> ErrorsAndWarnings
+            => Entries.Where(e => e.Level >= LogLevel.Warning);
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class StubSkillServices : ISkillServices
+    {
+        public WcsConfig Config { get; } = new();
+        public IPlayerStateManager State => null!;
+        public ICombatService Combat => null!;
+        public IWeaponService Weapons => null!;
+        public IEffectsService Effects => null!;
+        public ITeleportService Teleport => null!;
+        public ISessionProvider Sessions => null!;
+        public Random Rng => Random.Shared;
+        public Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null) => throw new NotSupportedException();
+        public void RunNextFrame(Action action) => throw new NotSupportedException();
+    }
+
+    private sealed class StrictConfigValidator
+    {
+        private static readonly HashSet<string> ValidGamedataModes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "auto",
+            "dynamic",
+            "gamedata"
+        };
+
+        private readonly EngineMetadata _meta;
+
+        public StrictConfigValidator(EngineMetadata meta)
+        {
+            _meta = meta;
+        }
+
+        public List<string> ValidateConfigDirectory(string configDir)
+        {
+            var errors = new List<string>();
+            var logger = new CapturingLogger();
+            var registry = new RaceRegistry(logger);
+
+            string wcsPath = Path.Combine(configDir, "wcs.json");
+            WcsConfig? wcsConfig = null;
+            if (!File.Exists(wcsPath))
+            {
+                errors.Add("[wcs.json] config field '<file>': file is missing.");
+            }
+            else
+            {
+                wcsConfig = ValidateWcsConfigJson(File.ReadAllText(wcsPath), "wcs.json", errors);
+                registry.LoadConfig(configDir);
+                DrainLoggerWarnings(logger, "wcs.json", errors);
+            }
+
+            string gamedataPath = Path.Combine(configDir, "gamedata.json");
+            if (!File.Exists(gamedataPath))
+            {
+                errors.Add("[gamedata.json] config field '<file>': file is missing.");
+            }
+            else
+            {
+                GamedataConfig gamedata = GamedataConfig.Load(configDir, logger);
+                DrainLoggerWarnings(logger, "gamedata.json", errors);
+                if (string.IsNullOrWhiteSpace(gamedata.ResolutionMode) || !ValidGamedataModes.Contains(gamedata.ResolutionMode))
+                    errors.Add($"[gamedata.json] config field 'resolution_mode': invalid value '{gamedata.ResolutionMode ?? "<null>"}'.");
+                if (gamedata.Dynamic == null)
+                    errors.Add("[gamedata.json] config field 'dynamic': must not be null.");
+                if (gamedata.LinuxSignatures == null)
+                    errors.Add("[gamedata.json] config field 'linux_signatures': must not be null.");
+            }
+
+            string racesDir = Path.Combine(configDir, "races");
+            var seenRaceKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!Directory.Exists(racesDir))
+            {
+                errors.Add("[races] config field '<dir>': directory is missing.");
+            }
+            else
+            {
+                string[] raceFiles = Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
+                if (raceFiles.Length == 0)
+                    errors.Add("[races] config field '<dir>': no race JSON files found.");
+
+                foreach (string file in raceFiles)
+                {
+                    string rel = $"races/{Path.GetFileName(file)}";
+                    ValidateRaceJson(File.ReadAllText(file), rel, seenRaceKeys, errors);
+                }
+            }
+
+            string itemsPath = Path.Combine(configDir, "items.json");
+            if (!File.Exists(itemsPath))
+            {
+                errors.Add("[items.json] config field '<file>': file is missing.");
+            }
+            else
+            {
+                ValidateItemsJson(File.ReadAllText(itemsPath), "items.json", errors);
+            }
+
+            registry.LoadAll(configDir);
+            registry.ValidateAgainstEngine(_meta.Primitives, _meta.Handlers);
+            DrainLoggerWarnings(logger, "registry", errors);
+
+            if (wcsConfig != null && !string.IsNullOrWhiteSpace(wcsConfig.DefaultRace) && registry.GetRace(wcsConfig.DefaultRace) == null)
+                errors.Add($"[wcs.json] config field 'default_race': references unknown race '{wcsConfig.DefaultRace}'.");
+
+            return errors;
+        }
+
+        public WcsConfig? ValidateWcsConfigJson(string json, string fileLabel, List<string> errors)
+        {
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(json, JsonDocOpts);
+            }
+            catch (JsonException ex)
+            {
+                errors.Add($"[{fileLabel}] config field '{FormatJsonPath(ex.Path)}': invalid JSON ({ex.Message}).");
+                return null;
+            }
+
+            using (doc)
+            {
+                JsonElement root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    errors.Add($"[{fileLabel}] config field '$': expected JSON object.");
+                    return null;
+                }
+
+                if (TryGetPropertyCaseInsensitive(root, "telemetry", out JsonElement telEl) && telEl.ValueKind == JsonValueKind.Null)
+                    errors.Add($"[{fileLabel}] config field 'telemetry': must not be null.");
+            }
+
+            WcsConfig? raw;
+            try
+            {
+                raw = JsonSerializer.Deserialize<WcsConfig>(json, JsonOpts);
+            }
+            catch (JsonException ex)
+            {
+                errors.Add($"[{fileLabel}] config field '{FormatJsonPath(ex.Path)}': failed to deserialize ({ex.Message}).");
+                return null;
+            }
+
+            if (raw == null)
+            {
+                errors.Add($"[{fileLabel}] config field '$': deserialized to null.");
+                return null;
+            }
+
+            CheckRequiredString(raw.DefaultRace, fileLabel, "config", "default_race", errors);
+            CheckRequiredString(raw.DatabaseFile, fileLabel, "config", "database_file", errors);
+            if (raw.ChatPrefix == null) errors.Add($"[{fileLabel}] config field 'chat_prefix': must not be null.");
+            if (raw.ServerTag == null) errors.Add($"[{fileLabel}] config field 'server_tag': must not be null.");
+            CheckRequiredString(raw.GitHubRepo, fileLabel, "config", "github_repo", errors);
+            if (raw.GitHubToken == null) errors.Add($"[{fileLabel}] config field 'github_token': must not be null.");
+            CheckRequiredString(raw.DefaultMenuType, fileLabel, "config", "default_menu_type", errors);
+            CheckRequiredString(raw.UltimateNotifications, fileLabel, "config", "ultimate_notifications", errors);
+            if (raw.AdminSteamIds == null) errors.Add($"[{fileLabel}] config field 'admin_steam_ids': must not be null.");
+            CheckRequiredString(raw.DefaultBarrelModel, fileLabel, "config", "default_barrel_model", errors);
+            CheckRequiredString(raw.DefaultTAgentModel, fileLabel, "config", "default_t_agent_model", errors);
+            CheckRequiredString(raw.DefaultCtAgentModel, fileLabel, "config", "default_ct_agent_model", errors);
+
+            if (raw.XpInterval < 1) errors.Add($"[{fileLabel}] config field 'xp_interval': value {raw.XpInterval} must be >= 1.");
+            if (raw.PrestigeBankBonus < 0) errors.Add($"[{fileLabel}] config field 'prestige_bank_bonus': value {raw.PrestigeBankBonus} must be >= 0.");
+            if (raw.PrestigeMax < 0) errors.Add($"[{fileLabel}] config field 'prestige_max': value {raw.PrestigeMax} must be >= 0.");
+            if (raw.NewPlayerBankBonus < 0) errors.Add($"[{fileLabel}] config field 'new_player_bank_bonus': value {raw.NewPlayerBankBonus} must be >= 0.");
+            if (!float.IsFinite(raw.BotAbilityChance) || raw.BotAbilityChance < 0f || raw.BotAbilityChance > 1f)
+                errors.Add($"[{fileLabel}] config field 'bot_ability_chance': value {raw.BotAbilityChance.ToString(CultureInfo.InvariantCulture)} must be within [0, 1].");
+            if (raw.RestedXpOnlineIntervalSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_online_interval_seconds': value {raw.RestedXpOnlineIntervalSeconds} must be >= 0.");
+            if (raw.RestedXpOfflineIntervalSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_offline_interval_seconds': value {raw.RestedXpOfflineIntervalSeconds} must be >= 0.");
+            if (raw.RestedXpOfflineMaxSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_offline_max_seconds': value {raw.RestedXpOfflineMaxSeconds} must be >= 0.");
+            if (raw.TopAnnouncementLimit < 1) errors.Add($"[{fileLabel}] config field 'top_announcement_limit': value {raw.TopAnnouncementLimit} must be >= 1.");
+
+            CheckRequiredString(raw.Telemetry.Endpoint, fileLabel, "config", "telemetry.endpoint", errors);
+            CheckRequiredString(raw.Telemetry.KeyFile, fileLabel, "config", "telemetry.key_file", errors);
+            if (raw.Telemetry.IntervalSeconds < 60)
+                errors.Add($"[{fileLabel}] config field 'telemetry.interval_seconds': value {raw.Telemetry.IntervalSeconds} must be >= 60.");
+
+            var logger = new CapturingLogger();
+            int beforeCount = errors.Count;
+            string beforeSnapshot = JsonSerializer.Serialize(raw);
+            raw.ValidateAndSanitize(logger);
+            string afterSnapshot = JsonSerializer.Serialize(raw);
+
+            if (errors.Count == beforeCount)
+            {
+                DrainLoggerWarnings(logger, fileLabel, errors);
+                if (!string.Equals(beforeSnapshot, afterSnapshot, StringComparison.Ordinal))
+                    errors.Add($"[{fileLabel}] config field '<sanitized>': ValidateAndSanitize modified raw config values.");
+            }
+
+            return raw;
+        }
+
+        public void ValidateRaceJson(string json, string fileLabel, HashSet<string> seenRaceKeys, List<string> errors)
+        {
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(json, JsonDocOpts);
+            }
+            catch (JsonException ex)
+            {
+                errors.Add($"[{fileLabel}] race '<unknown>' field '{FormatJsonPath(ex.Path)}': invalid JSON ({ex.Message}).");
+                return;
+            }
+
+            using (doc)
+            {
+                JsonElement root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    errors.Add($"[{fileLabel}] race '<unknown>' field '$': expected JSON object.");
+                    return;
+                }
+
+                string rawRaceKey = TryGetString(root, "key") ?? "<missing>";
+
+                // Pre-check skill triggers on raw JSON so invalid string/integer enums report exact skill & field
+                if (TryGetPropertyCaseInsensitive(root, "skills", out JsonElement rawSkills) && rawSkills.ValueKind == JsonValueKind.Array)
+                {
+                    int idx = 0;
+                    foreach (JsonElement skEl in rawSkills.EnumerateArray())
+                    {
+                        if (skEl.ValueKind == JsonValueKind.Null)
+                        {
+                            errors.Add($"[{fileLabel}] skill '<null>' field 'skills[{idx}]': skill entry must not be null.");
+                        }
+                        else if (skEl.ValueKind == JsonValueKind.Object && TryGetPropertyCaseInsensitive(skEl, "trigger", out JsonElement trigEl))
+                        {
+                            string skKey = TryGetString(skEl, "key") ?? $"skills[{idx}]";
+                            ValidateRawEnum<SkillTrigger>(trigEl, fileLabel, $"skill '{skKey}'", "trigger", allowString: true, errors);
+                        }
+                        idx++;
+                    }
+                }
+                else if (TryGetPropertyCaseInsensitive(root, "skills", out JsonElement nullSkills) && nullSkills.ValueKind == JsonValueKind.Null)
+                {
+                    errors.Add($"[{fileLabel}] race '{rawRaceKey}' field 'skills': must not be null.");
+                }
+            }
+
+            RaceDefinition? race;
+            try
+            {
+                race = JsonSerializer.Deserialize<RaceDefinition>(json, JsonOpts);
+            }
+            catch (JsonException ex)
+            {
+                // Avoid double-reporting if raw enum pre-check already captured it
+                if (!errors.Any(e => e.Contains($"[{fileLabel}]", StringComparison.Ordinal) && e.Contains("field 'trigger'", StringComparison.Ordinal)))
+                    errors.Add($"[{fileLabel}] race '<unknown>' field '{FormatJsonPath(ex.Path)}': failed to deserialize ({ex.Message}).");
+                return;
+            }
+
+            if (race == null)
+            {
+                errors.Add($"[{fileLabel}] race '<unknown>' field '$': deserialized to null.");
+                return;
+            }
+
+            string raceScope = $"race '{(string.IsNullOrWhiteSpace(race.Key) ? "<missing>" : race.Key)}'";
+            CheckRequiredString(race.Key, fileLabel, raceScope, "key", errors);
+            CheckRequiredString(race.Name, fileLabel, raceScope, "name", errors);
+
+            if (!string.IsNullOrWhiteSpace(race.Key))
+            {
+                string normalized = race.Key.Trim().ToLowerInvariant();
+                if (!seenRaceKeys.Add(normalized))
+                    errors.Add($"[{fileLabel}] {raceScope} field 'key': duplicate race key '{normalized}'.");
+            }
+
+            if (race.RequiredLevel < 0) errors.Add($"[{fileLabel}] {raceScope} field 'required_level': value {race.RequiredLevel} must be >= 0.");
+            if (race.MaxLevel < 0) errors.Add($"[{fileLabel}] {raceScope} field 'max_level': value {race.MaxLevel} must be >= 0.");
+            if (race.TeamLimit < 0) errors.Add($"[{fileLabel}] {raceScope} field 'team_limit': value {race.TeamLimit} must be >= 0.");
+            if (race.RestrictTeam < 0 || race.RestrictTeam > 3)
+                errors.Add($"[{fileLabel}] {raceScope} field 'restrict_team': value {race.RestrictTeam} must be within [0, 3].");
+
+            if (!string.IsNullOrWhiteSpace(race.CustomHandler) && !_meta.Handlers.Contains(race.CustomHandler.Trim()))
+                errors.Add($"[{fileLabel}] {raceScope} field 'custom_handler': unknown custom handler '{race.CustomHandler}'.");
+
+            ValidateActionList(race.SpawnActions, fileLabel, raceScope, "spawn_actions", errors);
+            ValidateActionList(race.DeathActions, fileLabel, raceScope, "death_actions", errors);
+            ValidateActionList(race.RoundStartActions, fileLabel, raceScope, "round_start_actions", errors);
+            ValidateActionList(race.RoundEndActions, fileLabel, raceScope, "round_end_actions", errors);
+
+            if (race.Skills != null)
+            {
+                var seenSkillKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < race.Skills.Count; i++)
+                {
+                    SkillDefinition? skill = race.Skills[i];
+                    if (skill == null) continue;
+
+                    string skillScope = $"skill '{(string.IsNullOrWhiteSpace(skill.Key) ? $"skills[{i}]" : skill.Key)}'";
+                    CheckRequiredString(skill.Key, fileLabel, skillScope, "key", errors);
+                    CheckRequiredString(skill.Name, fileLabel, skillScope, "name", errors);
+
+                    if (!string.IsNullOrWhiteSpace(skill.Key) && !seenSkillKeys.Add(skill.Key.Trim()))
+                        errors.Add($"[{fileLabel}] {skillScope} field 'key': duplicate skill key '{skill.Key}'.");
+
+                    if (!Enum.IsDefined(skill.Trigger))
+                    {
+                        string msg = $"[{fileLabel}] {skillScope} field 'trigger': invalid SkillTrigger value '{(int)skill.Trigger}'.";
+                        if (!errors.Contains(msg))
+                            errors.Add(msg);
+                    }
+
+                    if (skill.MaxLevel < 1)
+                        errors.Add($"[{fileLabel}] {skillScope} field 'max_level': value {skill.MaxLevel} must be >= 1.");
+                    if (skill.RequiredLevel < 0)
+                        errors.Add($"[{fileLabel}] {skillScope} field 'required_level': value {skill.RequiredLevel} must be >= 0.");
+
+                    if (skill.Cooldowns != null)
+                    {
+                        for (int c = 0; c < skill.Cooldowns.Count; c++)
+                        {
+                            float cd = skill.Cooldowns[c];
+                            if (!float.IsFinite(cd) || cd < 0f)
+                                errors.Add($"[{fileLabel}] {skillScope} field 'cooldowns[{c}]': value {cd.ToString(CultureInfo.InvariantCulture)} must be finite and >= 0.");
+                        }
+                    }
+
+                    if (skill.Chances != null)
+                    {
+                        for (int c = 0; c < skill.Chances.Count; c++)
+                        {
+                            float ch = skill.Chances[c];
+                            if (!float.IsFinite(ch) || ch < 0f || ch > 100f)
+                                errors.Add($"[{fileLabel}] {skillScope} field 'chances[{c}]': value {ch.ToString(CultureInfo.InvariantCulture)} must be within [0, 100].");
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(skill.CustomHandler) && !_meta.Handlers.Contains(skill.CustomHandler.Trim()))
+                        errors.Add($"[{fileLabel}] {skillScope} field 'custom_handler': unknown custom handler '{skill.CustomHandler}'.");
+
+                    if (skill.Actions == null)
+                        errors.Add($"[{fileLabel}] {skillScope} field 'actions': must not be null.");
+                    else
+                        ValidateActionList(skill.Actions, fileLabel, skillScope, "actions", errors);
+                }
+            }
+
+            var logger = new CapturingLogger();
+            int beforeCount = errors.Count;
+            string beforeSnapshot = JsonSerializer.Serialize(race);
+            race.ValidateAndSanitize(logger);
+            string afterSnapshot = JsonSerializer.Serialize(race);
+
+            if (errors.Count == beforeCount)
+            {
+                DrainLoggerWarnings(logger, fileLabel, errors);
+                if (!string.Equals(beforeSnapshot, afterSnapshot, StringComparison.Ordinal))
+                    errors.Add($"[{fileLabel}] {raceScope} field '<sanitized>': ValidateAndSanitize modified raw race values.");
+            }
+        }
+
+        public void ValidateItemsJson(string json, string fileLabel, List<string> errors)
+        {
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(json, JsonDocOpts);
+            }
+            catch (JsonException ex)
+            {
+                errors.Add($"[{fileLabel}] item '<unknown>' field '{FormatJsonPath(ex.Path)}': invalid JSON ({ex.Message}).");
+                return;
+            }
+
+            using (doc)
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                {
+                    errors.Add($"[{fileLabel}] item '<unknown>' field '$': expected JSON array.");
+                    return;
+                }
+
+                int idx = 0;
+                foreach (JsonElement itemEl in doc.RootElement.EnumerateArray())
+                {
+                    if (itemEl.ValueKind != JsonValueKind.Object)
+                    {
+                        errors.Add($"[{fileLabel}] item 'items[{idx}]' field 'items[{idx}]': expected JSON object.");
+                        idx++;
+                        continue;
+                    }
+
+                    string itemScope = $"item '{TryGetString(itemEl, "key") ?? $"items[{idx}]"}'";
+                    if (TryGetPropertyCaseInsensitive(itemEl, "buy_mode", out JsonElement bmEl))
+                        ValidateRawEnum<ItemBuyMode>(bmEl, fileLabel, itemScope, "buy_mode", allowString: false, errors);
+                    if (TryGetPropertyCaseInsensitive(itemEl, "duration", out JsonElement durEl))
+                        ValidateRawEnum<ItemDuration>(durEl, fileLabel, itemScope, "duration", allowString: false, errors);
+                    if (TryGetPropertyCaseInsensitive(itemEl, "trigger", out JsonElement trigEl))
+                        ValidateRawEnum<SkillTrigger>(trigEl, fileLabel, itemScope, "trigger", allowString: true, errors);
+                    idx++;
+                }
+            }
+
+            List<ItemDefinition?>? items;
+            try
+            {
+                items = JsonSerializer.Deserialize<List<ItemDefinition?>>(json, JsonOpts);
+            }
+            catch (JsonException ex)
+            {
+                if (!errors.Any(e => e.Contains($"[{fileLabel}]", StringComparison.Ordinal)))
+                    errors.Add($"[{fileLabel}] item '<unknown>' field '{FormatJsonPath(ex.Path)}': failed to deserialize ({ex.Message}).");
+                return;
+            }
+
+            if (items == null)
+            {
+                errors.Add($"[{fileLabel}] item '<unknown>' field '$': deserialized to null.");
+                return;
+            }
+
+            var seenItemKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < items.Count; i++)
+            {
+                ItemDefinition? item = items[i];
+                if (item == null) continue;
+
+                string itemScope = $"item '{(string.IsNullOrWhiteSpace(item.Key) ? $"items[{i}]" : item.Key)}'";
+                CheckRequiredString(item.Key, fileLabel, itemScope, "key", errors);
+                CheckRequiredString(item.Name, fileLabel, itemScope, "name", errors);
+                CheckRequiredString(item.Category, fileLabel, itemScope, "category", errors);
+
+                if (!string.IsNullOrWhiteSpace(item.Key))
+                {
+                    string normalized = item.Key.Trim().ToLowerInvariant();
+                    if (!seenItemKeys.Add(normalized))
+                        errors.Add($"[{fileLabel}] {itemScope} field 'key': duplicate shop item key '{normalized}'.");
+                }
+
+                if (item.Cost < 0) errors.Add($"[{fileLabel}] {itemScope} field 'cost': value {item.Cost} must be >= 0.");
+                if (item.RequiredLevel < 0) errors.Add($"[{fileLabel}] {itemScope} field 'required_level': value {item.RequiredLevel} must be >= 0.");
+                if (item.MaxCount < 0) errors.Add($"[{fileLabel}] {itemScope} field 'max_count': value {item.MaxCount} must be >= 0.");
+                if (item.MaxPerRound < 0) errors.Add($"[{fileLabel}] {itemScope} field 'max_per_round': value {item.MaxPerRound} must be >= 0.");
+                if (!float.IsFinite(item.Chance) || item.Chance < 0f || item.Chance > 100f)
+                    errors.Add($"[{fileLabel}] {itemScope} field 'chance': value {item.Chance.ToString(CultureInfo.InvariantCulture)} must be within [0, 100].");
+
+                if (item.Actions == null)
+                    errors.Add($"[{fileLabel}] {itemScope} field 'actions': must not be null.");
+                else
+                    ValidateActionList(item.Actions, fileLabel, itemScope, "actions", errors);
+
+                var logger = new CapturingLogger();
+                int beforeCount = errors.Count;
+                string beforeSnapshot = JsonSerializer.Serialize(item);
+                item.ValidateAndSanitize(logger);
+                string afterSnapshot = JsonSerializer.Serialize(item);
+
+                if (errors.Count == beforeCount)
+                {
+                    DrainLoggerWarnings(logger, fileLabel, errors);
+                    if (!string.Equals(beforeSnapshot, afterSnapshot, StringComparison.Ordinal))
+                        errors.Add($"[{fileLabel}] {itemScope} field '<sanitized>': ValidateAndSanitize modified raw item values.");
+                }
+            }
+        }
+
+        private void ValidateActionList(List<SkillActionConfig>? actions, string fileLabel, string scope, string fieldPrefix, List<string> errors)
+        {
+            if (actions == null) return;
+            for (int i = 0; i < actions.Count; i++)
+            {
+                SkillActionConfig? action = actions[i];
+                if (action == null)
+                {
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}]': action entry must not be null.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(action.Type))
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].type': primitive type must not be null or empty.");
+                else if (!_meta.Primitives.Contains(action.Type.Trim()))
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].type': unknown primitive '{action.Type}'.");
+
+                if (string.IsNullOrWhiteSpace(action.Target))
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].target': target selector must not be null or empty.");
+                else if (!_meta.Targets.Contains(action.Target.Trim()))
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].target': unknown target selector '{action.Target}'.");
+
+                if (!float.IsFinite(action.Delay) || action.Delay < 0f)
+                    errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].delay': value {action.Delay.ToString(CultureInfo.InvariantCulture)} must be finite and >= 0.");
+
+                if (action.LevelValues != null)
+                {
+                    foreach (var (key, values) in action.LevelValues)
+                    {
+                        if (values == null)
+                        {
+                            errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].level_values.{key}': must not be null.");
+                            continue;
+                        }
+                        for (int v = 0; v < values.Count; v++)
+                        {
+                            if (!double.IsFinite(values[v]))
+                                errors.Add($"[{fileLabel}] {scope} field '{fieldPrefix}[{i}].level_values.{key}[{v}]': value must be finite.");
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void ValidateRawEnum<TEnum>(JsonElement el, string fileLabel, string scope, string field, bool allowString, List<string> errors)
+            where TEnum : struct, Enum
+        {
+            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int intVal))
+            {
+                if (!Enum.IsDefined(typeof(TEnum), intVal))
+                    errors.Add($"[{fileLabel}] {scope} field '{field}': invalid {typeof(TEnum).Name} value '{intVal}'.");
+                return;
+            }
+
+            if (allowString && el.ValueKind == JsonValueKind.String)
+            {
+                string? strVal = el.GetString();
+                if (string.IsNullOrWhiteSpace(strVal) || !Enum.TryParse<TEnum>(strVal, ignoreCase: true, out TEnum parsed) || !Enum.IsDefined(parsed))
+                    errors.Add($"[{fileLabel}] {scope} field '{field}': invalid {typeof(TEnum).Name} value '{strVal ?? "<null>"}'.");
+                return;
+            }
+
+            errors.Add($"[{fileLabel}] {scope} field '{field}': invalid {typeof(TEnum).Name} token '{el.GetRawText()}'.");
+        }
+
+        private static void CheckRequiredString(string? value, string fileLabel, string scope, string field, List<string> errors)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                errors.Add($"[{fileLabel}] {scope} field '{field}': must not be null or empty.");
+        }
+
+        private static void DrainLoggerWarnings(CapturingLogger logger, string fileLabel, List<string> errors)
+        {
+            foreach (var (level, message) in logger.ErrorsAndWarnings)
+                errors.Add($"[{fileLabel}] logger {level.ToString().ToLowerInvariant()} field '<log>': {message}");
+            logger.Entries.Clear();
+        }
+
+        private static bool TryGetPropertyCaseInsensitive(JsonElement obj, string name, out JsonElement value)
+        {
+            foreach (JsonProperty prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = prop.Value;
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        private static string? TryGetString(JsonElement obj, string name)
+            => TryGetPropertyCaseInsensitive(obj, name, out JsonElement el) && el.ValueKind == JsonValueKind.String
+                ? el.GetString()
+                : null;
+
+        private static string FormatJsonPath(string? path)
+            => string.IsNullOrWhiteSpace(path) ? "$" : path.TrimStart('$', '.');
+    }
+}
