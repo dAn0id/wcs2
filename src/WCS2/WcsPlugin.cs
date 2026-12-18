@@ -2064,6 +2064,57 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             });
         });
 
+        // Online SQLite backup with rotation (console/root-admin only, like wcs_race_stats)
+        AddCommand("wcs_db_backup", "Create a timestamped online backup of the WCS2 database (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_db_backup.");
+                return;
+            }
+
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+            int keep = _config.DatabaseBackupKeep;
+
+            void Reply(string message)
+            {
+                Server.NextWorldUpdate(() =>
+                {
+                    if (_unloaded) return;
+                    if (slot >= 0)
+                    {
+                        var player = Utilities.GetPlayerFromSlot(slot);
+                        if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                            return;
+                        _effects.PrintChat(player, message);
+                        player.PrintToConsole($"[WCS2] {message}");
+                    }
+                    else
+                    {
+                        Server.PrintToConsole($"[WCS2] {message}");
+                    }
+                });
+            }
+
+            // VACUUM INTO off the game thread; reply marshalled back via
+            // Server.NextWorldUpdate so console/RCON also answers on a
+            // hibernating empty server (same pattern as wcs_race_stats).
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var result = await _repo.CreateBackupAsync(keep);
+                    Reply($"Database backup written: {result.Path} ({result.SizeBytes} bytes, {result.PrunedCount} old backup(s) pruned, keeping {keep}).");
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_db_backup failed.");
+                    Reply($"Database backup failed: {ex.Message} (see server log).");
+                }
+            });
+        });
+
         // Version query command (server console, RCON, or player console)
         AddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
         {

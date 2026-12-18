@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Online Database Backup (`wcs_db_backup`, `SqliteWcsRepository`, `WcsConfig`):** New console/Root-Admin command creating a consistent timestamped snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`) via `VACUUM INTO` after flushing the write queue — no server stop and no inconsistent file copy while WAL is active. Rotation keeps the newest `database_backup_keep` snapshots (new config option, default 5) and only ever deletes files matching the backup naming pattern; the reply reports path, size and pruned count, failures are logged and reported to the caller. Added 5 xUnit tests covering naming, rotation selection, config sanitizing and a backup roundtrip.
+
+
+### Added
 - **Witch Doctor Standard Race (`configs/races/witch_doctor.json`, 17 races / 71 skills total):** Diablo 3 inspired voodoo caster (required level 50, 4 skills at max level 8) built on the previously unused `poison_smoke`, `hex_chicken`, `spirit_walk` and `soul_harvest` primitives: Toxic Cloud turns smokes into slowing poison clouds with automatic smoke restock, Hex (ability) polymorphs the aimed enemy into a knife-only chicken, Spirit Walk procs on being hit as a short escape, and Soul Harvest (ultimate) drains nearby enemies for temporary HP and damage per soul. Balance values are deliberately conservative relative to the race-builder presets.
 - **Race Balance Statistics (`RaceStatsService`, `SqliteWcsRepository`, `WcsPlugin`):**
   - New local `race_stats` SQLite table (idempotent migration) tracking picks, kills, and deaths per race for balancing. Counts aggregate in memory and flush in batches through the existing single-writer queue (60s timer, map end, unload); event handlers never touch SQLite.
