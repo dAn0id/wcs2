@@ -165,7 +165,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | Command | Description |
 | --- | --- |
 | `!wcs`, `!wcsmenu` | Open WCS main menu |
-| `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds, Kill Recap toast) |
+| `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds, Kill Recap toast, Shop Auto-Buy) |
 | `!changerace [name]`, `!cr [name]` | Change your active race |
 | `!spendskills [all]`, `!spend [all]` | Open skill upgrade menu, or distribute all unused skill points evenly (`!spend all`) |
 | `!showskills`, `!myinfo` | Display current race skills & XP |
@@ -173,6 +173,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!prestige` | Prestige your maxed-out current race for a `★N` badge & Level Bank bonus |
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |
 | `!shopmenu`, `!shop`, `!shopinfo` | Buy or inspect WCS shop items |
+| `!rebuy` | Rebuy your last non-instant shop items |
 | `!playerinfo` | Inspect online players' races & levels |
 | `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
 | `!wcstop` | Show WCS Top 10 leaderboard |

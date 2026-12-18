@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Semantics: a pick is a human spawn with the race active; kills/deaths count human-vs-human opposing-team kills only (FFA mirrors kill XP). Bots, suicides, world deaths, and team kills are excluded. No player identity is stored and nothing is sent anywhere.
   - New `wcs_race_stats` console command (server console / Root Admin) printing a compact picks/kills/deaths/K-D table, most-picked race first.
   - Added 2 xUnit tests covering aggregation, flush accumulation, persistence across repository instances, and table formatting (75 tests total after rebase onto current main).
+- **Shop Rebuy & Optional Auto-Buy (`ShopService`, `WcsMenuService`, `WcsPlugin`, `SqliteWcsRepository`):**
+  - Added `!rebuy` (`css_rebuy`) to re-purchase the player's last non-instant shop items (preserving stack multiplicity up to `max_count` and ignoring `ItemDuration.Instant` items) with a compact chat summary of bought and skipped items, plus a `>> Rebuy Last Items` quick entry in `!shop` when history is non-empty.
+  - Added a per-player **Shop Auto-Buy** toggle in `!shop` (live in-place toggle) and `!settings` (default `false`), persisted in SQLite (`players.shop_auto_buy`, idempotent migration to `schema_version = 5`). When enabled, automatically rebuys after spawn (0.15s delay with live/identity/round guards) and stays silent when nothing is purchased.
+  - Added pure `ShopService.PlanRebuy` helper and xUnit tests covering rebuy planning rules and SQLite `ShopAutoBuyEnabled` persistence round-trip.
 
 ## [1.7.3] - 2026-12-18 — Armor Primitive, Stoneform Plate & Build Polish
 

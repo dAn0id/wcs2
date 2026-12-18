@@ -762,4 +762,336 @@ public sealed class CoreAndConfigTests : IDisposable
         var empty = RaceStatsService.FormatTable(Array.Empty<RaceStatsRecord>());
         Assert.Single(empty);
     }
+
+    private static Dictionary<string, ItemDefinition> CreateRebuyCatalog() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["boots"] = new ItemDefinition
+        {
+            Key = "boots",
+            Name = "Boots of Speed",
+            Cost = 2500,
+            Duration = ItemDuration.UntilDeath,
+            BuyMode = ItemBuyMode.AliveOnly,
+            MaxCount = 1
+        },
+        ["orb"] = new ItemDefinition
+        {
+            Key = "orb",
+            Name = "Orb of Frost",
+            Cost = 4000,
+            Duration = ItemDuration.UntilDeath,
+            BuyMode = ItemBuyMode.AliveOnly,
+            MaxCount = 1
+        },
+        ["plate"] = new ItemDefinition
+        {
+            Key = "plate",
+            Name = "Stoneform Plate",
+            Cost = 3500,
+            Duration = ItemDuration.UntilDeath,
+            BuyMode = ItemBuyMode.AliveOnly,
+            MaxCount = 1,
+            RequiredLevel = 10
+        },
+        ["tome"] = new ItemDefinition
+        {
+            Key = "tome",
+            Name = "Tome of Experience",
+            Cost = 2000,
+            Duration = ItemDuration.Instant,
+            BuyMode = ItemBuyMode.Both,
+            MaxCount = 0
+        },
+        ["charm"] = new ItemDefinition
+        {
+            Key = "charm",
+            Name = "Vitality Charm",
+            Cost = 1500,
+            Duration = ItemDuration.UntilDeath,
+            BuyMode = ItemBuyMode.Both,
+            MaxCount = 2,
+            MaxPerRound = 3
+        },
+        ["ankh"] = new ItemDefinition
+        {
+            Key = "ankh",
+            Name = "Rebirth Token",
+            Cost = 3000,
+            Duration = ItemDuration.Round,
+            BuyMode = ItemBuyMode.DeadOnly,
+            MaxCount = 1,
+            MaxPerRound = 1
+        }
+    };
+
+    [Fact]
+    public void ShopService_PlanRebuy_FullRebuyWithinBudget()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "boots", "orb" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 8000,
+            totalLevel: 5,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Equal(2, plan.ToBuy.Count);
+        Assert.Equal("boots", plan.ToBuy[0].Key);
+        Assert.Equal("orb", plan.ToBuy[1].Key);
+        Assert.Equal(6500, plan.TotalCost);
+        Assert.Empty(plan.Skipped);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_PartialRebuyWhenBudgetRunsOut()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "boots", "orb", "plate" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 6500,
+            totalLevel: 20,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Equal(2, plan.ToBuy.Count);
+        Assert.Equal(6500, plan.TotalCost);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("Stoneform Plate", skip.Name);
+        Assert.Contains("money", skip.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsInstantItems()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "tome", "boots" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 10,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Single(plan.ToBuy);
+        Assert.Equal("boots", plan.ToBuy[0].Key);
+        Assert.Equal(2500, plan.TotalCost);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("Tome of Experience", skip.Name);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsAlreadyOwnedMaxCount()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "boots", "orb" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 10,
+            isAlive: true,
+            getOwnedCount: k => k == "boots" ? 1 : 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Single(plan.ToBuy);
+        Assert.Equal("orb", plan.ToBuy[0].Key);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("Boots of Speed", skip.Name);
+        Assert.Equal("already owned", skip.Reason);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsMaxPerRoundLimitReached()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "ankh" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 10,
+            isAlive: false,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: k => k == "ankh" ? 1 : 0);
+
+        Assert.Empty(plan.ToBuy);
+        Assert.Equal(0, plan.TotalCost);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("Rebirth Token", skip.Name);
+        Assert.Contains("round limit", skip.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsBuyModeMismatch()
+    {
+        var catalog = CreateRebuyCatalog();
+
+        var deadPlan = ShopService.PlanRebuy(
+            new[] { "boots", "ankh" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 10,
+            isAlive: false,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+        Assert.Single(deadPlan.ToBuy);
+        Assert.Equal("ankh", deadPlan.ToBuy[0].Key);
+        var deadSkip = Assert.Single(deadPlan.Skipped);
+        Assert.Contains("alive", deadSkip.Reason, StringComparison.OrdinalIgnoreCase);
+
+        var alivePlan = ShopService.PlanRebuy(
+            new[] { "boots", "ankh" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 10,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+        Assert.Single(alivePlan.ToBuy);
+        Assert.Equal("boots", alivePlan.ToBuy[0].Key);
+        var aliveSkip = Assert.Single(alivePlan.Skipped);
+        Assert.Contains("dead", aliveSkip.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsRequiredLevelNotMet()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "plate" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 9,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Empty(plan.ToBuy);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("Stoneform Plate", skip.Name);
+        Assert.Contains("lvl 10", skip.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_SkipsUnknownItemKeys()
+    {
+        var catalog = CreateRebuyCatalog();
+        var plan = ShopService.PlanRebuy(
+            new[] { "removed_item", "boots" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 5000,
+            totalLevel: 5,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+
+        Assert.Single(plan.ToBuy);
+        Assert.Equal("boots", plan.ToBuy[0].Key);
+        var skip = Assert.Single(plan.Skipped);
+        Assert.Equal("removed_item", skip.Name);
+    }
+
+    [Fact]
+    public void ShopService_PlanRebuy_HandlesDuplicateStacksAndVirtualCounts()
+    {
+        var catalog = CreateRebuyCatalog();
+
+        // MaxCount = 2: 3 requested entries with ample budget buys 2 and skips the 3rd as already owned
+        var capPlan = ShopService.PlanRebuy(
+            new[] { "charm", "charm", "charm" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 5,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+        Assert.Equal(2, capPlan.ToBuy.Count);
+        Assert.Equal(3000, capPlan.TotalCost);
+        var capSkip = Assert.Single(capPlan.Skipped);
+        Assert.Equal("already owned", capSkip.Reason);
+
+        // Budget = 2000: 2 requested entries buys only 1 and skips the 2nd for money
+        var budgetPlan = ShopService.PlanRebuy(
+            new[] { "charm", "charm" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 2000,
+            totalLevel: 5,
+            isAlive: true,
+            getOwnedCount: _ => 0,
+            getRoundPurchaseCount: _ => 0);
+        Assert.Single(budgetPlan.ToBuy);
+        Assert.Equal(1500, budgetPlan.TotalCost);
+        var budgetSkip = Assert.Single(budgetPlan.Skipped);
+        Assert.Contains("money", budgetSkip.Reason, StringComparison.OrdinalIgnoreCase);
+
+        // Already owns 1 of 2: 2 requested entries buys only 1
+        var ownedPlan = ShopService.PlanRebuy(
+            new[] { "charm", "charm" },
+            k => catalog.GetValueOrDefault(k),
+            availableMoney: 10000,
+            totalLevel: 5,
+            isAlive: true,
+            getOwnedCount: k => k == "charm" ? 1 : 0,
+            getRoundPurchaseCount: _ => 0);
+        Assert.Single(ownedPlan.ToBuy);
+        Assert.Equal(1500, ownedPlan.TotalCost);
+        Assert.Single(ownedPlan.Skipped);
+    }
+
+    [Fact]
+    public async Task SqliteWcsRepository_ShopAutoBuyEnabled_PersistsRoundTrip()
+    {
+        string dbPath = Path.Combine(CreateTempDir(), "wcs2-autobuy.sqlite");
+        var logger = new CapturingLogger();
+        const ulong steamId = 76561198000000901UL;
+
+        using (var repo = new SqliteWcsRepository(dbPath, logger))
+        {
+            await repo.InitializeAsync();
+            Assert.Empty(logger.ErrorsAndWarnings);
+
+            // Default is false
+            var defaultSession = new PlayerSession
+            {
+                SteamId = steamId,
+                PlayerName = "AutoBuyer",
+                IsLoaded = true
+            };
+            Assert.False(defaultSession.ShopAutoBuyEnabled);
+
+            var (pDefault, rDefault, sDefault) = defaultSession.ToDbRecords();
+            Assert.True(repo.EnqueueSavePlayer(pDefault, rDefault, sDefault));
+            await repo.FlushAsync();
+
+            var loadedDefault = await repo.LoadPlayerAsync(steamId);
+            Assert.NotNull(loadedDefault.Player);
+            Assert.False(loadedDefault.Player!.ShopAutoBuyEnabled);
+
+            // Enable and save
+            defaultSession.ShopAutoBuyEnabled = true;
+            var (pEnabled, rEnabled, sEnabled) = defaultSession.ToDbRecords();
+            Assert.True(repo.EnqueueSavePlayer(pEnabled, rEnabled, sEnabled));
+            await repo.FlushAsync();
+        }
+
+        // Re-open database to verify durability across restarts
+        using (var repo2 = new SqliteWcsRepository(dbPath, logger))
+        {
+            await repo2.InitializeAsync();
+            var loadedEnabled = await repo2.LoadPlayerAsync(steamId);
+            Assert.NotNull(loadedEnabled.Player);
+            Assert.True(loadedEnabled.Player!.ShopAutoBuyEnabled);
+
+            // Disable again and verify update
+            loadedEnabled.Player.ShopAutoBuyEnabled = false;
+            Assert.True(repo2.EnqueueSavePlayer(loadedEnabled.Player, Array.Empty<RaceRecord>(), Array.Empty<SkillRecord>()));
+            await repo2.FlushAsync();
+
+            var loadedDisabled = await repo2.LoadPlayerAsync(steamId);
+            Assert.False(loadedDisabled.Player!.ShopAutoBuyEnabled);
+        }
+    }
 }

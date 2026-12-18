@@ -1127,6 +1127,70 @@ public sealed class WcsMenuService
             return ($"{it.Name} ({tag})", disable);
         }
 
+        static void RefreshShopOptions(
+            BaseMenu m,
+            List<(ItemDefinition Item, ItemOption Option)> options,
+            PlayerSession? s,
+            int currentMoney)
+        {
+            m.Title = $"WCS Shop (${currentMoney})";
+            foreach (var (itemDef, opt) in options)
+            {
+                var (newLbl, newDis) = FormatShopOption(itemDef, s, currentMoney);
+                opt.Text = newLbl;
+                opt.DisableOption = newDis;
+            }
+        }
+
+        int headerOffset = 0;
+
+        bool autoBuyEnabled = session?.ShopAutoBuyEnabled ?? false;
+        ItemOption? autoBuyOpt = null;
+        autoBuyOpt = menu.AddItem($"Auto-Buy on Spawn: {(autoBuyEnabled ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            bool next = !s.ShopAutoBuyEnabled;
+            _progression.SetShopAutoBuyEnabled(p, next);
+            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+
+            if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu) && autoBuyOpt != null)
+            {
+                autoBuyOpt.Text = $"Auto-Buy on Spawn: {(next ? "ON" : "OFF")}";
+                activeWasd.Display();
+            }
+            else if (menu is not WasdMenu)
+            {
+                OpenShopMenu(p, prev);
+            }
+        });
+        autoBuyOpt.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
+        headerOffset++;
+
+        if (session != null && session.LastPurchasedItems.Count > 0)
+        {
+            var rebuyOpt = menu.AddItem(">> Rebuy Last Items", (p, _) =>
+            {
+                _shop.TryRebuy(p, isAutoBuy: false);
+                int newMoney = p.InGameMoneyServices?.Account ?? 0;
+                var s2 = _progression.GetTypedSession(p);
+
+                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
+                {
+                    RefreshShopOptions(menu, shopOptions, s2, newMoney);
+                    activeWasd.Display();
+                }
+                else if (menu is not WasdMenu)
+                {
+                    OpenShopMenu(p, prev);
+                }
+            });
+            rebuyOpt.PostSelectAction = PostSelectAction.Nothing;
+            SetOptionDescription(menu, rebuyOpt, "Rebuy your previous non-instant shop items (!rebuy).");
+            headerOffset++;
+        }
+
         for (int idx = 0; idx < _registry.Items.Count; idx++)
         {
             var it = _registry.Items[idx];
@@ -1144,13 +1208,7 @@ public sealed class WcsMenuService
                 // Keep WasdMenu open in-place so players can buy multiple items without reopening !shopmenu
                 if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
-                    menu.Title = $"WCS Shop (${newMoney})";
-                    foreach (var (itemDef, opt) in shopOptions)
-                    {
-                        var (newLbl, newDis) = FormatShopOption(itemDef, s2, newMoney);
-                        opt.Text = newLbl;
-                        opt.DisableOption = newDis;
-                    }
+                    RefreshShopOptions(menu, shopOptions, s2, newMoney);
 
                     // If this item is now owned or unaffordable, advance cursor cleanly to the next buyable item (handles wrap-around)
                     if (shopOptions[itemIndex].Option.DisableOption != DisableOption.None && shopOptions.Count > 1)
@@ -1160,7 +1218,7 @@ public sealed class WcsMenuService
                             int nextIdx = (itemIndex + step) % shopOptions.Count;
                             if (shopOptions[nextIdx].Option.DisableOption == DisableOption.None)
                             {
-                                MoveWasdCursor(activeWasd, itemIndex, nextIdx);
+                                MoveWasdCursor(activeWasd, headerOffset + itemIndex, headerOffset + nextIdx);
                                 break;
                             }
                         }
@@ -1455,6 +1513,17 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, recapOpt, "Show killer race, HP & WCS bonus damage on death.");
 
+        var autoBuyOpt = menu.AddItem($"Shop Auto-Buy: {(session.ShopAutoBuyEnabled ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            bool next = !s.ShopAutoBuyEnabled;
+            _progression.SetShopAutoBuyEnabled(p, next);
+            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
+
         menu.Display(player, 30);
     }
 
@@ -1535,7 +1604,7 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
-        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !showskills, !shopmenu (!shop), !raceinfo (!ri), !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
+        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !showskills, !shopmenu (!shop), !rebuy, !raceinfo (!ri), !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
         _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 

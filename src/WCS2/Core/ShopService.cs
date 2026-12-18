@@ -6,6 +6,15 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+/// <summary>
+/// Immutable execution plan produced by <see cref="ShopService.PlanRebuy"/>, partitioning a player's
+/// prior shop loadout into affordable, valid purchases and skipped entries with brief user-facing reasons.
+/// </summary>
+public sealed record RebuyPlan(
+    List<ItemDefinition> ToBuy,
+    List<(string Name, string Reason)> Skipped,
+    int TotalCost);
+
 // Handles WCS2 shop purchases, spawn re-application of persistent items, and death/round item expiry.
 public sealed class ShopService
 {
@@ -23,7 +32,7 @@ public sealed class ShopService
 
     public void BindEngine(ISkillExecutionEngine engine) => _engine = engine;
 
-    public bool TryBuyItem(CCSPlayerController player, string itemKey, out string feedback)
+    public bool TryBuyItem(CCSPlayerController player, string itemKey, out string feedback, bool isRebuy = false)
     {
         if (player == null || !player.IsValid)
         {
@@ -131,9 +140,297 @@ public sealed class ShopService
             }
         }
 
+        if (!isRebuy && addedToInventory)
+        {
+            RecordManualPurchaseHistory(session, item);
+        }
+
         char itemColor = SkillExecutionEngine.GetActionBuffColor(item.Actions);
         feedback = $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${cost}!";
         return true;
+    }
+
+    /// <summary>
+    /// Evaluates a player's saved item keys against current funds, level, alive state, stack caps, and
+    /// per-round limits without mutating session or economy state.
+    /// </summary>
+    public static RebuyPlan PlanRebuy(
+        IReadOnlyList<string> lastItemKeys,
+        Func<string, ItemDefinition?> getItem,
+        int availableMoney,
+        int totalLevel,
+        bool isAlive,
+        Func<string, int> getOwnedCount,
+        Func<string, int> getRoundPurchaseCount)
+    {
+        var toBuy = new List<ItemDefinition>();
+        var skipped = new List<(string Name, string Reason)>();
+        if (lastItemKeys == null || lastItemKeys.Count == 0)
+            return new RebuyPlan(toBuy, skipped, 0);
+
+        int remainingMoney = Math.Max(0, availableMoney);
+        int totalCost = 0;
+        var plannedOwned = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var plannedRound = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rawKey in lastItemKeys)
+        {
+            if (string.IsNullOrWhiteSpace(rawKey))
+            {
+                skipped.Add(("unknown", "item unavailable"));
+                continue;
+            }
+
+            var item = getItem(rawKey);
+            if (item == null)
+            {
+                skipped.Add((rawKey, "item unavailable"));
+                continue;
+            }
+
+            if (item.Duration == ItemDuration.Instant)
+            {
+                skipped.Add((item.Name, "instant item"));
+                continue;
+            }
+
+            int owned = Math.Max(0, getOwnedCount(item.Key)) + plannedOwned.GetValueOrDefault(item.Key);
+            if (item.MaxCount > 0 && owned >= item.MaxCount)
+            {
+                skipped.Add((item.Name, "already owned"));
+                continue;
+            }
+
+            int roundCount = Math.Max(0, getRoundPurchaseCount(item.Key)) + plannedRound.GetValueOrDefault(item.Key);
+            if (item.MaxPerRound > 0 && roundCount >= item.MaxPerRound)
+            {
+                skipped.Add((item.Name, "round limit reached"));
+                continue;
+            }
+
+            if (totalLevel < item.RequiredLevel)
+            {
+                skipped.Add((item.Name, $"requires lvl {item.RequiredLevel}"));
+                continue;
+            }
+
+            if (item.BuyMode == ItemBuyMode.AliveOnly && !isAlive)
+            {
+                skipped.Add((item.Name, "must be alive"));
+                continue;
+            }
+
+            if (item.BuyMode == ItemBuyMode.DeadOnly && isAlive)
+            {
+                skipped.Add((item.Name, "must be dead"));
+                continue;
+            }
+
+            int cost = Math.Max(0, item.Cost);
+            if (remainingMoney < cost)
+            {
+                skipped.Add((item.Name, "not enough money"));
+                continue;
+            }
+
+            remainingMoney -= cost;
+            totalCost += cost;
+            plannedOwned[item.Key] = plannedOwned.GetValueOrDefault(item.Key) + 1;
+            plannedRound[item.Key] = plannedRound.GetValueOrDefault(item.Key) + 1;
+            toBuy.Add(item);
+        }
+
+        return new RebuyPlan(toBuy, skipped, totalCost);
+    }
+
+    /// <summary>
+    /// Re-purchases the player's last non-instant shop loadout via <see cref="PlanRebuy"/> and
+    /// <see cref="TryBuyItem"/>. When <paramref name="isAutoBuy"/> is <c>true</c> and nothing could
+    /// be purchased, stays silent to avoid chat spam on pistol rounds or respawns.
+    /// </summary>
+    public bool TryRebuy(CCSPlayerController player, bool isAutoBuy = false)
+    {
+        if (player == null || !player.IsValid)
+            return false;
+
+        if (player.Team is CsTeam.Spectator or CsTeam.None)
+        {
+            if (!isAutoBuy)
+                _effects.PrintChat(player, "You must join a team before buying shop items.");
+            return false;
+        }
+
+        if (_engine == null)
+        {
+            if (!isAutoBuy)
+                _effects.PrintChat(player, "Shop engine is not ready.");
+            return false;
+        }
+
+        var session = _progression.GetTypedSession(player);
+        if (session == null)
+            return false;
+
+        if (!session.IsBot && !session.IsLoaded)
+        {
+            if (!isAutoBuy)
+                _effects.PrintChat(player, "Your profile is still loading, please try again in a moment.");
+            return false;
+        }
+
+        if (session.LastPurchasedItems.Count == 0)
+        {
+            if (!isAutoBuy)
+                _effects.PrintChat(player, "No previous non-instant shop items to rebuy.");
+            return false;
+        }
+
+        int availableMoney = player.InGameMoneyServices?.Account ?? 0;
+        var plan = PlanRebuy(
+            session.LastPurchasedItems,
+            _registry.GetItem,
+            availableMoney,
+            session.TotalLevel,
+            player.PawnIsAlive,
+            session.GetItemCount,
+            session.GetRoundPurchaseCount);
+
+        var boughtItems = new List<ItemDefinition>(plan.ToBuy.Count);
+        var skipped = new List<(string Name, string Reason)>(plan.Skipped);
+        int actualCost = 0;
+
+        foreach (var item in plan.ToBuy)
+        {
+            if (TryBuyItem(player, item.Key, out _, isRebuy: true))
+            {
+                boughtItems.Add(item);
+                actualCost += Math.Max(0, item.Cost);
+            }
+            else
+            {
+                skipped.Add((item.Name, "purchase failed"));
+            }
+        }
+
+        if (boughtItems.Count == 0)
+        {
+            if (isAutoBuy)
+                return false;
+
+            if (skipped.Count > 0 && skipped.All(s => string.Equals(s.Reason, "already owned", StringComparison.Ordinal)))
+            {
+                _effects.PrintChat(player, "All previous shop items are already owned.");
+                return false;
+            }
+
+            string skipSuffix = skipped.Count > 0 ? $"; skipped {FormatSkippedEntries(skipped)}." : ".";
+            _effects.PrintChat(player, $"Rebuy: Nothing bought{skipSuffix}");
+            return false;
+        }
+
+        string boughtSummary = FormatBoughtItems(boughtItems);
+        string summary = skipped.Count > 0
+            ? $"{ChatColors.Green}Rebuy:{ChatColors.Default} Bought {boughtSummary} (${actualCost}); skipped {FormatSkippedEntries(skipped)}."
+            : $"{ChatColors.Green}Rebuy:{ChatColors.Default} Bought {boughtSummary} (${actualCost}).";
+        _effects.PrintChat(player, summary);
+        return true;
+    }
+
+    private static string FormatBoughtItems(List<ItemDefinition> items)
+    {
+        var counts = new List<(ItemDefinition Item, int Count)>();
+        var indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in items)
+        {
+            if (indexByKey.TryGetValue(item.Key, out int idx))
+            {
+                var cur = counts[idx];
+                counts[idx] = (cur.Item, cur.Count + 1);
+            }
+            else
+            {
+                indexByKey[item.Key] = counts.Count;
+                counts.Add((item, 1));
+            }
+        }
+
+        var parts = new List<string>(counts.Count);
+        foreach (var (item, count) in counts)
+        {
+            char color = SkillExecutionEngine.GetActionBuffColor(item.Actions);
+            string label = count > 1 ? $"{item.Name} x{count}" : item.Name;
+            parts.Add($"{color}{label}{ChatColors.Default}");
+        }
+        return string.Join(", ", parts);
+    }
+
+    private static string FormatSkippedEntries(List<(string Name, string Reason)> skipped)
+    {
+        var counts = new List<(string Name, string Reason, int Count)>();
+        var indexByPair = new Dictionary<(string, string), int>();
+
+        foreach (var entry in skipped)
+        {
+            var key = (entry.Name.ToLowerInvariant(), entry.Reason.ToLowerInvariant());
+            if (indexByPair.TryGetValue(key, out int idx))
+            {
+                var cur = counts[idx];
+                counts[idx] = (cur.Name, cur.Reason, cur.Count + 1);
+            }
+            else
+            {
+                indexByPair[key] = counts.Count;
+                counts.Add((entry.Name, entry.Reason, 1));
+            }
+        }
+
+        var parts = new List<string>(counts.Count);
+        foreach (var (name, reason, count) in counts)
+        {
+            string label = count > 1 ? $"{name} x{count}" : name;
+            parts.Add($"{label} ({reason})");
+        }
+        return string.Join(", ", parts);
+    }
+
+    // Records a manual non-instant purchase into history up to MaxCount without erasing prior items before death
+    private static void RecordManualPurchaseHistory(PlayerSession session, ItemDefinition item)
+    {
+        int existing = 0;
+        foreach (var key in session.LastPurchasedItems)
+        {
+            if (string.Equals(key, item.Key, StringComparison.OrdinalIgnoreCase))
+                existing++;
+        }
+        if (item.MaxCount > 0 && existing >= item.MaxCount)
+            return;
+
+        session.LastPurchasedItems.Add(item.Key);
+    }
+
+    // Snapshots active non-instant items (preserving multiplicity) into LastPurchasedItems when non-empty
+    private void SnapshotActiveLoadoutForRebuy(PlayerSession session)
+    {
+        if (session.ActiveItems.Count == 0) return;
+
+        var snapshot = new List<string>();
+        foreach (var (itemKey, count) in session.ActiveItems)
+        {
+            if (count <= 0) continue;
+            var item = _registry.GetItem(itemKey);
+            if (item == null || item.Duration == ItemDuration.Instant) continue;
+
+            int clamped = item.MaxCount > 0 ? Math.Min(count, item.MaxCount) : count;
+            for (int i = 0; i < clamped; i++)
+                snapshot.Add(item.Key);
+        }
+
+        if (snapshot.Count > 0)
+        {
+            session.LastPurchasedItems.Clear();
+            session.LastPurchasedItems.AddRange(snapshot);
+        }
     }
 
     // Re-executes owned PlayerSpawn items once per stack when a player spawns or changes race
@@ -171,9 +468,11 @@ public sealed class ShopService
         return list;
     }
 
-    // Evicts UntilDeath items (and any keys orphaned by a config reload) on player death
+    // Snapshots non-instant loadout for !rebuy and evicts UntilDeath items (plus orphaned keys) on player death
     public void OnPlayerDeath(PlayerSession session)
     {
+        SnapshotActiveLoadoutForRebuy(session);
+
         session.ClearItems(key =>
         {
             var item = _registry.GetItem(key);
@@ -186,6 +485,19 @@ public sealed class ShopService
     {
         foreach (var s in sessions)
         {
+            // Preserve round-scoped items in rebuy history if the player survived the round without triggering death snapshot
+            foreach (var (itemKey, count) in s.ActiveItems)
+            {
+                if (count <= 0) continue;
+                var item = _registry.GetItem(itemKey);
+                if (item == null || item.Duration != ItemDuration.Round) continue;
+
+                int existing = s.LastPurchasedItems.Count(k => string.Equals(k, item.Key, StringComparison.OrdinalIgnoreCase));
+                int target = item.MaxCount > 0 ? Math.Min(count, item.MaxCount) : count;
+                for (int i = existing; i < target; i++)
+                    s.LastPurchasedItems.Add(item.Key);
+            }
+
             s.ClearRoundPurchases();
             s.ClearItems(key =>
             {

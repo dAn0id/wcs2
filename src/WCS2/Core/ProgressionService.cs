@@ -355,6 +355,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
                         cur.UltimateSounds = data.Player.UltimateSounds;
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
+                        cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
                         cur.LastConnect = data.Player.LastConnect;
 
                         foreach (var r in data.Races)
@@ -951,6 +952,15 @@ public sealed class ProgressionService : ISessionProvider
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return;
         session.KillRecapEnabled = enabled;
+        session.IsDirty = true;
+        SaveSession(session);
+    }
+
+    public void SetShopAutoBuyEnabled(CCSPlayerController player, bool enabled)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        session.ShopAutoBuyEnabled = enabled;
         session.IsDirty = true;
         SaveSession(session);
     }
