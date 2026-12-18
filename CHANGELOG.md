@@ -4,29 +4,39 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-- **Update Install Rollback (`UpdateService`):** Installing an update now backs up every existing destination file to a sibling `.bak` before replacing it. If any file fails mid-install, all already-replaced files are rolled back from their backups (newly created files are removed again) instead of leaving a mix of old and new versions; backups are cleaned up on success, and `configs/`/`data/` remain completely untouched. Added 3 xUnit tests covering success cleanup and rollback after a simulated mid-install failure.
+## [1.8.0] - 2026-12-18 — Witch Doctor, Shop Rebuy & Auto-Buy, Race Stats, DB Backup, Dry-Run Validate & Hardening
 
 ### Added
-- **Online Database Backup (`wcs_db_backup`, `SqliteWcsRepository`, `WcsConfig`):** New console/Root-Admin command creating a consistent timestamped snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`) via `VACUUM INTO` after flushing the write queue — no server stop and no inconsistent file copy while WAL is active. Rotation keeps the newest `database_backup_keep` snapshots (new config option, default 5) and only ever deletes files matching the backup naming pattern; the reply reports path, size and pruned count, failures are logged and reported to the caller. Added 5 xUnit tests covering naming, rotation selection, config sanitizing and a backup roundtrip.
-
-
-### Added
-- **Witch Doctor Standard Race (`configs/races/witch_doctor.json`, 17 races / 71 skills total):** Diablo 3 inspired voodoo caster (required level 50, 4 skills at max level 8) built on the previously unused `poison_smoke`, `hex_chicken`, `spirit_walk` and `soul_harvest` primitives: Toxic Cloud turns smokes into slowing poison clouds with automatic smoke restock, Hex (ability) polymorphs the aimed enemy into a knife-only chicken, Spirit Walk procs on being hit as a short escape, and Soul Harvest (ultimate) drains nearby enemies for temporary HP and damage per soul. Balance values are deliberately conservative relative to the race-builder presets.
-- **Race Balance Statistics (`RaceStatsService`, `SqliteWcsRepository`, `WcsPlugin`):**
-  - New local `race_stats` SQLite table (idempotent migration) tracking picks, kills, and deaths per race for balancing. Counts aggregate in memory and flush in batches through the existing single-writer queue (60s timer, map end, unload); event handlers never touch SQLite.
-  - Semantics: a pick is a human spawn with the race active; kills/deaths count human-vs-human opposing-team kills only (FFA mirrors kill XP). Bots, suicides, world deaths, and team kills are excluded. No player identity is stored and nothing is sent anywhere.
-  - New `wcs_race_stats` console command (server console / Root Admin) printing a compact picks/kills/deaths/K-D table, most-picked race first.
-  - Added 2 xUnit tests covering aggregation, flush accumulation, persistence across repository instances, and table formatting (75 tests total after rebase onto current main).
+- **Witch Doctor Standard Race (`configs/races/witch_doctor.json`, 17 races / 71 skills total):** Diablo 3 inspired voodoo caster (required level 50, 4 skills at max level 8) built on the `poison_smoke`, `hex_chicken`, `spirit_walk`, and `soul_harvest` primitives: *Toxic Cloud* turns smokes into slowing poison clouds with automatic smoke restock, *Hex* (ability) polymorphs the aimed enemy into a knife-only chicken, *Spirit Walk* procs on being hit as a short escape, and *Soul Harvest* (ultimate) drains nearby enemies for temporary HP and damage per soul.
 - **Shop Rebuy & Optional Auto-Buy (`ShopService`, `WcsMenuService`, `WcsPlugin`, `SqliteWcsRepository`):**
   - Added `!rebuy` (`css_rebuy`) to re-purchase the player's last non-instant shop items (preserving stack multiplicity up to `max_count` and ignoring `ItemDuration.Instant` items) with a compact chat summary of bought and skipped items, plus a `>> Rebuy Last Items` quick entry in `!shop` when history is non-empty.
   - Added a per-player **Shop Auto-Buy** toggle in `!shop` (live in-place toggle) and `!settings` (default `false`), persisted in SQLite (`players.shop_auto_buy`, idempotent migration to `schema_version = 5`). When enabled, automatically rebuys after spawn (0.15s delay with live/identity/round guards) and stays silent when nothing is purchased.
-  - Added pure `ShopService.PlanRebuy` helper and xUnit tests covering rebuy planning rules and SQLite `ShopAutoBuyEnabled` persistence round-trip.
+- **Online Database Backup (`wcs_db_backup`, `SqliteWcsRepository`, `WcsConfig`):**
+  - New console/Root-Admin command creating a consistent timestamped snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`) via `VACUUM INTO` after flushing the write queue — no server stop and no inconsistent file copy while WAL is active.
+  - Rotation keeps the newest `database_backup_keep` snapshots (new `wcs.json` option, default `5`, min `1`) and only deletes files matching the exact backup naming pattern.
+- **Dry-Run Config Validation (`wcs_reload validate`, `ConfigValidationReport`, `RaceRegistry`, `WcsPlugin`):**
+  - Extended `wcs_reload` with a side-effect-free `validate` dry-run mode (`RaceRegistry.ValidateConfigDirectory`) that loads `wcs.json`, `gamedata.json`, `races/*.json`, and `items.json` into a disposable registry without seeding files or mutating live state/sessions.
+  - Reports skipped/malformed files, duplicate keys, unknown primitives/custom handlers, unrecognized target selectors, and clamped config values with exact file and field paths (summary in player chat + full list in caller/server console). Unknown arguments print usage instead of triggering a live reload.
+- **Race Balance Statistics (`RaceStatsService`, `SqliteWcsRepository`, `WcsPlugin`):**
+  - New local `race_stats` SQLite table (idempotent migration) tracking picks, kills, and deaths per race for balancing. Counts aggregate in memory and flush in batches through the single-writer queue (60s timer, map end, unload); event handlers never touch SQLite.
+  - Semantics: a pick is a human spawn with the race active; kills/deaths count human-vs-human opposing-team kills only (FFA mirrors kill XP). Bots, suicides, world deaths, and team kills are excluded.
+  - New `wcs_race_stats` console command (server console / Root Admin) printing a compact picks/kills/deaths/K-D table, most-picked race first.
+- **Strict Config & Race-Builder Validation Suite (`tests/WCS2.Tests/StrictConfigValidationTests.cs`, `.github/workflows/ci.yml`):**
+  - Added dedicated `Category=ConfigValidation` xUnit tests and CI step validating all bundled configs (`wcs.json`, `gamedata.json`, `items.json`, `races/*.json`) and HTML Race Builder presets against the live skill engine with zero unknown references or silent sanitization.
 
 ### Changed
-- **Cryomancer Frost Nova Balance (`configs/races/cryomancer.json`):** Ultimate cooldown 15–4s → 18–10s, radius 220–400u → 220–350u, freeze 1.0–2.4s → 1.0–2.0s and damage 20–55 → 20–45, ending the permastun outlier versus Night Elf Entangling Roots (30s cooldown, no damage) while keeping Frost Nova the stronger, level-60 ultimate.
+- **Cryomancer Frost Nova Balance (`configs/races/cryomancer.json`):** Ultimate cooldown 15–4s → 18–10s, radius 220–400u → 220–350u, freeze 1.0–2.4s → 1.0–2.0s, and damage 20–55 → 20–45, ending the permastun outlier versus Night Elf Entangling Roots while keeping Frost Nova the stronger level-60 ultimate.
+- **Orcish Horde Chain Lightning (`configs/races/orcish_horde.json`):** Switched *Chain lightning* from `aoe_damage` to the dedicated `chain_lightning` primitive with multi-target bounce visuals and level-scaled damage/range/bounces.
+- **Cheat Death vs. Skill Damage (`CombatService`, `WcsPlugin`):** Lethal synthetic skill damage (burn/ward/chain-lightning ticks) now runs the `cheat_death` lethal-save phase before killing, respecting the existing per-round limit; normal weapon evasion/absorb remain bypassed for skill damage.
+- **Ultimate-Ready Indicator (`WcsPlugin`, `WcsMenuService`, `SkillExecutionEngine`):** Added `"off"` mode alongside `"infobox"` and `"chat"` for `ultimate_notifications` and enabled ultimate-ready audio cues in `"chat"` mode when Ultimate Sounds are active.
+- **Runtime & Persistence Hardening (`PlayerStateManager`, `ProgressionService`, `SqliteWcsRepository`, `WcsConfig`):**
+  - Added timer owner identity/generation guards so delayed timers never fire on a disconnected or reused player slot.
+  - Added configurable `rested_xp_pool_cap` in `wcs.json` (default `5000`, `0` = unlimited) to bound unbounded rested-XP growth without reducing existing pools above cap.
+  - Switched hot-path session/effect iterations to safe snapshots and upgraded the SQLite write queue to coalescing bounded pending saves.
+
+### Fixed
+- **Update Install Rollback (`UpdateService`):** Installing an update now backs up every existing destination file to a sibling `.bak` before replacing it. If any file fails mid-install, all already-replaced files are rolled back from their backups (newly created files are removed again) instead of leaving a mix of old and new versions; backups are cleaned up on success, and `configs/`/`data/` remain completely untouched.
+- **HTML Race Builder Presets (`configs/races/wcs2-race-builder.html`):** Normalized the `archon`, `rewind`, `shadow_step`, and `vortex` recommended presets to `[start, end, decimals]` tuples so interpolated level values export cleanly across any `max_level`.
 
 ## [1.7.3] - 2026-12-18 — Armor Primitive, Stoneform Plate & Build Polish
 
@@ -39,7 +49,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added 9 new xUnit tests covering `ArmorPrimitive.ResolveArmor` add/set, cap, clamp, and preserve-higher-armor rules (35 tests total).
 
 ### Changed
-- **Cheat Death vs. Skill Damage (`CombatService`, `WcsPlugin`):** Lethal synthetic skill damage (burn/ward/chain-lightning ticks) now runs the cheat_death lethal-save phase before killing, respecting the existing per-round limit; normal weapon evasion/absorb remain bypassed for skill damage. Added unit tests for the lethal-skill-damage gate.
 - **Build & Dependency Security (`WCS2.csproj`, `WCS2.Tests.csproj`):**
   - Pinned transitive `MySqlConnector` to `2.6.2` past `GHSA-473q-m89c-ghf8` (fixed in `2.6.1`, pulled in transitively by `CS2MenuManager` `1.0.43`) with runtime assets excluded, eliminating the `NU1902` restore warning.
 - **Documentation (`TeleportService`):**
