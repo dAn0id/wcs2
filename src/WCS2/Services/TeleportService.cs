@@ -11,6 +11,14 @@ namespace WCS2.Services;
 /// <summary>
 /// Handles crosshair raycasts, line-of-sight checks, hull-validated anti-stuck teleportation,
 /// safe player respawning, and a physics-dash fallback when native Source 2 tracing is unavailable.
+///
+/// Degraded mode is deliberately fail-open: when the native tracer is unavailable (disabled in
+/// config, symbols unresolved, or the per-map self-test failed), the query helpers below return
+/// permissive answers instead of blocking, so ultimates that depend on them keep working in an
+/// approximate form rather than dying outright after a CS2 update. The trade-off is that LOS-gated
+/// skills can then see through walls and teleports skip hull validation until tracing is restored
+/// (wcs_reload re-verifies). The self-test failure is logged as a warning, so the degraded state
+/// is visible to the operator instead of silent.
 /// </summary>
 public sealed class TeleportService : ITeleportService
 {
@@ -63,7 +71,9 @@ public sealed class TeleportService : ITeleportService
             return new Vector(pt.X, pt.Y, pt.Z);
         }
 
-        // Safe fallback if native tracer is unavailable
+        // Fail-open fallback (see class summary): without the tracer we cannot know where the
+        // ray would stop, so return the unobstructed end point. Callers that teleport to this
+        // point still go through TeleportSafe / the dash fallback for actual movement.
         return new Vector(targetEnd.X, targetEnd.Y, targetEnd.Z);
     }
 
@@ -73,6 +83,9 @@ public sealed class TeleportService : ITeleportService
             || !IsFiniteVec(pawn.AbsOrigin) || !IsFiniteVec(targetPoint))
             return false;
 
+        // Fail-open fallback (see class summary): no tracer means no LOS information.
+        // Returning true keeps LOS-gated ultimates usable in degraded mode at the cost of
+        // allowing them through walls until tracing is restored.
         if (!_tracer.IsAvailable)
             return true;
 
@@ -238,6 +251,10 @@ public sealed class TeleportService : ITeleportService
             if (!foundClear)
                 return false;
         }
+        // Without the tracer the hull validation above is skipped entirely (fail-open, see class
+        // summary): the destination is trusted as given so swap/respawn-style ultimates keep
+        // working in degraded mode. Destinations come from player positions, spawns or snapshots,
+        // so they were standable spots when recorded.
 
         pawn.Teleport(new Vector(dest.X, dest.Y, dest.Z), angles, velocity ?? Vector.Zero);
         return true;
