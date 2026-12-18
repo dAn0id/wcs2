@@ -4,13 +4,21 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.3] - 2026-12-18 — Armor Primitive, Stoneform Plate & Build Polish
 
 ### Added
-- **`armor` Skill Primitive & Stoneform Plate Shop Item (`AttributePrimitives`, `SkillExecutionEngine`, `configs/items.json`, `wcs2-race-builder.html`):**
-  - New composable `armor` primitive (64 primitives total): add or set a target's armor with `amount` (level-scaled), `mode` (`add`/`set`), `max_cap`, and optional `helmet`. Armor above the vanilla 100 is kept, so races and items can grant bonus armor pools; previously armor could not be granted directly by race or item configs.
+- **`armor` Skill Primitive & Stoneform Plate Shop Item (`AttributePrimitives`, `SkillExecutionEngine`, `WcsMenuService`, `configs/items.json`, `wcs2-race-builder.html`):**
+  - New composable `armor` primitive (64 primitives total): add or set a target's armor with `amount` (level-scaled), `mode` (`add`/`set`), `max_cap`, optional `helmet`, and optional `message`. Armor above the vanilla 100 is kept (engine clamp `250`), so races and items can grant bonus armor pools; positive `add` preserves higher existing armor when a player is already above `max_cap`.
+  - Added `armor` buff color (`LightBlue`) and spawn summary tags in `SkillExecutionEngine`, `!spendskills` next-level upgrade previews in `WcsMenuService`, and `CATALOG` entry plus recommended preset parity in the offline HTML Race Editor (`configs/races/wcs2-race-builder.html`).
   - New shop item **Stoneform Plate** ($3500, 15 shop items total): +75 bonus armor (cap 175) and a helmet until death, at the cost of -10% movement speed — a deliberate tank-versus-mobility trade-off.
-  - Added the `armor` entry to the offline HTML Race Editor catalog and unit tests for the armor resolution rules.
+- **Unit Tests (`tests/WCS2.Tests/CoreAndConfigTests.cs`):**
+  - Added 9 new xUnit tests covering `ArmorPrimitive.ResolveArmor` add/set, cap, clamp, and preserve-higher-armor rules (35 tests total).
+
+### Changed
+- **Build & Dependency Security (`WCS2.csproj`, `WCS2.Tests.csproj`):**
+  - Pinned transitive `MySqlConnector` to `2.6.2` past `GHSA-473q-m89c-ghf8` (fixed in `2.6.1`, pulled in transitively by `CS2MenuManager` `1.0.43`) with runtime assets excluded, eliminating the `NU1902` restore warning.
+- **Documentation (`TeleportService`):**
+  - Documented the deliberate fail-open degraded mode in `TeleportService` (`GetCrosshairPoint`, `HasLineOfSight`, and `TeleportSafe`) when native Source 2 tracing is unavailable, clarifying why permissive fallbacks keep ultimates functional until tracing is restored via `wcs_reload`.
 
 ## [1.7.2] - 2026-12-18 — Silent Native Tracer Self-Test & Automatic Fallback
 
