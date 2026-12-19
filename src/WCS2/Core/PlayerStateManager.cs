@@ -180,7 +180,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<int, (float Damage, string? LastSource)> WcsDamageByAttacker { get; } = new();
+        public Dictionary<int, (float SkillDamage, float TotalDamage, string? LastSource)> WcsDamageByAttacker { get; } = new();
     }
 
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
@@ -1087,23 +1087,48 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return true;
     }
 
-    public void RecordWcsDamageDealt(int victimSlot, int attackerSlot, float wcsBonusDamage, string? sourceName = null)
+    /// <summary>
+    /// Pure aggregation helper updating a per-(victim, attacker) damage recap entry with
+    /// total damage and/or WCS skill damage and latest skill source name.
+    /// </summary>
+    public static (float SkillDamage, float TotalDamage, string? LastSource) AggregateDamageRecap(
+        (float SkillDamage, float TotalDamage, string? LastSource) current,
+        float addedSkillDamage,
+        float addedTotalDamage,
+        string? sourceName)
     {
-        if (victimSlot < 0 || attackerSlot < 0 || victimSlot == attackerSlot || wcsBonusDamage <= 0f) return;
-        var st = GetOrCreate(victimSlot);
-        st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var cur);
-        string? lastSource = !string.IsNullOrWhiteSpace(sourceName) ? sourceName : cur.LastSource;
-        st.WcsDamageByAttacker[attackerSlot] = (cur.Damage + wcsBonusDamage, lastSource);
+        float nextSkill = current.SkillDamage + (addedSkillDamage > 0f && float.IsFinite(addedSkillDamage) ? addedSkillDamage : 0f);
+        float nextTotal = current.TotalDamage + (addedTotalDamage > 0f && float.IsFinite(addedTotalDamage) ? addedTotalDamage : 0f);
+        if (nextTotal < nextSkill)
+            nextTotal = nextSkill;
+        string? nextSource = !string.IsNullOrWhiteSpace(sourceName) ? sourceName.Trim() : current.LastSource;
+        return (nextSkill, nextTotal, nextSource);
     }
 
-    public (float TotalWcsDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot)
+    public void RecordTotalDamageDealt(int victimSlot, int attackerSlot, float totalDamage)
+    {
+        if (victimSlot < 0 || attackerSlot < 0 || victimSlot == attackerSlot || totalDamage <= 0f || !float.IsFinite(totalDamage)) return;
+        var st = GetOrCreate(victimSlot);
+        st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var cur);
+        st.WcsDamageByAttacker[attackerSlot] = AggregateDamageRecap(cur, addedSkillDamage: 0f, addedTotalDamage: totalDamage, sourceName: null);
+    }
+
+    public void RecordWcsDamageDealt(int victimSlot, int attackerSlot, float wcsBonusDamage, string? sourceName = null)
+    {
+        if (victimSlot < 0 || attackerSlot < 0 || victimSlot == attackerSlot || wcsBonusDamage <= 0f || !float.IsFinite(wcsBonusDamage)) return;
+        var st = GetOrCreate(victimSlot);
+        st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var cur);
+        st.WcsDamageByAttacker[attackerSlot] = AggregateDamageRecap(cur, addedSkillDamage: wcsBonusDamage, addedTotalDamage: 0f, sourceName: sourceName);
+    }
+
+    public (float TotalWcsDamage, float TotalDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot)
     {
         if (!_states.TryGetValue(victimSlot, out var st) || st.WcsDamageByAttacker.Count == 0)
-            return (0f, null);
+            return (0f, 0f, null);
 
         var result = st.WcsDamageByAttacker.TryGetValue(attackerSlot, out var entry)
             ? entry
-            : (0f, (string?)null);
+            : (0f, 0f, (string?)null);
         st.WcsDamageByAttacker.Clear();
         return result;
     }
