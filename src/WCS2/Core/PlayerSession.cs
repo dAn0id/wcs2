@@ -55,6 +55,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool UltimateSounds { get; set; } = true;
     public bool KillRecapEnabled { get; set; } = true;
     public bool ShopAutoBuyEnabled { get; set; } = false;
+    public bool SpawnTextEnabled { get; set; } = true;
 
     // Round/match transient flags
     public bool UltimateBlocked { get; set; }
@@ -296,7 +297,8 @@ public sealed class PlayerSession : IPlayerSession
             UltimateNotifications = UltimateNotifications,
             UltimateSounds = UltimateSounds,
             KillRecapEnabled = KillRecapEnabled,
-            ShopAutoBuyEnabled = ShopAutoBuyEnabled
+            ShopAutoBuyEnabled = ShopAutoBuyEnabled,
+            SpawnTextEnabled = SpawnTextEnabled
         };
 
         var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);

@@ -1531,6 +1531,17 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
 
+        var spawnTextOpt = menu.AddItem($"Spawn Text: {(session.SpawnTextEnabled ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            bool next = !s.SpawnTextEnabled;
+            _progression.SetSpawnTextEnabled(p, next);
+            _effects.PrintChat(p, $"Spawn text hint: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, spawnTextOpt, "Show race & level hint in chat on spawn (default ON; opt out here).");
+
         menu.Display(player, 30);
     }
 
