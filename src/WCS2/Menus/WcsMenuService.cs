@@ -1259,11 +1259,12 @@ public sealed class WcsMenuService
         static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney)
         {
             int owned = s?.GetItemCount(it.Key) ?? 0;
+            int roundCount = s?.GetRoundPurchaseCount(it.Key) ?? 0;
             bool maxed = it.MaxCount > 0 && owned >= it.MaxCount && it.Duration != ItemDuration.Instant;
-            bool roundCapped = it.MaxPerRound > 0 && (s?.GetRoundPurchaseCount(it.Key) ?? 0) >= it.MaxPerRound;
-            bool affordable = currentMoney >= it.Cost;
+            bool roundCapped = it.MaxPerRound > 0 && roundCount >= it.MaxPerRound;
+            bool buyable = ShopMenuSorter.IsBuyableNow(it, owned, roundCount, currentMoney);
             string tag = maxed ? "[OWNED]" : roundCapped ? "[LIMIT]" : $"${it.Cost}";
-            var disable = (!maxed && !roundCapped && affordable) ? DisableOption.None : DisableOption.DisableShowNumber;
+            var disable = buyable ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{it.Name} ({tag})", disable);
         }
 
@@ -1331,9 +1332,17 @@ public sealed class WcsMenuService
             headerOffset++;
         }
 
-        for (int idx = 0; idx < _registry.Items.Count; idx++)
+        // WCS-59: keep the shop menu flat (no submenus), placing currently buyable items first
+        // and owned/round-capped/unaffordable items at the bottom in stable config order.
+        var orderedItems = ShopMenuSorter.SortForPlayer(
+            _registry.Items,
+            key => session?.GetItemCount(key) ?? 0,
+            key => session?.GetRoundPurchaseCount(key) ?? 0,
+            money);
+
+        for (int idx = 0; idx < orderedItems.Count; idx++)
         {
-            var it = _registry.Items[idx];
+            var it = orderedItems[idx];
             int itemIndex = idx;
             var (label, disable) = FormatShopOption(it, session, money);
 

@@ -1,0 +1,50 @@
+using WCS2.Config;
+
+namespace WCS2.Core;
+
+/// <summary>
+/// Pure flat-menu sorting helper for <c>!shopmenu</c> (WCS-59): places currently
+/// buyable items (affordable, not already owned/maxed, not round-capped) at the top
+/// and unavailable items at the bottom while preserving relative config order inside
+/// each group.
+/// </summary>
+public static class ShopMenuSorter
+{
+    public static bool IsBuyableNow(
+        ItemDefinition item,
+        int ownedCount,
+        int roundPurchaseCount,
+        int currentMoney)
+    {
+        bool maxed = item.MaxCount > 0 && ownedCount >= item.MaxCount && item.Duration != ItemDuration.Instant;
+        bool roundCapped = item.MaxPerRound > 0 && roundPurchaseCount >= item.MaxPerRound;
+        return !maxed && !roundCapped && currentMoney >= item.Cost;
+    }
+
+    public static List<ItemDefinition> SortForPlayer(
+        IReadOnlyList<ItemDefinition> items,
+        Func<string, int> getOwnedCount,
+        Func<string, int> getRoundPurchaseCount,
+        int currentMoney)
+    {
+        if (items == null || items.Count == 0)
+            return new List<ItemDefinition>();
+
+        var buyable = new List<ItemDefinition>(items.Count);
+        var unavailable = new List<ItemDefinition>(items.Count);
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            int owned = getOwnedCount(item.Key);
+            int roundCount = getRoundPurchaseCount(item.Key);
+            if (IsBuyableNow(item, owned, roundCount, currentMoney))
+                buyable.Add(item);
+            else
+                unavailable.Add(item);
+        }
+
+        buyable.AddRange(unavailable);
+        return buyable;
+    }
+}
