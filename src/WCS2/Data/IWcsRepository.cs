@@ -104,6 +104,9 @@ public interface IWcsRepository : IDisposable
     /// <summary>Queues per-race stat increments on the background writer; never blocks the caller.</summary>
     bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas);
 
+    /// <summary>Queues a full reset of <c>race_stats</c> on the background writer (idempotent).</summary>
+    bool EnqueueResetRaceStats();
+
     /// <summary>All stored race stats, most-picked first.</summary>
     Task<List<RaceStatsRecord>> GetRaceStatsAsync();
 

@@ -103,6 +103,75 @@ public sealed class RaceStatsService
     }
 
     /// <summary>
+    /// Clears buffered in-memory counts and queues an idempotent reset on the single-writer queue.
+    /// </summary>
+    public bool Reset()
+    {
+        lock (_gate)
+        {
+            _pending.Clear();
+        }
+        return _repo.EnqueueResetRaceStats();
+    }
+
+    /// <summary>Parses the optional subcommand for <c>wcs_race_stats [csv|reset]</c>.</summary>
+    public static bool TryParseMode(string? arg, out string mode, out string error)
+    {
+        string trimmed = arg?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            mode = "table";
+            error = string.Empty;
+            return true;
+        }
+        if (trimmed.Equals("csv", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = "csv";
+            error = string.Empty;
+            return true;
+        }
+        if (trimmed.Equals("reset", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = "reset";
+            error = string.Empty;
+            return true;
+        }
+
+        mode = string.Empty;
+        error = "Usage: wcs_race_stats [csv|reset]";
+        return false;
+    }
+
+    /// <summary>
+    /// Formats race stats as stable CSV (<c>key,picks,kills,deaths,kd</c>), most-picked race first.
+    /// Contains no player identity and uses invariant decimal formatting for direct spreadsheet paste.
+    /// </summary>
+    public static List<string> FormatCsv(IReadOnlyCollection<RaceStatsRecord> rows)
+    {
+        var sorted = rows
+            .OrderByDescending(r => r.Picks)
+            .ThenByDescending(r => r.Kills)
+            .ThenBy(r => r.RaceKey, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var lines = new List<string>(sorted.Count + 1) { "key,picks,kills,deaths,kd" };
+        foreach (var r in sorted)
+        {
+            string key = EscapeCsvField(r.RaceKey);
+            lines.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{key},{r.Picks},{r.Kills},{r.Deaths},{r.KdRatio:F2}"));
+        }
+        return lines;
+    }
+
+    private static string EscapeCsvField(string value)
+    {
+        if (value.IndexOfAny([',', '"', '\r', '\n']) < 0)
+            return value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
+    /// <summary>
     /// Compact fixed-width table for console/chat output, most-picked race first.
     /// Pure formatting so it can be unit-tested without a server.
     /// </summary>
