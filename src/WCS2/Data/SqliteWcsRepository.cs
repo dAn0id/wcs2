@@ -364,15 +364,50 @@ public sealed class SqliteWcsRepository : IWcsRepository
         await conn.ExecuteAsync(
             "INSERT INTO settings (setting, value) VALUES ('schema_version', '8') ON CONFLICT(setting) DO UPDATE SET value = '8';");
 
-        string? checkResult = await conn.ExecuteScalarAsync<string>("PRAGMA quick_check;");
-        if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
+        // A failed integrity check must not hard-block startup: reads may still be
+        // partially possible, and the admin needs the log line plus a restore hint.
+        try
         {
-            _logger.LogInformation("[WCS2] SQLite database initialized cleanly (quick_check: ok).");
+            string checkResult = await CheckIntegrityAsync(conn);
+            if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogInformation("[WCS2] SQLite database initialized cleanly (quick_check: ok).");
+            }
+            else
+            {
+                _logger.LogError(
+                    "[WCS2] SQLite quick_check reported: {Result}. The database file may be damaged; " +
+                    "consider restoring the newest wcs_db_backup snapshot before players lose progress.",
+                    checkResult);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            _logger.LogError("[WCS2] SQLite quick_check reported: {Result}", checkResult ?? "<null>");
+            _logger.LogError(ex,
+                "[WCS2] SQLite quick_check failed to run; the database file may be damaged. " +
+                "Consider restoring the newest wcs_db_backup snapshot before players lose progress.");
         }
+    }
+
+    /// <summary>
+    /// Runs <c>PRAGMA quick_check</c> against the database and returns its result:
+    /// <c>"ok"</c> for a healthy database, otherwise every reported problem joined
+    /// with <c>"; "</c> (quick_check can return more than one row). Throws if the
+    /// file cannot be read as SQLite at all; callers decide how to react.
+    /// </summary>
+    public async Task<string> CheckIntegrityAsync()
+    {
+        using var conn = OpenConnection();
+        return await CheckIntegrityAsync(conn);
+    }
+
+    private static async Task<string> CheckIntegrityAsync(SqliteConnection conn)
+    {
+        var rows = (await conn.QueryAsync<string>("PRAGMA quick_check;"))
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => r.Trim())
+            .ToList();
+        return rows.Count == 0 ? "<no result>" : string.Join("; ", rows);
     }
 
     // --- Player Reads & Incremental Saves ---
