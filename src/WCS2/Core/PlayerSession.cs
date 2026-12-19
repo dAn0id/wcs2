@@ -56,6 +56,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool KillRecapEnabled { get; set; } = true;
     public bool ShopAutoBuyEnabled { get; set; } = false;
     public bool SpawnTextEnabled { get; set; } = true;
+    public bool SpectatorInfoEnabled { get; set; } = true;
 
     // Favorite races (persistent, !changerace) and recently played races (session only, max 3)
     private readonly List<string> _favoriteRaceKeys = new();
@@ -358,6 +359,7 @@ public sealed class PlayerSession : IPlayerSession
             KillRecapEnabled = KillRecapEnabled,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
             SpawnTextEnabled = SpawnTextEnabled,
+            SpectatorInfoEnabled = SpectatorInfoEnabled,
             FavoriteRaces = SerializeFavoriteRaceKeys()
         };
 
