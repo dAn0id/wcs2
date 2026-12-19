@@ -19,7 +19,9 @@ public sealed class EffectsService : IEffectsService
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private int _activeBeamCount;
+    private int _activeParticleCount;
     private const int MaxConcurrentBeams = 200;
+    internal const int MaxConcurrentParticles = 64;
     private const int MaxSoundEventLength = 192;
     // Strict allowlist prevents client console command injection via ExecuteClientCommand("play ...").
     private static readonly Regex SafeSoundEventRegex = new(@"\A[A-Za-z0-9_./-]+\z", RegexOptions.Compiled);
@@ -29,11 +31,13 @@ public sealed class EffectsService : IEffectsService
         _plugin = plugin;
         _config = config;
         // Reset beam count on every map change since STOP_ON_MAPCHANGE timers do not invoke decrement callbacks
-        _plugin.RegisterListener<Listeners.OnMapStart>(_ => _activeBeamCount = 0);
+        _plugin.RegisterListener<Listeners.OnMapStart>(_ => { _activeBeamCount = 0; _activeParticleCount = 0; });
     }
 
     public void UpdateConfig(WcsConfig config) => _config = config;
-    public void OnMapStart() => _activeBeamCount = 0;
+    public void OnMapStart() { _activeBeamCount = 0; _activeParticleCount = 0; }
+
+    internal static bool IsParticleBudgetExhausted(int activeParticles) => activeParticles >= MaxConcurrentParticles;
 
     // --- Beam Rendering (Budget-Capped) ---
 
@@ -582,8 +586,11 @@ public sealed class EffectsService : IEffectsService
     public void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null)
     {
         if (string.IsNullOrWhiteSpace(particlePath)) return;
+        if (IsParticleBudgetExhausted(_activeParticleCount)) return;
         var particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
         if (particle == null || !particle.IsValid) return;
+
+        _activeParticleCount++;
 
         particle.EffectName = particlePath;
         particle.StartActive = true;
@@ -597,6 +604,7 @@ public sealed class EffectsService : IEffectsService
 
         _plugin.AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
         {
+            _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
             try
             {
                 if (particle.IsValid)
