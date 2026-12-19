@@ -249,4 +249,41 @@ public sealed class ReloadValidateTests : IDisposable
         string[] filesAfter = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
         Assert.Equal(filesBefore.OrderBy(x => x), filesAfter.OrderBy(x => x));
     }
+
+    [Fact]
+    public void ValidateConfigDirectory_MissingDefaultRace_WarnsWithFileAndField()
+    {
+        string dir = CreateTempDir();
+        Directory.CreateDirectory(Path.Combine(dir, "races"));
+        File.WriteAllText(Path.Combine(dir, "wcs.json"), """{"default_race":"no_such_race","xp_interval":80}""");
+        File.WriteAllText(Path.Combine(dir, "gamedata.json"), """{"resolution_mode":"auto"}""");
+        File.WriteAllText(Path.Combine(dir, "items.json"), "[]");
+        File.WriteAllText(Path.Combine(dir, "races", "alpha.json"), """
+        {
+          "key": "alpha",
+          "name": "Alpha",
+          "skills": [
+            {
+              "key": "vigor",
+              "name": "Vigor",
+              "max_level": 4,
+              "actions": [{ "type": "health", "target": "self" }]
+            }
+          ]
+        }
+        """);
+
+        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
+            dir,
+            knownPrimitives: ["health"],
+            knownHandlers: Array.Empty<string>());
+
+        Assert.Equal(0, report.ErrorCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Contains(report.Issues, i =>
+            i.Severity == ConfigValidationSeverity.Warning
+            && i.File == "wcs.json"
+            && i.Field == "default_race"
+            && i.Message.Contains("no_such_race"));
+    }
 }

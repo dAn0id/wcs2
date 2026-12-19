@@ -349,9 +349,18 @@ public sealed class RaceRegistry
         var issues = new List<ConfigValidationIssue>();
         var scratch = new RaceRegistry(NullLogger.Instance);
 
-        scratch.LoadConfigInternal(configDir, fallback: null, issues);
+        WcsConfig cfg = scratch.LoadConfigInternal(configDir, fallback: null, issues);
         ValidateGamedataFile(Path.Combine(configDir, "gamedata.json"), issues);
         int skippedRaces = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
+        if (scratch.Races.Count > 0 && scratch.GetRace(cfg.DefaultRace) == null)
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "wcs.json",
+                "default_race",
+                $"Default race '{cfg.DefaultRace}' is not among the loaded races; " +
+                "new players would silently fall back to the first loaded race."));
+        }
         scratch.LoadItems(Path.Combine(configDir, "items.json"), issues);
         scratch.ValidateAgainstEngineInternal(knownPrimitives, knownHandlers, issues);
 
