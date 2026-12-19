@@ -1990,6 +1990,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             HandleAdminGrantCommand(p, info, "wcs_give_xp", AdminGrantCommand.MaxXpAmount, isBank: false));
         AddCommand("wcs_give_bank", "Give level-bank levels to an online player: wcs_give_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_bank", AdminGrantCommand.MaxBankAmount, isBank: true));
+        AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
         AddCommand("wcs_update_check", "Check GitHub for WCS2 updates (console/root-admin only)", (p, _) =>
@@ -3150,6 +3151,89 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (caller == null || target.Slot != caller.Slot)
                 _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} XP{ChatColors.Default}.");
         }
+    }
+
+    // wcs_set_race (WCS-67): console/RCON or WCS admin only; resolves an online human target
+    // and force-switches their race via ProgressionService.TryChangeRace(forceAdmin: true).
+    private void HandleAdminSetRaceCommand(CCSPlayerController? caller, CommandInfo info)
+    {
+        void Reply(string message)
+        {
+            if (caller != null) _effects.PrintChat(caller, message);
+            else Server.PrintToConsole($"[WCS2] {message}");
+        }
+
+        if (caller != null && !_menus.IsWcsAdmin(caller))
+        {
+            Reply("Only WCS Admins (@wcs/admin) or the server console can run wcs_set_race.");
+            return;
+        }
+
+        var args = new List<string>(Math.Max(0, info.ArgCount - 1));
+        for (int i = 1; i < info.ArgCount; i++)
+            args.Add(info.GetArg(i));
+
+        if (!AdminSetRaceCommand.TryParse(args, out string query, out string raceKey, out string error))
+        {
+            Reply(error);
+            return;
+        }
+
+        var race = _registry.GetRace(raceKey);
+        if (race == null)
+        {
+            Reply($"Unknown or disabled race key '{raceKey}'.");
+            return;
+        }
+
+        var online = Utilities.GetPlayers()
+            .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
+            .ToList();
+
+        CCSPlayerController? target = null;
+        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        {
+            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
+            if (target == null)
+            {
+                Reply($"No online player with SteamID64 {steamId} found.");
+                return;
+            }
+        }
+        else
+        {
+            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
+            var matches = PlayerInfo.MatchNameIndices(names, query);
+            if (matches.Count == 0)
+            {
+                Reply($"No online player matches '{query}'.");
+                return;
+            }
+            if (matches.Count > 1)
+            {
+                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
+                return;
+            }
+            target = online[matches[0]];
+        }
+
+        var session = _progression.GetTypedSession(target);
+        if (session == null || !session.IsLoaded)
+        {
+            Reply($"{target.PlayerName}'s WCS data is not loaded yet; try again in a moment.");
+            return;
+        }
+
+        if (!_progression.TryChangeRace(target, race.Key, forceAdmin: true, out string feedback))
+        {
+            Reply($"Failed to set {target.PlayerName}'s race to {race.Name}: {feedback}");
+            return;
+        }
+
+        AuditAdminAction(caller, "set_race", target.SteamID, $"{target.PlayerName} -> {race.Key} via wcs_set_race");
+        Reply($"Set {target.PlayerName}'s race to {race.Name} ({race.Key}).");
+        if (caller == null || target.Slot != caller.Slot)
+            _effects.PrintChat(target, $"An admin changed your race: {feedback}");
     }
 
     // Best-effort local audit log for admin console commands and ReloadWcs (never blocks or throws)
