@@ -1844,6 +1844,33 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     // --- Commands & Default Config Sync ---
 
+    // WCS-68: !bank without argument opens the menu (unchanged); !bank <n|all> withdraws directly.
+    private void HandleBankCommand(CCSPlayerController? player, CommandInfo info)
+    {
+        if (player == null || !player.IsValid || player.IsBot) return;
+        string rawArg = info.ArgCount > 1 ? info.ArgString : string.Empty;
+        if (!BankWithdrawCommand.TryParse(rawArg, out var mode, out int amount, out string error))
+        {
+            _effects.PrintChat(player, error);
+            return;
+        }
+
+        switch (mode)
+        {
+            case BankWithdrawMode.Menu:
+                _menus.OpenLevelBankMenu(player);
+                break;
+            case BankWithdrawMode.Amount:
+                _progression.TryWithdrawBankLevels(player, amount, out string feedback);
+                _effects.PrintChat(player, feedback);
+                break;
+            case BankWithdrawMode.All:
+                _progression.TryWithdrawAllNeededBankLevels(player, out string allFeedback);
+                _effects.PrintChat(player, allFeedback);
+                break;
+        }
+    }
+
     // WCS-69: !shop without argument opens the menu (unchanged); !shop <query> quick-buys.
     private void HandleShopCommand(CCSPlayerController? player, CommandInfo info)
     {
@@ -1922,9 +1949,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_rank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
-        AddCommand("css_wcsbank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
-        AddCommand("css_levelbank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
-        AddCommand("css_bank", "Open WCS Level Bank", (p, _) => { if (p != null) _menus.OpenLevelBankMenu(p); });
+        AddCommand("css_wcsbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
+        AddCommand("css_levelbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
+        AddCommand("css_bank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
         AddCommand("css_settings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
         AddCommand("css_wcssettings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
         AddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) =>

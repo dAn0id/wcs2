@@ -1863,7 +1863,7 @@ public sealed class WcsMenuService
     {
         if (!player.IsValid || player.IsBot) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
-        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !showskills, !shopmenu (!shop), !rebuy, !raceinfo (!ri), !playerinfo, !wcsbank (!bank), !wcstop, !wcsrank");
+        _effects.PrintChat(player, "Chat: !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !showskills, !shopmenu (!shop), !rebuy, !raceinfo (!ri), !playerinfo, !wcsbank (!bank / !bank <n|all>), !wcstop, !wcsrank");
         _effects.PrintChat(player, "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)");
     }
 
