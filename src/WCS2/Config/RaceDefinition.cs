@@ -134,6 +134,19 @@ public sealed class RaceDefinition
             RestrictTeam = 0;
         }
 
+        // allowed_weapons takes precedence everywhere it is applied, so a
+        // restricted_weapons list next to it would be silently ignored.
+        bool hasAllowed = AllowedWeapons != null && AllowedWeapons.Any(w => !string.IsNullOrWhiteSpace(w));
+        bool hasRestricted = RestrictedWeapons != null && RestrictedWeapons.Any(w => !string.IsNullOrWhiteSpace(w));
+        if (hasAllowed && hasRestricted)
+        {
+            logger?.LogWarning(
+                "[WCS2] Race '{Key}' defines both allowed_weapons and restricted_weapons; allowed_weapons takes precedence and restricted_weapons is ignored.",
+                Key);
+            onWarning?.Invoke("restricted_weapons",
+                "Both allowed_weapons and restricted_weapons are set; allowed_weapons takes precedence and restricted_weapons is ignored. Remove one of the two lists.");
+        }
+
         if (Skills == null) return;
 
         var seenSkillKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
