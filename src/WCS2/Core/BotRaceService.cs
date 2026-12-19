@@ -29,6 +29,25 @@ public sealed class BotRaceService
 
     public void OnRoundStart() => _roundCounter++;
 
+    /// <summary>
+    /// Removes races listed in <c>bot_excluded_races</c> (case-insensitive, surrounding
+    /// whitespace ignored) from the bot random-race pool. Null/empty exclusion list
+    /// returns the pool unchanged; excluding everything returns an empty pool, which
+    /// the caller treats as "bot keeps its current race".
+    /// </summary>
+    public static List<RaceDefinition> FilterExcludedRaces(
+        IEnumerable<RaceDefinition> races, IEnumerable<string>? excludedKeys)
+    {
+        var excluded = new HashSet<string>(
+            (excludedKeys ?? Enumerable.Empty<string>())
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        if (excluded.Count == 0)
+            return races.ToList();
+        return races.Where(r => !excluded.Contains(r.Key)).ToList();
+    }
+
     public void SetupBotOnSpawn(CCSPlayerController bot, PlayerSession session)
     {
         if (!bot.IsValid || !bot.IsBot || bot.IsHLTV) return;
@@ -39,9 +58,12 @@ public sealed class BotRaceService
         // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
         if (_config.BotRandomRace && _registry.Races.Count > 0 && session.LastBotRandomizedRound != _roundCounter)
         {
-            var teamAllowed = _registry.Races
-                .Where(r => _progression.CheckTeamConstraintsForBot(bot, r))
-                .ToList();
+            // Excluded races (bot_excluded_races) leave the pool before team/level
+            // filtering, so the level fallback below can never re-admit one. If the
+            // pool ends up empty the bot simply keeps its current race.
+            var teamAllowed = FilterExcludedRaces(
+                _registry.Races.Where(r => _progression.CheckTeamConstraintsForBot(bot, r)),
+                _config.BotExcludedRaces);
 
             List<RaceDefinition> eligible;
             if (_config.BotIgnoreLevelRequirement)
