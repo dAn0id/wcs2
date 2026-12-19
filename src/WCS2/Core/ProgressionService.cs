@@ -198,6 +198,7 @@ public sealed class ProgressionService : ISessionProvider
 
     private readonly XpMultiplierState _xpMultiplier = new();
     private readonly NemesisTracker _nemesis = new();
+    private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -259,9 +260,15 @@ public sealed class ProgressionService : ISessionProvider
         });
     }
 
+    public void OnRoundStart()
+    {
+        _minPlayersNotifiedThisRound.Clear();
+    }
+
     public void OnMapChange()
     {
         _nemesis.Clear();
+        _minPlayersNotifiedThisRound.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
             session.ResetAllCooldowns();
@@ -792,14 +799,50 @@ public sealed class ProgressionService : ISessionProvider
 
     public XpMultiplierState XpMultiplier => _xpMultiplier;
 
+    /// <summary>
+    /// Pure gate for <c>min_players_for_xp</c> (WCS-61): returns <c>true</c> when the feature is
+    /// disabled (<c>&lt;= 0</c>), when the caller explicitly bypasses the gate (admin grants or
+    /// skill/item <c>give_xp</c>), or when at least <paramref name="minPlayersForXp"/> connected
+    /// human players are online.
+    /// </summary>
+    public static bool ShouldAwardMatchXp(int minPlayersForXp, int connectedHumans, bool enforceMinPlayers = true)
+        => !enforceMinPlayers || minPlayersForXp <= 0 || connectedHumans >= minPlayersForXp;
+
+    private static int CountConnectedHumanPlayers()
+    {
+        int count = 0;
+        foreach (var pl in Utilities.GetPlayers())
+        {
+            if (pl != null && pl.IsValid && !pl.IsBot && !pl.IsHLTV && pl.Connected == PlayerConnectedState.Connected)
+                count++;
+        }
+        return count;
+    }
+
     public void GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
-        => GiveXp(player, baseXp, reason, applyEventMultiplier: true);
+        => GiveXp(player, baseXp, reason, applyEventMultiplier: true, enforceMinPlayers: true);
 
     public void GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier)
+        => GiveXp(player, baseXp, reason, applyEventMultiplier, enforceMinPlayers: true);
+
+    public void GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers)
     {
         if (baseXp <= 0 || player == null || !player.IsValid) return;
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+
+        if (enforceMinPlayers && _config.MinPlayersForXp > 0)
+        {
+            int humans = CountConnectedHumanPlayers();
+            if (!ShouldAwardMatchXp(_config.MinPlayersForXp, humans, enforceMinPlayers: true))
+            {
+                if (!session.IsBot && _minPlayersNotifiedThisRound.Add(session.SteamId))
+                {
+                    _effects.PrintChat(player, $"Match XP is paused: at least {ChatColors.Gold}{_config.MinPlayersForXp}{ChatColors.Default} human players required (currently {humans}).");
+                }
+                return;
+            }
+        }
 
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return;
