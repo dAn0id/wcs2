@@ -10,7 +10,7 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 - **20 Standard Races (83 Skills):**
   - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Chronomancer, Cryomancer, Crypt Lord, Cyclone Strike Monk, Field Medic, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Trickster, Undead Scourge, Warden, Witch Doctor
-- **16 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence, Stoneform Plate, Extended Magazine
+- **17 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence, Stoneform Plate, Extended Magazine, Steady Grip
 - **Core WCS Progression, Prestige & Nemesis Bounty:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), **Nemesis Bounty** (revenge kill bonus XP after repeated deaths to the same human opponent), configurable runtime XP multiplier events (`wcs_xp_multiplier`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Kill Recap & Spectator HUD:** Deferred 7-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS skill damage share/source (yields to open menus and instant respawns), plus an optional spectator race/level info line and per-player toggles in `!settings`
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
@@ -165,7 +165,7 @@ Restart your CS2 server and verify in the server console / RCON:
 - `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.9.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
-  - `[WCS2] Loaded 16 shop items.`
+  - `[WCS2] Loaded 17 shop items.`
   - `[WCS2] SQLite database initialized cleanly.`
   - `[WCS2] Source2TraceEngine initialized cleanly (mode=auto): TraceShape=[dynamic-elf] ..., GTM*=[dynamic-elf] ..., FilterVtable=[dynamic-elf] ...`
 
