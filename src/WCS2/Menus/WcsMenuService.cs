@@ -881,6 +881,13 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
     }
 
+    /// <summary>
+    /// Locked-race suffix for the changerace menu, showing the player's own progress
+    /// toward the unlock threshold (e.g. <c>[Req 50, you: 37]</c>).
+    /// </summary>
+    public static string FormatLockedRaceStatus(int requiredLevel, int totalLevel)
+        => $"[Req {requiredLevel}, you: {Math.Max(0, totalLevel)}]";
+
     private void OpenRaceListMenu(CCSPlayerController player, string title, List<RaceDefinition> races, IMenu? prev)
     {
         var session = _progression.GetTypedSession(player);
@@ -898,7 +905,7 @@ public sealed class WcsMenuService
             string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
             string lvlText = r.MaxLevel > 0 ? $"Lvl {myLvl}/{r.MaxLevel}" : $"Lvl {myLvl}";
             string status = isCurrent ? "[ACTIVE]"
-                : !unlocked ? $"[Req {r.RequiredLevel}]"
+                : !unlocked ? FormatLockedRaceStatus(r.RequiredLevel, totalLvl)
                 : $"[{lvlText}]";
 
             var disable = (unlocked && !isCurrent) ? DisableOption.None : DisableOption.DisableShowNumber;
