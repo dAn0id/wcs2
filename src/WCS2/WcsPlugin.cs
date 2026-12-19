@@ -2552,6 +2552,51 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 Server.PrintToConsole(msg);
             }
         });
+
+        // Compact diagnostic summary for support reports (console/root-admin only, like wcs_race_stats)
+        AddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_status.");
+                return;
+            }
+
+            var (loadedSessions, totalSessions) = _progression.GetSessionCounts();
+            string defaultRaceKey = _config.DefaultRace ?? string.Empty;
+            bool defaultRacePresent = !string.IsNullOrWhiteSpace(defaultRaceKey)
+                && _registry.GetRace(defaultRaceKey) != null;
+
+            var snapshot = new WcsStatusSnapshot(
+                Version: ModuleVersion,
+                RaceCount: _registry.Races.Count,
+                CategoryCount: _registry.Categories.Count,
+                ItemCount: _registry.Items.Count,
+                DefaultRaceKey: defaultRaceKey,
+                DefaultRacePresent: defaultRacePresent,
+                DatabaseFileName: WcsStatusFormatter.SafeDatabaseFileName(_repo.DatabasePath),
+                DatabaseSizeBytes: WcsStatusFormatter.TryStatFileSize(_repo.DatabasePath),
+                NativeTraceEnabled: _config.UseNativeTrace,
+                NativeTraceAvailable: _tracer.IsAvailable,
+                LoadedSessions: loadedSessions,
+                TotalSessions: totalSessions);
+
+            var lines = WcsStatusFormatter.FormatLines(snapshot);
+            if (p != null)
+            {
+                foreach (string line in lines)
+                    info.ReplyToCommand(line);
+                _effects.PrintChat(p, $"WCS2 v{ModuleVersion}: {_registry.Races.Count} races, {_registry.Items.Count} items, tracer={WcsStatusFormatter.FormatTracerState(_config.UseNativeTrace, _tracer.IsAvailable)}, sessions={loadedSessions}/{totalSessions} (details in console).");
+            }
+            else
+            {
+                foreach (string line in lines)
+                {
+                    Logger.LogInformation("{Line}", line);
+                    Server.PrintToConsole(line);
+                }
+            }
+        });
     }
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];

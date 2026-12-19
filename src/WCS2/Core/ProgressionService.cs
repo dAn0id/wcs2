@@ -322,6 +322,17 @@ public sealed class ProgressionService : ISessionProvider
     public PlayerSession? GetSessionBySlot(int slot)
         => _sessionsBySlot.TryGetValue(slot, out var s) ? s : null;
 
+    public (int Loaded, int Total) GetSessionCounts()
+    {
+        int total = _sessionsBySlot.Count;
+        int loaded = 0;
+        foreach (var session in _sessionsBySlot.Values)
+        {
+            if (session.IsLoaded) loaded++;
+        }
+        return (loaded, total);
+    }
+
     // Resolves a player's session by slot (verifying identity) or falls back to SteamID and rebinds if the slot shifted
     public PlayerSession? GetTypedSession(CCSPlayerController? player)
     {
