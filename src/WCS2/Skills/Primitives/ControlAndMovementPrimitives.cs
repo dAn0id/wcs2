@@ -1216,6 +1216,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         float aimConeDeg = Math.Clamp(action.GetLevelFloat("aim_cone_degrees", ctx.SkillLevel, 15.0f), 2.0f, 45.0f);
         bool requireLos = action.GetBool("require_los", true);
         bool swapAngles = action.GetBool("swap_angles", false);
+        bool faceTarget = action.GetBool("face_target", false);
         bool respectImmunity = action.GetBool("respect_immunity", true);
         string sound = action.GetString("sound");
         Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 180, 100, 255));
@@ -1324,8 +1325,23 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         var targetOrigin = new Vector(rawTargetOrigin.X, rawTargetOrigin.Y, rawTargetOrigin.Z);
         var targetAngles = new QAngle(targetPawn.EyeAngles.X, targetPawn.EyeAngles.Y, targetPawn.EyeAngles.Z);
 
-        QAngle? newOwnerAngles = swapAngles ? targetAngles : null;
-        QAngle? newTargetAngles = swapAngles ? ownerAngles : null;
+        QAngle? newOwnerAngles;
+        QAngle? newTargetAngles;
+        if (faceTarget)
+        {
+            // Caster lands at targetOrigin and faces ownerOrigin (where the victim now stands);
+            // victim keeps their existing look direction (newTargetAngles = null).
+            var (pitch, yaw) = ComputeLookAngles(
+                new System.Numerics.Vector3(targetOrigin.X, targetOrigin.Y, targetOrigin.Z),
+                new System.Numerics.Vector3(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z));
+            newOwnerAngles = new QAngle(pitch, yaw, 0f);
+            newTargetAngles = null;
+        }
+        else
+        {
+            newOwnerAngles = swapAngles ? targetAngles : null;
+            newTargetAngles = swapAngles ? ownerAngles : null;
+        }
 
         // Swap via TeleportSafe with rollback if the second teleport fails; if the first move fails
         // because the target's own hull fills a tight doorway, try moving target first to vacate the spot.
@@ -1393,6 +1409,26 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             : $"{owner.PlayerName} swapped positions with you!");
 
         ctx.Activated = true;
+    }
+
+    /// <summary>
+    /// Computes Source 2 eye angles (pitch, yaw in degrees) looking from <paramref name="from"/>
+    /// toward <paramref name="to"/>. Positive pitch looks down; yaw 0 faces +X and 90 faces +Y.
+    /// </summary>
+    public static (float Pitch, float Yaw) ComputeLookAngles(
+        System.Numerics.Vector3 from,
+        System.Numerics.Vector3 to)
+    {
+        float dx = to.X - from.X;
+        float dy = to.Y - from.Y;
+        float dz = to.Z - from.Z;
+        float horiz = MathF.Sqrt(dx * dx + dy * dy);
+        if (horiz < 0.001f && MathF.Abs(dz) < 0.001f)
+            return (0f, 0f);
+
+        float yaw = MathF.Atan2(dy, dx) * (180f / MathF.PI);
+        float pitch = Math.Clamp(-MathF.Atan2(dz, MathF.Max(horiz, 0.001f)) * (180f / MathF.PI), -89f, 89f);
+        return (pitch, yaw);
     }
 
     internal static float DistSq(Vector a, Vector b)

@@ -8,8 +8,8 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ## Features
 
-- **18 Standard Races (75 Skills):**
-  - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Chronomancer, Cryomancer, Crypt Lord, Cyclone Strike Monk, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Undead Scourge, Warden, Witch Doctor
+- **19 Standard Races (79 Skills):**
+  - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Chronomancer, Cryomancer, Crypt Lord, Cyclone Strike Monk, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Trickster, Undead Scourge, Warden, Witch Doctor
 - **15 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence, Stoneform Plate
 - **Core WCS Progression & Prestige:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Kill Recap HTML Toast:** 7-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS bonus damage (yields to open menus; configurable globally and per player in `!settings`)
@@ -82,6 +82,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
            │       ├── pyromancer.json
            │       ├── shadow_hunter.json
            │       ├── succubus_hunter.json
+           │       ├── trickster.json
            │       ├── undead_scourge.json
            │       ├── warden.json
            │       ├── witch_doctor.json
@@ -157,7 +158,7 @@ Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
 - `css_plugins list` -> `[#1:LOADED]: "WCS2" (1.8.0)`
 - Server startup logs confirm:
-  - `[WCS2] Loaded 18 races across 3 categories.`
+  - `[WCS2] Loaded 19 races across 3 categories.`
   - `[WCS2] Loaded 15 shop items.`
   - `[WCS2] SQLite database initialized cleanly.`
   - `[WCS2] Source2TraceEngine initialized cleanly (mode=auto): TraceShape=[dynamic-elf] ..., GTM*=[dynamic-elf] ..., FilterVtable=[dynamic-elf] ...`
