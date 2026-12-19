@@ -794,6 +794,37 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return rows.ToList();
     }
 
+    /// <summary>
+    /// Returns the top players for a single race, ordered strictly by
+    /// <c>prestige DESC, level DESC, xp DESC, lastconnect DESC</c> (WCS-64).
+    /// Excludes rows with zero progress (<c>prestige = 0 AND level = 0 AND xp = 0</c>).
+    /// </summary>
+    public async Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10)
+    {
+        if (IsDisposed || string.IsNullOrWhiteSpace(raceKey))
+            return new List<RaceTopPlayerEntry>();
+
+        limit = Math.Clamp(limit, 1, 100);
+
+        using var conn = OpenConnection();
+        var rows = await conn.QueryAsync<RaceTopPlayerEntry>(
+            """
+            SELECT p.steamid AS SteamId,
+                   p.name AS Name,
+                   r.prestige AS Prestige,
+                   r.level AS Level,
+                   r.xp AS Xp
+            FROM races r
+            INNER JOIN players p ON p.steamid = r.steamid
+            WHERE LOWER(r.race_key) = LOWER(@raceKey)
+              AND (r.prestige > 0 OR r.level > 0 OR r.xp > 0)
+            ORDER BY r.prestige DESC, r.level DESC, r.xp DESC, p.lastconnect DESC
+            LIMIT @limit;
+            """,
+            new { raceKey = raceKey.Trim(), limit });
+        return rows.ToList();
+    }
+
     public async Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId)
     {
         if (IsDisposed)

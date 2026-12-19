@@ -1899,7 +1899,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_myinfo", "Show your skills and XP", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
         AddCommand("css_showxp", "Show your XP and rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_playerinfo", "Inspect online players", (p, _) => { if (p != null) _menus.OpenPlayerInfoMenu(p); });
-        AddCommand("css_wcstop", "Show WCS top 10", (p, _) => { if (p != null) _menus.ShowTopPlayers(p); });
+        AddCommand("css_wcstop", "Show WCS top 10 (optionally for a specific race: !wcstop <race>)", (p, info) =>
+        {
+            if (p == null) return;
+            string query = info.ArgCount > 1 ? info.ArgString.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(query))
+                _menus.ShowTopPlayers(p);
+            else
+                _menus.ShowTopPlayersByRace(p, query);
+        });
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_rank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });

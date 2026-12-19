@@ -1746,6 +1746,61 @@ public sealed class WcsMenuService
         });
     }
 
+    // WCS-64: per-race Top 10 leaderboard (!wcstop <race>) ordered by Prestige DESC, Level DESC, XP DESC
+    public void ShowTopPlayersByRace(CCSPlayerController player, string query)
+    {
+        if (!player.IsValid || player.IsBot) return;
+
+        if (!RaceLeaderboardHelper.ResolveRace(_registry.Races, query, out var race, out var ambiguous))
+        {
+            if (ambiguous.Count > 1)
+            {
+                string list = string.Join(", ", ambiguous.Take(5).Select(r => r.Name));
+                _effects.PrintChat(player, $"Ambiguous race '{query}' matches {ambiguous.Count} races: {list}.");
+            }
+            else
+            {
+                _effects.PrintChat(player, $"Unknown race '{query}'. Use !changerace or !raceinfo to see available races.");
+            }
+            return;
+        }
+
+        int slot = player.Slot;
+        ulong steamId = player.SteamID;
+        string raceKey = race!.Key;
+        string raceName = race.Name;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var top = await _repo.GetTopPlayersByRaceAsync(raceKey, 10);
+                Server.NextFrame(() =>
+                {
+                    var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
+                    if (p == null) return;
+
+                    _effects.PrintChat(p, $"{ChatColors.Gold}=== WCS Top 10 — {raceName} ===");
+                    if (top.Count == 0)
+                    {
+                        _effects.PrintChat(p, $"No ranked players recorded for {raceName} yet.");
+                        return;
+                    }
+                    for (int i = 0; i < top.Count; i++)
+                    {
+                        var e = top[i];
+                        string prestigePart = e.Prestige > 0 ? $" {ChatColors.Gold}★{e.Prestige}{ChatColors.Default}" : string.Empty;
+                        _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{prestigePart}{ChatColors.Default} — Lvl {ChatColors.Green}{e.Level}{ChatColors.Default} ({e.Xp} XP)");
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching WCS Top 10 players for race {RaceKey}.", raceKey);
+            }
+        });
+    }
+
     public void ShowMyRank(CCSPlayerController player)
     {
         if (!player.IsValid || player.IsBot) return;
