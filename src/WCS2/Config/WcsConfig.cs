@@ -80,6 +80,15 @@ public sealed class WcsConfig
     [JsonPropertyName("round_win_xp")]
     public int RoundWinXp { get; set; } = 20;
 
+    // Opt-in comeback XP bonus for the losing team after consecutive round losses (WCS-65).
+    // Default 0 = disabled (exact previous behavior); clamped to [0, 200] on sanitize.
+    [JsonPropertyName("comeback_xp")]
+    public int ComebackXp { get; set; } = 0;
+
+    // Consecutive round losses required before comeback_xp is awarded (clamped >= 2).
+    [JsonPropertyName("comeback_after_losses")]
+    public int ComebackAfterLosses { get; set; } = 4;
+
     [JsonPropertyName("bomb_plant_xp")]
     public int BombPlantXp { get; set; } = 10;
 
@@ -439,6 +448,21 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config nemesis_bonus_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", NemesisBonusXp, clamped);
             onWarning?.Invoke("nemesis_bonus_xp", $"Value {NemesisBonusXp} out of [0, 1000]; clamping to {clamped}.");
             NemesisBonusXp = clamped;
+        }
+
+        if (ComebackXp < 0 || ComebackXp > 200)
+        {
+            int clamped = Math.Clamp(ComebackXp, 0, 200);
+            logger?.LogWarning("[WCS2] Config comeback_xp ({Value}) out of [0, 200]; clamping to {Clamped}.", ComebackXp, clamped);
+            onWarning?.Invoke("comeback_xp", $"Value {ComebackXp} out of [0, 200]; clamping to {clamped}.");
+            ComebackXp = clamped;
+        }
+
+        if (ComebackAfterLosses < 2)
+        {
+            logger?.LogWarning("[WCS2] Config comeback_after_losses ({Value}) must be >= 2; clamping to 2.", ComebackAfterLosses);
+            onWarning?.Invoke("comeback_after_losses", $"Value {ComebackAfterLosses} must be >= 2; clamping to 2.");
+            ComebackAfterLosses = 2;
         }
 
         Telemetry ??= new TelemetryConfig();

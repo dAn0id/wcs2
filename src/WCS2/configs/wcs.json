@@ -17,6 +17,8 @@
   "nemesis_bonus_xp": 25,
   "round_survival_xp": 10,
   "round_win_xp": 20,
+  "comeback_xp": 0,
+  "comeback_after_losses": 4,
   "bomb_plant_xp": 10,
   "bomb_explode_xp": 10,
   "bomb_defuse_xp": 20,

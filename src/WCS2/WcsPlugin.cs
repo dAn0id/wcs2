@@ -86,6 +86,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private CounterStrikeSharp.API.Modules.Timers.Timer? _xpMultiplierTimer;
     private bool _unloaded;
     private int _roundGeneration;
+    private readonly TeamStreakTracker _teamStreaks = new();
     private bool _traceVerifiedThisMap;
     private bool _traceVerifyScheduled;
     private static readonly string[] TraceProbeSpawnClasses = ["info_player_counterterrorist", "info_player_terrorist"];
@@ -326,6 +327,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
             _weapons.ClearAllRestrictions();
+            _teamStreaks.Reset();
             _progression.OnMapChange();
             _menus.ClearAllTransientState();
             _effects.OnMapStart();
@@ -345,6 +347,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
             _weapons.ClearAllRestrictions();
+            _teamStreaks.Reset();
             _progression.OnMapChange();
             _menus.ClearAllTransientState();
             _progression.SaveAllDirty();
@@ -823,6 +826,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _roundGeneration++;
             _engine.OnRoundEnd();
             CsTeam winner = (CsTeam)ev.Winner;
+            bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+            bool awardComeback = _teamStreaks.RecordRoundResult(
+                (int)winner,
+                _config.ComebackAfterLosses,
+                _config.FfaEnabled,
+                isWarmup,
+                out int comebackTeam,
+                out int comebackStreak) && _config.ComebackXp > 0;
+            HashSet<ulong>? comebackAwarded = awardComeback ? new HashSet<ulong>() : null;
             var sessions = new List<PlayerSession>();
 
             foreach (var p in Utilities.GetPlayers())
@@ -840,6 +853,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     _progression.GiveXp(p, _config.RoundWinXp, "round win");
                 else if (p.PawnIsAlive && p.Team != winner && (p.Team == CsTeam.Terrorist || p.Team == CsTeam.CounterTerrorist) && _config.RoundSurvivalXp > 0)
                     _progression.GiveXp(p, _config.RoundSurvivalXp, "surviving the round");
+
+                // WCS-65: opt-in comeback XP bonus for human players on a losing streak (max 1x per round, no event-multiplier stacking)
+                if (comebackAwarded != null && !p.IsBot && !p.IsHLTV && (int)p.Team == comebackTeam && comebackAwarded.Add(p.SteamID))
+                {
+                    _progression.GiveXp(p, _config.ComebackXp, $"comeback bonus ({comebackStreak}L streak)", applyEventMultiplier: false, enforceMinPlayers: true);
+                }
 
                 _engine.CleanupPlayer(p, s);
             }
