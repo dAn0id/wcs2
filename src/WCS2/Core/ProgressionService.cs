@@ -540,6 +540,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.UltimateSounds = data.Player.UltimateSounds;
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
+                        cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
                         cur.LastConnect = data.Player.LastConnect;
 
                         foreach (var r in data.Races)
@@ -1182,6 +1183,22 @@ public sealed class ProgressionService : ISessionProvider
         session.IsDirty = true;
         SaveSession(session);
     }
+
+    public void SetSpawnTextEnabled(CCSPlayerController player, bool enabled)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        session.SpawnTextEnabled = enabled;
+        session.IsDirty = true;
+        SaveSession(session);
+    }
+
+    /// <summary>
+    /// Pure gate for the spawn chat hint: shown only when global <c>spawn_text</c> is enabled,
+    /// the player has not opted out in <c>!settings</c>, and their total level is below the disable threshold.
+    /// </summary>
+    public static bool ShouldShowSpawnText(bool globalEnabled, bool playerEnabled, int totalLevel, int disableLevel)
+        => globalEnabled && playerEnabled && totalLevel < disableLevel;
 
     public void ResetSkills(CCSPlayerController player)
     {

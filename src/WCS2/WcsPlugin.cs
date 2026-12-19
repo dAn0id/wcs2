@@ -480,7 +480,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             _shop.TryRebuy(live, isAutoBuy: true);
                         }, repeat: false, tag: "shop_auto_buy");
                     }
-                    if (_config.SpawnText && session.TotalLevel < _config.SpawnTextDisableLevel)
+                    if (ProgressionService.ShouldShowSpawnText(_config.SpawnText, session.SpawnTextEnabled, session.TotalLevel, _config.SpawnTextDisableLevel))
                     {
                         _effects.PrintChat(p!, $"Playing {ChatColors.Green}{race.Name}{ChatColors.Default} (Lvl {session.RaceLevel}). Type {ChatColors.Yellow}!wcs{ChatColors.Default} for menu.");
                     }
