@@ -20,6 +20,8 @@ public sealed class PlayerRecord
     public bool KillRecapEnabled { get; set; } = true;
     public bool ShopAutoBuyEnabled { get; set; } = false;
     public bool SpawnTextEnabled { get; set; } = true;
+    /// <summary>Comma-separated favorite race keys for the !changerace Favorites category.</summary>
+    public string FavoriteRaces { get; set; } = string.Empty;
 }
 
 /// <summary>

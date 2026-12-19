@@ -872,11 +872,66 @@ public sealed class WcsMenuService
         }
 
         var menu = CreateMenu(player, "Select Race Category", prev);
+        var session = _progression.GetTypedSession(player);
+
+        // Favorites first, only when the player has at least one favorite race
+        if (session != null && session.FavoriteRaceKeys.Count > 0)
+        {
+            var favorites = session.FavoriteRaceKeys
+                .Select(k => _registry.GetRace(k))
+                .Where(r => r != null)
+                .Select(r => r!)
+                .ToList();
+            if (favorites.Count > 0)
+                menu.AddItem($"Favorites ({favorites.Count})", (p, _) => OpenRaceListMenu(p, "Favorites", favorites, menu));
+        }
+
+        // Recently played races of this session (max 3)
+        if (session != null && session.RecentRaceKeys.Count > 0)
+        {
+            var recent = session.RecentRaceKeys
+                .Select(k => _registry.GetRace(k))
+                .Where(r => r != null)
+                .Select(r => r!)
+                .ToList();
+            if (recent.Count > 0)
+                menu.AddItem($"Recently Played ({recent.Count})", (p, _) => OpenRaceListMenu(p, "Recently Played", recent, menu));
+        }
+
         foreach (var (catName, races) in _registry.Categories.OrderBy(kv => kv.Key == "Standard races" ? 0 : kv.Key == "All races" ? 2 : 1).ThenBy(kv => kv.Key))
         {
             string cName = catName;
             var cRaces = races;
             menu.AddItem($"{cName} ({cRaces.Count})", (p, _) => OpenRaceListMenu(p, cName, cRaces, menu));
+        }
+
+        menu.AddItem("Manage Favorites", (p, _) => OpenManageFavoritesMenu(p, menu));
+        menu.Display(player, 30);
+    }
+
+    /// <summary>
+    /// Favorite toggle list for !changerace: clicking a race toggles its favorite
+    /// status in place ([*] favorite, [ ] not) without changing race and without
+    /// any extra hotkey, so several races can be marked in one visit.
+    /// </summary>
+    private void OpenManageFavoritesMenu(CCSPlayerController player, IMenu? prev)
+    {
+        var session = _progression.GetTypedSession(player);
+        if (session == null || !session.IsLoaded) return;
+
+        var menu = CreateMenu(player, "Manage Favorites", prev);
+        foreach (var race in _registry.Races)
+        {
+            var r = race;
+            string mark = session.IsFavoriteRace(r.Key) ? "[*]" : "[ ]";
+            menu.AddItem($"{mark} {r.Name}", (p, _) =>
+            {
+                bool nowFavorite = _progression.ToggleFavoriteRace(p, r.Key);
+                _effects.PrintChat(p, nowFavorite
+                    ? $"{r.Name} added to favorites."
+                    : $"{r.Name} removed from favorites.");
+                OpenManageFavoritesMenu(p, prev);
+            });
         }
         menu.Display(player, 30);
     }
