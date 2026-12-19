@@ -199,6 +199,7 @@ public sealed class ProgressionService : ISessionProvider
     private readonly XpMultiplierState _xpMultiplier = new();
     private readonly NemesisTracker _nemesis = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
+    private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -411,6 +412,9 @@ public sealed class ProgressionService : ISessionProvider
         int slot = player.Slot;
         ulong steamId = player.SteamID;
         bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
+
+        if (!isBot && _forgottenSessions.IsForgotten(steamId))
+            return;
 
         if (_sessionsBySlot.TryGetValue(slot, out var existing))
         {
@@ -720,11 +724,13 @@ public sealed class ProgressionService : ISessionProvider
     public void OnPlayerDisconnect(CCSPlayerController player)
     {
         if (player == null || !player.IsValid) return;
+        _forgottenSessions.ClearBySteamId(player.SteamID);
         OnPlayerDisconnectBySlot(player.Slot);
     }
 
     public void OnPlayerDisconnectBySlot(int slot)
     {
+        _forgottenSessions.ClearBySlot(slot);
         if (_sessionsBySlot.Remove(slot, out var session))
         {
             _nemesis.RemovePlayer(session.SteamId);
@@ -735,6 +741,48 @@ public sealed class ProgressionService : ISessionProvider
                     _sessionsBySteam.Remove(session.SteamId);
             }
         }
+    }
+
+    /// <summary>
+    /// Unloads an online player's live session without saving back to SQLite (WCS-58),
+    /// cancelling any in-flight DB load and clearing active race/skill effects via
+    /// <see cref="OnSkillsReset"/> so deleted data cannot be re-persisted on disconnect.
+    /// </summary>
+    public bool UnloadForgottenOnlineSession(CCSPlayerController player)
+    {
+        if (player == null || !player.IsValid || player.IsBot) return false;
+
+        // Tombstone prevents subsequent EventPlayerSpawn -> EnsureSession calls in this
+        // connection from re-loading pre-delete data or auto-creating a fresh profile.
+        _forgottenSessions.MarkForgotten(player.SteamID, player.Slot);
+
+        PlayerSession? removed = null;
+        if (_sessionsBySlot.TryGetValue(player.Slot, out var bySlot) && !bySlot.IsBot && bySlot.SteamId == player.SteamID)
+        {
+            _sessionsBySlot.Remove(player.Slot);
+            removed = bySlot;
+        }
+        if (_sessionsBySteam.TryGetValue(player.SteamID, out var bySteam))
+        {
+            _sessionsBySteam.Remove(player.SteamID);
+            if (removed == null)
+            {
+                _sessionsBySlot.Remove(bySteam.Slot);
+                removed = bySteam;
+            }
+        }
+
+        _nemesis.RemovePlayer(player.SteamID);
+        if (removed == null) return false;
+
+        removed.DbLoadGeneration++;
+        removed.IsLoaded = false;
+        removed.IsDirty = false;
+        removed.ClearDirtyRaces();
+        removed.CurrentProgress.Skills.Clear();
+        OnSkillsReset?.Invoke(player, removed);
+        _effects.PrintChat(player, $"{ChatColors.LightRed}Your stored WCS2 data has been deleted by an admin.{ChatColors.Default} Reconnect if you want to start a fresh profile.");
+        return true;
     }
 
     // --- XP, Rested XP & Level Progression ---

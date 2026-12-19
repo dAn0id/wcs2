@@ -59,6 +59,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
         public bool IsRaceStats { get; init; }
         public bool IsRaceStatsReset { get; init; }
         public AdminLogRecord? AdminLogEntry { get; init; }
+        public ulong? ForgetPlayerSteamId { get; init; }
+        public TaskCompletionSource<PlayerDataRowCounts>? ForgetCompletion { get; init; }
+    }
+
+    public sealed record PlayerDataRowCounts(int Players, int Races, int Skills)
+    {
+        public int Total => Players + Races + Skills;
     }
 
     /// <summary>
@@ -882,6 +889,65 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return accepted;
     }
 
+    public async Task<PlayerDataRowCounts> CountPlayerDataAsync(ulong steamId)
+    {
+        long id = unchecked((long)steamId);
+        using var conn = OpenConnection();
+        int players = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM players WHERE steamid = @Id;", new { Id = id });
+        int races = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM races WHERE steamid = @Id;", new { Id = id });
+        int skills = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM skills WHERE steamid = @Id;", new { Id = id });
+        return new PlayerDataRowCounts(players, races, skills);
+    }
+
+    /// <summary>
+    /// Drops any buffered pre-delete save for <paramref name="steamId"/> and deletes all
+    /// rows for that player across <c>skills</c>, <c>races</c>, and <c>players</c> inside
+    /// a single transaction on the single-writer queue (WCS-58).
+    /// </summary>
+    public Task<PlayerDataRowCounts> ForgetPlayerAsync(ulong steamId)
+    {
+        if (IsDisposed)
+            return Task.FromException<PlayerDataRowCounts>(new ObjectDisposedException(nameof(SqliteWcsRepository)));
+
+        var tcs = new TaskCompletionSource<PlayerDataRowCounts>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_queueGate)
+        {
+            if (!_accepting)
+                return Task.FromException<PlayerDataRowCounts>(new ObjectDisposedException(nameof(SqliteWcsRepository)));
+
+            // Discard any queued save for this SteamID so stale data cannot be written after deletion.
+            _pendingPlayers.Remove(steamId);
+            _writeQueue.Enqueue(new WriteJob
+            {
+                Seq = ++_nextSeq,
+                ForgetPlayerSteamId = steamId,
+                ForgetCompletion = tcs
+            });
+        }
+        _writeSignal.Release();
+        return tcs.Task;
+    }
+
+    private async Task ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
+    {
+        try
+        {
+            long id = unchecked((long)steamId);
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+            int skills = await conn.ExecuteAsync("DELETE FROM skills WHERE steamid = @Id;", new { Id = id }, tx);
+            int races = await conn.ExecuteAsync("DELETE FROM races WHERE steamid = @Id;", new { Id = id }, tx);
+            int players = await conn.ExecuteAsync("DELETE FROM players WHERE steamid = @Id;", new { Id = id }, tx);
+            tx.Commit();
+            tcs.TrySetResult(new PlayerDataRowCounts(players, races, skills));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Failed to forget stored data for SteamID {SteamId}.", steamId);
+            tcs.TrySetException(ex);
+        }
+    }
+
     public bool EnqueueResetRaceStats()
     {
         if (IsDisposed) return false;
@@ -1091,6 +1157,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 List<RaceStatsRecord>? raceStats = null;
                 AdminLogRecord? adminLog = null;
                 bool resetRaceStats = false;
+                ulong? forgetSteamId = null;
+                TaskCompletionSource<PlayerDataRowCounts>? forgetCompletion = null;
                 lock (_queueGate)
                 {
                     if (_writeQueue.Count == 0)
@@ -1107,6 +1175,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         // an older snapshot can never overwrite a newer one.
                         if (_pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
+                    }
+                    else if (job.ForgetPlayerSteamId is ulong forgetId && job.ForgetCompletion != null)
+                    {
+                        forgetSteamId = forgetId;
+                        forgetCompletion = job.ForgetCompletion;
                     }
                     else if (job.AdminLogEntry != null)
                     {
@@ -1129,6 +1202,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 {
                     if (playerSave != null)
                         await ExecutePlayerSaveAsync(playerSave);
+                    else if (forgetSteamId is ulong delId && forgetCompletion != null)
+                        await ExecuteForgetPlayerAsync(delId, forgetCompletion);
                     else if (adminLog != null)
                         await ExecuteAdminLogAsync(adminLog);
                     else if (resetRaceStats)
