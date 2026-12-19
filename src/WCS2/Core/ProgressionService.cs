@@ -199,6 +199,7 @@ public sealed class ProgressionService : ISessionProvider
     private readonly XpMultiplierState _xpMultiplier = new();
     private readonly NemesisTracker _nemesis = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
+    private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -411,6 +412,9 @@ public sealed class ProgressionService : ISessionProvider
         int slot = player.Slot;
         ulong steamId = player.SteamID;
         bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
+
+        if (!isBot && _forgottenSessions.IsForgotten(steamId))
+            return;
 
         if (_sessionsBySlot.TryGetValue(slot, out var existing))
         {
@@ -720,11 +724,13 @@ public sealed class ProgressionService : ISessionProvider
     public void OnPlayerDisconnect(CCSPlayerController player)
     {
         if (player == null || !player.IsValid) return;
+        _forgottenSessions.ClearBySteamId(player.SteamID);
         OnPlayerDisconnectBySlot(player.Slot);
     }
 
     public void OnPlayerDisconnectBySlot(int slot)
     {
+        _forgottenSessions.ClearBySlot(slot);
         if (_sessionsBySlot.Remove(slot, out var session))
         {
             _nemesis.RemovePlayer(session.SteamId);
@@ -745,6 +751,10 @@ public sealed class ProgressionService : ISessionProvider
     public bool UnloadForgottenOnlineSession(CCSPlayerController player)
     {
         if (player == null || !player.IsValid || player.IsBot) return false;
+
+        // Tombstone prevents subsequent EventPlayerSpawn -> EnsureSession calls in this
+        // connection from re-loading pre-delete data or auto-creating a fresh profile.
+        _forgottenSessions.MarkForgotten(player.SteamID, player.Slot);
 
         PlayerSession? removed = null;
         if (_sessionsBySlot.TryGetValue(player.Slot, out var bySlot) && !bySlot.IsBot && bySlot.SteamId == player.SteamID)

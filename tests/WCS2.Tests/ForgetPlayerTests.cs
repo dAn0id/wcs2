@@ -41,6 +41,32 @@ public sealed class ForgetPlayerTests
     }
 
     [Fact]
+    public void ForgottenSessionTombstone_BlocksUntilDisconnectBySteamIdOrSlot()
+    {
+        var tombstone = new ForgottenSessionTombstone();
+        Assert.False(tombstone.IsForgotten(PlayerA));
+
+        // Marking blocks re-creation on respawn in the same connection
+        tombstone.MarkForgotten(PlayerA, slot: 3);
+        Assert.True(tombstone.IsForgotten(PlayerA));
+        Assert.False(tombstone.IsForgotten(PlayerB));
+
+        // Disconnect by slot clears the tombstone so reconnecting starts a fresh profile
+        tombstone.ClearBySlot(3);
+        Assert.False(tombstone.IsForgotten(PlayerA));
+
+        // Disconnect by SteamID also clears it
+        tombstone.MarkForgotten(PlayerB, slot: 5);
+        Assert.True(tombstone.IsForgotten(PlayerB));
+        tombstone.ClearBySteamId(PlayerB);
+        Assert.False(tombstone.IsForgotten(PlayerB));
+
+        // Zero SteamID is never tombstoned
+        tombstone.MarkForgotten(0UL, slot: 1);
+        Assert.False(tombstone.IsForgotten(0UL));
+    }
+
+    [Fact]
     public async Task ForgetPlayerAsync_DeletesOnlyTargetPlayerTransactionally_AndDropsPendingSave()
     {
         string dbPath = Path.Combine(Path.GetTempPath(), $"wcs2-forget-test-{Guid.NewGuid():N}.sqlite");
