@@ -1660,6 +1660,14 @@ public sealed class WcsMenuService
                 ? $"[ROOT] Sync Default Configs ({diffCount} pending)"
                 : "[ROOT] Sync Default Configs (Up to date)";
             menu.AddItem(syncLabel, (a, _) => OpenSyncDefaultConfigsMenu(a, menu));
+
+            var (mult, rem) = _progression.XpMultiplier.GetStatus(DateTimeOffset.UtcNow);
+            string xpEventLabel = MathF.Abs(mult - 1.0f) >= 0.0001f
+                ? (rem.HasValue
+                    ? $"[ROOT] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)}, {XpMultiplierState.FormatRemaining(rem.Value)} left)"
+                    : $"[ROOT] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
+                : "[ROOT] XP Multiplier Event (1x)";
+            menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
@@ -1724,6 +1732,61 @@ public sealed class WcsMenuService
             opt.Text = $"Ultimate Notifications: {newLabel} (Toggle)";
         });
         notifOpt.PostSelectAction = PostSelectAction.Nothing;
+
+        DisplayAdminMenu(menu, admin);
+    }
+
+    // Root-only XP multiplier event presets; stays open in-place and announces changes globally in chat
+    private void OpenXpMultiplierMenu(CCSPlayerController admin, IMenu? prev = null)
+    {
+        if (!_updater.IsRootAdmin(admin))
+        {
+            _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can manage XP multiplier events.");
+            return;
+        }
+
+        var menu = CreateMenu(admin, "XP Multiplier Event", prev);
+
+        string FormatStatusRow() => $"Current: {_progression.XpMultiplier.FormatStatus(DateTimeOffset.UtcNow)}";
+        var statusOpt = menu.AddItem(FormatStatusRow(), (_, _) => { }, DisableOption.DisableShowNumber);
+
+        void AddPreset(string label, float factor, int minutes)
+        {
+            var opt = menu.AddItem(label, (a, item) =>
+            {
+                if (!_updater.IsRootAdmin(a))
+                {
+                    item.PostSelectAction = PostSelectAction.Close;
+                    return;
+                }
+
+                if (MathF.Abs(factor - 1.0f) < 0.0001f)
+                {
+                    bool wasActive = _progression.XpMultiplier.Reset();
+                    statusOpt.Text = FormatStatusRow();
+                    if (wasActive)
+                        Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
+                    else
+                        _effects.PrintChat(a, "XP multiplier is already 1x.");
+                    return;
+                }
+
+                _progression.XpMultiplier.Set(factor, minutes, DateTimeOffset.UtcNow);
+                statusOpt.Text = FormatStatusRow();
+                string durPart = minutes > 0
+                    ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(minutes))}"
+                    : " (until reset or server restart)";
+                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event active: {ChatColors.Yellow}{XpMultiplierState.FormatMultiplier(factor)} XP{ChatColors.Default}{durPart}!");
+            });
+            opt.PostSelectAction = PostSelectAction.Nothing;
+        }
+
+        AddPreset("1.5x XP (30 min)", 1.5f, 30);
+        AddPreset("1.5x XP (60 min)", 1.5f, 60);
+        AddPreset("2x XP (30 min)", 2.0f, 30);
+        AddPreset("2x XP (60 min)", 2.0f, 60);
+        AddPreset("2x XP (Unlimited)", 2.0f, 0);
+        AddPreset("Reset to 1x (Default)", 1.0f, 0);
 
         DisplayAdminMenu(menu, admin);
     }
@@ -1986,7 +2049,7 @@ public sealed class WcsMenuService
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
-                _progression.GiveXp(p, 100, "admin grant");
+                _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false);
             _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
         });
         AddPersistentAllAction("Give +1 Level (All)", a =>
@@ -2048,7 +2111,7 @@ public sealed class WcsMenuService
 
         AddPersistentTargetAction("Give +100 XP", (a, target) =>
         {
-            _progression.GiveXp(target, 100, "admin grant");
+            _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false);
             _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
         });
         AddPersistentTargetAction("Give +1 Level", (a, target) =>
