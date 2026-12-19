@@ -184,6 +184,12 @@ public sealed class WcsConfig
     [JsonPropertyName("bot_ignore_level_requirement")]
     public bool BotIgnoreLevelRequirement { get; set; } = false;
 
+    // Race keys (case-insensitive) never assigned to bots by the random bot race
+    // picker, e.g. VFX-heavy or complex teleport/ward races. Empty = no exclusions.
+    // Human players are unaffected (that is the per-race "enabled" flag, WCS-48).
+    [JsonPropertyName("bot_excluded_races")]
+    public List<string> BotExcludedRaces { get; set; } = new();
+
     // --- Administration ---
 
     // Admin SteamID64 list — 17-digit SteamID64 integers (e.g. 76561197960265728UL).
@@ -329,6 +335,15 @@ public sealed class WcsConfig
             UltimateNotifications = "infobox";
 
         AdminSteamIds ??= new List<ulong>();
+
+        // bot_excluded_races: null (explicit JSON null) coalesces to empty; entries are
+        // trimmed, blanks dropped and duplicates removed case-insensitively so the bot
+        // picker can match race keys directly.
+        BotExcludedRaces = (BotExcludedRaces ?? new List<string>())
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Select(k => k.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         if (string.IsNullOrWhiteSpace(DefaultBarrelModel))
             DefaultBarrelModel = "models/props/containers/barrels/steel_drum_barrel_01a.vmdl";
