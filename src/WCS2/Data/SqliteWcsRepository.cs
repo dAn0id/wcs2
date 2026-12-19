@@ -52,6 +52,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         public required long Seq { get; init; }
         public ulong? PlayerSteamId { get; init; }
         public bool IsRaceStats { get; init; }
+        public bool IsRaceStatsReset { get; init; }
     }
 
     /// <summary>
@@ -797,6 +798,38 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return accepted;
     }
 
+    public bool EnqueueResetRaceStats()
+    {
+        if (IsDisposed) return false;
+
+        bool signal = false;
+        lock (_queueGate)
+        {
+            if (!_accepting) return false;
+
+            // Discard any buffered pre-reset deltas so they cannot be written after the reset.
+            _pendingRaceStats.Clear();
+            _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, IsRaceStatsReset = true });
+            signal = true;
+        }
+        if (signal)
+            _writeSignal.Release();
+        return true;
+    }
+
+    private async Task ExecuteResetRaceStatsAsync()
+    {
+        try
+        {
+            using var conn = OpenConnection();
+            await conn.ExecuteAsync("DELETE FROM race_stats;");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Race stats reset failed.");
+        }
+    }
+
     private async Task ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
     {
         try
@@ -854,6 +887,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 WriteJob? job;
                 PendingPlayerSave? playerSave = null;
                 List<RaceStatsRecord>? raceStats = null;
+                bool resetRaceStats = false;
                 lock (_queueGate)
                 {
                     if (_writeQueue.Count == 0)
@@ -871,6 +905,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         if (_pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
                     }
+                    else if (job.IsRaceStatsReset)
+                    {
+                        resetRaceStats = true;
+                    }
                     else if (job.IsRaceStats)
                     {
                         raceStats = _pendingRaceStats.Values.ToList();
@@ -883,6 +921,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 {
                     if (playerSave != null)
                         await ExecutePlayerSaveAsync(playerSave);
+                    else if (resetRaceStats)
+                        await ExecuteResetRaceStatsAsync();
                     else if (raceStats is { Count: > 0 })
                         await ExecuteRaceStatsAsync(raceStats);
                 }

@@ -2046,7 +2046,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Race balance statistics (server console or Root Admin); local SQLite data only
-        AddCommand("wcs_race_stats", "Show per-race picks/kills/deaths/K-D (console/root-admin only)", (p, info) =>
+        AddCommand("wcs_race_stats", "Show, export (csv), or reset per-race picks/kills/deaths/K-D (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2054,8 +2054,58 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
+            string rawArg = info.ArgCount > 1 ? info.GetArg(1) : string.Empty;
+            string mode = "table";
+            string parseError = string.Empty;
+            if (info.ArgCount > 2 || !RaceStatsService.TryParseMode(rawArg, out mode, out parseError))
+            {
+                string usage = string.IsNullOrEmpty(parseError) ? "Usage: wcs_race_stats [csv|reset]" : parseError;
+                if (p != null) _effects.PrintChat(p, usage);
+                else Server.PrintToConsole($"[WCS2] {usage}");
+                return;
+            }
+
             int slot = p?.Slot ?? -1;
             ulong steamId = p?.SteamID ?? 0UL;
+
+            if (mode == "reset")
+            {
+                bool queued = _raceStats.Reset();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (queued)
+                            await _repo.FlushAsync();
+                        string msg = queued
+                            ? "Race statistics reset (all picks/kills/deaths cleared)."
+                            : "Race statistics reset could not be queued (repository shutting down).";
+                        Logger.LogInformation("[WCS2] {Msg}", msg);
+                        Server.NextWorldUpdate(() =>
+                        {
+                            if (_unloaded) return;
+                            if (slot >= 0)
+                            {
+                                var player = Utilities.GetPlayerFromSlot(slot);
+                                if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                                    return;
+                                _effects.PrintChat(player, msg);
+                                player.PrintToConsole($"[WCS2] {msg}");
+                            }
+                            else
+                            {
+                                Server.PrintToConsole($"[WCS2] {msg}");
+                            }
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning(ex, "[WCS2] wcs_race_stats reset failed.");
+                    }
+                });
+                return;
+            }
+
             _raceStats.Flush();
 
             // Query off the game thread, then marshal output back via Server.NextWorldUpdate
@@ -2067,7 +2117,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     await _repo.FlushAsync();
                     var rows = await _repo.GetRaceStatsAsync();
-                    var lines = RaceStatsService.FormatTable(rows);
+                    var lines = mode == "csv"
+                        ? RaceStatsService.FormatCsv(rows)
+                        : RaceStatsService.FormatTable(rows);
                     Server.NextWorldUpdate(() =>
                     {
                         if (_unloaded) return;
@@ -2076,19 +2128,36 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             var player = Utilities.GetPlayerFromSlot(slot);
                             if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
                                 return;
-                            _effects.PrintChat(player, "[WCS2] Race stats (picks/kills/deaths/K-D), full table in console:");
-                            foreach (string line in lines)
-                                player.PrintToConsole($"[WCS2] {line}");
-                            if (rows.Count == 0)
-                                _effects.PrintChat(player, "No race stats recorded yet.");
+                            if (mode == "csv")
+                            {
+                                _effects.PrintChat(player, $"[WCS2] Race stats CSV ({rows.Count} race(s)) printed to your console.");
+                                foreach (string line in lines)
+                                    player.PrintToConsole(line);
+                            }
+                            else
+                            {
+                                _effects.PrintChat(player, "[WCS2] Race stats (picks/kills/deaths/K-D), full table in console:");
+                                foreach (string line in lines)
+                                    player.PrintToConsole($"[WCS2] {line}");
+                                if (rows.Count == 0)
+                                    _effects.PrintChat(player, "No race stats recorded yet.");
+                            }
                         }
                         else
                         {
-                            Server.PrintToConsole("[WCS2] Race stats (picks/kills/deaths/K-D):");
-                            foreach (string line in lines)
-                                Server.PrintToConsole($"[WCS2] {line}");
-                            if (rows.Count == 0)
-                                Server.PrintToConsole("[WCS2] No race stats recorded yet.");
+                            if (mode == "csv")
+                            {
+                                foreach (string line in lines)
+                                    Server.PrintToConsole(line);
+                            }
+                            else
+                            {
+                                Server.PrintToConsole("[WCS2] Race stats (picks/kills/deaths/K-D):");
+                                foreach (string line in lines)
+                                    Server.PrintToConsole($"[WCS2] {line}");
+                                if (rows.Count == 0)
+                                    Server.PrintToConsole("[WCS2] No race stats recorded yet.");
+                            }
                         }
                     });
                 }
