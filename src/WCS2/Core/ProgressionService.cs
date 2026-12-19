@@ -197,6 +197,7 @@ public sealed class ProgressionService : ISessionProvider
     private static readonly TimeSpan DbLoadRetryCooldown = TimeSpan.FromSeconds(15);
 
     private readonly XpMultiplierState _xpMultiplier = new();
+    private readonly NemesisTracker _nemesis = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -260,6 +261,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void OnMapChange()
     {
+        _nemesis.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
             session.ResetAllCooldowns();
@@ -707,6 +709,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         if (_sessionsBySlot.Remove(slot, out var session))
         {
+            _nemesis.RemovePlayer(session.SteamId);
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -1454,6 +1457,32 @@ public sealed class ProgressionService : ISessionProvider
             {
                 xp += bonus;
                 parts.Add($"+{bonus} level diff");
+            }
+        }
+
+        // Nemesis bounty (WCS-53): human-vs-human only; bots never build or pay a bounty.
+        // nemesis_kills <= 0 disables tracking entirely inside the tracker.
+        if (!attacker.IsBot && !victim.IsBot)
+        {
+            switch (_nemesis.RecordKill(attacker.SteamID, victim.SteamID, _config.NemesisKills))
+            {
+                case NemesisKillResult.NemesisMarked:
+                    _effects.PrintChat(victim,
+                        $"{ChatColors.LightRed}{attacker.PlayerName} is your nemesis{ChatColors.Default} ({_config.NemesisKills} kills in a row). Kill them for +{_config.NemesisBonusXp} bonus XP!");
+                    _effects.PrintChat(attacker,
+                        $"You are now {ChatColors.LightRed}{victim.PlayerName}'s nemesis{ChatColors.Default}.");
+                    break;
+                case NemesisKillResult.Revenge:
+                    if (_config.NemesisBonusXp > 0)
+                    {
+                        xp += _config.NemesisBonusXp;
+                        parts.Add("nemesis revenge");
+                    }
+                    _effects.PrintChat(attacker,
+                        $"{ChatColors.Green}Revenge!{ChatColors.Default} You killed your nemesis {victim.PlayerName}.");
+                    _effects.PrintChat(victim,
+                        $"{attacker.PlayerName} got their revenge on you. Nemesis streak reset.");
+                    break;
             }
         }
 

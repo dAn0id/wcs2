@@ -12,6 +12,8 @@
   "assist_xp": 15,
   "bonus_xp_per_level_diff": 4,
   "bonus_xp_level_cap": 40,
+  "nemesis_kills": 3,
+  "nemesis_bonus_xp": 25,
   "round_survival_xp": 10,
   "round_win_xp": 20,
   "bomb_plant_xp": 10,

@@ -56,6 +56,18 @@ public sealed class WcsConfig
     [JsonPropertyName("bonus_xp_level_cap")]
     public int BonusXpLevelCap { get; set; } = 40;
 
+    // Nemesis bounty (WCS-53): consecutive kills of the same human victim (without
+    // dying to them in between) that mark the attacker as the victim's nemesis.
+    // Values <= 0 disable the feature entirely (exactly the pre-WCS-53 behavior).
+    [JsonPropertyName("nemesis_kills")]
+    public int NemesisKills { get; set; } = 3;
+
+    // Flat bonus XP for killing your nemesis, added to the normal kill XP before the
+    // XP-event multiplier applies. This value is the hard cap of the bonus; sanitizing
+    // clamps it to [0, 1000] so a config typo cannot create an XP fountain.
+    [JsonPropertyName("nemesis_bonus_xp")]
+    public int NemesisBonusXp { get; set; } = 25;
+
     [JsonPropertyName("round_survival_xp")]
     public int RoundSurvivalXp { get; set; } = 10;
 
@@ -390,6 +402,16 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config top_announcement_limit ({Value}) must be >= 1; clamping to 1.", TopAnnouncementLimit);
             onWarning?.Invoke("top_announcement_limit", $"Value {TopAnnouncementLimit} must be >= 1; clamping to 1.");
             TopAnnouncementLimit = 1;
+        }
+
+        // nemesis_kills <= 0 is the documented off switch, not an error: leave it as-is.
+        // nemesis_bonus_xp is the hard cap of the revenge bonus; clamp typos into [0, 1000].
+        if (NemesisBonusXp < 0 || NemesisBonusXp > 1000)
+        {
+            int clamped = Math.Clamp(NemesisBonusXp, 0, 1000);
+            logger?.LogWarning("[WCS2] Config nemesis_bonus_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", NemesisBonusXp, clamped);
+            onWarning?.Invoke("nemesis_bonus_xp", $"Value {NemesisBonusXp} out of [0, 1000]; clamping to {clamped}.");
+            NemesisBonusXp = clamped;
         }
 
         Telemetry ??= new TelemetryConfig();
