@@ -125,6 +125,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public event Action<ulong, IReadOnlyList<string>, Action>? OnSaveFailed;
 
+    public string DatabasePath => _databasePath;
+
     public SqliteWcsRepository(string databasePath, ILogger logger)
     {
         _databasePath = databasePath;
