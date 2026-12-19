@@ -593,7 +593,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                 // Always consume WCS bonus damage recap before ResetTransientState wipes victim state
                 int recapAttackerSlot = attacker != null && attacker.IsValid ? attacker.Slot : -1;
-                var (wcsBonusDmg, _) = _state.GetAndClearWcsDamageRecap(victim.Slot, recapAttackerSlot);
+                var (wcsBonusDmg, totalAttackerDmg, lastSkillSource) = _state.GetAndClearWcsDamageRecap(victim.Slot, recapAttackerSlot);
 
                 if (vSession != null && victim.PlayerPawn?.Value?.AbsOrigin is { } deathPos)
                 {
@@ -635,7 +635,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     && attacker.IsValid
                     && attacker.Slot != victim.Slot)
                 {
-                    ShowKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg);
+                    ShowKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg, totalAttackerDmg, lastSkillSource);
                 }
             }
 
@@ -1626,9 +1626,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
-        if (wcsBonusDamage > 0.5f)
+        if (attacker != null && attacker.IsValid && attacker.Slot != victim.Slot && info.Damage > 0.5f)
         {
-            _state.RecordWcsDamageDealt(victim.Slot, attacker!.Slot, wcsBonusDamage, "WCS Bonus");
+            _state.RecordTotalDamageDealt(victim.Slot, attacker.Slot, info.Damage);
+        }
+
+        if (wcsBonusDamage > 0.5f && attacker != null && attacker.IsValid)
+        {
+            var attSession = _progression.GetTypedSession(attacker);
+            var attRace = attSession != null ? _registry.GetRace(attSession.CurrentRaceKey) : null;
+            string sourceLabel = !string.IsNullOrWhiteSpace(attRace?.Name) ? $"{attRace.Name} Bonus" : "WCS Bonus";
+            _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, wcsBonusDamage, sourceLabel);
         }
 
         return modified ? HookResult.Changed : HookResult.Continue;
@@ -3174,13 +3182,43 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }, repeat: false, tag: "spawn_summary");
     }
 
+    /// <summary>
+    /// Formats the optional WCS skill damage share line for the Kill Recap HTML toast.
+    /// Returns an empty string when no skill damage (&lt; 1) was recorded so non-skill deaths stay unchanged.
+    /// </summary>
+    public static string BuildKillRecapSkillLine(float wcsSkillDamage, float totalDamage, string? lastSkillSource)
+    {
+        if (!float.IsFinite(wcsSkillDamage) || wcsSkillDamage < 1f)
+            return string.Empty;
+
+        int dmg = (int)MathF.Round(wcsSkillDamage);
+        string sharePart = string.Empty;
+        if (float.IsFinite(totalDamage) && totalDamage >= 1f)
+        {
+            float effectiveTotal = MathF.Max(totalDamage, wcsSkillDamage);
+            int pct = Math.Clamp((int)MathF.Round(wcsSkillDamage / effectiveTotal * 100f), 1, 100);
+            sharePart = $" ({pct}%)";
+        }
+
+        string cleanSource = (lastSkillSource ?? string.Empty).Trim();
+        if (cleanSource.Equals("wcs_skill", StringComparison.OrdinalIgnoreCase))
+            cleanSource = string.Empty;
+        string sourcePart = !string.IsNullOrEmpty(cleanSource)
+            ? $" — {WebUtility.HtmlEncode(cleanSource)}"
+            : string.Empty;
+
+        return $"<br><font color='#7dd3fc'>WCS Skill Damage: +{dmg}{sharePart}{sourcePart}</font>";
+    }
+
     // Builds and sends a single-shot 7s Panorama CenterHTML Kill Recap toast to a human victim without clobbering active menus
     private void ShowKillRecapToast(
         CCSPlayerController victim,
         CCSPlayerController attacker,
         string rawWeapon,
         bool isHeadshot,
-        float wcsBonusDamage)
+        float wcsBonusDamage,
+        float totalDamage,
+        string? lastSkillSource)
     {
         var attSession = _progression.GetTypedSession(attacker);
         var attRace = attSession != null ? _registry.GetRace(attSession.CurrentRaceKey) : null;
@@ -3203,9 +3241,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             ? $" <font color='#cbd5e1'>({encodedWeapon})</font>{hsTag}"
             : hsTag;
         string prestigePart = attPrestige > 0 ? $" ★{attPrestige}" : string.Empty;
-        string wcsLine = wcsBonusDamage >= 1f
-            ? $"<br><font color='#7dd3fc'>WCS Bonus Damage: +{(int)MathF.Round(wcsBonusDamage)}</font>"
-            : string.Empty;
+        string wcsLine = BuildKillRecapSkillLine(wcsBonusDamage, totalDamage, lastSkillSource);
 
         string html =
             $"<font color='#ff6b6b'><b>KILLED BY</b></font> <font color='#ffffff'><b>{encodedAttacker}</b></font>{weaponPart}" +

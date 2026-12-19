@@ -302,8 +302,9 @@ public interface IPlayerStateManager
     bool IsHeadshotImmune(CCSPlayerController player);
     void AddHeadshotBlockCharges(CCSPlayerController player, int charges);
     bool TryConsumeHeadshotBlock(CCSPlayerController player);
+    void RecordTotalDamageDealt(int victimSlot, int attackerSlot, float totalDamage);
     void RecordWcsDamageDealt(int victimSlot, int attackerSlot, float wcsBonusDamage, string? sourceName = null);
-    (float TotalWcsDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot);
+    (float TotalWcsDamage, float TotalDamage, string? LastSource) GetAndClearWcsDamageRecap(int victimSlot, int attackerSlot);
     void SetBurnImmune(CCSPlayerController player, bool immune);
     bool IsBurnImmune(CCSPlayerController player);
     void SetFreezeImmune(CCSPlayerController player, bool immune);

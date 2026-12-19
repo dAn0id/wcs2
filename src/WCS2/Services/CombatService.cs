@@ -105,6 +105,7 @@ public sealed class CombatService : ICombatService
         int applied = dmgInt;
         if (isSkillDamage && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot && applied > 0)
         {
+            _state.RecordTotalDamageDealt(victim.Slot, attacker.Slot, applied);
             _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, applied, weaponHint);
         }
 
