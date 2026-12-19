@@ -2605,6 +2605,99 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
         });
+
+        // Delete a player's stored SQLite data with mandatory 2-step confirmation (console/root-admin only, WCS-58)
+        AddCommand("wcs_forget_player", "Delete a player's stored WCS2 data: wcs_forget_player <steamid64> [confirm] (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_forget_player.");
+                return;
+            }
+
+            var args = new List<string>(Math.Max(0, info.ArgCount - 1));
+            for (int i = 1; i < info.ArgCount; i++)
+                args.Add(info.GetArg(i));
+
+            if (!ForgetPlayerCommand.TryParse(args, out ulong targetSteamId, out bool confirmed, out string parseError))
+            {
+                if (p != null) _effects.PrintChat(p, parseError);
+                else Server.PrintToConsole($"[WCS2] {parseError}");
+                return;
+            }
+
+            int callerSlot = p?.Slot ?? -1;
+            ulong callerSteamId = p?.SteamID ?? 0UL;
+            string callerName = p != null ? (p.PlayerName ?? string.Empty) : "CONSOLE";
+
+            void ReplyAsync(string msg)
+            {
+                if (callerSlot < 0)
+                {
+                    Logger.LogInformation("{Msg}", msg);
+                    Server.PrintToConsole(msg);
+                    return;
+                }
+                Server.NextFrame(() =>
+                {
+                    if (_unloaded) return;
+                    var caller = Utilities.GetPlayerFromSlot(callerSlot);
+                    if (caller != null && caller.IsValid && !caller.IsBot && caller.SteamID == callerSteamId)
+                        _effects.PrintChat(caller, msg);
+                });
+            }
+
+            var onlineTarget = Utilities.GetPlayers()
+                .FirstOrDefault(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected && pl.SteamID == targetSteamId);
+            bool isOnline = onlineTarget != null;
+
+            if (!confirmed)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var counts = await _repo.CountPlayerDataAsync(targetSteamId);
+                        string onlineNote = isOnline ? " [ONLINE - live session will be unloaded]" : string.Empty;
+                        ReplyAsync($"[WCS2] Preview for {targetSteamId}{onlineNote}: players={counts.Players}, races={counts.Races}, skills={counts.Skills} (total {counts.Total} rows). Run 'wcs_forget_player {targetSteamId} confirm' to permanently delete.");
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning(ex, "[WCS2] wcs_forget_player preview failed for {SteamId}.", targetSteamId);
+                        ReplyAsync($"[WCS2] Failed to inspect stored data for {targetSteamId}: {ex.Message}");
+                    }
+                });
+                return;
+            }
+
+            // Unload live session synchronously on the game thread BEFORE enqueueing DB deletion
+            // so no new dirty saves can be queued after the delete.
+            bool unloadedOnline = onlineTarget != null && _progression.UnloadForgottenOnlineSession(onlineTarget);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var deleted = await _repo.ForgetPlayerAsync(targetSteamId);
+                    string details = $"Deleted stored data (online={unloadedOnline}): players={deleted.Players}, races={deleted.Races}, skills={deleted.Skills}";
+                    _repo.EnqueueAdminLog(new AdminLogRecord
+                    {
+                        TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                        AdminSteamId = callerSteamId,
+                        AdminName = callerName,
+                        Action = "forget_player",
+                        TargetSteamId = targetSteamId,
+                        Details = details
+                    });
+                    ReplyAsync($"[WCS2] Forgotten {targetSteamId}: deleted players={deleted.Players}, races={deleted.Races}, skills={deleted.Skills} (online_unloaded={unloadedOnline}).");
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_forget_player failed for {SteamId}.", targetSteamId);
+                    ReplyAsync($"[WCS2] Failed to delete stored data for {targetSteamId}: {ex.Message}");
+                }
+            });
+        });
     }
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
