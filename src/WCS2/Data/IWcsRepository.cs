@@ -62,6 +62,18 @@ public sealed class TopPlayerEntry
 }
 
 /// <summary>
+/// Per-race leaderboard projection ordered by Prestige DESC, Level DESC, XP DESC (WCS-64).
+/// </summary>
+public sealed class RaceTopPlayerEntry
+{
+    public ulong SteamId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int Prestige { get; set; }
+    public int Level { get; set; }
+    public int Xp { get; set; }
+}
+
+/// <summary>
 /// Composite hydration payload returned when loading a player's full profile from storage.
 /// </summary>
 public sealed class LoadedPlayerData
@@ -117,6 +129,7 @@ public interface IWcsRepository : IDisposable
     Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId);
     bool EnqueueSavePlayer(PlayerRecord player, IReadOnlyCollection<RaceRecord> races, IReadOnlyCollection<SkillRecord> skills);
     Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10);
+    Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10);
     Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId);
     Task FlushAsync();
 
