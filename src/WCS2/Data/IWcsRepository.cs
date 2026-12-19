@@ -92,6 +92,21 @@ public sealed class RaceStatsRecord
 public sealed record DbBackupResult(string Path, long SizeBytes, int PrunedCount);
 
 /// <summary>
+/// Single local audit log entry for an admin menu action or <c>wcs_*</c> admin command.
+/// Stored strictly in the server's local SQLite database; never sent to telemetry.
+/// </summary>
+public sealed class AdminLogRecord
+{
+    public long Id { get; set; }
+    public long TimestampUtc { get; set; }
+    public ulong AdminSteamId { get; set; }
+    public string AdminName { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public ulong TargetSteamId { get; set; }
+    public string Details { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// Persistence abstraction for player progression, skill allocations, and leaderboard queries.
 /// Writes are queued asynchronously via <see cref="EnqueueSavePlayer"/> to avoid blocking the game thread.
 /// </summary>
@@ -112,6 +127,12 @@ public interface IWcsRepository : IDisposable
 
     /// <summary>All stored race stats, most-picked first.</summary>
     Task<List<RaceStatsRecord>> GetRaceStatsAsync();
+
+    /// <summary>Queues a best-effort admin audit log entry on the background writer; never blocks the caller.</summary>
+    bool EnqueueAdminLog(AdminLogRecord entry);
+
+    /// <summary>Returns the most recent <paramref name="limit"/> admin audit log entries, newest first.</summary>
+    Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20);
 
     /// <summary>
     /// Creates a consistent online snapshot of the database next to it (timestamped
