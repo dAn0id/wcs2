@@ -1247,6 +1247,30 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
     }
 
+    // WCS-69: !shop <query> quick-buy; unique match buys via ShopService (money, buy mode,
+    // max_count and max_per_round all enforced there), ambiguous/unknown only reports.
+    public void QuickBuyItem(CCSPlayerController player, string query)
+    {
+        if (!player.IsValid || player.IsBot) return;
+
+        if (!ShopQuickBuyHelper.ResolveItem(_registry.Items, query, out var item, out var ambiguous))
+        {
+            if (ambiguous.Count > 1)
+            {
+                string list = string.Join(", ", ambiguous.Take(5).Select(i => i.Name));
+                _effects.PrintChat(player, $"Ambiguous item '{query}' matches {ambiguous.Count} items: {list}. Be more specific or use !shop.");
+            }
+            else
+            {
+                _effects.PrintChat(player, $"Unknown item '{query}'. Use !shop to browse or !shopinfo for item details.");
+            }
+            return;
+        }
+
+        _shop.TryBuyItem(player, item!.Key, out string feedback);
+        _effects.PrintChat(player, feedback);
+    }
+
     public void OpenShopMenu(CCSPlayerController player, IMenu? prev = null)
     {
         if (!player.IsValid || player.IsBot) return;

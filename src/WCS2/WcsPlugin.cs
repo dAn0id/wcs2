@@ -1844,6 +1844,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     // --- Commands & Default Config Sync ---
 
+    // WCS-69: !shop without argument opens the menu (unchanged); !shop <query> quick-buys.
+    private void HandleShopCommand(CCSPlayerController? player, CommandInfo info)
+    {
+        if (player == null) return;
+        string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+        if (string.IsNullOrEmpty(query))
+            _menus.OpenShopMenu(player);
+        else
+            _menus.QuickBuyItem(player, query);
+    }
+
     private void RegisterCommands()
     {
         // Menus & Information
@@ -1877,8 +1888,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_showskills", "Show current race skills", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
         AddCommand("css_resetskills", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
         AddCommand("css_reset", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
-        AddCommand("css_shopmenu", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
-        AddCommand("css_shop", "Open WCS shop menu", (p, _) => { if (p != null) _menus.OpenShopMenu(p); });
+        AddCommand("css_shopmenu", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
+        AddCommand("css_shop", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
         AddCommand("css_shopinfo", "Show WCS shop item info", (p, _) => { if (p != null) _menus.PrintShopInfo(p); });
         AddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
