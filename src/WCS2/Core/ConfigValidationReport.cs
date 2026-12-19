@@ -37,12 +37,14 @@ public sealed class ConfigValidationReport
         int categoryCount,
         int itemCount,
         int skippedRaceFiles,
-        IReadOnlyList<ConfigValidationIssue> issues)
+        IReadOnlyList<ConfigValidationIssue> issues,
+        int disabledRaceCount = 0)
     {
         RaceCount = raceCount;
         CategoryCount = categoryCount;
         ItemCount = itemCount;
         SkippedRaceFiles = skippedRaceFiles;
+        DisabledRaceCount = disabledRaceCount;
         Issues = issues;
 
         int errors = 0;
@@ -63,6 +65,7 @@ public sealed class ConfigValidationReport
     public int CategoryCount { get; }
     public int ItemCount { get; }
     public int SkippedRaceFiles { get; }
+    public int DisabledRaceCount { get; }
     public IReadOnlyList<ConfigValidationIssue> Issues { get; }
     public int ErrorCount { get; }
     public int WarningCount { get; }
@@ -70,13 +73,14 @@ public sealed class ConfigValidationReport
 
     public string FormatSummary()
     {
+        string disabledPart = DisabledRaceCount > 0 ? $", {DisabledRaceCount} disabled" : string.Empty;
         if (IsClean)
         {
-            return $"Validation OK: {RaceCount} races ({CategoryCount} categories), {ItemCount} items — 0 errors, 0 warnings. Live state unchanged.";
+            return $"Validation OK: {RaceCount} races ({CategoryCount} categories{disabledPart}), {ItemCount} items — 0 errors, 0 warnings. Live state unchanged.";
         }
 
         string skippedPart = SkippedRaceFiles > 0 ? $", {SkippedRaceFiles} skipped" : string.Empty;
-        return $"Validation finished: {RaceCount} races ({CategoryCount} categories), {ItemCount} items{skippedPart} — {ErrorCount} error(s), {WarningCount} warning(s). Live state unchanged.";
+        return $"Validation finished: {RaceCount} races ({CategoryCount} categories{disabledPart}), {ItemCount} items{skippedPart} — {ErrorCount} error(s), {WarningCount} warning(s). Live state unchanged.";
     }
 
     public IReadOnlyList<string> FormatLines(int maxIssues = 0)

@@ -337,4 +337,72 @@ public sealed class ReloadValidateTests : IDisposable
             && i.Field == "restricted_weapons"
             && i.Message.Contains("allowed_weapons takes precedence"));
     }
+
+    // WCS-48: per-race enabled flag (default true); disabled races are skipped without error,
+    // hidden from registry/menus, and warned on if default_race itself is disabled.
+    [Fact]
+    public void LoadAll_AndValidate_RespectPerRaceEnabledFlag()
+    {
+        string dir = CreateTempDir();
+        string racesDir = Path.Combine(dir, "races");
+        Directory.CreateDirectory(racesDir);
+        File.WriteAllText(Path.Combine(dir, "wcs.json"), """{"default_race":"alpha","xp_interval":80}""");
+        File.WriteAllText(Path.Combine(dir, "gamedata.json"), """{"resolution_mode":"auto"}""");
+        File.WriteAllText(Path.Combine(dir, "items.json"), "[]");
+        // Missing "enabled" must default to true (backwards-compatible)
+        File.WriteAllText(Path.Combine(racesDir, "alpha.json"), """
+        {
+          "key": "alpha",
+          "name": "Alpha",
+          "skills": []
+        }
+        """);
+        File.WriteAllText(Path.Combine(racesDir, "disabled_race.json"), """
+        {
+          "key": "disabled_race",
+          "name": "Disabled Race",
+          "enabled": false,
+          "skills": []
+        }
+        """);
+
+        var registry = new RaceRegistry(NullLogger.Instance);
+        registry.LoadAll(dir);
+        Assert.Single(registry.Races);
+        Assert.NotNull(registry.GetRace("alpha"));
+        Assert.Null(registry.GetRace("disabled_race"));
+
+        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
+            dir,
+            knownPrimitives: Array.Empty<string>(),
+            knownHandlers: Array.Empty<string>());
+        Assert.True(report.IsClean);
+        Assert.Equal(1, report.RaceCount);
+        Assert.Equal(0, report.SkippedRaceFiles);
+        Assert.Equal(1, report.DisabledRaceCount);
+        Assert.Contains("1 disabled", report.FormatSummary());
+
+        // Disabling default_race itself triggers the default_race warning
+        File.WriteAllText(Path.Combine(dir, "wcs.json"), """{"default_race":"disabled_race","xp_interval":80}""");
+        ConfigValidationReport defaultDisabled = RaceRegistry.ValidateConfigDirectory(
+            dir,
+            knownPrimitives: Array.Empty<string>(),
+            knownHandlers: Array.Empty<string>());
+        Assert.Equal(0, defaultDisabled.ErrorCount);
+        Assert.Equal(1, defaultDisabled.WarningCount);
+        Assert.Contains(defaultDisabled.Issues, i => i.File == "wcs.json" && i.Field == "default_race");
+
+        // Disabling ALL races preserves previously loaded live races on hot-reload
+        File.WriteAllText(Path.Combine(racesDir, "alpha.json"), """
+        {
+          "key": "alpha",
+          "name": "Alpha",
+          "enabled": false,
+          "skills": []
+        }
+        """);
+        registry.LoadAll(dir);
+        Assert.Single(registry.Races);
+        Assert.NotNull(registry.GetRace("alpha"));
+    }
 }
