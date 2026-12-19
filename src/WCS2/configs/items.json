@@ -380,5 +380,31 @@
         }
       }
     ]
+  },
+  {
+    "key": "extended_magazine",
+    "name": "Extended Magazine",
+    "description": "+50% magazine size for primary & secondary weapons (persists across reloads until death).",
+    "category": "Shop",
+    "cost": 3000,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "max_per_round": 1,
+    "trigger": "PlayerSpawn",
+    "actions": [
+      {
+        "type": "set_clip_ammo",
+        "target": "self",
+        "delay": 0.2,
+        "params": {
+          "weapon": "both",
+          "clip_multiplier": 1.5,
+          "persist_on_reload": true,
+          "message": "Extended Magazine equipped (+50% magazine size on primary & secondary weapons)."
+        }
+      }
+    ]
   }
 ]

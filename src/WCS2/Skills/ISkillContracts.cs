@@ -319,6 +319,7 @@ public interface IPlayerStateManager
     void SetTimedDamageAbsorb(CCSPlayerController player, float absorb, float duration);
     float GetTimedDamageAbsorb(CCSPlayerController player);
     void SetNoRecoil(CCSPlayerController player, bool enabled, float duration = 0f);
+    void SetClipMultiplier(CCSPlayerController player, float multiplier);
     void SetFov(CCSPlayerController player, uint fov, float duration = 0f);
     void SetScale(CCSPlayerController player, float scale, float durationSeconds = 0f);
     void SetInfiniteAmmo(CCSPlayerController player, float chancePercent, float durationSeconds = 0f);
@@ -409,6 +410,7 @@ public interface IWeaponService
     void ClearRestrictions(CCSPlayerController player);
     bool IsWeaponAllowed(CCSPlayerController player, string weaponName);
     void SetClipAndAmmo(CCSPlayerController player, string slotOrWeapon, int? clip = null, int? reserve = null);
+    void ApplyClipMultiplier(CCSPlayerController player, string slotOrWeapon, float multiplier);
     List<string> SnapshotWeapons(CCSPlayerController player);
     void RestoreWeapons(CCSPlayerController player, IEnumerable<string> weapons);
 }

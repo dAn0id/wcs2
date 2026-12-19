@@ -388,6 +388,144 @@ public sealed class WeaponService : IWeaponService
         }
     }
 
+    /// <summary>
+    /// Computes the scaled magazine size for a weapon's base clip (e.g. +50% via <c>multiplier = 1.5</c>).
+    /// Pure helper for unit tests and consistent scaling across buy/spawn and reload completion.
+    /// </summary>
+    public static int ResolveExtendedClip(int baseMaxClip, float multiplier)
+    {
+        if (baseMaxClip <= 0) return 0;
+        if (!float.IsFinite(multiplier) || multiplier <= 1.0f) return baseMaxClip;
+        return Math.Clamp((int)Math.Round(baseMaxClip * multiplier, MidpointRounding.AwayFromZero), 1, 250);
+    }
+
+    /// <summary>
+    /// Computes the extended clip and remaining reserve ammo after topping up a magazine from reserve.
+    /// Extra rounds are always drawn from <paramref name="reserveAmmo"/> and capped by available reserve
+    /// so reloading or equipping Extended Magazine never creates free ammunition.
+    /// </summary>
+    public static (int NewClip, int NewReserve) ComputeClipExtensionFromReserve(
+        int currentClip,
+        int reserveAmmo,
+        int baseMaxClip,
+        float multiplier)
+    {
+        int safeClip = Math.Max(0, currentClip);
+        int safeReserve = Math.Max(0, reserveAmmo);
+        int targetClip = ResolveExtendedClip(baseMaxClip, multiplier);
+        if (targetClip <= safeClip || safeReserve <= 0)
+            return (safeClip, safeReserve);
+
+        int extraNeeded = targetClip - safeClip;
+        int taken = Math.Min(extraNeeded, safeReserve);
+        return (safeClip + taken, safeReserve - taken);
+    }
+
+    /// <summary>
+    /// Pure gate detecting when a reload just finished on a weapon whose magazine should be boosted
+    /// (clip jumped upward from <paramref name="previousClip"/> to &lt;= <paramref name="baseMaxClip"/>).
+    /// </summary>
+    public static bool ShouldApplyReloadClipBoost(int previousClip, int currentClip, int baseMaxClip, float multiplier)
+        => float.IsFinite(multiplier)
+           && multiplier > 1.001f
+           && baseMaxClip > 0
+           && previousClip >= 0
+           && currentClip > previousClip
+           && currentClip <= baseMaxClip;
+
+    /// <summary>
+    /// Pure per-handle tick gate: boosts an unseen weapon handle once if it starts at full base capacity,
+    /// and for already-tracked handles only boosts on an actual reload completion (never on weapon switch-back).
+    /// </summary>
+    public static bool ShouldBoostActiveWeapon(
+        bool hasTrackedHandle,
+        int previousClipForHandle,
+        int currentClip,
+        int baseMaxClip,
+        float multiplier)
+    {
+        if (!float.IsFinite(multiplier) || multiplier <= 1.001f || baseMaxClip <= 0)
+            return false;
+
+        if (!hasTrackedHandle)
+            return currentClip == baseMaxClip;
+
+        return ShouldApplyReloadClipBoost(previousClipForHandle, currentClip, baseMaxClip, multiplier);
+    }
+
+    /// <summary>Returns the weapon's unmodified base magazine capacity from its CS2 VData.</summary>
+    internal static int GetBaseMaxClip(CBasePlayerWeapon? weapon)
+    {
+        if (weapon == null || !weapon.IsValid) return 0;
+        try
+        {
+            var csWeapon = weapon.As<CCSWeaponBase>();
+            int vdataClip = csWeapon?.VData?.MaxClip1 ?? 0;
+            if (vdataClip > 0) return vdataClip;
+        }
+        catch
+        {
+            // Fallback below if VData is unavailable
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Applies a relative magazine size multiplier (e.g. 1.5 = +50%) to matching carried firearms
+    /// (<c>primary</c>, <c>secondary</c>, <c>both</c>/<c>all</c>, <c>active</c>, or a specific <c>weapon_*</c>).
+    /// </summary>
+    public void ApplyClipMultiplier(CCSPlayerController player, string slotOrWeapon, float multiplier)
+    {
+        if (!float.IsFinite(multiplier) || multiplier <= 1.001f) return;
+        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn) || pawn.WeaponServices == null) return;
+
+        string key = (slotOrWeapon ?? "both").Trim().ToLowerInvariant();
+        if (key == "active")
+        {
+            var active = pawn.WeaponServices.ActiveWeapon?.Value;
+            BoostWeaponClip(active, multiplier);
+            return;
+        }
+
+        if (pawn.WeaponServices.MyWeapons == null) return;
+        foreach (var handle in pawn.WeaponServices.MyWeapons)
+        {
+            var w = handle?.Value;
+            if (w == null || !w.IsValid) continue;
+            string norm = NormalizeWeaponName(w.DesignerName);
+            bool match = key switch
+            {
+                "primary" or "1st" => IsPrimaryWeapon(norm),
+                "secondary" or "2nd" => SecondaryWeapons.Contains(norm),
+                "both" or "all" => IsPrimaryWeapon(norm) || SecondaryWeapons.Contains(norm),
+                _ => norm.Equals(NormalizeWeaponName(key), StringComparison.OrdinalIgnoreCase)
+            };
+            if (match)
+                BoostWeaponClip(w, multiplier);
+        }
+    }
+
+    internal static void BoostWeaponClip(CBasePlayerWeapon? weapon, float multiplier)
+    {
+        if (weapon == null || !weapon.IsValid) return;
+        int baseMax = GetBaseMaxClip(weapon);
+        if (baseMax <= 0) return;
+
+        int curClip = weapon.Clip1;
+        int curReserve = weapon.ReserveAmmo[0];
+        var (newClip, newReserve) = ComputeClipExtensionFromReserve(curClip, curReserve, baseMax, multiplier);
+        if (newClip > curClip)
+        {
+            weapon.Clip1 = newClip;
+            Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
+            if (newReserve != curReserve)
+            {
+                weapon.ReserveAmmo[0] = newReserve;
+                Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_pReserveAmmo");
+            }
+        }
+    }
+
     public List<string> SnapshotWeapons(CCSPlayerController player)
     {
         var list = new List<string>();
