@@ -121,4 +121,26 @@ public sealed class DbBackupTests : IDisposable
         cmd.CommandText = "SELECT name FROM players WHERE steamid = 76561198000000001;";
         Assert.Equal("BackupTester", await cmd.ExecuteScalarAsync());
     }
+
+    // WCS-45: menu and console triggers may fire at the same time; backups
+    // must serialize instead of racing the same-second file name / rotation.
+    [Fact]
+    public async Task CreateBackupAsync_ConcurrentCallsSerializeToDistinctSnapshots()
+    {
+        string dbPath = Path.Combine(_root, "wcs2.sqlite");
+        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
+        await repo.InitializeAsync();
+
+        var results = await Task.WhenAll(
+            repo.CreateBackupAsync(keep: 5),
+            repo.CreateBackupAsync(keep: 5),
+            repo.CreateBackupAsync(keep: 5));
+
+        Assert.Equal(3, results.Select(r => r.Path).Distinct().Count());
+        Assert.All(results, r =>
+        {
+            Assert.True(File.Exists(r.Path));
+            Assert.True(r.SizeBytes > 0);
+        });
+    }
 }
