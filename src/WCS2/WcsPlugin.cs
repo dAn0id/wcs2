@@ -2764,6 +2764,76 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             });
         });
+
+        // Read-only JSON export of one player's stored data (console/root-admin only, WCS-70):
+        // support/migration counterpart to wcs_forget_player, e.g. as a backup before deletion.
+        AddCommand("wcs_export_player", "Export a player's stored WCS2 data as JSON: wcs_export_player <steamid64> (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_export_player.");
+                return;
+            }
+
+            string query = info.ArgCount > 1 ? info.ArgString.Trim() : string.Empty;
+            if (!PlayerInfo.TryParseSteamId64(query, out ulong targetSteamId))
+            {
+                string usage = "Usage: wcs_export_player <steamid64>";
+                if (p != null) _effects.PrintChat(p, usage);
+                else Server.PrintToConsole($"[WCS2] {usage}");
+                return;
+            }
+
+            int callerSlot = p?.Slot ?? -1;
+            ulong callerSteamId = p?.SteamID ?? 0UL;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _repo.FlushAsync();
+                    var data = await _repo.LoadPlayerAsync(targetSteamId);
+                    Server.NextWorldUpdate(() =>
+                    {
+                        if (_unloaded) return;
+
+                        CCSPlayerController? caller = null;
+                        if (callerSlot >= 0)
+                        {
+                            caller = Utilities.GetPlayerFromSlot(callerSlot);
+                            if (caller == null || !caller.IsValid || caller.IsBot || caller.SteamID != callerSteamId)
+                                return;
+                        }
+
+                        void PrintLine(string line)
+                        {
+                            if (caller != null) caller.PrintToConsole(line);
+                            else Server.PrintToConsole(line);
+                        }
+
+                        if (data.Player == null)
+                        {
+                            string notFound = $"[WCS2] No player record found for SteamID64 {targetSteamId}.";
+                            PrintLine(notFound);
+                            if (caller != null) _effects.PrintChat(caller, notFound);
+                            return;
+                        }
+
+                        string json = PlayerExport.Serialize(data, DateTimeOffset.UtcNow);
+                        PrintLine($"[WCS2] BEGIN wcs_export_player {targetSteamId}");
+                        foreach (string line in json.Split('\n'))
+                            PrintLine(line.TrimEnd('\r'));
+                        PrintLine($"[WCS2] END wcs_export_player {targetSteamId}");
+                        if (caller != null)
+                            _effects.PrintChat(caller, $"Export for {targetSteamId} written to your console.");
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_export_player failed for {SteamId}.", targetSteamId);
+                }
+            });
+        });
     }
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
