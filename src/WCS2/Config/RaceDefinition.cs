@@ -16,6 +16,14 @@ public sealed class RaceDefinition
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Allows admins to disable a bundled or custom race without deleting its JSON file
+    /// (which would otherwise be re-seeded from <c>defaults/configs/races/</c> on startup/reload).
+    /// Missing <c>enabled</c> defaults to <c>true</c>.
+    /// </summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 

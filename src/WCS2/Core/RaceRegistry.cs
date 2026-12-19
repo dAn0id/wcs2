@@ -351,8 +351,16 @@ public sealed class RaceRegistry
 
         WcsConfig cfg = scratch.LoadConfigInternal(configDir, fallback: null, issues);
         ValidateGamedataFile(Path.Combine(configDir, "gamedata.json"), issues);
-        int skippedRaces = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
-        if (scratch.Races.Count > 0 && scratch.GetRace(cfg.DefaultRace) == null)
+        var (skippedRaces, disabledRaces) = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
+        if (scratch.Races.Count == 0 && disabledRaces > 0)
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning,
+                "races/",
+                "enabled",
+                $"All {disabledRaces} parsed race(s) are disabled (enabled=false); live reload would keep previously loaded races."));
+        }
+        else if (scratch.Races.Count > 0 && scratch.GetRace(cfg.DefaultRace) == null)
         {
             issues.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Warning,
@@ -369,7 +377,8 @@ public sealed class RaceRegistry
             scratch.Categories.Count,
             scratch.Items.Count,
             skippedRaces,
-            issues);
+            issues,
+            disabledRaces);
     }
 
     private static void ValidateGamedataFile(string path, List<ConfigValidationIssue> issues)
@@ -399,7 +408,7 @@ public sealed class RaceRegistry
         }
     }
 
-    private int LoadRaces(string racesDir, List<ConfigValidationIssue>? issues)
+    private (int Skipped, int Disabled) LoadRaces(string racesDir, List<ConfigValidationIssue>? issues)
     {
         if (!Directory.Exists(racesDir))
         {
@@ -409,12 +418,13 @@ public sealed class RaceRegistry
                 "races/",
                 "<directory>",
                 "Races directory not found."));
-            return 0;
+            return (0, 0);
         }
 
         var newRaces = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase);
         var newSourceFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         int skipped = 0;
+        int disabled = 0;
 
         foreach (var file in Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
@@ -437,6 +447,12 @@ public sealed class RaceRegistry
 
                 // Normalize keys, default nullable collections, and precompute action/level metadata
                 race.Key = race.Key.Trim().ToLowerInvariant();
+                if (!race.Enabled)
+                {
+                    disabled++;
+                    _logger.LogInformation("[WCS2] Race '{Key}' ({File}) is disabled (enabled=false); skipping.", race.Key, relFile);
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(race.Name))
                     race.Name = race.Key;
 
@@ -505,7 +521,7 @@ public sealed class RaceRegistry
         if (newRaces.Count == 0 && _races.Count > 0)
         {
             _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
-            return skipped;
+            return (skipped, disabled);
         }
 
         // Sort races by required level then name, and build category indices (guaranteeing inclusion in "All races")
@@ -554,9 +570,17 @@ public sealed class RaceRegistry
         _categories.Clear();
         foreach (var kv in newCategories) _categories[kv.Key] = kv.Value;
 
-        _logger.LogInformation("[WCS2] Loaded {Count} races across {Cats} categories.",
-            _orderedRaces.Count, _categories.Count);
-        return skipped;
+        if (disabled > 0)
+        {
+            _logger.LogInformation("[WCS2] Loaded {Count} races across {Cats} categories ({Disabled} disabled).",
+                _orderedRaces.Count, _categories.Count, disabled);
+        }
+        else
+        {
+            _logger.LogInformation("[WCS2] Loaded {Count} races across {Cats} categories.",
+                _orderedRaces.Count, _categories.Count);
+        }
+        return (skipped, disabled);
     }
 
     private void LoadItems(string itemsPath, List<ConfigValidationIssue>? issues)
