@@ -635,7 +635,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     && attacker.IsValid
                     && attacker.Slot != victim.Slot)
                 {
-                    ShowKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg, totalAttackerDmg, lastSkillSource);
+                    ScheduleKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg, totalAttackerDmg, lastSkillSource);
                 }
             }
 
@@ -3210,9 +3210,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return $"<br><font color='#7dd3fc'>WCS Skill Damage: +{dmg}{sharePart}{sourcePart}</font>";
     }
 
-    // Builds and sends a single-shot 7s Panorama CenterHTML Kill Recap toast to a human victim without clobbering active menus
-    private void ShowKillRecapToast(
-        CCSPlayerController victim,
+    // Builds the Kill Recap toast HTML from the death-tick snapshot (attacker may die or
+    // disconnect before the deferred toast is shown, so nothing is read live later).
+    private string BuildKillRecapHtml(
         CCSPlayerController attacker,
         string rawWeapon,
         bool isHeadshot,
@@ -3243,15 +3243,43 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         string prestigePart = attPrestige > 0 ? $" ★{attPrestige}" : string.Empty;
         string wcsLine = BuildKillRecapSkillLine(wcsBonusDamage, totalDamage, lastSkillSource);
 
-        string html =
+        return
             $"<font color='#ff6b6b'><b>KILLED BY</b></font> <font color='#ffffff'><b>{encodedAttacker}</b></font>{weaponPart}" +
             $"<br><font color='#ffd166'>{encodedRace} Lv.{attLevel}{prestigePart}</font> <font color='#94a3b8'>|</font> <font color='#a3e635'>HP: {attHp}</font>" +
             wcsLine;
+    }
 
-        if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(victim) == null)
+    // WCS-55: defer the toast briefly so death-tick center messages cannot overwrite it.
+    // Suppressed if the victim respawned (Phoenix/Scroll), disconnected, opened a menu,
+    // or the round changed in the meantime (see KillRecapGuard).
+    private void ScheduleKillRecapToast(
+        CCSPlayerController victim,
+        CCSPlayerController attacker,
+        string rawWeapon,
+        bool isHeadshot,
+        float wcsBonusDamage,
+        float totalDamage,
+        string? lastSkillSource)
+    {
+        string html = BuildKillRecapHtml(attacker, rawWeapon, isHeadshot, wcsBonusDamage, totalDamage, lastSkillSource);
+        int slot = victim.Slot;
+        ulong steamId = victim.SteamID;
+        int expectedRound = _roundGeneration;
+
+        AddTimer(0.4f, () =>
         {
-            victim.PrintToCenterHtml(html, 7);
-        }
+            var p = Utilities.GetPlayerFromSlot(slot);
+            bool valid = p != null && p.IsValid && !p.IsBot;
+            bool show = KillRecapGuard.ShouldShow(
+                pluginUnloaded: _unloaded,
+                victimStillValid: valid,
+                sameSteamId: valid && p!.SteamID == steamId,
+                victimPawnAlive: valid && p!.PawnIsAlive,
+                menuOpen: valid && CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p!) != null,
+                sameRound: _roundGeneration == expectedRound);
+            if (show)
+                p!.PrintToCenterHtml(html, 7);
+        }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
     private void HandleSkillsReset(CCSPlayerController player, PlayerSession session)
