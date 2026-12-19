@@ -4,6 +4,41 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-19 — 3 New Standard Races, Extended Magazine, Nemesis Bounty, Favorites, Spectator HUD & Admin/Diagnostic Suite
+
+### Added
+- **3 New Standard Races (20 races / 83 skills total):**
+  - **Chronomancer (`configs/races/chronomancer.json`):** Time-themed caster (required level 65, 4 skills) built around time-slow, rewind, haste, and temporal control.
+  - **Trickster (`configs/races/trickster.json`):** Mobility & deception specialist (required level 75, 4 skills) built around `decoy_teleport`, `shadow_step`, and `swap_position` (with new optional `face_target` parameter on `SwapPositionPrimitive`).
+  - **Field Medic (`configs/races/field_medic.json`):** Support/sustain race (required level 50, 4 skills) built around `revive_teammate` and timed regeneration (new optional `duration` parameter on `RegenPrimitive`).
+- **Extended Magazine Shop Item (`configs/items.json`, `ShopService`, 16 items total):**
+  - Grants `+50%` clip size on primary and secondary weapons persisting across reloads (deducted cleanly from reserve ammo, tracked per weapon handle to prevent weapon-switch exploits).
+- **Nemesis Bounty (`NemesisTracker`, `ProgressionService`, `WcsConfig`):**
+  - In-memory human-vs-human pair kill-streak tracker (`nemesis_kills`, default `3`; `<= 0` disables) that marks an opponent as your nemesis and awards flat bonus XP (`nemesis_bonus_xp`, default `25`, clamped `[0, 1000]`) on a revenge kill with private chat alerts only to the two players; resets on map change and disconnect.
+- **Runtime XP Multiplier Events (`wcs_xp_multiplier`, `XpMultiplierState`, `WcsMenuService`):**
+  - New `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` command (WCS Admin / Root Admin / console) with optional UTC auto-expiry and quick presets inside `!wcsadmin`.
+- **Race Favorites, Recently Played & Unlock Progress (`WcsMenuService`, `SqliteWcsRepository`):**
+  - Added Favorites (`Manage Favorites` with `[*]`/`[ ]` toggles) and Recently Played (last 3 races) filters in `!changerace` (persisted in SQLite, `schema_version = 7`), plus `[Req N, you: M]` unlock progress labels on locked races.
+- **Single-Skill-Point Refund (`ProgressionService`, `WcsMenuService`):**
+  - Added `>> Refund a Skill Point` at the bottom of `!spendskills` opening a submenu for invested skills (`> 0`), respecting `resetskills_next_round` when alive and `PendingSkillReset`, preserving `Unused + sum(Skills) == Level`, and refreshing passive spawn effects via `OnSkillsReset`.
+- **Per-Race `enabled` Flag (`RaceDefinition`, `RaceRegistry`, `ConfigValidationReport`):**
+  - Added optional `"enabled"` boolean (defaults to `true`) in race JSON files so admins can disable bundled races without deleting files that `EnsureConfigsSeeded` would restore; tracked cleanly as `DisabledRaceCount` in `wcs_reload validate`.
+- **HUD & Settings Upgrades (`WcsPlugin`, `WcsMenuService`, `SqliteWcsRepository`, `KillRecapGuard`):**
+  - **Spectator Race/Level Info:** Shows the spectated player's race, level, and prestige (default ON, per-player opt-out in `!settings`, SQLite `schema_version = 8`).
+  - **Spawn Text Opt-Out:** Added per-player `Spawn Text: ON/OFF` toggle in `!settings` (SQLite `schema_version = 6`).
+  - **Kill Recap Skill Damage Share & Deferred Display:** Added WCS skill damage percentage share and last skill source to the Kill Recap toast, and deferred toast display by `0.4s` (with `KillRecapGuard` checking unload, slot/SteamID, `!PawnIsAlive`, menu-free, and round generation) so death-tick messages no longer overwrite it.
+- **Admin, Audit & Diagnostics (`WcsPlugin`, `WcsMenuService`, `SqliteWcsRepository`, `WcsStatusFormatter`, `RaceStatsService`):**
+  - **`wcs_status`:** Compact console/Root-Admin diagnostic summary (version, races/categories/items, `default_race` check, DB filename & size with safe `unknown` fallback, native tracer state, and loaded/total sessions; excludes secrets and SteamIDs).
+  - **`wcs_playerinfo <name|steamid64>`:** Online and offline player progression lookup for WCS Admins and server console.
+  - **`wcs_admin_log [n]` & `admin_log` table:** Local SQLite audit log recording admin actions (XP/level/bank grants, race changes, resets, backups, reloads, multiplier changes).
+  - **`wcs_race_stats reset|csv`:** Added CSV export and single-writer counter reset modes.
+  - **`!wcsadmin` Entries:** Added **`[ROOT] Backup SQLite Database`** (with root re-check and in-flight serialization) and **`Validate Configs (Dry-Run)`**.
+  - **Expanded `wcs_reload validate` Warnings:** Warns when `default_race` is missing/disabled, when all races are disabled, or when a race defines both `allowed_weapons` and `restricted_weapons`.
+
+### Changed & Fixed
+- **Particle Budget Cap (`EffectsService`):** Capped concurrent managed particle entities (`MaxConcurrentParticles = 64`) to prevent entity pressure during heavy fights.
+- **Heal Cap vs. Lowered Race MaxHealth (`CombatService`):** `ResolveHealCap` now respects races with a lowered `max_health` instead of overhealing up to 100 HP.
+
 ## [1.8.0] - 2026-12-18 — Witch Doctor, Shop Rebuy & Auto-Buy, Race Stats, DB Backup, Dry-Run Validate & Hardening
 
 ### Added
