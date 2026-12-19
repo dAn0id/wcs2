@@ -597,6 +597,8 @@ public sealed class RegenPrimitive : ISkillPrimitive
         // If max_cap == 0, capture current HP at activation time for self (matches Belt of Vitality +1.9s spawn capture!)
         int selfMaxCap = configuredCap > 0 ? configuredCap : Math.Max(pawn.Health, pawn.MaxHealth);
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 0f);
+        float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
+        float endTime = duration > 0f ? Server.CurrentTime + duration + 0.05f : 0f;
         string tag = action.GetString("tag");
         if (string.IsNullOrEmpty(tag))
             tag = $"regen_{ctx.Skill?.Key ?? "item"}";
@@ -616,6 +618,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
             var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
             if (capturedRound != _roundTracker.CurrentRoundId
                 || !_roundTracker.IsRoundActive
+                || (endTime > 0f && Server.CurrentTime >= endTime)
                 || !SkillHelpers.IsAlive(liveTarget)
                 || liveTarget!.IsBot != targetIsBot
                 || (!targetIsBot && liveTarget.SteamID != targetSteamId))
