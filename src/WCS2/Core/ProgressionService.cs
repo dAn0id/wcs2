@@ -1628,6 +1628,62 @@ public sealed class ProgressionService : ISessionProvider
         return true;
     }
 
+    /// <summary>
+    /// Withdraws up to the open skill points still needed to max all skills on the player's
+    /// current race (bounded by race <c>max_level</c> and available bank balance) for <c>!bank all</c> (WCS-68).
+    /// </summary>
+    public bool TryWithdrawAllNeededBankLevels(CCSPlayerController player, out string feedback)
+    {
+        var session = GetTypedSession(player);
+        var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+        if (session == null || race == null || (!session.IsBot && !session.IsLoaded))
+        {
+            feedback = "Session not loaded.";
+            return false;
+        }
+
+        if (session.BankLevel <= 0)
+        {
+            feedback = "Your Level Bank is empty (available: 0).";
+            return false;
+        }
+
+        int totalSkillMax = 0;
+        int invested = 0;
+        foreach (var sk in race.Skills)
+        {
+            totalSkillMax += sk.MaxLevel;
+            invested += session.GetSkillLevel(sk.Key);
+        }
+
+        int toWithdraw = BankWithdrawCommand.ComputeAllWithdrawAmount(
+            session.BankLevel,
+            totalSkillMax,
+            invested,
+            session.UnusedPoints,
+            session.RaceLevel,
+            race.MaxLevel,
+            out int openNeeded);
+
+        if (toWithdraw <= 0)
+        {
+            feedback = openNeeded <= 0
+                ? $"You already have enough skill points to max all skills on {race.Name} (Bank: {session.BankLevel})."
+                : $"{race.Name} is already at max level ({race.MaxLevel}; Bank: {session.BankLevel}).";
+            return false;
+        }
+
+        int bankBefore = session.BankLevel;
+        session.BankLevel -= toWithdraw;
+        GiveLevelsInternal(player, toWithdraw, suppressVfx: true);
+
+        string capNote = toWithdraw < bankBefore
+            ? $" (capped at {openNeeded} open skill point(s) needed for {race.Name})"
+            : string.Empty;
+        feedback = $"Withdrew {toWithdraw} level(s) into {race.Name}{capNote}. Bank remaining: {session.BankLevel}.";
+        return true;
+    }
+
     // Computes base kill/bot XP plus knife, headshot, and level-difference underdog bonuses
     public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
     {
