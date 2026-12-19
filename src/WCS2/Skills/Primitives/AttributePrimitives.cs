@@ -1460,7 +1460,7 @@ public sealed class GiveXpPrimitive : ISkillPrimitive
             return;
 
         string reason = action.GetString("reason");
-        ctx.Services.Sessions.GiveXp(target!, amount, string.IsNullOrWhiteSpace(reason) ? null : reason);
+        ctx.Services.Sessions.GiveXp(target!, amount, string.IsNullOrWhiteSpace(reason) ? null : reason, applyEventMultiplier: true, enforceMinPlayers: false);
 
         string msg = action.GetString("message");
         if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)

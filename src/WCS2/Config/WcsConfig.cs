@@ -35,6 +35,12 @@ public sealed class WcsConfig
     [JsonPropertyName("xp_interval")]
     public int XpInterval { get; set; } = 80;
 
+    // Minimum number of connected human players required before match XP is awarded
+    // (0 = disabled, exact pre-WCS-61 behavior). Admin XP grants and skill/item give_xp
+    // bypass this gate.
+    [JsonPropertyName("min_players_for_xp")]
+    public int MinPlayersForXp { get; set; } = 0;
+
     [JsonPropertyName("kill_xp")]
     public int KillXp { get; set; } = 20;
 
@@ -357,6 +363,12 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config xp_interval ({Value}) must be >= 1; clamping to 1.", XpInterval);
             onWarning?.Invoke("xp_interval", $"Value {XpInterval} must be >= 1; clamping to 1.");
             XpInterval = 1;
+        }
+        if (MinPlayersForXp < 0)
+        {
+            logger?.LogWarning("[WCS2] Config min_players_for_xp ({Value}) cannot be negative; clamping to 0.", MinPlayersForXp);
+            onWarning?.Invoke("min_players_for_xp", $"Value {MinPlayersForXp} cannot be negative; clamping to 0.");
+            MinPlayersForXp = 0;
         }
 
         if (PrestigeBankBonus < 0)

@@ -2312,7 +2312,7 @@ public sealed class WcsMenuService
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
-                _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false);
+                _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
             AuditAdminAction(a, "give_xp_all", 0UL, $"+100 XP to {targets.Count} player(s)");
             _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
         });
@@ -2377,7 +2377,7 @@ public sealed class WcsMenuService
 
         AddPersistentTargetAction("Give +100 XP", (a, target) =>
         {
-            _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false);
+            _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
             AuditAdminAction(a, "give_xp", target.SteamID, $"+100 XP to {target.PlayerName}");
             _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
         });

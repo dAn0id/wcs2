@@ -790,6 +790,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
             _roundGeneration++;
+            _progression.OnRoundStart();
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
@@ -3042,7 +3043,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
         else
         {
-            _progression.GiveXp(target, amount, "admin grant", applyEventMultiplier: false);
+            _progression.GiveXp(target, amount, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
             AuditAdminAction(caller, "give_xp", target.SteamID, $"+{amount} XP to {target.PlayerName} via {commandName}");
             Reply($"Gave +{amount} XP to {target.PlayerName}.");
             if (caller == null || target.Slot != caller.Slot)
