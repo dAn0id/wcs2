@@ -47,6 +47,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private TelemetryService _telemetry = null!;
     private WcsMenuService _menus = null!;
     private ISkillExecutionEngine _engine = null!;
+    // WCS-33 spectator info: last shown signature per spectator slot, checked on a throttled tick
+    private readonly Dictionary<int, string> _lastSpectatorInfoBySlot = new();
+    private int _spectatorCheckTick;
     private sealed class TrackedFireballThrow
     {
         public uint HandleRaw;
@@ -226,6 +229,56 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     // --- Engine Listeners ---
 
+    // WCS-33: while dead/spectating, show the observed player's race, level and prestige once
+    // per target change (default on, opt-out in !settings). Throttled to ~2 checks/sec; the
+    // signature is only recorded when actually shown, so an open menu defers instead of eating it.
+    private void CheckSpectatorInfo()
+    {
+        if (++_spectatorCheckTick < 32) return;
+        _spectatorCheckTick = 0;
+        if (_progression == null || _registry == null || _effects == null) return;
+
+        foreach (var player in Utilities.GetPlayers())
+        {
+            if (player == null || !player.IsValid) continue;
+            int slot = player.Slot;
+            if (player.IsBot || player.PawnIsAlive)
+            {
+                _lastSpectatorInfoBySlot.Remove(slot);
+                continue;
+            }
+
+            var session = _progression.GetTypedSession(player);
+            if (session == null || !session.SpectatorInfoEnabled)
+            {
+                _lastSpectatorInfoBySlot.Remove(slot);
+                continue;
+            }
+
+            var targetPawn = player.ObserverPawn?.Value?.ObserverServices?.ObserverTarget.Value as CCSPlayerPawn;
+            var target = targetPawn?.Controller?.Value?.As<CCSPlayerController>();
+            if (target == null || !target.IsValid || target.Slot == slot || !target.PawnIsAlive)
+            {
+                _lastSpectatorInfoBySlot.Remove(slot);
+                continue;
+            }
+
+            bool menuOpen = CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null;
+            if (!ProgressionService.ShouldShowSpectatorInfo(session.SpectatorInfoEnabled, player.IsBot, target.IsBot, menuOpen))
+                continue;
+
+            var targetSession = _progression.GetTypedSession(target);
+            if (targetSession == null) continue;
+            string raceName = _registry.GetRace(targetSession.CurrentRaceKey)?.Name ?? targetSession.CurrentRaceKey;
+            string signature = $"{target.Slot}|{targetSession.CurrentRaceKey}|{targetSession.RaceLevel}|{targetSession.CurrentRacePrestige}";
+            if (_lastSpectatorInfoBySlot.TryGetValue(slot, out string? last) && last == signature)
+                continue;
+            _lastSpectatorInfoBySlot[slot] = signature;
+            _effects.PrintChat(player, ProgressionService.FormatSpectatorInfo(
+                target.PlayerName ?? "?", raceName, targetSession.RaceLevel, targetSession.CurrentRacePrestige));
+        }
+    }
+
     private void RegisterListeners()
     {
         // Precache disguise models and skill/fireball particles so clients never render missing-asset errors
@@ -247,7 +300,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Core per-frame, combat pre-damage, visibility filtering, and footstep audio suppression hooks
-        RegisterListener<Listeners.OnTick>(() => _state.OnTick());
+        RegisterListener<Listeners.OnTick>(() =>
+        {
+            _state.OnTick();
+            CheckSpectatorInfo();
+        });
 
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
 

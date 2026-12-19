@@ -541,6 +541,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
                         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
+                        cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
                         cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
                         cur.RecordRecentRace(cur.CurrentRaceKey);
                         cur.LastConnect = data.Player.LastConnect;
@@ -1204,6 +1205,29 @@ public sealed class ProgressionService : ISessionProvider
         session.IsDirty = true;
         SaveSession(session);
         return nowFavorite;
+    }
+
+    public void SetSpectatorInfoEnabled(CCSPlayerController player, bool enabled)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        session.SpectatorInfoEnabled = enabled;
+        session.IsDirty = true;
+        SaveSession(session);
+    }
+
+    /// <summary>
+    /// Pure gate for the spectator info line (WCS-33): on by default, per-player opt-out in
+    /// <c>!settings</c>; never shown to bots, for bot targets, or while a menu is open.
+    /// </summary>
+    public static bool ShouldShowSpectatorInfo(bool playerEnabled, bool spectatorIsBot, bool targetIsBot, bool menuOpen)
+        => playerEnabled && !spectatorIsBot && !targetIsBot && !menuOpen;
+
+    /// <summary>Compact one-line spectator info: target name, race, race level and prestige (if any).</summary>
+    public static string FormatSpectatorInfo(string targetName, string raceName, int raceLevel, int prestige)
+    {
+        string prestigePart = prestige > 0 ? $" \u2605{prestige}" : string.Empty;
+        return $"Spectating {targetName} \u2014 {raceName} Lv. {Math.Max(0, raceLevel)}{prestigePart}";
     }
 
     /// <summary>

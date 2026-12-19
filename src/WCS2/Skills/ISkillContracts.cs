@@ -56,6 +56,7 @@ public interface IPlayerSession
     bool KillRecapEnabled { get; }
     bool ShopAutoBuyEnabled { get; }
     bool SpawnTextEnabled { get; }
+    bool SpectatorInfoEnabled { get; }
 
     int GetRacePrestige(string raceKey);
     int GetSkillLevel(string skillKey);

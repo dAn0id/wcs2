@@ -1599,6 +1599,17 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, spawnTextOpt, "Show race & level hint in chat on spawn (default ON; opt out here).");
 
+        var spectatorOpt = menu.AddItem($"Spectator Info: {(session.SpectatorInfoEnabled ? "ON" : "OFF")}", (p, _) =>
+        {
+            var s = _progression.GetTypedSession(p);
+            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+            bool next = !s.SpectatorInfoEnabled;
+            _progression.SetSpectatorInfoEnabled(p, next);
+            _effects.PrintChat(p, $"Spectator race/level info: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, spectatorOpt, "Show race, level & prestige of the player you spectate (default ON; opt out here).");
+
         menu.Display(player, 30);
     }
 
