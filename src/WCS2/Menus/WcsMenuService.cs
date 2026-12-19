@@ -1710,6 +1710,11 @@ public sealed class WcsMenuService
             try
             {
                 var top = await _repo.GetTopPlayersAsync(10);
+                // WCS-63: own-rank footer for callers outside the displayed list,
+                // fetched in the same background task so it prints with the list.
+                (int Rank, int TotalPlayers, int TotalLevel)? ownRank = null;
+                if (TopPlayersFooter.ShouldShowOwnRank(top, steamId))
+                    ownRank = await _repo.GetPlayerRankAsync(steamId);
                 Server.NextFrame(() =>
                 {
                     var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
@@ -1727,6 +1732,10 @@ public sealed class WcsMenuService
                         var rName = _registry.GetRace(e.CurrentRace)?.Name ?? e.CurrentRace;
                         string prestigePart = e.TotalPrestige > 0 ? $" {ChatColors.Gold}★{e.TotalPrestige}{ChatColors.Default}" : string.Empty;
                         _effects.PrintChat(p, $"{ChatColors.Yellow}#{i + 1} {ChatColors.LightBlue}{e.Name}{prestigePart}{ChatColors.Default} — Total Lvl {ChatColors.Green}{e.TotalLevel}{ChatColors.Default} ({rName})");
+                    }
+                    if (ownRank is { } rank)
+                    {
+                        _effects.PrintChat(p, $"{ChatColors.Gold}{TopPlayersFooter.FormatOwnRank(rank.Rank, rank.TotalPlayers, rank.TotalLevel)}{ChatColors.Default}");
                     }
                 });
             }
