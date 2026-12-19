@@ -137,7 +137,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _updater = new UpdateService(this, _config, Logger);
         _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
-        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs);
+        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
         _engine = new SkillExecutionEngine(this);
         _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
