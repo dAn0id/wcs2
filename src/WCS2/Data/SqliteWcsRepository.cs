@@ -23,6 +23,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     // always succeeds, even at capacity.
     internal const int MaxPendingPlayers = 512;
     internal const int MaxPendingRaceStatKeys = 256;
+    internal const int MaxPendingAdminLogs = 512;
     private static int _nativeResolverRegistered;
 
     private readonly string _databasePath;
@@ -33,6 +34,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly Queue<WriteJob> _writeQueue = new();
     private readonly Dictionary<ulong, PendingPlayerSave> _pendingPlayers = new();
     private Dictionary<string, RaceStatsRecord> _pendingRaceStats = new(StringComparer.OrdinalIgnoreCase);
+    private int _pendingAdminLogCount;
     private bool _raceStatsQueued;
     private readonly SemaphoreSlim _writeSignal = new(0);
     // Serializes online backups so menu and console triggers can never race
@@ -56,6 +58,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         public ulong? PlayerSteamId { get; init; }
         public bool IsRaceStats { get; init; }
         public bool IsRaceStatsReset { get; init; }
+        public AdminLogRecord? AdminLogEntry { get; init; }
     }
 
     /// <summary>
@@ -270,8 +273,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 deaths INTEGER NOT NULL DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS admin_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_utc INTEGER NOT NULL,
+                admin_steamid INTEGER NOT NULL DEFAULT 0,
+                admin_name TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target_steamid INTEGER NOT NULL DEFAULT 0,
+                details TEXT NOT NULL DEFAULT ''
+            );
+
             CREATE INDEX IF NOT EXISTS idx_races_steamid ON races(steamid);
             CREATE INDEX IF NOT EXISTS idx_skills_steamid_race ON skills(steamid, race_key);
+            CREATE INDEX IF NOT EXISTS idx_admin_log_ts ON admin_log(timestamp_utc DESC, id DESC);
             """;
 
         await conn.ExecuteAsync(schema);
@@ -897,6 +911,124 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return rows.ToList();
     }
 
+    // --- Admin Action Audit Log (local SQLite only) ---
+
+    public bool EnqueueAdminLog(AdminLogRecord entry)
+    {
+        if (IsDisposed || entry == null || string.IsNullOrWhiteSpace(entry.Action)) return false;
+
+        var copy = new AdminLogRecord
+        {
+            TimestampUtc = entry.TimestampUtc > 0 ? entry.TimestampUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            AdminSteamId = entry.AdminSteamId,
+            AdminName = entry.AdminName ?? string.Empty,
+            Action = entry.Action.Trim(),
+            TargetSteamId = entry.TargetSteamId,
+            Details = entry.Details ?? string.Empty
+        };
+
+        bool signal = false;
+        lock (_queueGate)
+        {
+            if (!_accepting) return false;
+            if (_pendingAdminLogCount >= MaxPendingAdminLogs)
+            {
+                _logger.LogWarning("[WCS2] Admin audit log queue full ({Max}); dropping entry '{Action}'.",
+                    MaxPendingAdminLogs, copy.Action);
+                return false;
+            }
+            _pendingAdminLogCount++;
+            _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, AdminLogEntry = copy });
+            signal = true;
+        }
+        if (signal)
+            _writeSignal.Release();
+        return true;
+    }
+
+    private async Task ExecuteAdminLogAsync(AdminLogRecord entry)
+    {
+        try
+        {
+            using var conn = OpenConnection();
+            await conn.ExecuteAsync(
+                """
+                INSERT INTO admin_log (timestamp_utc, admin_steamid, admin_name, action, target_steamid, details)
+                VALUES (@TimestampUtc, @AdminSid, @AdminName, @Action, @TargetSid, @Details);
+                """,
+                new
+                {
+                    entry.TimestampUtc,
+                    AdminSid = unchecked((long)entry.AdminSteamId),
+                    entry.AdminName,
+                    entry.Action,
+                    TargetSid = unchecked((long)entry.TargetSteamId),
+                    entry.Details
+                });
+        }
+        catch (Exception ex)
+        {
+            // Best-effort audit logging: never disrupt admin actions
+            _logger.LogWarning(ex, "[WCS2] Admin audit log insert failed for action '{Action}'.", entry.Action);
+        }
+    }
+
+    public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20)
+    {
+        if (IsDisposed)
+            return new List<AdminLogRecord>();
+
+        int clamped = Math.Clamp(limit, 1, 200);
+        using var conn = OpenConnection();
+        var rows = await conn.QueryAsync<AdminLogRecord>(
+            """
+            SELECT id AS Id,
+                   timestamp_utc AS TimestampUtc,
+                   admin_steamid AS AdminSteamId,
+                   admin_name AS AdminName,
+                   action AS Action,
+                   target_steamid AS TargetSteamId,
+                   details AS Details
+            FROM admin_log
+            ORDER BY id DESC
+            LIMIT @limit;
+            """,
+            new { limit = clamped });
+        return rows.ToList();
+    }
+
+    /// <summary>Parses the optional count argument for <c>wcs_admin_log [n]</c> (1..200, default 20).</summary>
+    public static int ParseAdminLogLimit(string? rawArg, int defaultLimit = 20)
+    {
+        if (string.IsNullOrWhiteSpace(rawArg))
+            return Math.Clamp(defaultLimit, 1, 200);
+        return int.TryParse(rawArg.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? Math.Clamp(parsed, 1, 200)
+            : Math.Clamp(defaultLimit, 1, 200);
+    }
+
+    /// <summary>Formats admin audit log entries for console output, newest first.</summary>
+    public static List<string> FormatAdminLogLines(IReadOnlyList<AdminLogRecord> rows)
+    {
+        var lines = new List<string>(rows.Count);
+        foreach (var r in rows)
+        {
+            string ts = DateTimeOffset.FromUnixTimeSeconds(r.TimestampUtc)
+                .UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            string actor = r.AdminSteamId == 0
+                ? (string.IsNullOrWhiteSpace(r.AdminName) ? "CONSOLE" : r.AdminName)
+                : (string.IsNullOrWhiteSpace(r.AdminName) ? r.AdminSteamId.ToString(CultureInfo.InvariantCulture) : $"{r.AdminName} ({r.AdminSteamId})");
+            string targetPart = r.TargetSteamId != 0
+                ? $" target={r.TargetSteamId}"
+                : string.Empty;
+            string detailPart = string.IsNullOrWhiteSpace(r.Details)
+                ? string.Empty
+                : $" | {r.Details}";
+            lines.Add($"{ts} [{actor}] {r.Action}{targetPart}{detailPart}");
+        }
+        return lines;
+    }
+
     // --- Background Writer Queue & Shutdown ---
 
     private async Task ProcessWritesAsync()
@@ -910,6 +1042,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 WriteJob? job;
                 PendingPlayerSave? playerSave = null;
                 List<RaceStatsRecord>? raceStats = null;
+                AdminLogRecord? adminLog = null;
                 bool resetRaceStats = false;
                 lock (_queueGate)
                 {
@@ -928,6 +1061,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         if (_pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
                     }
+                    else if (job.AdminLogEntry != null)
+                    {
+                        adminLog = job.AdminLogEntry;
+                        _pendingAdminLogCount = Math.Max(0, _pendingAdminLogCount - 1);
+                    }
                     else if (job.IsRaceStatsReset)
                     {
                         resetRaceStats = true;
@@ -944,6 +1082,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 {
                     if (playerSave != null)
                         await ExecutePlayerSaveAsync(playerSave);
+                    else if (adminLog != null)
+                        await ExecuteAdminLogAsync(adminLog);
                     else if (resetRaceStats)
                         await ExecuteResetRaceStatsAsync();
                     else if (raceStats is { Count: > 0 })

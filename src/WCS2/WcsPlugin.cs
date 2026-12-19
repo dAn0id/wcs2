@@ -2070,6 +2070,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             if (mode == "reset")
             {
+                AuditAdminAction(p, "race_stats_reset", 0UL, "wcs_race_stats reset");
                 bool queued = _raceStats.Reset();
                 _ = Task.Run(async () =>
                 {
@@ -2180,6 +2181,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             int slot = p?.Slot ?? -1;
             ulong steamId = p?.SteamID ?? 0UL;
             int keep = _config.DatabaseBackupKeep;
+            AuditAdminAction(p, "db_backup", 0UL, $"wcs_db_backup keep={keep}");
 
             void Reply(string message)
             {
@@ -2258,6 +2260,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     Logger.LogInformation("[WCS2] {Msg}", msg);
                     if (wasActive)
                     {
+                        AuditAdminAction(p, "xp_multiplier", 0UL, "reset to 1x");
                         Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
                         if (p == null) Server.PrintToConsole($"[WCS2] {msg}");
                     }
@@ -2271,6 +2274,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 case XpMultiplierAction.Set:
                 {
                     _progression.XpMultiplier.Set(cmd.Multiplier, cmd.DurationMinutes, now);
+                    AuditAdminAction(p, "xp_multiplier", 0UL, $"set {XpMultiplierState.FormatMultiplier(cmd.Multiplier)} duration={cmd.DurationMinutes}m");
                     string multText = XpMultiplierState.FormatMultiplier(cmd.Multiplier);
                     string durPart = cmd.DurationMinutes > 0
                         ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(cmd.DurationMinutes))}"
@@ -2282,6 +2286,64 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     break;
                 }
             }
+        });
+
+        // Admin audit log viewer (server console or Root Admin); local SQLite data only
+        AddCommand("wcs_admin_log", "Show recent admin audit log entries: wcs_admin_log [n] (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_admin_log.");
+                return;
+            }
+
+            string rawLimit = info.ArgCount > 1 ? info.GetArg(1) : string.Empty;
+            int limit = SqliteWcsRepository.ParseAdminLogLimit(rawLimit, defaultLimit: 20);
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _repo.FlushAsync();
+                    var rows = await _repo.GetRecentAdminLogsAsync(limit);
+                    var lines = SqliteWcsRepository.FormatAdminLogLines(rows);
+                    Server.NextWorldUpdate(() =>
+                    {
+                        if (_unloaded) return;
+                        if (slot >= 0)
+                        {
+                            var player = Utilities.GetPlayerFromSlot(slot);
+                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                                return;
+                            if (lines.Count == 0)
+                            {
+                                _effects.PrintChat(player, "No admin audit log entries recorded yet.");
+                                return;
+                            }
+                            _effects.PrintChat(player, $"[WCS2] Showing last {lines.Count} admin log entry(s) in your console.");
+                            foreach (string line in lines)
+                                player.PrintToConsole($"[WCS2] {line}");
+                        }
+                        else
+                        {
+                            if (lines.Count == 0)
+                            {
+                                Server.PrintToConsole("[WCS2] No admin audit log entries recorded yet.");
+                                return;
+                            }
+                            Server.PrintToConsole($"[WCS2] Last {lines.Count} admin audit log entry(s):");
+                            foreach (string line in lines)
+                                Server.PrintToConsole($"[WCS2] {line}");
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_admin_log query failed.");
+                }
+            });
         });
 
         // Version query command (server console, RCON, or player console)
@@ -2659,10 +2721,32 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Replace("\n", string.Empty)
             .Trim();
 
+    // Best-effort local audit log for admin console commands and ReloadWcs (never blocks or throws)
+    private void AuditAdminAction(CCSPlayerController? caller, string action, ulong targetSteamId, string details)
+    {
+        try
+        {
+            _repo?.EnqueueAdminLog(new AdminLogRecord
+            {
+                TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                AdminSteamId = caller?.SteamID ?? 0UL,
+                AdminName = caller != null ? (caller.PlayerName ?? string.Empty) : "CONSOLE",
+                Action = action,
+                TargetSteamId = targetSteamId,
+                Details = details
+            });
+        }
+        catch
+        {
+            // Audit logging is strictly best-effort
+        }
+    }
+
     // Hot-reloads configs, races, items, gamedata, native tracer, CS2MenuManager config, sv_tags, and rested-XP timer
     internal void ReloadWcs(CCSPlayerController? caller = null)
     {
         if (caller != null && !_menus.IsWcsAdmin(caller)) return;
+        AuditAdminAction(caller, "reload", 0UL, "wcs_reload");
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir, fallback: _config);

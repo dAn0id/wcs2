@@ -1778,6 +1778,27 @@ public sealed class WcsMenuService
         DisplayAdminMenu(menu, admin, focusReload ? reloadIndex : null);
     }
 
+    // Best-effort local audit log for !wcsadmin mutations (never blocks or throws)
+    private void AuditAdminAction(CCSPlayerController admin, string action, ulong targetSteamId, string details)
+    {
+        try
+        {
+            _repo.EnqueueAdminLog(new AdminLogRecord
+            {
+                TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                AdminSteamId = admin.SteamID,
+                AdminName = admin.PlayerName ?? string.Empty,
+                Action = action,
+                TargetSteamId = targetSteamId,
+                Details = details
+            });
+        }
+        catch
+        {
+            // Audit logging is strictly best-effort
+        }
+    }
+
     // Root-only online database backup from the admin menu; same async path as
     // the wcs_db_backup console command. Root rights are re-checked on click
     // (not just menu visibility), a second click while one backup runs is
@@ -1800,6 +1821,7 @@ public sealed class WcsMenuService
         int slot = admin.Slot;
         ulong steamId = admin.SteamID;
         int keep = _config.DatabaseBackupKeep;
+        AuditAdminAction(admin, "db_backup", 0UL, $"menu keep={keep}");
         _effects.PrintChat(admin, "Database backup started...");
 
         void Reply(string message)
@@ -1859,6 +1881,7 @@ public sealed class WcsMenuService
 
             string configDir = Path.Combine(_plugin.ModuleDirectory, "configs");
             bool saved = _registry.SaveConfig(configDir, _config);
+            AuditAdminAction(a, "admin_setting", 0UL, $"ultimate_notifications={_config.UltimateNotifications}");
             _effects.PrintChat(a, saved
                 ? $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (saved to wcs.json)."
                 : $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (warning: failed to save wcs.json).");
@@ -1899,13 +1922,17 @@ public sealed class WcsMenuService
                     bool wasActive = _progression.XpMultiplier.Reset();
                     statusOpt.Text = FormatStatusRow();
                     if (wasActive)
+                    {
+                        AuditAdminAction(a, "xp_multiplier", 0UL, "reset to 1x (menu)");
                         Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
+                    }
                     else
                         _effects.PrintChat(a, "XP multiplier is already 1x.");
                     return;
                 }
 
                 _progression.XpMultiplier.Set(factor, minutes, DateTimeOffset.UtcNow);
+                AuditAdminAction(a, "xp_multiplier", 0UL, $"set {XpMultiplierState.FormatMultiplier(factor)} duration={minutes}m (menu)");
                 statusOpt.Text = FormatStatusRow();
                 string durPart = minutes > 0
                     ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(minutes))}"
@@ -2137,6 +2164,7 @@ public sealed class WcsMenuService
             s.BankLevel += amount;
             s.IsDirty = true;
             _progression.SaveSession(s);
+            AuditAdminAction(admin, "give_bank", target.SteamID, $"+{amount} bank levels to {target.PlayerName} (now {s.BankLevel})");
             _effects.PrintChat(admin, $"Gave +{amount} bank levels to {target.PlayerName} (now {s.BankLevel}).");
             if (target.Slot != admin.Slot)
                 _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
@@ -2157,6 +2185,7 @@ public sealed class WcsMenuService
             _effects.PrintChat(p, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
         }
         _effects.PrintChat(admin, $"Gave +{amount} bank levels to {targets.Count} online player(s).");
+        AuditAdminAction(admin, "give_bank_all", 0UL, $"+{amount} bank levels to {targets.Count} player(s)");
     }
 
     private void OpenAdminAllPlayersActions(CCSPlayerController admin, IMenu? prev)
@@ -2184,6 +2213,7 @@ public sealed class WcsMenuService
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false);
+            AuditAdminAction(a, "give_xp_all", 0UL, $"+100 XP to {targets.Count} player(s)");
             _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
         });
         AddPersistentAllAction("Give +1 Level (All)", a =>
@@ -2192,6 +2222,7 @@ public sealed class WcsMenuService
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveLevels(p, 1);
+            AuditAdminAction(a, "give_level_all", 0UL, $"+1 level to {targets.Count} player(s)");
             _effects.PrintChat(a, $"Gave +1 level to {targets.Count} online player(s).");
         });
         AddPersistentAllAction("Give +5 Levels (All)", a =>
@@ -2200,6 +2231,7 @@ public sealed class WcsMenuService
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
             foreach (var (p, _) in targets)
                 _progression.GiveLevels(p, 5);
+            AuditAdminAction(a, "give_level_all", 0UL, $"+5 levels to {targets.Count} player(s)");
             _effects.PrintChat(a, $"Gave +5 levels to {targets.Count} online player(s).");
         });
         AddPersistentAllAction("Give +10 Bank Levels (All)", a => GrantBankLevelsToAll(a, 10));
@@ -2246,21 +2278,25 @@ public sealed class WcsMenuService
         AddPersistentTargetAction("Give +100 XP", (a, target) =>
         {
             _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false);
+            AuditAdminAction(a, "give_xp", target.SteamID, $"+100 XP to {target.PlayerName}");
             _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
         });
         AddPersistentTargetAction("Give +1 Level", (a, target) =>
         {
             _progression.GiveLevels(target, 1);
+            AuditAdminAction(a, "give_level", target.SteamID, $"+1 level to {target.PlayerName}");
             _effects.PrintChat(a, $"Gave +1 level to {target.PlayerName}.");
         });
         AddPersistentTargetAction("Give +5 Levels", (a, target) =>
         {
             _progression.GiveLevels(target, 5);
+            AuditAdminAction(a, "give_level", target.SteamID, $"+5 levels to {target.PlayerName}");
             _effects.PrintChat(a, $"Gave +5 levels to {target.PlayerName}.");
         });
         AddPersistentTargetAction("Take -1 Level", (a, target) =>
         {
             _progression.GiveLevels(target, -1);
+            AuditAdminAction(a, "take_level", target.SteamID, $"-1 level from {target.PlayerName}");
             _effects.PrintChat(a, $"Removed 1 level from {target.PlayerName}.");
         });
         AddPersistentTargetAction("Give +10 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 10));
@@ -2272,6 +2308,7 @@ public sealed class WcsMenuService
             if (s != null && s.IsLoaded)
             {
                 _progression.ApplySkillResetNow(target, s);
+                AuditAdminAction(a, "reset_skills", target.SteamID, $"reset skills for {target.PlayerName}");
                 _effects.PrintChat(a, $"Reset skills for {target.PlayerName}.");
             }
         });
@@ -2310,6 +2347,7 @@ public sealed class WcsMenuService
                     return;
                 }
                 _progression.TryChangeRace(target, r.Key, forceAdmin: true, out var msg);
+                AuditAdminAction(a, "force_race", target.SteamID, $"{target.PlayerName} -> {r.Key}");
                 _effects.PrintChat(a, $"Set {target.PlayerName}'s race to {r.Name}.");
                 _effects.PrintChat(target, $"Admin changed your race: {msg}");
             });
