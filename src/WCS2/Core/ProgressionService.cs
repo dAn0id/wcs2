@@ -1269,6 +1269,106 @@ public sealed class ProgressionService : ISessionProvider
         _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{prog.Unused}{ChatColors.Default} skill points to spend (!spendskills).");
     }
 
+    /// <summary>
+    /// Pure guard for single-skill-point refund (WCS-42): requires a loaded session, no pending full
+    /// skill reset, and respects <c>resetskills_next_round</c> when the player is alive.
+    /// </summary>
+    public static bool CanRefundSkillNow(
+        bool sessionLoaded,
+        bool pendingSkillReset,
+        bool resetskillsNextRound,
+        bool pawnIsAlive,
+        out string reason)
+    {
+        if (!sessionLoaded)
+        {
+            reason = "Your profile is still loading.";
+            return false;
+        }
+        if (pendingSkillReset)
+        {
+            reason = "A full skill reset is already scheduled for next round.";
+            return false;
+        }
+        if (resetskillsNextRound && pawnIsAlive)
+        {
+            reason = "You can only refund skill points while dead (resetskills_next_round is enabled).";
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    /// <summary>
+    /// Pure helper that refunds a single point from <paramref name="skillKey"/> on <paramref name="progress"/>
+    /// back to <see cref="RaceProgress.Unused"/>, preserving <c>Unused + sum(Skills) == Level</c> without
+    /// touching <see cref="RaceProgress.Level"/>, <see cref="RaceProgress.Xp"/>, or <see cref="RaceProgress.Prestige"/>.
+    /// </summary>
+    public static bool TryRefundSingleSkillPoint(
+        RaceProgress progress,
+        string skillKey,
+        out int newLevel,
+        out int newUnused)
+    {
+        newLevel = 0;
+        newUnused = progress?.Unused ?? 0;
+
+        if (progress == null || string.IsNullOrWhiteSpace(skillKey))
+            return false;
+
+        if (!progress.Skills.TryGetValue(skillKey, out int currentLevel) || currentLevel <= 0)
+            return false;
+
+        newLevel = currentLevel - 1;
+        if (newLevel == 0)
+            progress.Skills.Remove(skillKey);
+        else
+            progress.Skills[skillKey] = newLevel;
+
+        progress.Unused++;
+        newUnused = progress.Unused;
+        return true;
+    }
+
+    public bool TryRefundSkill(CCSPlayerController player, string skillKey, out string feedback)
+    {
+        var session = GetTypedSession(player);
+        if (session == null)
+        {
+            feedback = "Your profile is still loading.";
+            return false;
+        }
+
+        bool loaded = session.IsBot || session.IsLoaded;
+        if (!CanRefundSkillNow(loaded, session.PendingSkillReset, _config.ResetskillsNextRound, player.PawnIsAlive, out string guardReason))
+        {
+            feedback = guardReason;
+            return false;
+        }
+
+        var race = _registry.GetRace(session.CurrentRaceKey);
+        var skill = race?.Skills.FirstOrDefault(s => s.Key.Equals(skillKey, StringComparison.OrdinalIgnoreCase));
+        if (race == null || skill == null)
+        {
+            feedback = "Skill not found on your current race.";
+            return false;
+        }
+
+        if (!TryRefundSingleSkillPoint(session.CurrentProgress, skill.Key, out int newLevel, out int newUnused))
+        {
+            feedback = $"{skill.Name} is already at level 0.";
+            return false;
+        }
+
+        session.MarkRaceDirty(race.Key);
+        SaveSession(session);
+        OnSkillsReset?.Invoke(player, session);
+
+        feedback = $"Refunded 1 point from {ChatColors.Gold}{skill.Name}{ChatColors.Default} (now {newLevel}/{skill.MaxLevel}, {ChatColors.Green}{newUnused}{ChatColors.Default} pts unused).";
+        return true;
+    }
+
     // --- Race Constraints & Race Switching ---
 
     public bool CheckTeamConstraintsForBot(CCSPlayerController bot, RaceDefinition targetRace)
