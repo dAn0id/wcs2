@@ -1,0 +1,141 @@
+{
+  "key": "trickster",
+  "name": "Trickster",
+  "author": "dAn!EL",
+  "description": "Elusive illusionist — blinks to thrown decoys, steps behind targets on hit, fades into mirage stealth, and swaps places while locking onto the victim.",
+  "required_level": 75,
+  "max_level": 0,
+  "team_limit": 0,
+  "restrict_team": 0,
+  "categories": [
+    "Standard races",
+    "All races"
+  ],
+  "allowed_weapons": [],
+  "restricted_weapons": [],
+  "spawn_actions": [
+    {
+      "type": "beam_ring",
+      "target": "self",
+      "params": {
+        "radius": 65,
+        "r": 180,
+        "g": 100,
+        "b": 255,
+        "width": 4,
+        "duration": 1.3,
+        "z_offset": 16
+      }
+    }
+  ],
+  "skills": [
+    {
+      "key": "decoy_blink",
+      "name": "Decoy Blink (Ability)",
+      "description": "Equips a Decoy Grenade and teleports you where it lands (900-2000u, 24-14s CD).",
+      "trigger": "PlayerAbility",
+      "max_level": 8,
+      "required_level": 0,
+      "cooldowns": [24.0, 22.6, 21.1, 19.7, 18.3, 16.9, 15.4, 14.0],
+      "actions": [
+        {
+          "type": "give_weapon",
+          "target": "self",
+          "params": {
+            "weapon": "weapon_decoy"
+          }
+        },
+        {
+          "type": "decoy_teleport",
+          "target": "self",
+          "level_values": {
+            "max_distance": [900, 1050, 1200, 1350, 1500, 1650, 1825, 2000],
+            "duration": [10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 14.0]
+          },
+          "params": {
+            "trigger_on": "land",
+            "remove_decoy": true,
+            "color": "160,100,255",
+            "message": "Decoy Blink armed ({duration}s, up to {value}u) — throw your Decoy!"
+          }
+        }
+      ]
+    },
+    {
+      "key": "shadow_step",
+      "name": "Shadow Step",
+      "description": "8-22% chance on hit to step behind your aimed target (500-1050u, LOS required).",
+      "trigger": "PlayerAttacker",
+      "max_level": 8,
+      "required_level": 0,
+      "chances": [8, 10, 12, 14, 16, 18, 20, 22],
+      "actions": [
+        {
+          "type": "shadow_step",
+          "target": "self",
+          "level_values": {
+            "max_distance": [500, 575, 650, 725, 800, 875, 950, 1050]
+          },
+          "params": {
+            "back_distance": 64,
+            "aim_cone_degrees": 15,
+            "require_los": true,
+            "respect_immunity": true,
+            "beam_color": [160, 60, 255],
+            "message": "Shadow Step — warped behind {victim}!",
+            "victim_message": "Trickster stepped behind you!"
+          }
+        }
+      ]
+    },
+    {
+      "key": "mirage_veil",
+      "name": "Mirage Veil",
+      "description": "Cloaks you in partial stealth on spawn (alpha 230-125).",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "invisibility",
+          "target": "self",
+          "delay": 0.5,
+          "level_values": {
+            "alpha": [230, 215, 200, 185, 170, 155, 140, 125]
+          },
+          "params": {
+            "message": "Mirage Veil — {pct}% invisible."
+          }
+        }
+      ]
+    },
+    {
+      "key": "position_swap",
+      "name": "Position Swap (Ultimate)",
+      "description": "Swap places with the enemy in your crosshair (750-1450u, 26-12s CD) and face them immediately.",
+      "trigger": "PlayerUltimate",
+      "max_level": 8,
+      "required_level": 8,
+      "cooldowns": [26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 14.0, 12.0],
+      "actions": [
+        {
+          "type": "swap_position",
+          "target": "victim",
+          "level_values": {
+            "range": [750, 850, 950, 1050, 1150, 1250, 1350, 1450]
+          },
+          "params": {
+            "aim_cone_degrees": 15,
+            "require_los": true,
+            "respect_immunity": true,
+            "swap_angles": false,
+            "face_target": true,
+            "color": [180, 100, 255],
+            "message": "Position Swap — traded places with {victim}!",
+            "victim_message": "Trickster swapped positions with you!"
+          }
+        }
+      ]
+    }
+  ]
+}
