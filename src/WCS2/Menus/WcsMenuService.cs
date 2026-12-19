@@ -988,18 +988,25 @@ public sealed class WcsMenuService
         static bool HasAnyUpgradableSkill(RaceDefinition r, PlayerSession s)
             => r.Skills.Any(sk => s.GetSkillLevel(sk.Key) < sk.MaxLevel && s.RaceLevel >= sk.RequiredLevel);
 
-        if (session.UnusedPoints <= 0)
-        {
-            _effects.PrintChat(player, "You have no unspent skill points.");
-            return;
-        }
+        static bool HasAnyRefundableSkill(RaceDefinition r, PlayerSession s)
+            => r.Skills.Any(sk => s.GetSkillLevel(sk.Key) > 0);
 
-        if (!HasAnyUpgradableSkill(race, session))
+        bool canSpend = session.UnusedPoints > 0 && HasAnyUpgradableSkill(race, session);
+        bool canRefund = HasAnyRefundableSkill(race, session);
+
+        if (!canSpend && !canRefund)
         {
-            bool allMaxed = race.Skills.All(sk => session.GetSkillLevel(sk.Key) >= sk.MaxLevel);
-            _effects.PrintChat(player, allMaxed
-                ? $"All skills for {ChatColors.Green}{race.Name}{ChatColors.Default} are already at max level."
-                : $"No skills for {race.Name} can be upgraded at your current race level.");
+            if (session.UnusedPoints <= 0)
+            {
+                _effects.PrintChat(player, "You have no unspent skill points.");
+            }
+            else
+            {
+                bool allMaxed = race.Skills.All(sk => session.GetSkillLevel(sk.Key) >= sk.MaxLevel);
+                _effects.PrintChat(player, allMaxed
+                    ? $"All skills for {ChatColors.Green}{race.Name}{ChatColors.Default} are already at max level."
+                    : $"No skills for {race.Name} can be upgraded at your current race level.");
+            }
             return;
         }
 
@@ -1037,7 +1044,7 @@ public sealed class WcsMenuService
             bool maxed = cur >= sk.MaxLevel;
             bool lvlLocked = s.RaceLevel < sk.RequiredLevel;
             string suffix = maxed ? "[MAX]" : lvlLocked ? $"[Req Lvl {sk.RequiredLevel}]" : $"[{cur}/{sk.MaxLevel}]";
-            var disable = (!maxed && !lvlLocked) ? DisableOption.None : DisableOption.DisableShowNumber;
+            var disable = (s.UnusedPoints > 0 && !maxed && !lvlLocked) ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{sk.Name} {suffix}", disable);
         }
 
@@ -1134,6 +1141,15 @@ public sealed class WcsMenuService
             skillOptions.Add((sk, itemOpt));
         }
 
+        // WCS-42: place single-point refund at the very end of !spendskills so skills stay immediately reachable at the top
+        int refundOptIndex = -1;
+        if (canRefund)
+        {
+            refundOptIndex = skillOffset + skillOptions.Count;
+            var refundOpt = menu.AddItem(">> Refund a Skill Point", (p, _) => OpenRefundSkillMenu(p, prev));
+            SetOptionDescription(menu, refundOpt, "Refund 1 point from an invested skill on your current race.");
+        }
+
         menu.Display(player, 30);
 
         // Position WasdMenu cursor on the last spent skill (if still upgradable) or leave at "Spend All Evenly" / first upgradable skill
@@ -1167,11 +1183,68 @@ public sealed class WcsMenuService
                 }
             }
 
+            if (startIndex < 0 && refundOptIndex >= 0)
+            {
+                startIndex = refundOptIndex;
+            }
+
             if (startIndex > 0)
             {
                 MoveWasdCursor(openedWasd, fallbackCurrentIndex: 0, targetIndex: startIndex);
             }
         }
+    }
+
+    public void OpenRefundSkillMenu(CCSPlayerController player, IMenu? prev = null)
+    {
+        if (!player.IsValid || player.IsBot) return;
+        var session = _progression.GetTypedSession(player);
+        var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+        if (session == null || race == null) return;
+
+        var invested = race.Skills.Where(sk => session.GetSkillLevel(sk.Key) > 0).ToList();
+        if (invested.Count == 0)
+        {
+            _effects.PrintChat(player, $"No invested skill points to refund on {race.Name}.");
+            return;
+        }
+
+        string openedRaceKey = race.Key;
+        var menu = CreateMenu(player, $"Refund Skill Point - {race.Name}", prev);
+
+        foreach (var sk in invested)
+        {
+            int cur = session.GetSkillLevel(sk.Key);
+            var opt = menu.AddItem($"{sk.Name} [{cur}/{sk.MaxLevel}] (-1)", (p, _) =>
+            {
+                var curSession = _progression.GetTypedSession(p);
+                var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
+                if (curSession == null || curRace == null || !curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                bool refunded = _progression.TryRefundSkill(p, sk.Key, out string feedback);
+                _effects.PrintChat(p, feedback);
+
+                var s2 = _progression.GetTypedSession(p);
+                var r2 = s2 != null ? _registry.GetRace(s2.CurrentRaceKey) : null;
+                if (!refunded || s2 == null || r2 == null || !r2.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    MenuManager.CloseActiveMenu(p);
+                    return;
+                }
+
+                if (r2.Skills.Any(sDef => s2.GetSkillLevel(sDef.Key) > 0))
+                    OpenRefundSkillMenu(p, prev);
+                else
+                    OpenSpendSkillsMenu(p, prev);
+            });
+            SetOptionDescription(menu, opt, $"Refund 1 point from {sk.Name} (currently {cur}/{sk.MaxLevel}).");
+        }
+
+        menu.Display(player, 30);
     }
 
     public void OpenShopMenu(CCSPlayerController player, IMenu? prev = null)
