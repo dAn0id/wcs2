@@ -57,6 +57,65 @@ public sealed class PlayerSession : IPlayerSession
     public bool ShopAutoBuyEnabled { get; set; } = false;
     public bool SpawnTextEnabled { get; set; } = true;
 
+    // Favorite races (persistent, !changerace) and recently played races (session only, max 3)
+    private readonly List<string> _favoriteRaceKeys = new();
+    private readonly List<string> _recentRaceKeys = new();
+    public IReadOnlyList<string> FavoriteRaceKeys => _favoriteRaceKeys;
+    public IReadOnlyList<string> RecentRaceKeys => _recentRaceKeys;
+
+    public bool IsFavoriteRace(string raceKey)
+        => _favoriteRaceKeys.Contains(raceKey, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Toggles a favorite race; returns true when it is a favorite afterwards.</summary>
+    public bool ToggleFavoriteRace(string raceKey)
+    {
+        if (string.IsNullOrWhiteSpace(raceKey)) return false;
+        int idx = _favoriteRaceKeys.FindIndex(k => k.Equals(raceKey, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            _favoriteRaceKeys.RemoveAt(idx);
+            return false;
+        }
+        _favoriteRaceKeys.Add(raceKey.Trim());
+        return true;
+    }
+
+    public void SetFavoriteRaceKeys(IEnumerable<string> raceKeys)
+    {
+        _favoriteRaceKeys.Clear();
+        foreach (string key in raceKeys)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && !IsFavoriteRace(key.Trim()))
+                _favoriteRaceKeys.Add(key.Trim());
+        }
+    }
+
+    public string SerializeFavoriteRaceKeys() => string.Join(",", _favoriteRaceKeys);
+
+    /// <summary>Parses the persisted comma-separated favorite race keys, dropping blanks and duplicates.</summary>
+    public static List<string> ParseFavoriteRaceKeys(string? stored)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(stored)) return result;
+        foreach (string part in stored.Split(','))
+        {
+            string key = part.Trim();
+            if (key.Length > 0 && !result.Contains(key, StringComparer.OrdinalIgnoreCase))
+                result.Add(key);
+        }
+        return result;
+    }
+
+    /// <summary>Records a played race at the front of the session recent list (distinct, max 3).</summary>
+    public void RecordRecentRace(string raceKey)
+    {
+        if (string.IsNullOrWhiteSpace(raceKey)) return;
+        _recentRaceKeys.RemoveAll(k => k.Equals(raceKey, StringComparison.OrdinalIgnoreCase));
+        _recentRaceKeys.Insert(0, raceKey.Trim());
+        if (_recentRaceKeys.Count > 3)
+            _recentRaceKeys.RemoveRange(3, _recentRaceKeys.Count - 3);
+    }
+
     // Round/match transient flags
     public bool UltimateBlocked { get; set; }
     public bool SkillsDisabled { get; set; }
@@ -298,7 +357,8 @@ public sealed class PlayerSession : IPlayerSession
             UltimateSounds = UltimateSounds,
             KillRecapEnabled = KillRecapEnabled,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
-            SpawnTextEnabled = SpawnTextEnabled
+            SpawnTextEnabled = SpawnTextEnabled,
+            FavoriteRaces = SerializeFavoriteRaceKeys()
         };
 
         var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);

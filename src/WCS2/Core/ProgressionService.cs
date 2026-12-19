@@ -541,6 +541,8 @@ public sealed class ProgressionService : ISessionProvider
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
                         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
+                        cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
+                        cur.RecordRecentRace(cur.CurrentRaceKey);
                         cur.LastConnect = data.Player.LastConnect;
 
                         foreach (var r in data.Races)
@@ -1193,6 +1195,17 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
     }
 
+    /// <summary>Toggles a favorite race for !changerace and persists it; returns true when now a favorite.</summary>
+    public bool ToggleFavoriteRace(CCSPlayerController player, string raceKey)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return false;
+        bool nowFavorite = session.ToggleFavoriteRace(raceKey);
+        session.IsDirty = true;
+        SaveSession(session);
+        return nowFavorite;
+    }
+
     /// <summary>
     /// Pure gate for the spawn chat hint: shown only when global <c>spawn_text</c> is enabled,
     /// the player has not opted out in <c>!settings</c>, and their total level is below the disable threshold.
@@ -1341,6 +1354,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         session.PendingRaceKey = null;
         session.CurrentRaceKey = targetRace.Key;
+        session.RecordRecentRace(targetRace.Key);
         session.GetOrCreateRaceProgress(targetRace.Key);
         session.ResetAllCooldowns();
         session.MarkRaceDirty(targetRace.Key);
