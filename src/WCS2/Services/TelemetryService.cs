@@ -327,7 +327,7 @@ public sealed class TelemetryService : IDisposable
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags before reporting (handles cold-boot hibernation).
         _onChallengeTagChanged();
 
-        _localBindIp = ReadGameBindIp();
+        _localBindIp = ResolveEffectiveBindIp(tel.BindIp, ReadGameBindIp());
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
@@ -393,7 +393,7 @@ public sealed class TelemetryService : IDisposable
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags even if AddTimer was paused by hibernation.
         _onChallengeTagChanged();
 
-        _localBindIp = ReadGameBindIp();
+        _localBindIp = ResolveEffectiveBindIp(tel.BindIp, ReadGameBindIp());
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
@@ -1000,6 +1000,22 @@ public sealed class TelemetryService : IDisposable
         }
 
         return port >= 1024 && port <= 65535;
+    }
+
+    /// <summary>
+    /// Resolves the outbound socket bind address: prefers an explicit valid IPv4 <c>telemetry.bind_ip</c>,
+    /// falling back to the CS2 <c>ip</c> ConVar when unset.
+    /// </summary>
+    public static IPAddress? ResolveEffectiveBindIp(string? configuredBindIp, IPAddress? conVarBindIp)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredBindIp)
+            && WcsConfig.TryParseBindIpv4(configuredBindIp, out var explicitIp)
+            && explicitIp != null)
+        {
+            return explicitIp;
+        }
+
+        return conVarBindIp;
     }
 
     private static IPAddress? ReadGameBindIp()
