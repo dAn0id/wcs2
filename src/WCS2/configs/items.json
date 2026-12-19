@@ -406,5 +406,28 @@
         }
       }
     ]
+  },
+  {
+    "key": "steady_grip",
+    "name": "Steady Grip",
+    "description": "Eliminates weapon recoil for 18 seconds (1 per round, instant activation while alive).",
+    "category": "Shop",
+    "cost": 5500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 0,
+    "max_count": 1,
+    "max_per_round": 1,
+    "trigger": "PlayerBuy",
+    "actions": [
+      {
+        "type": "no_recoil",
+        "target": "self",
+        "params": {
+          "duration": 18,
+          "message": "Steady Grip active: no recoil for {duration}s!"
+        }
+      }
+    ]
   }
 ]
