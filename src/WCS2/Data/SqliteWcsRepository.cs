@@ -35,6 +35,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private Dictionary<string, RaceStatsRecord> _pendingRaceStats = new(StringComparer.OrdinalIgnoreCase);
     private bool _raceStatsQueued;
     private readonly SemaphoreSlim _writeSignal = new(0);
+    // Serializes online backups so menu and console triggers can never race
+    // the same-second file-name suffix check or the rotation prune.
+    private readonly SemaphoreSlim _backupGate = new(1, 1);
     private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
     private long _nextSeq;
     private long _completedSeq;
@@ -1051,6 +1054,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
     }
 
     public async Task<DbBackupResult> CreateBackupAsync(int keep)
+    {
+        await _backupGate.WaitAsync();
+        try
+        {
+            return await CreateBackupCoreAsync(keep);
+        }
+        finally
+        {
+            _backupGate.Release();
+        }
+    }
+
+    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep)
     {
         // Drain queued saves first so the snapshot includes everything accepted so far.
         await FlushAsync();

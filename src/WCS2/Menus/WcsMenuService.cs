@@ -32,6 +32,8 @@ public sealed class WcsMenuService
     private const int AdminMenuTime = 0;
     // Tracks the last upgraded skill per (player, race) so reopening !spendskills restores the WASD cursor
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
+    // 1 while a menu-triggered database backup is running (double-click guard)
+    private int _dbBackupInFlight;
 
     public WcsMenuService(
         BasePlugin plugin,
@@ -1741,6 +1743,10 @@ public sealed class WcsMenuService
                     : $"[ROOT] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
                 : "[ROOT] XP Multiplier Event (1x)";
             menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
+
+            var backupOpt = menu.AddItem("[ROOT] Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
+            backupOpt.PostSelectAction = PostSelectAction.Nothing;
+            SetOptionDescription(menu, backupOpt, "Online snapshot next to the database (same as wcs_db_backup).");
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
@@ -1770,6 +1776,61 @@ public sealed class WcsMenuService
             menu.AddItem($"{p.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
         }
         DisplayAdminMenu(menu, admin, focusReload ? reloadIndex : null);
+    }
+
+    // Root-only online database backup from the admin menu; same async path as
+    // the wcs_db_backup console command. Root rights are re-checked on click
+    // (not just menu visibility), a second click while one backup runs is
+    // rejected, and the snapshot path comes only from the backup result.
+    private void StartAdminDbBackup(CCSPlayerController admin, ItemOption opt)
+    {
+        if (!_updater.IsRootAdmin(admin))
+        {
+            opt.PostSelectAction = PostSelectAction.Close;
+            _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can back up the database.");
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _dbBackupInFlight, 1, 0) != 0)
+        {
+            _effects.PrintChat(admin, "A database backup is already in progress.");
+            return;
+        }
+
+        int slot = admin.Slot;
+        ulong steamId = admin.SteamID;
+        int keep = _config.DatabaseBackupKeep;
+        _effects.PrintChat(admin, "Database backup started...");
+
+        void Reply(string message)
+        {
+            Server.NextWorldUpdate(() =>
+            {
+                var player = Utilities.GetPlayerFromSlot(slot);
+                if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                    return;
+                _effects.PrintChat(player, message);
+                player.PrintToConsole($"[WCS2] {message}");
+            });
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await _repo.CreateBackupAsync(keep);
+                Reply($"Database backup written: {result.Path} ({result.SizeBytes} bytes, {result.PrunedCount} old backup(s) pruned, keeping {keep}).");
+            }
+            catch (Exception ex)
+            {
+                _plugin.Logger.LogWarning(ex, "[WCS2] Menu database backup failed.");
+                Reply($"Database backup failed: {ex.Message} (see server log).");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _dbBackupInFlight, 0);
+            }
+        });
     }
 
     // Server-wide settings menu; toggles mutate live config, persist to configs/wcs.json, and stay open in-place
