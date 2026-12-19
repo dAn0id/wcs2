@@ -286,4 +286,55 @@ public sealed class ReloadValidateTests : IDisposable
             && i.Field == "default_race"
             && i.Message.Contains("no_such_race"));
     }
+
+    // WCS-46: allowed_weapons takes precedence, so restricted_weapons next to
+    // it is silently ignored and must warn; either list alone stays clean.
+    [Fact]
+    public void ValidateConfigDirectory_BothWeaponLists_WarnsRestrictedIgnored()
+    {
+        string dir = CreateTempDir();
+        string racesDir = Path.Combine(dir, "races");
+        Directory.CreateDirectory(racesDir);
+        File.WriteAllText(Path.Combine(dir, "wcs.json"), """{"default_race":"both","xp_interval":80}""");
+        File.WriteAllText(Path.Combine(dir, "gamedata.json"), """{"resolution_mode":"auto"}""");
+        File.WriteAllText(Path.Combine(dir, "items.json"), "[]");
+        File.WriteAllText(Path.Combine(racesDir, "both.json"), """
+        {
+          "key": "both",
+          "name": "Both",
+          "allowed_weapons": ["weapon_knife"],
+          "restricted_weapons": ["weapon_awp"],
+          "skills": []
+        }
+        """);
+        File.WriteAllText(Path.Combine(racesDir, "allowed_only.json"), """
+        {
+          "key": "allowed_only",
+          "name": "AllowedOnly",
+          "allowed_weapons": ["weapon_knife"],
+          "skills": []
+        }
+        """);
+        File.WriteAllText(Path.Combine(racesDir, "restricted_only.json"), """
+        {
+          "key": "restricted_only",
+          "name": "RestrictedOnly",
+          "restricted_weapons": ["weapon_awp"],
+          "skills": []
+        }
+        """);
+
+        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
+            dir,
+            knownPrimitives: Array.Empty<string>(),
+            knownHandlers: Array.Empty<string>());
+
+        Assert.Equal(0, report.ErrorCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Contains(report.Issues, i =>
+            i.Severity == ConfigValidationSeverity.Warning
+            && i.File == "races/both.json"
+            && i.Field == "restricted_weapons"
+            && i.Message.Contains("allowed_weapons takes precedence"));
+    }
 }
