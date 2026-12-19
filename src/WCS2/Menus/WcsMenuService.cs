@@ -28,6 +28,7 @@ public sealed class WcsMenuService
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
     private readonly Action<CCSPlayerController?> _reloadWcs;
+    private readonly Action<CCSPlayerController?> _validateConfigs;
     // CS2MenuManager treats MenuTime <= 0 as no auto-close timer, keeping admin menus open until explicitly exited
     private const int AdminMenuTime = 0;
     // Tracks the last upgraded skill per (player, race) so reopening !spendskills restores the WASD cursor
@@ -44,7 +45,8 @@ public sealed class WcsMenuService
         IWcsRepository repo,
         IEffectsService effects,
         UpdateService updater,
-        Action<CCSPlayerController?> reloadWcs)
+        Action<CCSPlayerController?> reloadWcs,
+        Action<CCSPlayerController?> validateConfigs)
     {
         _plugin = plugin;
         _config = config;
@@ -55,6 +57,7 @@ public sealed class WcsMenuService
         _effects = effects;
         _updater = updater;
         _reloadWcs = reloadWcs;
+        _validateConfigs = validateConfigs;
     }
 
     // --- Session State, Target Verification & Menu Factory ---
@@ -1761,6 +1764,19 @@ public sealed class WcsMenuService
         }
 
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
+        var validateOpt = menu.AddItem("Validate Configs (Dry-Run)", (a, opt) =>
+        {
+            if (!IsWcsAdmin(a))
+            {
+                opt.PostSelectAction = PostSelectAction.Close;
+                _effects.PrintChat(a, "You do not have WCS admin permissions.");
+                return;
+            }
+            _validateConfigs(a);
+        });
+        validateOpt.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, validateOpt, "Dry-run configs without changing live state (same as wcs_reload validate).");
+
         int reloadIndex = menu.ItemOptions.Count;
         menu.AddItem("Reload WCS Mod", (a, _) =>
         {
