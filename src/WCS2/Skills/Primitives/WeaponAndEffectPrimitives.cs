@@ -83,7 +83,8 @@ public sealed class DropWeaponPrimitive : ISkillPrimitive
     }
 }
 
-// Overrides clip and/or reserve ammo on a target's matching weapon slot ("weapon", "clip", "reserve").
+// Overrides clip and/or reserve ammo on a target's matching weapon slot ("weapon", "clip", "reserve"),
+// or applies a relative magazine size multiplier ("clip_multiplier", optional "persist_on_reload").
 public sealed class SetClipAmmoPrimitive : ISkillPrimitive
 {
     public string Type => "set_clip_ammo";
@@ -94,10 +95,29 @@ public sealed class SetClipAmmoPrimitive : ISkillPrimitive
         if (!SkillHelpers.IsAlive(target)) return;
 
         string weapon = action.GetString("weapon", "secondary");
-        int? clip = SkillHelpers.HasKey(action, "clip") ? action.GetLevelInt("clip", ctx.SkillLevel) : null;
-        int? reserve = SkillHelpers.HasKey(action, "reserve") ? action.GetLevelInt("reserve", ctx.SkillLevel) : null;
+        float clipMult = SkillHelpers.HasKey(action, "clip_multiplier")
+            ? action.GetLevelFloat("clip_multiplier", ctx.SkillLevel, 1.0f)
+            : 0f;
+        bool persistOnReload = action.GetBool("persist_on_reload", false);
 
-        ctx.Services.Weapons.SetClipAndAmmo(target!, weapon, clip, reserve);
+        if (clipMult > 1.001f)
+        {
+            ctx.Services.Weapons.ApplyClipMultiplier(target!, weapon, clipMult);
+            if (persistOnReload)
+                ctx.Services.State.SetClipMultiplier(target!, clipMult);
+        }
+        else
+        {
+            int? clip = SkillHelpers.HasKey(action, "clip") ? action.GetLevelInt("clip", ctx.SkillLevel) : null;
+            int? reserve = SkillHelpers.HasKey(action, "reserve") ? action.GetLevelInt("reserve", ctx.SkillLevel) : null;
+            ctx.Services.Weapons.SetClipAndAmmo(target!, weapon, clip, reserve);
+        }
+
+        string msg = action.GetString("message");
+        if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
+        {
+            ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx));
+        }
     }
 }
 

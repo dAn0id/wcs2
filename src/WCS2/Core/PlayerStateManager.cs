@@ -174,6 +174,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool OwnerIsBot { get; set; }
         public bool HasOwner { get; set; }
         public long Generation { get; set; }
+        public float ClipMultiplier { get; set; } = 1.0f;
+        public Dictionary<uint, int> LastClipByWeaponHandle { get; } = new();
         public List<PlayerTimerEntry> Timers { get; } = new();
         public List<CBaseEntity> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -472,6 +474,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.VictimMirrorLabel = "Spiked Carapace";
             state.UltimateImmune = false;
             state.HasLegacyVictimPassive = false;
+            state.ClipMultiplier = 1.0f;
+            state.LastClipByWeaponHandle.Clear();
             state.CustomData.Clear();
             // Clear kill-recap damage history on alive resets (spawn/race-change/skill-reset) while
             // preserving it across death resets so OnPlayerDeath can read and clear it cleanly.
@@ -489,6 +493,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     // --- Health & Armor ---
+
+    public void SetClipMultiplier(CCSPlayerController player, float multiplier)
+    {
+        if (!TryGetAlivePawn(player, out _)) return;
+        float clamped = float.IsFinite(multiplier) ? Math.Clamp(multiplier, 1.0f, 5.0f) : 1.0f;
+        var st = GetOrCreate(player.Slot);
+        st.ClipMultiplier = MathF.Max(st.ClipMultiplier, clamped);
+    }
 
     public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
@@ -2181,11 +2193,36 @@ public sealed class PlayerStateManager : IPlayerStateManager
             // Fast skip if nothing tick-relevant is active for this player
             bool needsGravityCheck = Math.Abs(state.TargetGravity - 1.0f) > 0.01f || state.WasOnLadder;
             bool needsSpeedEnforce = state.SpeedMultipliers.Count > 0 || state.TimedSpeedEffects.Count > 0;
+            bool needsClipMultiplier = state.ClipMultiplier > 1.001f;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
-            if (!needsGravityCheck && !needsSpeedEnforce && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
+            if (!needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
 
             var player = Utilities.GetPlayerFromSlot(slot);
             if (!TryGetAlivePawn(player, out var pawn)) continue;
+
+            // Re-apply extended magazine capacity when a reload finishes or an unseen full firearm is equipped.
+            // Tracking clip counts per weapon handle prevents weapon-switch-back exploits (e.g. AK 45->30 -> pistol -> AK).
+            if (needsClipMultiplier)
+            {
+                var activeHandle = pawn.WeaponServices?.ActiveWeapon;
+                var activeWeapon = activeHandle?.Value;
+                if (activeWeapon != null && activeWeapon.IsValid)
+                {
+                    uint handleRaw = activeHandle!.Raw;
+                    int curClip = activeWeapon.Clip1;
+                    int baseMax = WCS2.Services.WeaponService.GetBaseMaxClip(activeWeapon);
+                    if (baseMax > 0)
+                    {
+                        bool hasTracked = state.LastClipByWeaponHandle.TryGetValue(handleRaw, out int prevClip);
+                        if (WCS2.Services.WeaponService.ShouldBoostActiveWeapon(hasTracked, prevClip, curClip, baseMax, state.ClipMultiplier))
+                        {
+                            WCS2.Services.WeaponService.BoostWeaponClip(activeWeapon, state.ClipMultiplier);
+                            curClip = activeWeapon.Clip1;
+                        }
+                        state.LastClipByWeaponHandle[handleRaw] = curClip;
+                    }
+                }
+            }
 
             // Keep active timed slows/speed multipliers from being eroded by CS2's VelocityModifier recovery toward 1.0
             if (needsSpeedEnforce)
