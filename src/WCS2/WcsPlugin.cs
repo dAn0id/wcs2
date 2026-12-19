@@ -2346,6 +2346,132 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             });
         });
 
+        // Player inspection for support cases (WCS-34): online by name/SteamID64 from the live
+        // session, offline by SteamID64 from SQLite. WCS admins and server console/RCON only.
+        AddCommand("wcs_playerinfo", "Show player progression: wcs_playerinfo <name|steamid64> (WCS admin/console only)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin, @css/root or admin_steam_ids) can run wcs_playerinfo.");
+                return;
+            }
+
+            void Reply(string message)
+            {
+                if (p != null)
+                {
+                    _effects.PrintChat(p, message);
+                    info.ReplyToCommand($"[WCS2] {message}");
+                }
+                else
+                {
+                    Server.PrintToConsole($"[WCS2] {message}");
+                }
+            }
+
+            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            if (query.Length == 0)
+            {
+                Reply("Usage: wcs_playerinfo <name|steamid64>");
+                return;
+            }
+
+            var online = Utilities.GetPlayers()
+                .Where(pl => pl != null && pl.IsValid && pl.Connected == PlayerConnectedState.Connected)
+                .ToList();
+
+            void ReplyOnline(CCSPlayerController target)
+            {
+                var session = _progression.GetTypedSession(target);
+                if (session == null)
+                {
+                    Reply($"No WCS session loaded for {target.PlayerName} ({target.SteamID}).");
+                    return;
+                }
+                string raceName = _registry.GetRace(session.CurrentRaceKey)?.Name ?? session.CurrentRaceKey;
+                foreach (string line in PlayerInfo.FormatPlayerInfo(
+                    target.SteamID, target.PlayerName ?? "?", online: true, raceName,
+                    session.RaceLevel, session.RaceXp, session.UnusedPoints,
+                    session.TotalLevel, session.CurrentRacePrestige, session.TotalPrestige, session.BankLevel))
+                    Reply(line);
+            }
+
+            if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+            {
+                var target = online.FirstOrDefault(pl => pl.SteamID == steamId);
+                if (target != null)
+                {
+                    ReplyOnline(target);
+                    return;
+                }
+
+                int slot = p?.Slot ?? -1;
+                ulong callerSteamId = p?.SteamID ?? 0UL;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _repo.FlushAsync();
+                        var data = await _repo.LoadPlayerAsync(steamId);
+                        Server.NextWorldUpdate(() =>
+                        {
+                            if (_unloaded) return;
+                            void ReplyAsync(string message)
+                            {
+                                if (slot >= 0)
+                                {
+                                    var caller = Utilities.GetPlayerFromSlot(slot);
+                                    if (caller == null || !caller.IsValid || caller.IsBot || caller.SteamID != callerSteamId)
+                                        return;
+                                    _effects.PrintChat(caller, message);
+                                    caller.PrintToConsole($"[WCS2] {message}");
+                                }
+                                else
+                                {
+                                    Server.PrintToConsole($"[WCS2] {message}");
+                                }
+                            }
+
+                            if (data.Player == null)
+                            {
+                                ReplyAsync($"No player record found for SteamID64 {steamId}.");
+                                return;
+                            }
+                            var rec = data.Player;
+                            var raceRec = data.Races.FirstOrDefault(r =>
+                                r.RaceKey.Equals(rec.CurrentRace, StringComparison.OrdinalIgnoreCase));
+                            string raceName = _registry.GetRace(rec.CurrentRace)?.Name ?? rec.CurrentRace;
+                            foreach (string line in PlayerInfo.FormatPlayerInfo(
+                                steamId, rec.Name, online: false, raceName,
+                                raceRec?.Level ?? 0, raceRec?.Xp ?? 0, raceRec?.Unused ?? 0,
+                                rec.TotalLevel, raceRec?.Prestige ?? 0,
+                                data.Races.Sum(r => r.Prestige), rec.BankLevel))
+                                ReplyAsync(line);
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning(ex, "[WCS2] wcs_playerinfo offline lookup failed for {SteamId}.", steamId);
+                    }
+                });
+                return;
+            }
+
+            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
+            var matches = PlayerInfo.MatchNameIndices(names, query);
+            if (matches.Count == 0)
+            {
+                Reply($"No online player matches '{query}'. Offline lookup needs a SteamID64.");
+                return;
+            }
+            if (matches.Count > 1)
+            {
+                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
+                return;
+            }
+            ReplyOnline(online[matches[0]]);
+        });
+
         // Version query command (server console, RCON, or player console)
         AddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
         {
