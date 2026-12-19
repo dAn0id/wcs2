@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -9,12 +10,193 @@ using WCS2.Skills;
 
 namespace WCS2.Core;
 
+/// <summary>Parsed action for the <c>wcs_xp_multiplier</c> command.</summary>
+public enum XpMultiplierAction
+{
+    Status,
+    Reset,
+    Set
+}
+
+/// <summary>Parsed arguments for <c>wcs_xp_multiplier [&lt;factor&gt; [minutes]|reset]</c>.</summary>
+public readonly record struct XpMultiplierCommand(XpMultiplierAction Action, float Multiplier, int DurationMinutes);
+
+/// <summary>
+/// Thread-safe runtime XP multiplier event state (0.1x–10.0x) with optional wall-clock UTC duration.
+/// Survives map changes and <c>wcs_reload</c>; resets to 1.0x on server/plugin restart.
+/// </summary>
+public sealed class XpMultiplierState
+{
+    public const float MinMultiplier = 0.1f;
+    public const float MaxMultiplier = 10.0f;
+    public const int MaxDurationMinutes = 10080; // 7 days
+
+    private float _multiplier = 1.0f;
+    private DateTimeOffset? _expiresUtc;
+
+    /// <summary>
+    /// Pure XP scaling helper: exact identity at 1.0x, zero/negative unchanged, and small positive
+    /// gains clamped to at least 1 XP so fractional multipliers never silently zero out earned XP.
+    /// </summary>
+    public static int Apply(int baseXp, float multiplier)
+    {
+        if (baseXp <= 0) return 0;
+        if (!float.IsFinite(multiplier) || MathF.Abs(multiplier - 1.0f) < 0.0001f)
+            return baseXp;
+        return Math.Max(1, (int)Math.Round(baseXp * multiplier, MidpointRounding.AwayFromZero));
+    }
+
+    public static string FormatMultiplier(float multiplier)
+        => $"{multiplier.ToString("0.##", CultureInfo.InvariantCulture)}x";
+
+    public static string FormatRemaining(TimeSpan remaining)
+    {
+        if (remaining <= TimeSpan.Zero) return "0s";
+        if (remaining.TotalMinutes < 1.0)
+            return $"{Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds))}s";
+        int totalMinutes = (int)Math.Ceiling(remaining.TotalMinutes);
+        int hours = totalMinutes / 60;
+        int mins = totalMinutes % 60;
+        return hours > 0
+            ? (mins > 0 ? $"{hours}h {mins}m" : $"{hours}h")
+            : $"{mins}m";
+    }
+
+    public static bool TryParseArgs(IReadOnlyList<string> args, out XpMultiplierCommand command, out string error)
+    {
+        command = new XpMultiplierCommand(XpMultiplierAction.Status, 1.0f, 0);
+        error = string.Empty;
+
+        if (args.Count == 0)
+            return true;
+
+        string first = args[0].Trim();
+        if (first.Equals("reset", StringComparison.OrdinalIgnoreCase)
+            || first.Equals("off", StringComparison.OrdinalIgnoreCase)
+            || first.Equals("clear", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Count > 1)
+            {
+                error = "Usage: wcs_xp_multiplier [<factor 0.1..10.0> [minutes] | reset]";
+                return false;
+            }
+            command = new XpMultiplierCommand(XpMultiplierAction.Reset, 1.0f, 0);
+            return true;
+        }
+
+        if (args.Count > 2)
+        {
+            error = "Usage: wcs_xp_multiplier [<factor 0.1..10.0> [minutes] | reset]";
+            return false;
+        }
+
+        if (!float.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out float factor)
+            || !float.IsFinite(factor)
+            || factor < MinMultiplier
+            || factor > MaxMultiplier)
+        {
+            error = $"Invalid XP multiplier '{first}'. Expected a number between {MinMultiplier.ToString("0.0", CultureInfo.InvariantCulture)} and {MaxMultiplier.ToString("0.0", CultureInfo.InvariantCulture)}.";
+            return false;
+        }
+
+        int minutes = 0;
+        if (args.Count == 2)
+        {
+            string second = args[1].Trim();
+            if (!int.TryParse(second, NumberStyles.Integer, CultureInfo.InvariantCulture, out minutes)
+                || minutes < 0
+                || minutes > MaxDurationMinutes)
+            {
+                error = $"Invalid duration '{second}'. Expected integer minutes between 0 (unlimited) and {MaxDurationMinutes}.";
+                return false;
+            }
+        }
+
+        if (MathF.Abs(factor - 1.0f) < 0.0001f)
+        {
+            command = new XpMultiplierCommand(XpMultiplierAction.Reset, 1.0f, 0);
+            return true;
+        }
+
+        command = new XpMultiplierCommand(XpMultiplierAction.Set, factor, minutes);
+        return true;
+    }
+
+    public float GetEffectiveMultiplier(DateTimeOffset utcNow)
+    {
+        CheckAndExpire(utcNow);
+        return _multiplier;
+    }
+
+    public (float Multiplier, TimeSpan? Remaining) GetStatus(DateTimeOffset utcNow)
+    {
+        CheckAndExpire(utcNow);
+        TimeSpan? remaining = _expiresUtc.HasValue ? _expiresUtc.Value - utcNow : null;
+        if (remaining.HasValue && remaining.Value < TimeSpan.Zero)
+            remaining = TimeSpan.Zero;
+        return (_multiplier, remaining);
+    }
+
+    /// <summary>
+    /// Checks whether a timed event has expired at <paramref name="utcNow"/>.
+    /// Returns <c>true</c> once on the transition back to 1.0x so callers can broadcast expiry.
+    /// </summary>
+    public bool CheckAndExpire(DateTimeOffset utcNow)
+    {
+        if (_expiresUtc.HasValue && utcNow >= _expiresUtc.Value)
+        {
+            bool wasActive = MathF.Abs(_multiplier - 1.0f) >= 0.0001f;
+            _multiplier = 1.0f;
+            _expiresUtc = null;
+            return wasActive;
+        }
+        return false;
+    }
+
+    public bool Reset()
+    {
+        bool wasActive = MathF.Abs(_multiplier - 1.0f) >= 0.0001f || _expiresUtc.HasValue;
+        _multiplier = 1.0f;
+        _expiresUtc = null;
+        return wasActive;
+    }
+
+    public void Set(float multiplier, int durationMinutes, DateTimeOffset utcNow)
+    {
+        float clamped = float.IsFinite(multiplier)
+            ? Math.Clamp(multiplier, MinMultiplier, MaxMultiplier)
+            : 1.0f;
+        if (MathF.Abs(clamped - 1.0f) < 0.0001f)
+        {
+            Reset();
+            return;
+        }
+
+        int clampedMinutes = Math.Clamp(durationMinutes, 0, MaxDurationMinutes);
+        _multiplier = clamped;
+        _expiresUtc = clampedMinutes > 0 ? utcNow.AddMinutes(clampedMinutes) : null;
+    }
+
+    public string FormatStatus(DateTimeOffset utcNow)
+    {
+        var (mult, remaining) = GetStatus(utcNow);
+        if (MathF.Abs(mult - 1.0f) < 0.0001f)
+            return "XP multiplier is 1x (default).";
+
+        string durationText = remaining.HasValue
+            ? $"{FormatRemaining(remaining.Value)} remaining"
+            : "no time limit (resets on command or server restart)";
+        return $"XP multiplier is {FormatMultiplier(mult)} ({durationText}).";
+    }
+}
+
 // Coordinates player session caching, async database hydration/persistence, XP and rested-XP
 // progression, level-bank withdrawals, skill spending/resets, and race-change validation.
 public sealed class ProgressionService : ISessionProvider
 {
     private static readonly TimeSpan DbLoadRetryCooldown = TimeSpan.FromSeconds(15);
 
+    private readonly XpMultiplierState _xpMultiplier = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -590,7 +772,12 @@ public sealed class ProgressionService : ISessionProvider
         return input[..endIndex].TrimEnd();
     }
 
+    public XpMultiplierState XpMultiplier => _xpMultiplier;
+
     public void GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
+        => GiveXp(player, baseXp, reason, applyEventMultiplier: true);
+
+    public void GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier)
     {
         if (baseXp <= 0 || player == null || !player.IsValid) return;
         var session = GetTypedSession(player);
@@ -603,7 +790,15 @@ public sealed class ProgressionService : ISessionProvider
         var prog = session.CurrentProgress;
         if (maxLevel > 0 && prog.Level >= maxLevel) return;
 
-        // Draw down rested XP pool (flat base + percentage of remainder) for human players
+        float activeMult = applyEventMultiplier
+            ? _xpMultiplier.GetEffectiveMultiplier(DateTimeOffset.UtcNow)
+            : 1.0f;
+        int scaledBaseXp = applyEventMultiplier
+            ? XpMultiplierState.Apply(baseXp, activeMult)
+            : baseXp;
+
+        // Draw down rested XP pool (flat base + percentage of remainder) for human players;
+        // rested XP is added after event scaling so the rested pool is not distorted by events.
         int bonusRested = 0;
         if (_config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
         {
@@ -614,7 +809,7 @@ public sealed class ProgressionService : ISessionProvider
             session.RestedXp -= bonusRested;
         }
 
-        int totalGain = baseXp + bonusRested;
+        int totalGain = scaledBaseXp + bonusRested;
         int oldTotalLevel = session.TotalLevel;
         prog.Xp += totalGain;
         session.MarkRaceDirty(prog.RaceKey);
@@ -639,9 +834,12 @@ public sealed class ProgressionService : ISessionProvider
 
         if (!session.IsBot)
         {
+            string eventPart = applyEventMultiplier && MathF.Abs(activeMult - 1.0f) >= 0.0001f
+                ? $" ({XpMultiplierState.FormatMultiplier(activeMult)} event)"
+                : "";
             string restedPart = bonusRested > 0 ? $" (+{bonusRested} rested)" : "";
             string reasonPart = string.IsNullOrEmpty(reason) ? "" : $" for {reason}";
-            _effects.PrintChat(player, $"You gained {ChatColors.Green}+{baseXp} XP{restedPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
+            _effects.PrintChat(player, $"You gained {ChatColors.Green}+{scaledBaseXp} XP{eventPart}{restedPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
 
             if (levelsGained > 0)
             {

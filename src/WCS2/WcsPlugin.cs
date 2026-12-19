@@ -80,6 +80,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private CounterStrikeSharp.API.Modules.Timers.Timer? _restedXpTimer;
     private CounterStrikeSharp.API.Modules.Timers.Timer? _saveTimer;
     private CounterStrikeSharp.API.Modules.Timers.Timer? _botAbilityTimer;
+    private CounterStrikeSharp.API.Modules.Timers.Timer? _xpMultiplierTimer;
     private bool _unloaded;
     private int _roundGeneration;
     private bool _traceVerifiedThisMap;
@@ -185,6 +186,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _saveTimer = null;
         try { _botAbilityTimer?.Kill(); } catch { }
         _botAbilityTimer = null;
+        try { _xpMultiplierTimer?.Kill(); } catch { }
+        _xpMultiplierTimer = null;
         ClearAllPoisonSmokes();
         _teleportedDecoys.Clear();
 
@@ -2147,6 +2150,71 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             });
         });
 
+        // Runtime XP multiplier event command (console/root-admin only); survives map changes & wcs_reload, resets on restart
+        AddCommand("wcs_xp_multiplier", "Get, set, or reset the runtime XP multiplier event: wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_xp_multiplier.");
+                return;
+            }
+
+            var args = new List<string>(Math.Max(0, info.ArgCount - 1));
+            for (int i = 1; i < info.ArgCount; i++)
+                args.Add(info.GetArg(i));
+
+            if (!XpMultiplierState.TryParseArgs(args, out var cmd, out string error))
+            {
+                if (p != null) _effects.PrintChat(p, error);
+                else Server.PrintToConsole($"[WCS2] {error}");
+                return;
+            }
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            switch (cmd.Action)
+            {
+                case XpMultiplierAction.Status:
+                {
+                    string status = _progression.XpMultiplier.FormatStatus(now);
+                    if (p != null) _effects.PrintChat(p, status);
+                    else Server.PrintToConsole($"[WCS2] {status}");
+                    break;
+                }
+                case XpMultiplierAction.Reset:
+                {
+                    bool wasActive = _progression.XpMultiplier.Reset();
+                    string msg = wasActive
+                        ? "XP event ended — XP multiplier reset to 1x."
+                        : "XP multiplier is already 1x.";
+                    Logger.LogInformation("[WCS2] {Msg}", msg);
+                    if (wasActive)
+                    {
+                        Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
+                        if (p == null) Server.PrintToConsole($"[WCS2] {msg}");
+                    }
+                    else
+                    {
+                        if (p != null) _effects.PrintChat(p, msg);
+                        else Server.PrintToConsole($"[WCS2] {msg}");
+                    }
+                    break;
+                }
+                case XpMultiplierAction.Set:
+                {
+                    _progression.XpMultiplier.Set(cmd.Multiplier, cmd.DurationMinutes, now);
+                    string multText = XpMultiplierState.FormatMultiplier(cmd.Multiplier);
+                    string durPart = cmd.DurationMinutes > 0
+                        ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(cmd.DurationMinutes))}"
+                        : " (until reset or server restart)";
+                    string plainMsg = $"XP event active: {multText} XP{durPart}!";
+                    Logger.LogInformation("[WCS2] {Msg}", plainMsg);
+                    Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event active: {ChatColors.Yellow}{multText} XP{ChatColors.Default}{durPart}!");
+                    if (p == null) Server.PrintToConsole($"[WCS2] {plainMsg}");
+                    break;
+                }
+            }
+        });
+
         // Version query command (server console, RCON, or player console)
         AddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
         {
@@ -2670,6 +2738,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Periodic bot ability / ultimate triggers
         try { _botAbilityTimer?.Kill(); } catch { }
         _botAbilityTimer = AddTimer(8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
+
+        // Periodic check for timed XP multiplier event expiry (survives map changes and wcs_reload)
+        try { _xpMultiplierTimer?.Kill(); } catch { }
+        _xpMultiplierTimer = AddTimer(5f, () =>
+        {
+            if (_unloaded) return;
+            if (_progression.XpMultiplier.CheckAndExpire(DateTimeOffset.UtcNow))
+            {
+                Logger.LogInformation("[WCS2] Timed XP multiplier event expired — returned to 1x.");
+                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier returned to {ChatColors.Yellow}1x{ChatColors.Default}.");
+            }
+        }, TimerFlags.REPEAT);
     }
 
     // --- Race/Skill Lifecycle & Audio Hooks ---
