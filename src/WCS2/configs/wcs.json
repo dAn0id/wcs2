@@ -31,6 +31,7 @@
   "hostage_rescue_xp": 10,
   "mvp_xp": 0,
   "revive_contract_xp": 0,
+  "prediction_xp": 0,
   "rested_xp_enabled": true,
   "rested_xp_gained_base": 10,
   "rested_xp_gained_percent": 0.01,
