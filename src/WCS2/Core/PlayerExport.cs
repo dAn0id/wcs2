@@ -28,6 +28,8 @@ public static class PlayerExport
                 ["level"] = race.Level,
                 ["unused"] = race.Unused,
                 ["prestige"] = race.Prestige,
+                ["mastery_kills"] = race.MasteryKills,
+                ["mastery_tier"] = race.MasteryTier,
             });
         }
 

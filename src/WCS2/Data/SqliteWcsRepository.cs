@@ -260,6 +260,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 level INTEGER NOT NULL DEFAULT 0,
                 unused INTEGER NOT NULL DEFAULT 0,
                 prestige INTEGER NOT NULL DEFAULT 0,
+                mastery_kills INTEGER NOT NULL DEFAULT 0,
+                mastery_tier INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (steamid, race_key)
             );
 
@@ -351,6 +353,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0;");
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added prestige column.");
         }
+        if (!existingRaceCols.Contains("mastery_kills"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_kills INTEGER NOT NULL DEFAULT 0;");
+            _logger.LogInformation("[WCS2] Migrated SQLite races table: added mastery_kills column.");
+        }
+        if (!existingRaceCols.Contains("mastery_tier"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_tier INTEGER NOT NULL DEFAULT 0;");
+            _logger.LogInformation("[WCS2] Migrated SQLite races table: added mastery_tier column.");
+        }
 
         // Run total_level migration after races.prestige exists so older databases backfill cleanly
         if (!existingCols.Contains("total_level"))
@@ -369,7 +381,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '8') ON CONFLICT(setting) DO UPDATE SET value = '8';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '9') ON CONFLICT(setting) DO UPDATE SET value = '9';");
 
         // A failed integrity check must not hard-block startup: reads may still be
         // partially possible, and the admin needs the log line plus a restore hint.
@@ -457,7 +469,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         var races = (await conn.QueryAsync<RaceRecord>(
             """
-            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige
+            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige, mastery_kills AS MasteryKills, mastery_tier AS MasteryTier
             FROM races WHERE steamid = @sid
             """,
             new { sid },
@@ -516,7 +528,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Xp = r.Xp,
             Level = r.Level,
             Unused = r.Unused,
-            Prestige = r.Prestige
+            Prestige = r.Prestige,
+            MasteryKills = r.MasteryKills,
+            MasteryTier = r.MasteryTier
         }).ToList();
         var sCopy = skills.Select(s => new SkillRecord
         {
@@ -729,15 +743,17 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             await conn.ExecuteAsync(
                 """
-                INSERT INTO races (steamid, race_key, xp, level, unused, prestige)
-                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige)
+                INSERT INTO races (steamid, race_key, xp, level, unused, prestige, mastery_kills, mastery_tier)
+                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige, @MasteryKills, @MasteryTier)
                 ON CONFLICT(steamid, race_key) DO UPDATE SET
                     xp = excluded.xp,
                     level = excluded.level,
                     unused = excluded.unused,
-                    prestige = excluded.prestige;
+                    prestige = excluded.prestige,
+                    mastery_kills = excluded.mastery_kills,
+                    mastery_tier = excluded.mastery_tier;
                 """,
-                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige },
+                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige, MasteryKills = Math.Max(0, r.MasteryKills), MasteryTier = Math.Max(0, r.MasteryTier) },
                 tx);
 
             // Clear old skill rows for this race before upserting so !resetskills / level removals persist cleanly

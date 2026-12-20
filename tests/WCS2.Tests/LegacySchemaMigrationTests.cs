@@ -152,6 +152,9 @@ public sealed class LegacySchemaMigrationTests : IDisposable
             "shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, total_level " +
             "FROM players WHERE steamid = 76561198000000001;"));
         Assert.Equal("0", Scalar(dbPath, "SELECT COALESCE(SUM(prestige), -1) FROM races;"));
+        // WCS-57 mastery columns default to 0 on migrated rows.
+        Assert.Equal("0|0", Scalar(dbPath,
+            "SELECT COALESCE(SUM(mastery_kills), -1) || '|' || COALESCE(SUM(mastery_tier), -1) FROM races;"));
 
         // total_level backfill: Alice 12 + 3 (prestige 0), Bob has no races -> 0.
         Assert.Equal("15", Scalar(dbPath,
@@ -160,7 +163,7 @@ public sealed class LegacySchemaMigrationTests : IDisposable
             "SELECT total_level FROM players WHERE steamid = 76561198000000002;"));
 
         // Tables added by the current schema and the version stamp exist.
-        Assert.Equal("8", Scalar(dbPath,
+        Assert.Equal("9", Scalar(dbPath,
             "SELECT value FROM settings WHERE setting = 'schema_version';"));
         foreach (string table in new[] { "settings", "race_stats", "admin_log" })
             Assert.NotEmpty(Columns(dbPath, table));

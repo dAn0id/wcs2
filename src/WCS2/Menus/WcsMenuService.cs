@@ -1475,6 +1475,12 @@ public sealed class WcsMenuService
         _effects.PrintChat(player, $"{ChatColors.Gold}=== {race.Name}{prestigeTag} ==={ChatColors.Default} (Req Lvl: {race.RequiredLevel}, Max Lvl: {maxLvlText})");
         if (!string.IsNullOrWhiteSpace(race.Description))
             _effects.PrintChat(player, $"{ChatColors.LightBlue}{race.Description}");
+        // Race mastery (WCS-57): own progress on this race, no chat tag in phase 1.
+        if (_config.MasteryKillThresholds.Count > 0 && session != null)
+        {
+            var prog = session.GetOrPeekRaceProgress(race.Key);
+            _effects.PrintChat(player, MasteryTiers.FormatProgress(prog.MasteryKills, _config.MasteryKillThresholds));
+        }
         foreach (var sk in race.Skills)
         {
             string trig = sk.Trigger switch

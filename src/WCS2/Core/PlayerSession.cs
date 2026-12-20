@@ -13,6 +13,10 @@ public sealed class RaceProgress
     public int Level { get; set; }
     public int Unused { get; set; }
     public int Prestige { get; set; }
+    /// <summary>Lifetime human-vs-human kills with this race (WCS-57 mastery).</summary>
+    public int MasteryKills { get; set; }
+    /// <summary>Highest mastery tier already rewarded (WCS-57).</summary>
+    public int MasteryTier { get; set; }
     public Dictionary<string, int> Skills { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -407,7 +411,9 @@ public sealed class PlayerSession : IPlayerSession
             Xp = rp.Xp,
             Level = rp.Level,
             Unused = rp.Unused,
-            Prestige = rp.Prestige
+            Prestige = rp.Prestige,
+            MasteryKills = rp.MasteryKills,
+            MasteryTier = rp.MasteryTier
         });
         foreach (var (sk, lvl) in rp.Skills)
         {

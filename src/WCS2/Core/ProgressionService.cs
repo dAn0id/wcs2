@@ -579,6 +579,8 @@ public sealed class ProgressionService : ISessionProvider
                             rp.Level = r.Level;
                             rp.Unused = r.Unused;
                             rp.Prestige = r.Prestige;
+                            rp.MasteryKills = Math.Max(0, r.MasteryKills);
+                            rp.MasteryTier = Math.Max(0, r.MasteryTier);
                         }
                         foreach (var s in data.Skills)
                         {
@@ -1750,6 +1752,32 @@ public sealed class ProgressionService : ISessionProvider
                     _effects.PrintChat(victim,
                         $"{attacker.PlayerName} got their revenge on you. Nemesis streak reset.");
                     break;
+            }
+        }
+
+        // Race mastery (WCS-57): human-vs-human kills with the active race only
+        // (team kills already returned above, FFA counts as enemy kill). Counting
+        // only marks the race dirty; the regular batched saves persist it, except
+        // a tier-up, which saves immediately so the one-time reward cannot be
+        // paid twice after a crash/reconnect.
+        if (!attacker.IsBot && !victim.IsBot && attSession.IsLoaded
+            && _config.MasteryKillThresholds.Count > 0)
+        {
+            var prog = attSession.CurrentProgress;
+            prog.MasteryKills++;
+            var (newTier, bankReward) = MasteryTiers.Evaluate(
+                prog.MasteryKills, prog.MasteryTier,
+                _config.MasteryKillThresholds, _config.MasteryBankRewards);
+            attSession.MarkRaceDirty(prog.RaceKey);
+            if (newTier > prog.MasteryTier)
+            {
+                prog.MasteryTier = newTier;
+                attSession.BankLevel += bankReward;
+                var race = _registry.GetRace(prog.RaceKey);
+                _effects.PrintChat(attacker,
+                    $"{ChatColors.Gold}Mastery unlocked:{ChatColors.Default} {MasteryTiers.Name(newTier)} {race?.Name ?? prog.RaceKey} ({prog.MasteryKills} kills)"
+                    + (bankReward > 0 ? $" +{bankReward} Level Bank!" : "!"));
+                SaveSession(attSession);
             }
         }
 
