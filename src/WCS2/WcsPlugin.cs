@@ -676,6 +676,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
+            if (victim != null && victim.IsValid)
+            {
+                _progression.HandleMostWantedDeath(attacker, victim);
+            }
+
             if (assister != null && assister.IsValid && victim != null && victim.IsValid
                 && assister.Slot != victim.Slot && _config.AssistXp > 0
                 && (_config.FfaEnabled || assister.Team != victim.Team))
