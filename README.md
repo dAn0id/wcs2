@@ -179,7 +179,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!settings`, `!wcssettings` | Open personal WCS settings (menu style, `F`/`E` confirm key, inspect ultimate, ultimate notifications & sounds, Kill Recap toast, Spawn Text, Spectator Info, Shop Auto-Buy) |
 | `!changerace [name]`, `!cr [name]` | Change your active race (with Favorites, Recently Played, search filter & unlock progress) |
 | `!spendskills [all]`, `!spend [all]` | Open skill upgrade menu (including single-point refund at the bottom), or distribute all unused skill points evenly (`!spend all`) |
-| `!showskills`, `!myinfo` | Display current race skills & XP |
+| `!showskills`, `!myinfo [race]` | Display current race skills & XP; `!myinfo <race>` shows your own level/XP/prestige/unused points on another race without switching (unplayed races show Lv. 0) |
 | `!resetskills`, `!reset` | Reset skill points for your current race |
 | `!prestige` | Prestige your maxed-out current race for a `★N` badge & Level Bank bonus |
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |

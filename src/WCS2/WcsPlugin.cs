@@ -1953,7 +1953,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var r = s != null ? _registry.GetRace(s.CurrentRaceKey) : null;
             if (r != null) _menus.PrintRaceInfo(p, r);
         });
-        AddCommand("css_myinfo", "Show your skills and XP", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
+        AddCommand("css_myinfo", "Show your skills and XP (optionally for another race: !myinfo <race>)", (p, info) =>
+        {
+            if (p == null) return;
+            string query = info.ArgCount > 1 ? info.ArgString.Trim() : string.Empty;
+            _menus.PrintMyInfo(p, query);
+        });
         AddCommand("css_showxp", "Show your XP and rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_playerinfo", "Inspect online players", (p, _) => { if (p != null) _menus.OpenPlayerInfoMenu(p); });
         AddCommand("css_wcstop", "Show WCS top 10 (optionally for a specific race: !wcstop <race>)", (p, info) =>
