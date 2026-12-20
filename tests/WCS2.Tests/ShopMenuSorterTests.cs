@@ -78,4 +78,43 @@ public sealed class ShopMenuSorterTests
         var noneBuyable = ShopMenuSorter.SortForPlayer(items, _ => 0, _ => 0, 500);
         Assert.Equal(["a", "b", "c"], noneBuyable.Select(i => i.Key).ToArray());
     }
+
+    [Fact]
+    public void SortForPlayer_RespectsBuyModeAndRequiredLevel()
+    {
+        var scrollOfRespawn = new ItemDefinition
+        {
+            Key = "scroll_of_respawn",
+            Name = "Scroll of Respawn",
+            Cost = 3000,
+            BuyMode = ItemBuyMode.DeadOnly,
+            Duration = ItemDuration.Instant
+        };
+        var boots = new ItemDefinition
+        {
+            Key = "boots",
+            Name = "Boots",
+            Cost = 2000,
+            BuyMode = ItemBuyMode.AliveOnly,
+            Duration = ItemDuration.UntilDeath
+        };
+        var highLevelItem = new ItemDefinition
+        {
+            Key = "high_lvl",
+            Name = "High Lvl",
+            Cost = 1000,
+            RequiredLevel = 50,
+            BuyMode = ItemBuyMode.Both
+        };
+
+        var items = new[] { scrollOfRespawn, highLevelItem, boots };
+
+        // Alive player at level 10: only boots is buyable now; dead-only and level-locked sink to bottom
+        var aliveOrder = ShopMenuSorter.SortForPlayer(items, _ => 0, _ => 0, currentMoney: 5000, totalLevel: 10, isAlive: true);
+        Assert.Equal(["boots", "scroll_of_respawn", "high_lvl"], aliveOrder.Select(i => i.Key).ToArray());
+
+        // Dead player at level 60: scroll_of_respawn and high_lvl are buyable; alive-only boots sinks to bottom
+        var deadOrder = ShopMenuSorter.SortForPlayer(items, _ => 0, _ => 0, currentMoney: 5000, totalLevel: 60, isAlive: false);
+        Assert.Equal(["scroll_of_respawn", "high_lvl", "boots"], deadOrder.Select(i => i.Key).ToArray());
+    }
 }

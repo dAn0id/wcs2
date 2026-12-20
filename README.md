@@ -101,8 +101,8 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
-| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, XP multiplier presets, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_xp_multiplier`, `wcs_playerinfo` |
-| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults`), **`[ROOT] Backup SQLite Database`** (`wcs_db_backup`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, and `wcs_tracetest` |
+| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills` |
+| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults`), **`[ROOT] Backup SQLite Database`** (`wcs_db_backup`), **`[ROOT] XP Multiplier Event`** (`wcs_xp_multiplier`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, `wcs_forget_player`, `wcs_export_player`, and `wcs_tracetest` |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
 
@@ -132,7 +132,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 > For a full key-by-key reference of every setting in `wcs.json`, `items.json`, `gamedata.json`, `CS2MenuManager/config.toml`, and admin tiers, see the **[Configuration Guide](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide)** (and **[Troubleshooting Native Tracing](https://github.com/dAn0id/wcs2/wiki/Troubleshooting-Native-Tracing)** for CS2 update recovery).
 
-- **`configs/wcs.json`**: XP rates (`xp_interval`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, `nemesis_kills`, `nemesis_bonus_xp`, etc.), `database_backup_keep`, Rested XP intervals & pool cap (`rested_xp_pool_cap`), Level Bank new-player bonus, Prestige settings (`prestige_bank_bonus`, `prestige_max`), Kill Recap toggle (`kill_recap_enabled`), `ultimate_notifications` (`infobox`, `chat`, `off`), bot race behavior, menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
+- **`configs/wcs.json`**: XP rates (`xp_interval`, `min_players_for_xp`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, `comeback_xp`, `comeback_after_losses`, `nemesis_kills`, `nemesis_bonus_xp`, etc.), `database_backup_keep`, Rested XP intervals & pool cap (`rested_xp_pool_cap`), Level Bank new-player bonus, Prestige settings (`prestige_bank_bonus`, `prestige_max`), Kill Recap toggle (`kill_recap_enabled`), `ultimate_notifications` (`infobox`, `chat`, `off`), bot race behavior (`bot_random_race`, `bot_excluded_races`, `bot_ability_chance`, `bot_ignore_level_requirement`), menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
 - **`configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable):
   - `"resolution_mode": "auto"` *(default)* — Automatically resolves all 3 symbols directly from `libserver.so` ELF64 metadata on disk (Itanium RTTI for `12CTraceFilter`, VProf string xref + `.eh_frame_hdr`/prologue for `"Physics/TraceShape (Server)"`, and caller consensus for `GameTraceManager`) so `WCS2` survives CS2 compiler updates without recompiling. Any symbol that cannot be resolved dynamically falls back to `linux_signatures` in `gamedata.json`.
   - `"resolution_mode": "dynamic"` — Dynamic ELF64 resolution only.
@@ -146,10 +146,14 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
   - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace on the current map and logs symbol resolution sources and hit results (`@css/root` / `admin_steam_ids` / server console / RCON; respects the `use_native_trace` kill-switch).
   - `wcs_db_backup` — Creates a consistent timestamped online snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`, via `VACUUM INTO` after flushing pending saves; no server stop) and prunes older snapshots beyond `database_backup_keep` in `wcs.json` (default 5) (`@css/root` / `admin_steam_ids` / server console / RCON; also available in `!wcsadmin` -> **`[ROOT] Backup SQLite Database`**).
   - `wcs_race_stats [csv|reset]` — Prints per-race balance statistics (picks = human spawns with the race active, kills, deaths, K/D; human-vs-human only, bots/suicides/world deaths excluded) from the local SQLite `race_stats` table, exports as CSV (`csv`), or clears counters (`reset`) (`@css/root` / `admin_steam_ids` / server console / RCON).
-  - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Queries, sets, or resets a temporary runtime XP multiplier event with optional UTC auto-expiry (WCS Admin / Root Admin / server console / RCON; presets also available in `!wcsadmin`).
+  - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Queries, sets, or resets a temporary runtime XP multiplier event with optional UTC auto-expiry (`@css/root` / `admin_steam_ids` / server console / RCON; presets also available in `!wcsadmin` -> **`[ROOT] XP Multiplier Event`**).
   - `wcs_playerinfo <name|steamid64>` — Inspects an online or offline player's active race, level, prestige, total level, bank, and race breakdown (WCS Admin / Root Admin / server console / RCON).
+  - `wcs_list_races` — Lists all active and `[DISABLED]` races with exact keys, required levels, skill counts, and categories without truncation (WCS Admin / Root Admin / server console / RCON).
   - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Gives XP (1–100000, without the XP-event multiplier) or level-bank levels (1–1000) to a uniquely matched online player, e.g. for community events via RCON; grants are written to the admin audit log (WCS Admin / server console / RCON).
+  - `wcs_set_race <name|steamid64> <race_key>` — Force-changes a uniquely matched online player's active race via RCON/console and records a `set_race` entry in the admin audit log (WCS Admin / server console / RCON).
   - `wcs_reset_skills <name|steamid64>` — Immediately resets a uniquely matched online player's skills for support/RCON use. This is a deliberate admin override: it ignores `resetskills_next_round` (unlike the player's own `!resetskills`), notifies the target, and is written to the admin audit log (WCS Admin / server console / RCON).
+  - `wcs_forget_player <steamid64> [confirm]` — Previews (without `confirm`) or transactionally deletes (with `confirm`) all stored SQLite rows (`players`, `races`, `skills`) for a player, unloading any active online session cleanly and recording a `forget_player` audit entry (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_export_player <steamid64>` — Exports a player's stored profile, races, and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_admin_log [n]` — Displays the latest `n` entries from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
   - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest `WCS2` release (`@css/root` / `admin_steam_ids` / server console / RCON).
@@ -183,12 +187,12 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!resetskills`, `!reset` | Reset skill points for your current race |
 | `!prestige` | Prestige your maxed-out current race for a `★N` badge & Level Bank bonus |
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |
-| `!shopmenu`, `!shop`, `!shopinfo` | Buy or inspect WCS shop items |
+| `!shopmenu`, `!shop [item]`, `!shopinfo` | Open shop menu (buyable items sorted first), quick-buy a matching item (`!shop boots`), or inspect WCS shop items |
 | `!rebuy` | Rebuy your last non-instant shop items |
 | `!playerinfo` | Inspect online players' races & levels |
 | `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
-| `!wcstop` | Show WCS Top 10 leaderboard |
-| `!wcsbank`, `!levelbank`, `!bank` | Manage & withdraw banked levels |
+| `!wcstop [race]` | Show WCS Top 10 leaderboard (with own-rank footer outside Top 10) or Top 10 for a specific race (`!wcstop undead`) |
+| `!wcsbank [n\|all]`, `!levelbank`, `!bank [n\|all]` | Open Level Bank menu or withdraw levels directly (`!bank all` caps at open skill points needed for your current race) |
 | `!wcshelp` | Print command help |
 | `!wcsadmin` | Open WCS Admin menu (`@css/root` / `@wcs/admin` / `admin_steam_ids`) |
 
@@ -208,8 +212,13 @@ bind c ability
 - `wcs_db_backup` — Create a timestamped online backup of the SQLite database with rotation (`database_backup_keep`, default 5) (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_tracetest` — Run a live Source 2 Line + Player-BBox Hull trace self-test (`@css/root` / `admin_steam_ids` / server console / RCON; respects `use_native_trace`).
 - `wcs_race_stats [csv|reset]` — Print, export (`csv`), or reset (`reset`) per-race picks/kills/deaths/K-D balance statistics from local SQLite (`@css/root` / `admin_steam_ids` / server console / RCON).
-- `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Get, set, or reset the runtime XP multiplier event (WCS Admin / Root Admin / server console / RCON).
+- `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Get, set, or reset the runtime XP multiplier event (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_playerinfo <name|steamid64>` — Inspect an online or offline player's progression (WCS Admin / Root Admin / server console / RCON).
+- `wcs_list_races` — List all active and `[DISABLED]` races with exact keys, categories, required levels, and skill counts (WCS Admin / Root Admin / server console / RCON).
+- `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Grant XP or bank levels to an online player (WCS Admin / Root Admin / server console / RCON).
+- `wcs_set_race <name|steamid64> <race_key>` — Force-change an online player's active race (WCS Admin / Root Admin / server console / RCON).
+- `wcs_reset_skills <name|steamid64>` — Immediately reset an online player's skills (WCS Admin / Root Admin / server console / RCON).
+- `wcs_forget_player <steamid64> [confirm]` — Preview or transactionally delete a player's stored SQLite data (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_export_player <steamid64>` — Export one player's stored profile, races and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_admin_log [n]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).

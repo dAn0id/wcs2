@@ -1890,11 +1890,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    private static string CleanChatQuery(CommandInfo info)
+        => info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+
     // WCS-69: !shop without argument opens the menu (unchanged); !shop <query> quick-buys.
     private void HandleShopCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null) return;
-        string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+        string query = CleanChatQuery(info);
         if (string.IsNullOrEmpty(query))
             _menus.OpenShopMenu(player);
         else
@@ -1909,8 +1912,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         void ChangeRaceCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;
-            string? query = info.ArgCount > 1 ? info.ArgString.Trim() : null;
-            _menus.OpenChangeRaceCategories(p, null, query);
+            string q = CleanChatQuery(info);
+            _menus.OpenChangeRaceCategories(p, null, string.IsNullOrEmpty(q) ? null : q);
         }
         AddCommand("css_changerace", "Change WCS race", ChangeRaceCmd);
         AddCommand("css_cr", "Change WCS race", ChangeRaceCmd);
@@ -1941,8 +1944,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;
-            string? query = info.ArgCount > 1 ? info.ArgString.Trim() : null;
-            _menus.OpenRaceInfoCategories(p, null, query);
+            string q = CleanChatQuery(info);
+            _menus.OpenRaceInfoCategories(p, null, string.IsNullOrEmpty(q) ? null : q);
         }
         AddCommand("css_raceinfo", "View race details", RaceInfoCmd);
         AddCommand("css_ri", "View race details", RaceInfoCmd);
@@ -1956,15 +1959,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_myinfo", "Show your skills and XP (optionally for another race: !myinfo <race>)", (p, info) =>
         {
             if (p == null) return;
-            string query = info.ArgCount > 1 ? info.ArgString.Trim() : string.Empty;
-            _menus.PrintMyInfo(p, query);
+            _menus.PrintMyInfo(p, CleanChatQuery(info));
         });
         AddCommand("css_showxp", "Show your XP and rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_playerinfo", "Inspect online players", (p, _) => { if (p != null) _menus.OpenPlayerInfoMenu(p); });
         AddCommand("css_wcstop", "Show WCS top 10 (optionally for a specific race: !wcstop <race>)", (p, info) =>
         {
             if (p == null) return;
-            string query = info.ArgCount > 1 ? info.ArgString.Trim() : string.Empty;
+            string query = CleanChatQuery(info);
             if (string.IsNullOrEmpty(query))
                 _menus.ShowTopPlayers(p);
             else

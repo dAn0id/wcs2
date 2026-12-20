@@ -371,6 +371,24 @@ public sealed class RaceRegistry
                 $"Default race '{cfg.DefaultRace}' is not among the loaded races; " +
                 "new players would silently fall back to the first loaded race."));
         }
+
+        if (cfg.BotExcludedRaces.Count > 0 && (scratch.Races.Count > 0 || scratch.DisabledRaces.Count > 0))
+        {
+            var disabledKeys = new HashSet<string>(
+                scratch.DisabledRaces.Select(r => r.Key),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string excludedKey in cfg.BotExcludedRaces)
+            {
+                if (scratch.GetRace(excludedKey) == null && !disabledKeys.Contains(excludedKey))
+                {
+                    issues.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        "wcs.json",
+                        "bot_excluded_races",
+                        $"Excluded bot race key '{excludedKey}' does not match any parsed race."));
+                }
+            }
+        }
         scratch.LoadItems(Path.Combine(configDir, "items.json"), issues);
         scratch.ValidateAgainstEngineInternal(knownPrimitives, knownHandlers, issues);
 

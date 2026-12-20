@@ -1280,14 +1280,23 @@ public sealed class WcsMenuService
         var menu = CreateMenu(player, $"WCS Shop (${money})", prev);
         var shopOptions = new List<(ItemDefinition Item, ItemOption Option)>(_registry.Items.Count);
 
-        static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney)
+        static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
         {
             int owned = s?.GetItemCount(it.Key) ?? 0;
             int roundCount = s?.GetRoundPurchaseCount(it.Key) ?? 0;
+            int totalLvl = s?.TotalLevel ?? 0;
             bool maxed = it.MaxCount > 0 && owned >= it.MaxCount && it.Duration != ItemDuration.Instant;
             bool roundCapped = it.MaxPerRound > 0 && roundCount >= it.MaxPerRound;
-            bool buyable = ShopMenuSorter.IsBuyableNow(it, owned, roundCount, currentMoney);
-            string tag = maxed ? "[OWNED]" : roundCapped ? "[LIMIT]" : $"${it.Cost}";
+            bool levelLocked = it.RequiredLevel > 0 && totalLvl < it.RequiredLevel;
+            bool needAlive = it.BuyMode == ItemBuyMode.AliveOnly && !isAlive;
+            bool needDead = it.BuyMode == ItemBuyMode.DeadOnly && isAlive;
+            bool buyable = ShopMenuSorter.IsBuyableNow(it, owned, roundCount, currentMoney, totalLvl, isAlive);
+            string tag = maxed ? "[OWNED]"
+                : roundCapped ? "[LIMIT]"
+                : levelLocked ? $"[LVL {it.RequiredLevel}]"
+                : needAlive ? "[ALIVE]"
+                : needDead ? "[DEAD]"
+                : $"${it.Cost}";
             var disable = buyable ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{it.Name} ({tag})", disable);
         }
@@ -1296,12 +1305,13 @@ public sealed class WcsMenuService
             BaseMenu m,
             List<(ItemDefinition Item, ItemOption Option)> options,
             PlayerSession? s,
-            int currentMoney)
+            int currentMoney,
+            bool isAlive)
         {
             m.Title = $"WCS Shop (${currentMoney})";
             foreach (var (itemDef, opt) in options)
             {
-                var (newLbl, newDis) = FormatShopOption(itemDef, s, currentMoney);
+                var (newLbl, newDis) = FormatShopOption(itemDef, s, currentMoney, isAlive);
                 opt.Text = newLbl;
                 opt.DisableOption = newDis;
             }
@@ -1343,7 +1353,7 @@ public sealed class WcsMenuService
 
                 if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
-                    RefreshShopOptions(menu, shopOptions, s2, newMoney);
+                    RefreshShopOptions(menu, shopOptions, s2, newMoney, p.PawnIsAlive);
                     activeWasd.Display();
                 }
                 else if (menu is not WasdMenu)
@@ -1357,18 +1367,22 @@ public sealed class WcsMenuService
         }
 
         // WCS-59: keep the shop menu flat (no submenus), placing currently buyable items first
-        // and owned/round-capped/unaffordable items at the bottom in stable config order.
+        // and owned/round-capped/level-locked/wrong-state/unaffordable items at the bottom in stable config order.
+        bool playerAlive = player.PawnIsAlive;
+        int playerTotalLevel = session?.TotalLevel ?? 0;
         var orderedItems = ShopMenuSorter.SortForPlayer(
             _registry.Items,
             key => session?.GetItemCount(key) ?? 0,
             key => session?.GetRoundPurchaseCount(key) ?? 0,
-            money);
+            money,
+            playerTotalLevel,
+            playerAlive);
 
         for (int idx = 0; idx < orderedItems.Count; idx++)
         {
             var it = orderedItems[idx];
             int itemIndex = idx;
-            var (label, disable) = FormatShopOption(it, session, money);
+            var (label, disable) = FormatShopOption(it, session, money, playerAlive);
 
             var itemOpt = menu.AddItem(label, (p, _) =>
             {
@@ -1381,7 +1395,7 @@ public sealed class WcsMenuService
                 // Keep WasdMenu open in-place so players can buy multiple items without reopening !shopmenu
                 if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
-                    RefreshShopOptions(menu, shopOptions, s2, newMoney);
+                    RefreshShopOptions(menu, shopOptions, s2, newMoney, p.PawnIsAlive);
 
                     // If this item is now owned or unaffordable, advance cursor cleanly to the next buyable item (handles wrap-around)
                     if (shopOptions[itemIndex].Option.DisableOption != DisableOption.None && shopOptions.Count > 1)
@@ -1603,13 +1617,34 @@ public sealed class WcsMenuService
                     _effects.PrintChat(p, feedback);
                 });
             }
-            int all = session.BankLevel;
-            menu.AddItem($"Withdraw All ({all})", (p, _) =>
+            int totalSkillMax = 0;
+            int invested = 0;
+            foreach (var sk in race.Skills)
             {
-                if (_progression.TryWithdrawBankLevels(p, all, out var feedback))
-                    PlayLevelBankWithdrawEffect(p);
-                _effects.PrintChat(p, feedback);
-            });
+                totalSkillMax += sk.MaxLevel;
+                invested += session.GetSkillLevel(sk.Key);
+            }
+            int allNeeded = BankWithdrawCommand.ComputeAllWithdrawAmount(
+                session.BankLevel,
+                totalSkillMax,
+                invested,
+                session.UnusedPoints,
+                session.RaceLevel,
+                race.MaxLevel,
+                out _);
+            if (allNeeded > 0)
+            {
+                menu.AddItem($"Withdraw All Needed ({allNeeded})", (p, _) =>
+                {
+                    if (_progression.TryWithdrawAllNeededBankLevels(p, out var feedback))
+                        PlayLevelBankWithdrawEffect(p);
+                    _effects.PrintChat(p, feedback);
+                });
+            }
+            else
+            {
+                menu.AddItem("All race skills already maxable", (_, _) => { }, DisableOption.DisableShowNumber);
+            }
         }
         menu.Display(player, 30);
     }
@@ -2110,20 +2145,25 @@ public sealed class WcsMenuService
             return;
         }
 
-        bool isChat = string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
-        string currentLabel = isChat ? "CHAT" : "INFOBOX";
+        string currentMode = SkillExecutionEngine.ResolveUltimateNotificationMode(string.Empty, _config.UltimateNotifications);
+        string currentLabel = currentMode.ToUpperInvariant();
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
-        var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Toggle)", (a, opt) =>
+        var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Cycle)", (a, opt) =>
         {
             if (!IsWcsAdmin(a))
             {
                 opt.PostSelectAction = PostSelectAction.Close;
                 return;
             }
-            bool nowChat = !string.Equals(_config.UltimateNotifications, "chat", StringComparison.OrdinalIgnoreCase);
-            _config.UltimateNotifications = nowChat ? "chat" : "infobox";
-            string newLabel = nowChat ? "CHAT" : "INFOBOX";
+            string resolved = SkillExecutionEngine.ResolveUltimateNotificationMode(string.Empty, _config.UltimateNotifications);
+            _config.UltimateNotifications = resolved switch
+            {
+                "infobox" => "chat",
+                "chat" => "off",
+                _ => "infobox"
+            };
+            string newLabel = _config.UltimateNotifications.ToUpperInvariant();
 
             string configDir = Path.Combine(_plugin.ModuleDirectory, "configs");
             bool saved = _registry.SaveConfig(configDir, _config);
@@ -2132,7 +2172,7 @@ public sealed class WcsMenuService
                 ? $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (saved to wcs.json)."
                 : $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (warning: failed to save wcs.json).");
 
-            opt.Text = $"Ultimate Notifications: {newLabel} (Toggle)";
+            opt.Text = $"Ultimate Notifications: {newLabel} (Cycle)";
         });
         notifOpt.PostSelectAction = PostSelectAction.Nothing;
 
@@ -2593,7 +2633,7 @@ public sealed class WcsMenuService
                     return;
                 }
                 _progression.TryChangeRace(target, r.Key, forceAdmin: true, out var msg);
-                AuditAdminAction(a, "force_race", target.SteamID, $"{target.PlayerName} -> {r.Key}");
+                AuditAdminAction(a, "set_race", target.SteamID, $"{target.PlayerName} -> {r.Key}");
                 _effects.PrintChat(a, $"Set {target.PlayerName}'s race to {r.Name}.");
                 _effects.PrintChat(target, $"Admin changed your race: {msg}");
             });
