@@ -953,23 +953,28 @@ public sealed class WcsMenuService
         var session = _progression.GetTypedSession(player);
         int totalLvl = session?.TotalLevel ?? 0;
 
+        string? featuredKey = _progression.GetFeaturedRaceKey();
+        string featuredPct = FeaturedRaceHelper.FormatBonusPercent(_config.FeaturedRaceXpFactor);
+
         var menu = CreateMenu(player, $"{title} (Total Lvl: {totalLvl})", prev);
         foreach (var race in races)
         {
             var r = race;
             bool isCurrent = session != null && session.CurrentRaceKey.Equals(r.Key, StringComparison.OrdinalIgnoreCase);
             bool unlocked = totalLvl >= r.RequiredLevel;
+            bool isFeatured = featuredKey != null && featuredKey.Equals(r.Key, StringComparison.OrdinalIgnoreCase);
             int myLvl = session?.AllRaces.TryGetValue(r.Key, out var rp) == true ? rp.Level : 0;
             int myPrestige = session?.GetRacePrestige(r.Key) ?? 0;
 
             string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
+            string featuredTag = isFeatured ? $" [FEATURED {featuredPct}]" : string.Empty;
             string lvlText = r.MaxLevel > 0 ? $"Lvl {myLvl}/{r.MaxLevel}" : $"Lvl {myLvl}";
             string status = isCurrent ? "[ACTIVE]"
                 : !unlocked ? FormatLockedRaceStatus(r.RequiredLevel, totalLvl)
                 : $"[{lvlText}]";
 
             var disable = (unlocked && !isCurrent) ? DisableOption.None : DisableOption.DisableShowNumber;
-            menu.AddItem($"{r.Name}{prestigeTag} {status}", (p, _) =>
+            menu.AddItem($"{r.Name}{prestigeTag}{featuredTag} {status}", (p, _) =>
             {
                 _progression.TryChangeRace(p, r.Key, false, out var feedback);
                 _effects.PrintChat(p, feedback);
