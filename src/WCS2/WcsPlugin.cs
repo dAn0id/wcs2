@@ -2690,6 +2690,78 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         });
 
+        // Global/per-race leaderboard for console/RCON and WCS admins (WCS-87):
+        // wcs_top [limit] | wcs_top <race> [limit]; no SteamID64 in the output.
+        AddCommand("wcs_top", "Show WCS leaderboard: wcs_top [limit|race] [limit] (WCS admin/console/RCON)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin) or the server console can run wcs_top.");
+                return;
+            }
+
+            var args = new List<string>();
+            for (int i = 1; i < info.ArgCount; i++)
+                args.Add(info.GetArg(i));
+            var (raceQuery, limit) = TopConsoleFormatter.ParseArgs(args);
+
+            string? raceKey = null;
+            string? raceName = null;
+            if (raceQuery != null)
+            {
+                if (!RaceLeaderboardHelper.ResolveRace(_registry.Races, raceQuery, out var race, out var ambiguous))
+                {
+                    string message = ambiguous.Count > 1
+                        ? $"[WCS2] Ambiguous race '{raceQuery}' matches {ambiguous.Count} races: {string.Join(", ", ambiguous.Take(5).Select(r => r.Name))}. Use wcs_list_races for exact keys."
+                        : $"[WCS2] Unknown race '{raceQuery}'. Use wcs_list_races for exact keys.";
+                    if (p != null) info.ReplyToCommand(message);
+                    else Server.PrintToConsole(message);
+                    return;
+                }
+                raceKey = race!.Key;
+                raceName = race.Name;
+            }
+
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _repo.FlushAsync();
+                    IReadOnlyList<string> lines = raceKey == null
+                        ? TopConsoleFormatter.FormatGlobalLines(
+                            await _repo.GetTopPlayersAsync(limit),
+                            key => _registry.GetRace(key)?.Name)
+                        : TopConsoleFormatter.FormatRaceLines(
+                            await _repo.GetTopPlayersByRaceAsync(raceKey, limit),
+                            raceName!);
+                    Server.NextWorldUpdate(() =>
+                    {
+                        if (_unloaded) return;
+                        if (slot >= 0)
+                        {
+                            var player = Utilities.GetPlayerFromSlot(slot);
+                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                                return;
+                            foreach (string line in lines)
+                                player.PrintToConsole(line);
+                            _effects.PrintChat(player, "[WCS2] Leaderboard printed to your console.");
+                        }
+                        else
+                        {
+                            foreach (string line in lines)
+                                Server.PrintToConsole(line);
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_top query failed.");
+                }
+            });
+        });
+
         // Compact diagnostic summary for support reports (console/root-admin only, like wcs_race_stats)
         AddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
         {

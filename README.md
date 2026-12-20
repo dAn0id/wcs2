@@ -103,7 +103,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
-| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills`, `wcs_set_level` |
+| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_top [limit|race] [limit]`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills`, `wcs_set_level` |
 | **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults`), **`[ROOT] Backup SQLite Database`** (`wcs_db_backup`), **`[ROOT] XP Multiplier Event`** (`wcs_xp_multiplier`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, `wcs_forget_player`, `wcs_export_player`, and `wcs_tracetest` |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
@@ -150,6 +150,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
   - `wcs_race_stats [csv|reset]` — Prints per-race balance statistics (picks = human spawns with the race active, kills, deaths, K/D; human-vs-human only, bots/suicides/world deaths excluded) from the local SQLite `race_stats` table, exports as CSV (`csv`), or clears counters (`reset`) (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Queries, sets, or resets a temporary runtime XP multiplier event with optional UTC auto-expiry (`@css/root` / `admin_steam_ids` / server console / RCON; presets also available in `!wcsadmin` -> **`[ROOT] XP Multiplier Event`**).
   - `wcs_playerinfo <name|steamid64>` — Inspects an online or offline player's active race, level, prestige, total level, bank, and race breakdown (WCS Admin / Root Admin / server console / RCON).
+  - `wcs_top [limit|race] [limit]` — Prints the global or per-race leaderboard (rank, name, level/prestige; no SteamID64) to the console (WCS Admin / Root Admin / server console / RCON).
   - `wcs_list_races` — Lists all active and `[DISABLED]` races with exact keys, required levels, skill counts, and categories without truncation (WCS Admin / Root Admin / server console / RCON).
   - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Gives XP (1–100000, without the XP-event multiplier) or level-bank levels (1–1000) to a uniquely matched online player, e.g. for community events via RCON; grants are written to the admin audit log (WCS Admin / server console / RCON).
   - `wcs_set_race <name|steamid64> <race_key>` — Force-changes a uniquely matched online player's active race via RCON/console and records a `set_race` entry in the admin audit log (WCS Admin / server console / RCON).
@@ -217,6 +218,7 @@ bind c ability
 - `wcs_race_stats [csv|reset]` — Print, export (`csv`), or reset (`reset`) per-race picks/kills/deaths/K-D balance statistics from local SQLite (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Get, set, or reset the runtime XP multiplier event (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_playerinfo <name|steamid64>` — Inspect an online or offline player's progression (WCS Admin / Root Admin / server console / RCON).
+- `wcs_top [limit|race] [limit]` — Print the global or per-race leaderboard to the console (WCS Admin / Root Admin / server console / RCON).
 - `wcs_list_races` — List all active and `[DISABLED]` races with exact keys, categories, required levels, and skill counts (WCS Admin / Root Admin / server console / RCON).
 - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Grant XP or bank levels to an online player (WCS Admin / Root Admin / server console / RCON).
 - `wcs_set_race <name|steamid64> <race_key>` — Force-change an online player's active race (WCS Admin / Root Admin / server console / RCON).
