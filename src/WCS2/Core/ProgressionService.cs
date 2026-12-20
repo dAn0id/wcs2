@@ -198,6 +198,7 @@ public sealed class ProgressionService : ISessionProvider
 
     private readonly XpMultiplierState _xpMultiplier = new();
     private readonly NemesisTracker _nemesis = new();
+    private readonly MostWantedTracker _mostWanted = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
     private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
@@ -269,6 +270,7 @@ public sealed class ProgressionService : ISessionProvider
     public void OnMapChange()
     {
         _nemesis.Clear();
+        _mostWanted.Clear();
         _minPlayersNotifiedThisRound.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
@@ -734,6 +736,7 @@ public sealed class ProgressionService : ISessionProvider
         if (_sessionsBySlot.Remove(slot, out var session))
         {
             _nemesis.RemovePlayer(session.SteamId);
+            _mostWanted.RemovePlayer(session.SteamId);
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -773,6 +776,7 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         _nemesis.RemovePlayer(player.SteamID);
+        _mostWanted.RemovePlayer(player.SteamID);
         if (removed == null) return false;
 
         removed.DbLoadGeneration++;
@@ -1745,5 +1749,55 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         GiveXp(attacker, xp, string.Join(" + ", parts));
+    }
+
+    // Opt-in Most-Wanted bounty (WCS-81): tracks unbroken human kill streaks across the map,
+    // resets on any death (including bots, suicides, world deaths, and TKs), announces once at
+    // threshold, and pays flat bounty_xp once without XP-event multiplier stacking.
+    public void HandleMostWantedDeath(CCSPlayerController? attacker, CCSPlayerController victim)
+    {
+        int threshold = _config.BountyStreakThreshold;
+        if (threshold <= 0 || victim == null || !victim.IsValid) return;
+
+        bool attackerValid = attacker != null && attacker.IsValid;
+        ulong attackerId = attackerValid ? attacker!.SteamID : 0;
+        bool attackerIsBot = !attackerValid || attacker!.IsBot;
+        bool isTeamKill = attackerValid
+            && attacker!.Slot != victim.Slot
+            && !_config.FfaEnabled
+            && attacker.Team == victim.Team;
+
+        var outcome = _mostWanted.RecordKillEvent(
+            attackerId,
+            victim.SteamID,
+            attackerIsBot,
+            victim.IsBot,
+            isTeamKill,
+            threshold);
+
+        if (outcome.BountyClaimed && attackerValid)
+        {
+            int bountyXp = _config.BountyXp;
+            if (bountyXp > 0)
+            {
+                GiveXp(attacker!, bountyXp, $"most-wanted bounty ({victim.PlayerName})", applyEventMultiplier: false);
+                Server.PrintToChatAll(
+                    $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Yellow}Bounty claimed! {ChatColors.LightBlue}{attacker!.PlayerName}{ChatColors.Default} ended {ChatColors.LightRed}{victim.PlayerName}{ChatColors.Default}'s {outcome.VictimStreakBeforeDeath}-kill streak (+{bountyXp} XP)!");
+            }
+            else
+            {
+                Server.PrintToChatAll(
+                    $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Yellow}Bounty claimed! {ChatColors.LightBlue}{attacker!.PlayerName}{ChatColors.Default} ended {ChatColors.LightRed}{victim.PlayerName}{ChatColors.Default}'s {outcome.VictimStreakBeforeDeath}-kill streak!");
+            }
+        }
+
+        if (outcome.AttackerBecameMostWanted && attackerValid)
+        {
+            string rewardHint = _config.BountyXp > 0
+                ? $" Eliminate them for +{ChatColors.Green}{_config.BountyXp}{ChatColors.Default} bonus XP!"
+                : string.Empty;
+            Server.PrintToChatAll(
+                $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightRed}MOST WANTED: {ChatColors.Yellow}{attacker!.PlayerName}{ChatColors.Default} is on a {outcome.AttackerNewStreak}-kill streak!{rewardHint}");
+        }
     }
 }

@@ -74,6 +74,16 @@ public sealed class WcsConfig
     [JsonPropertyName("nemesis_bonus_xp")]
     public int NemesisBonusXp { get; set; } = 25;
 
+    // Opt-in Most-Wanted bounty (WCS-81): consecutive human kills without dying required
+    // to place a map-wide bounty on a player. Values <= 0 disable the feature completely.
+    [JsonPropertyName("bounty_streak_threshold")]
+    public int BountyStreakThreshold { get; set; } = 0;
+
+    // Flat bonus XP awarded once to the human player who eliminates a Most-Wanted player
+    // (does not stack with XP event multipliers; clamped to [0, 1000] during sanitize).
+    [JsonPropertyName("bounty_xp")]
+    public int BountyXp { get; set; } = 50;
+
     [JsonPropertyName("round_survival_xp")]
     public int RoundSurvivalXp { get; set; } = 10;
 
@@ -448,6 +458,15 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config nemesis_bonus_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", NemesisBonusXp, clamped);
             onWarning?.Invoke("nemesis_bonus_xp", $"Value {NemesisBonusXp} out of [0, 1000]; clamping to {clamped}.");
             NemesisBonusXp = clamped;
+        }
+
+        // bounty_streak_threshold <= 0 is the documented off switch; clamp bounty_xp typos into [0, 1000].
+        if (BountyXp < 0 || BountyXp > 1000)
+        {
+            int clamped = Math.Clamp(BountyXp, 0, 1000);
+            logger?.LogWarning("[WCS2] Config bounty_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", BountyXp, clamped);
+            onWarning?.Invoke("bounty_xp", $"Value {BountyXp} out of [0, 1000]; clamping to {clamped}.");
+            BountyXp = clamped;
         }
 
         if (ComebackXp < 0 || ComebackXp > 200)
