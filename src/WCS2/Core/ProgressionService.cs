@@ -1018,6 +1018,44 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
     }
 
+    /// <summary>
+    /// Admin override behind <c>wcs_set_level</c> (WCS-78): sets the active
+    /// race's level exactly (clamped to the race cap), zeroes XP and restores
+    /// the point balance via <see cref="AdminSetLevelCommand.ApplyToProgress"/>.
+    /// Prestige and level bank are untouched. When skill points were trimmed,
+    /// <see cref="OnSkillsReset"/> fires so active effects/cooldowns of removed
+    /// points are cleaned up and spawn actions/items re-applied, exactly like a
+    /// skill reset. Online, loaded sessions only (enforced by the caller too).
+    /// </summary>
+    public bool TrySetRaceLevel(
+        CCSPlayerController player, int requestedLevel,
+        out int oldLevel, out int newLevel, out int removedPoints, out string raceName)
+    {
+        oldLevel = 0;
+        newLevel = 0;
+        removedPoints = 0;
+        raceName = string.Empty;
+
+        if (player == null || !player.IsValid) return false;
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return false;
+        var race = _registry.GetRace(session.CurrentRaceKey);
+        if (race == null) return false;
+
+        var prog = session.CurrentProgress;
+        oldLevel = prog.Level;
+        newLevel = AdminSetLevelCommand.ClampLevel(requestedLevel, race.ComputedMaxLevel);
+        raceName = race.Name;
+        removedPoints = AdminSetLevelCommand.ApplyToProgress(prog, race.Skills, newLevel);
+        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
+        session.MarkRaceDirty(prog.RaceKey);
+        SaveSession(session);
+
+        if (removedPoints > 0)
+            OnSkillsReset?.Invoke(player, session);
+        return true;
+    }
+
     private void OnLevelUp(CCSPlayerController player, PlayerSession session, RaceDefinition race, int levelsGained, int oldTotalLevel, bool suppressVfx = false)
     {
         _effects.PrintChat(player, $"{ChatColors.Gold}LEVEL UP! {ChatColors.Default}{race.Name} is now level {ChatColors.Green}{session.RaceLevel}{ChatColors.Default} ({session.UnusedPoints} unspent skill points — type !spendskills).");
