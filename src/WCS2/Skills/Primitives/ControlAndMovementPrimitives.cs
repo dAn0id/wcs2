@@ -711,6 +711,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             services.Effects.PrintChat(owner, $"Revived teammate {mate.PlayerName}!");
             services.Effects.PrintChat(mate, $"You were revived by {owner.PlayerName}!");
             services.Effects.PrintCenter(mate, $"Revived by {owner.PlayerName}!");
+            services.NotifyTeammateRevived(owner, mate);
 
             var fxOrigin = SkillHelpers.CloneOrigin(mate) ?? casterOrigin;
             if (fxOrigin != null)

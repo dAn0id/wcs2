@@ -133,6 +133,11 @@ public sealed class WcsConfig
     [JsonPropertyName("mvp_xp")]
     public int MvpXp { get; set; } = 0;
 
+    // Opt-in teammate revive support contract (WCS-88): capped bonus XP paid once per
+    // reviver per round if a revived human teammate survives to round end (0 = disabled).
+    [JsonPropertyName("revive_contract_xp")]
+    public int ReviveContractXp { get; set; } = 0;
+
     // --- Rested XP & Level Bank ---
 
     [JsonPropertyName("rested_xp_enabled")]
@@ -519,6 +524,14 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config nemesis_bonus_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", NemesisBonusXp, clamped);
             onWarning?.Invoke("nemesis_bonus_xp", $"Value {NemesisBonusXp} out of [0, 1000]; clamping to {clamped}.");
             NemesisBonusXp = clamped;
+        }
+
+        if (ReviveContractXp < 0 || ReviveContractXp > ReviveContractTracker.MaxContractXp)
+        {
+            int clamped = Math.Clamp(ReviveContractXp, 0, ReviveContractTracker.MaxContractXp);
+            logger?.LogWarning("[WCS2] Config revive_contract_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", ReviveContractXp, ReviveContractTracker.MaxContractXp, clamped);
+            onWarning?.Invoke("revive_contract_xp", $"Value {ReviveContractXp} out of [0, {ReviveContractTracker.MaxContractXp}]; clamping to {clamped}.");
+            ReviveContractXp = clamped;
         }
 
         // bounty_streak_threshold <= 0 is the documented off switch; clamp bounty_xp typos into [0, 1000].

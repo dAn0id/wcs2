@@ -199,6 +199,7 @@ public sealed class ProgressionService : ISessionProvider
     private readonly XpMultiplierState _xpMultiplier = new();
     private readonly NemesisTracker _nemesis = new();
     private readonly MostWantedTracker _mostWanted = new();
+    private readonly ReviveContractTracker _reviveContracts = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
     private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
@@ -265,12 +266,14 @@ public sealed class ProgressionService : ISessionProvider
     public void OnRoundStart()
     {
         _minPlayersNotifiedThisRound.Clear();
+        _reviveContracts.Clear();
     }
 
     public void OnMapChange()
     {
         _nemesis.Clear();
         _mostWanted.Clear();
+        _reviveContracts.Clear();
         _minPlayersNotifiedThisRound.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
@@ -739,6 +742,7 @@ public sealed class ProgressionService : ISessionProvider
         {
             _nemesis.RemovePlayer(session.SteamId);
             _mostWanted.RemovePlayer(session.SteamId);
+            _reviveContracts.OnPlayerDisconnectOrTeamChange(session.SteamId);
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -779,6 +783,7 @@ public sealed class ProgressionService : ISessionProvider
 
         _nemesis.RemovePlayer(player.SteamID);
         _mostWanted.RemovePlayer(player.SteamID);
+        _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
         if (removed == null) return false;
 
         removed.DbLoadGeneration++;
@@ -1893,6 +1898,64 @@ public sealed class ProgressionService : ISessionProvider
                 : string.Empty;
             Server.PrintToChatAll(
                 $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightRed}MOST WANTED: {ChatColors.Yellow}{attacker!.PlayerName}{ChatColors.Default} is on a {outcome.AttackerNewStreak}-kill streak!{rewardHint}");
+        }
+    }
+
+    // --- Opt-in Teammate Revive Support Contracts (WCS-88) ---
+
+    public void RecordReviveContract(CCSPlayerController reviver, CCSPlayerController revived)
+    {
+        if (_config.ReviveContractXp <= 0 || reviver == null || !reviver.IsValid || revived == null || !revived.IsValid)
+            return;
+        _reviveContracts.RecordRevive(reviver.SteamID, revived.SteamID, reviver.IsBot, revived.IsBot, _config.ReviveContractXp);
+    }
+
+    public void OnReviveContractPlayerDied(CCSPlayerController victim)
+    {
+        if (victim != null && victim.IsValid && !victim.IsBot)
+            _reviveContracts.OnPlayerDeath(victim.SteamID);
+    }
+
+    public void OnReviveContractPlayerLeft(CCSPlayerController player)
+    {
+        if (player != null && player.IsValid && !player.IsBot)
+            _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
+    }
+
+    public void ResetReviveContracts() => _reviveContracts.Clear();
+
+    public void EvaluateReviveContractsAtRoundEnd(bool isWarmup)
+    {
+        if (isWarmup || _config.ReviveContractXp <= 0)
+        {
+            _reviveContracts.Clear();
+            return;
+        }
+
+        var survivingHumans = new HashSet<ulong>();
+        var teamBySteamId = new Dictionary<ulong, int>();
+        var playerBySteamId = new Dictionary<ulong, CCSPlayerController>();
+
+        foreach (var p in Utilities.GetPlayers())
+        {
+            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+                continue;
+            if (p.Team != CsTeam.Terrorist && p.Team != CsTeam.CounterTerrorist)
+                continue;
+
+            teamBySteamId[p.SteamID] = (int)p.Team;
+            playerBySteamId[p.SteamID] = p;
+            if (p.PawnIsAlive)
+                survivingHumans.Add(p.SteamID);
+        }
+
+        var winners = _reviveContracts.EvaluateRoundEnd(survivingHumans, teamBySteamId);
+        foreach (ulong reviverId in winners)
+        {
+            if (playerBySteamId.TryGetValue(reviverId, out var reviver))
+            {
+                GiveXp(reviver, _config.ReviveContractXp, "support contract (revived teammate survived)", applyEventMultiplier: false, enforceMinPlayers: true);
+            }
         }
     }
 }
