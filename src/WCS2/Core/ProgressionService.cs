@@ -295,6 +295,7 @@ public sealed class ProgressionService : ISessionProvider
             session.UltimateBlocked = false;
             session.SkillsDisabled = false;
             session.LastBotRandomizedRound = -1;
+            session.MapSession.Reset();
         }
     }
 
@@ -754,6 +755,7 @@ public sealed class ProgressionService : ISessionProvider
             _reviveContracts.OnPlayerDisconnectOrTeamChange(session.SteamId);
             _predictions.RemovePlayer(session.SteamId);
             _spawnRacesThisRound.Remove(session.SteamId);
+            session.MapSession.Reset();
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -983,6 +985,10 @@ public sealed class ProgressionService : ISessionProvider
 
         if (levelsGained > 0)
             session.RecalculateTotalLevel(ResolveRaceMaxLevel);
+
+        // WCS-98: count XP/level-ups actually granted (post multiplier/rested/min-players)
+        if (!session.IsBot)
+            session.MapSession.RecordXpAward(totalGain, levelsGained);
 
         if (!session.IsBot)
         {
@@ -2095,5 +2101,24 @@ public sealed class ProgressionService : ISessionProvider
             if (awarded > 0)
                 _effects.PrintChat(p, $"{ChatColors.Green}Team diversity bonus!{ChatColors.Default} Your team fielded {distinct} different races (+{awarded} XP).");
         }
+    }
+
+    // --- Map Session Summary (WCS-98, !wcssession) ---
+
+    public void ShowMapSessionStats(CCSPlayerController player)
+    {
+        if (player == null || !player.IsValid || player.IsBot)
+            return;
+
+        var session = GetTypedSession(player);
+        if (session == null || !session.IsLoaded)
+        {
+            _effects.PrintChat(player, "Your WCS profile is still loading — please try !wcssession again in a moment.");
+            return;
+        }
+
+        string raceName = _registry.GetRace(session.CurrentRaceKey)?.Name ?? session.CurrentRaceKey;
+        foreach (string line in session.MapSession.FormatChatLines(raceName, session.RaceLevel))
+            _effects.PrintChat(player, line);
     }
 }
