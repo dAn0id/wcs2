@@ -405,4 +405,41 @@ public sealed class ReloadValidateTests : IDisposable
         Assert.Single(registry.Races);
         Assert.NotNull(registry.GetRace("alpha"));
     }
+
+    [Fact]
+    public void ValidateConfigDirectory_UnknownBotExcludedRace_WarnsWithFileAndField()
+    {
+        string dir = CreateTempDir();
+        string racesDir = Path.Combine(dir, "races");
+        Directory.CreateDirectory(racesDir);
+        File.WriteAllText(Path.Combine(dir, "wcs.json"), """
+        {
+          "default_race": "alpha",
+          "xp_interval": 80,
+          "bot_excluded_races": ["alpha", "typo_race"]
+        }
+        """);
+        File.WriteAllText(Path.Combine(dir, "gamedata.json"), """{"resolution_mode":"auto"}""");
+        File.WriteAllText(Path.Combine(dir, "items.json"), "[]");
+        File.WriteAllText(Path.Combine(racesDir, "alpha.json"), """
+        {
+          "key": "alpha",
+          "name": "Alpha",
+          "skills": []
+        }
+        """);
+
+        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
+            dir,
+            knownPrimitives: Array.Empty<string>(),
+            knownHandlers: Array.Empty<string>());
+
+        Assert.Equal(0, report.ErrorCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Contains(report.Issues, i =>
+            i.Severity == ConfigValidationSeverity.Warning
+            && i.File == "wcs.json"
+            && i.Field == "bot_excluded_races"
+            && i.Message.Contains("typo_race"));
+    }
 }

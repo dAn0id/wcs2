@@ -14,18 +14,26 @@ public static class ShopMenuSorter
         ItemDefinition item,
         int ownedCount,
         int roundPurchaseCount,
-        int currentMoney)
+        int currentMoney,
+        int totalLevel = int.MaxValue,
+        bool? isAlive = null)
     {
         bool maxed = item.MaxCount > 0 && ownedCount >= item.MaxCount && item.Duration != ItemDuration.Instant;
         bool roundCapped = item.MaxPerRound > 0 && roundPurchaseCount >= item.MaxPerRound;
-        return !maxed && !roundCapped && currentMoney >= item.Cost;
+        bool levelLocked = item.RequiredLevel > 0 && totalLevel < item.RequiredLevel;
+        bool buyModeBlocked = isAlive.HasValue && (
+            (item.BuyMode == ItemBuyMode.AliveOnly && !isAlive.Value) ||
+            (item.BuyMode == ItemBuyMode.DeadOnly && isAlive.Value));
+        return !maxed && !roundCapped && !levelLocked && !buyModeBlocked && currentMoney >= item.Cost;
     }
 
     public static List<ItemDefinition> SortForPlayer(
         IReadOnlyList<ItemDefinition> items,
         Func<string, int> getOwnedCount,
         Func<string, int> getRoundPurchaseCount,
-        int currentMoney)
+        int currentMoney,
+        int totalLevel = int.MaxValue,
+        bool? isAlive = null)
     {
         if (items == null || items.Count == 0)
             return new List<ItemDefinition>();
@@ -38,7 +46,7 @@ public static class ShopMenuSorter
             var item = items[i];
             int owned = getOwnedCount(item.Key);
             int roundCount = getRoundPurchaseCount(item.Key);
-            if (IsBuyableNow(item, owned, roundCount, currentMoney))
+            if (IsBuyableNow(item, owned, roundCount, currentMoney, totalLevel, isAlive))
                 buyable.Add(item);
             else
                 unavailable.Add(item);
