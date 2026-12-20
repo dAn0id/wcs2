@@ -4,13 +4,15 @@
 
 A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [ThaPwned](https://github.com/ThaPwned/WCS) for **Counter-Strike 2** on **Linux x64** dedicated servers.
 
+**Documentation:** **[WCS2 Wiki](https://github.com/dAn0id/wcs2/wiki)** · **[Standard Races (20)](https://github.com/dAn0id/wcs2/wiki/Races)** · **[Shop Items (18)](https://github.com/dAn0id/wcs2/wiki/Shop-Items)** · **[Configuration Guide](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide)** · **[Creating Custom Races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races)** · **[Releases](https://github.com/dAn0id/wcs2/releases)**
+
 > **Platform Support:** **Linux x86_64 dedicated servers only.** Native Source 2 collision tracing (`ElfSymbolResolver` + `Source2TraceEngine`) and the bundled `libe_sqlite3.so` binary target Linux x64.
 
 ## Features
 
-- **20 Standard Races (83 Skills):**
+- **[20 Standard Races (83 Skills)](https://github.com/dAn0id/wcs2/wiki/Races):**
   - Archmage Proudmoore, Archon Sorcerer, Barbarian, Blood Mage, Chronomancer, Cryomancer, Crypt Lord, Cyclone Strike Monk, Field Medic, Flame Predator, Human Alliance, Night Elves, Orcish Horde, Pyromancer, Shadow Hunter, Succubus Hunter, Trickster, Undead Scourge, Warden, Witch Doctor
-- **18 Shop Items:** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence, Stoneform Plate, Extended Magazine, Steady Grip, Mirror Shield
+- **[18 Shop Items](https://github.com/dAn0id/wcs2/wiki/Shop-Items):** Belt of Vitality, Boots of Speed, Gem of Life, Rune of Wisdom, Amulet of the Cat, Vampire Dagger, Sock of Feathers, Talisman of Evasion, Softlanding Boots, Tome of Experience, Scroll of Respawn, Orb of Frost, Cloak of Shadows, Helm of Excellence, Stoneform Plate, Extended Magazine, Steady Grip, Mirror Shield
 - **Core WCS Progression, Prestige & Nemesis Bounty:** Per-race XP & levels (`required_xp = 80 * level`), **Prestige System** (`!prestige` resets a maxed-out race to Lv. 0 for a persistent `★N` badge and `+10` Level Bank bonus while preserving `TotalLevel`), **Nemesis Bounty** (revenge kill bonus XP after repeated deaths to the same human opponent), configurable runtime XP multiplier events (`wcs_xp_multiplier`), Rested XP (online & offline accumulation), Level Bank (with new-player bonus), Bot random race & ability support, and full `wcsadmin` management
 - **Kill Recap & Spectator HUD:** Deferred 7-second center-screen death recap showing killer, weapon/headshot, race, level, prestige badge, remaining HP, and WCS skill damage share/source (yields to open menus and instant respawns), plus an optional spectator race/level info line and per-player toggles in `!settings`
 - **Source 2 Collision Tracing:** Automatic ELF64 RTTI/xref symbol resolution (`configs/gamedata.json` fallback/override) + standing/crouched player-hull validation prevents teleporting or spawning props inside walls, floors, ceilings, or solid props, plus an optional **Dash-style Teleport (`teleport_dash`)** alternative included in teleport race configs
