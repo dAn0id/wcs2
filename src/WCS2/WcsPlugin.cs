@@ -47,6 +47,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private TelemetryService _telemetry = null!;
     private WcsMenuService _menus = null!;
     private ISkillExecutionEngine _engine = null!;
+    private FilteringLogger _log = null!;
     // WCS-33 spectator info: last shown signature per spectator slot, checked on a throttled tick
     private readonly Dictionary<int, string> _lastSpectatorInfoBySlot = new();
     private int _spectatorCheckTick;
@@ -114,29 +115,31 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         // Seed missing defaults, load wcs.json + race/item definitions, and initialize SQLite schema synchronously
         string configDir = Path.Combine(ModuleDirectory, "configs");
-        _registry = new RaceRegistry(Logger);
+        _log = new FilteringLogger(Logger, LogLevel.Information);
+        _registry = new RaceRegistry(_log);
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir);
+        _log.SetMinimumLevel(_config.LogLevel);
         _registry.LoadAll(configDir);
 
         string dbPath = Path.Combine(ModuleDirectory, "data", _config.DatabaseFile);
-        _repo = new SqliteWcsRepository(dbPath, Logger);
+        _repo = new SqliteWcsRepository(dbPath, _log);
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
         _weapons = new WeaponService();
         _state = new PlayerStateManager(this);
-        _progression = new ProgressionService(this, _config, _registry, _repo, _effects, Logger);
+        _progression = new ProgressionService(this, _config, _registry, _repo, _effects, _log);
         _combat = new CombatService(_state, _effects, _progression);
-        var gamedata = GamedataConfig.Load(configDir, Logger);
-        _tracer = new Source2TraceEngine(Logger, _config.UseNativeTrace, gamedata);
+        var gamedata = GamedataConfig.Load(configDir, _log);
+        _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
         _teleport = new TeleportService(_weapons, _tracer, _rng);
         _shop = new ShopService(_registry, _progression, _effects);
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
-        _updater = new UpdateService(this, _config, Logger);
-        _telemetry = new TelemetryService(this, _config, Logger, EnsureServerTag, () => _registry.Races.Count);
+        _updater = new UpdateService(this, _config, _log);
+        _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
@@ -3122,7 +3125,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (svTags == null)
             {
                 if (desiredTags.Count > 0)
-                    Logger.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tags}'.", string.Join(",", desiredTags));
+                    _log.LogWarning("[WCS2] Could not find sv_tags ConVar to append '{Tags}'.", string.Join(",", desiredTags));
                 return;
             }
 
@@ -3165,15 +3168,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             // Execute via server console so Source 2 triggers the sv_tags change callback / Steam master update
             Server.ExecuteCommand($"sv_tags \"{updated}\"");
             if (added.Count > 0 && removed.Count > 0)
-                Logger.LogInformation("[WCS2] Updated sv_tags (+'{Added}', -'{Removed}'; now: '{Tags}').", string.Join(",", added), string.Join(",", removed), updated);
+                _log.LogInformation("[WCS2] Updated sv_tags (+'{Added}', -'{Removed}'; now: '{Tags}').", string.Join(",", added), string.Join(",", removed), updated);
             else if (added.Count > 0)
-                Logger.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
+                _log.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
             else
-                Logger.LogInformation("[WCS2] Stripped stale '{Removed}' from sv_tags (now: '{Tags}').", string.Join(",", removed), updated);
+                _log.LogInformation("[WCS2] Stripped stale '{Removed}' from sv_tags (now: '{Tags}').", string.Join(",", removed), updated);
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "[WCS2] Failed to update sv_tags.");
+            _log.LogWarning(ex, "[WCS2] Failed to update sv_tags.");
         }
     }
 
@@ -3213,11 +3216,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             string updated = string.Join(",", kept);
             Server.ExecuteCommand($"sv_tags \"{updated}\"");
-            Logger.LogInformation("[WCS2] Stripped temporary telemetry challenge tag(s) from sv_tags on unload.");
+            _log.LogInformation("[WCS2] Stripped temporary telemetry challenge tag(s) from sv_tags on unload.");
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "[WCS2] Failed to strip telemetry challenge tag(s) from sv_tags on unload.");
+            _log.LogWarning(ex, "[WCS2] Failed to strip telemetry challenge tag(s) from sv_tags on unload.");
         }
     }
 
@@ -3502,6 +3505,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir, fallback: _config);
+        _log.SetMinimumLevel(_config.LogLevel);
         _updater.UpdateConfig(_config);
         _telemetry.UpdateConfig(_config);
         _progression.UpdateConfig(_config);
@@ -3511,7 +3515,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _registry.LoadAll(configDir);
         _progression.ValidateSessionRacesAfterReload();
         _engine.OnConfigReloaded();
-        var gamedata = GamedataConfig.Load(configDir, Logger);
+        var gamedata = GamedataConfig.Load(configDir, _log);
         _tracer.Reload(_config.UseNativeTrace, gamedata);
         _traceVerifiedThisMap = false;
         _traceVerifyScheduled = false;
@@ -3519,7 +3523,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         EnsureServerTag();
         RestartRestedXpTimer();
         _registry.ValidateAgainstEngine(_engine.RegisteredPrimitives, _engine.RegisteredHandlers);
-        string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
+        string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (log_level={_config.LogLevel}, use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
@@ -3614,11 +3618,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             // ReloadConfig() is invoked; without it, [Buttons]/[WasdMenu]/[Lang] stay empty
             // and WasdMenu renders raw "ScrollKey | SelectKey | ExitKey" instead of W/S, E, Tab.
             CS2MenuManager.API.Class.MenuManager.ReloadConfig();
-            Logger.LogInformation("[WCS2] Loaded CS2MenuManager config.toml cleanly.");
+            _log.LogInformation("[WCS2] Loaded CS2MenuManager config.toml cleanly.");
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "[WCS2] Could not load shared/CS2MenuManager/config.toml; menu key hints may use defaults.");
+            _log.LogWarning(ex, "[WCS2] Could not load shared/CS2MenuManager/config.toml; menu key hints may use defaults.");
         }
     }
 
@@ -3651,7 +3655,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (_unloaded) return;
             if (_progression.XpMultiplier.CheckAndExpire(DateTimeOffset.UtcNow))
             {
-                Logger.LogInformation("[WCS2] Timed XP multiplier event expired — returned to 1x.");
+                _log.LogInformation("[WCS2] Timed XP multiplier event expired — returned to 1x.");
                 Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier returned to {ChatColors.Yellow}1x{ChatColors.Default}.");
             }
         }, TimerFlags.REPEAT);
