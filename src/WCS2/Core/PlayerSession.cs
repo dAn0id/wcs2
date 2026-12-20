@@ -125,6 +125,8 @@ public sealed class PlayerSession : IPlayerSession
     public bool UltimateBlocked { get; set; }
     public bool SkillsDisabled { get; set; }
     public int LastBotRandomizedRound { get; set; } = -1;
+    // In-memory map-session counters for !wcssession (WCS-98); never persisted.
+    public MapSessionStats MapSession { get; } = new();
 
     // Combat/respawn tracking
     public Vector? LastDeathOrigin { get; set; }

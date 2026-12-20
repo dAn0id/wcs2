@@ -666,6 +666,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     _raceStats.RecordKill(_progression.GetTypedSession(attacker)?.CurrentRaceKey);
                     _raceStats.RecordDeath(_progression.GetTypedSession(victim)?.CurrentRaceKey);
+                    _progression.GetTypedSession(attacker)?.MapSession.RecordKill();
+                    _progression.GetTypedSession(victim)?.MapSession.RecordDeath();
                 }
 
                 _progression.AwardKillXp(attacker, victim, ev.Weapon ?? string.Empty, ev.Headshot);
@@ -2031,6 +2033,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else
                 _menus.ShowTopPlayersByRace(p, query);
         });
+        AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _progression.ShowMapSessionStats(p); });
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_rank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
