@@ -3809,12 +3809,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (player.IsBot || !player.IsValid) return;
 
         var activeItems = _shop.GetActiveItemSummaries(session);
-        if (activeSkills.Count == 0 && activeItems.Count == 0) return;
+        bool isFeaturedRace = _progression.IsFeaturedRace(session.CurrentRaceKey);
+        if (activeSkills.Count == 0 && activeItems.Count == 0 && !isFeaturedRace) return;
 
         int slot = player.Slot;
         ulong steamId = player.SteamID;
         var skillsSnapshot = activeSkills.ToList();
         var itemsSnapshot = activeItems;
+        string? featuredNote = isFeaturedRace
+            ? $"Featured Race of the Week ({FeaturedRaceHelper.FormatBonusPercent(_config.FeaturedRaceXpFactor)} XP)"
+            : null;
 
         // Short debounce avoids duplicate summaries when CS2 triggers back-to-back spawns on team join/round restart
         _state.CancelPlayerTimers(player, "spawn_summary");
@@ -3825,6 +3829,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (live == null || !live.IsValid || live.IsBot || live.SteamID != steamId || !live.PawnIsAlive)
                 return;
 
+            if (featuredNote != null)
+                _effects.PrintChat(live, $"{ChatColors.Gold}{featuredNote}");
             if (skillsSnapshot.Count > 0)
                 _effects.PrintChat(live, $"{ChatColors.White}Skills:{ChatColors.Default} {string.Join(", ", skillsSnapshot)}");
             if (itemsSnapshot.Count > 0)

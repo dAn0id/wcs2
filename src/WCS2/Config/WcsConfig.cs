@@ -90,6 +90,17 @@ public sealed class WcsConfig
     [JsonPropertyName("bounty_xp")]
     public int BountyXp { get; set; } = 50;
 
+    // Weekly Featured Race XP rotation (WCS-54): opt-in deterministic ISO-week bonus.
+    // featured_race_max_required_level = 60 keeps the weekly pool accessible to new/mid-level players (0 = uncapped).
+    [JsonPropertyName("featured_race_enabled")]
+    public bool FeaturedRaceEnabled { get; set; } = false;
+
+    [JsonPropertyName("featured_race_xp_factor")]
+    public float FeaturedRaceXpFactor { get; set; } = FeaturedRaceHelper.DefaultXpFactor;
+
+    [JsonPropertyName("featured_race_max_required_level")]
+    public int FeaturedRaceMaxRequiredLevel { get; set; } = FeaturedRaceHelper.DefaultMaxRequiredLevel;
+
     [JsonPropertyName("round_survival_xp")]
     public int RoundSurvivalXp { get; set; } = 10;
 
@@ -512,6 +523,25 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config bounty_xp ({Value}) out of [0, 1000]; clamping to {Clamped}.", BountyXp, clamped);
             onWarning?.Invoke("bounty_xp", $"Value {BountyXp} out of [0, 1000]; clamping to {clamped}.");
             BountyXp = clamped;
+        }
+
+        if (!float.IsFinite(FeaturedRaceXpFactor)
+            || FeaturedRaceXpFactor < FeaturedRaceHelper.MinXpFactor
+            || FeaturedRaceXpFactor > FeaturedRaceHelper.MaxXpFactor)
+        {
+            float clamped = float.IsFinite(FeaturedRaceXpFactor)
+                ? Math.Clamp(FeaturedRaceXpFactor, FeaturedRaceHelper.MinXpFactor, FeaturedRaceHelper.MaxXpFactor)
+                : FeaturedRaceHelper.DefaultXpFactor;
+            logger?.LogWarning("[WCS2] Config featured_race_xp_factor ({Value}) out of [1.0, 2.0]; clamping to {Clamped}.", FeaturedRaceXpFactor, clamped);
+            onWarning?.Invoke("featured_race_xp_factor", $"Value {FeaturedRaceXpFactor} out of [1.0, 2.0]; clamping to {clamped}.");
+            FeaturedRaceXpFactor = clamped;
+        }
+
+        if (FeaturedRaceMaxRequiredLevel < 0)
+        {
+            logger?.LogWarning("[WCS2] Config featured_race_max_required_level ({Value}) must be >= 0; clamping to 0.", FeaturedRaceMaxRequiredLevel);
+            onWarning?.Invoke("featured_race_max_required_level", $"Value {FeaturedRaceMaxRequiredLevel} must be >= 0; clamping to 0.");
+            FeaturedRaceMaxRequiredLevel = 0;
         }
 
         if (ComebackXp < 0 || ComebackXp > 200)

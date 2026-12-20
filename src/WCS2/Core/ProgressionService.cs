@@ -879,6 +879,21 @@ public sealed class ProgressionService : ISessionProvider
     public int GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
         => GiveXp(player, baseXp, reason, applyEventMultiplier: true, enforceMinPlayers: true);
 
+    /// <summary>Returns the deterministic weekly Featured Race key, or null when disabled/no eligible races.</summary>
+    public string? GetFeaturedRaceKey(DateTime? utcNow = null)
+        => _config.FeaturedRaceEnabled
+            ? FeaturedRaceHelper.SelectFeaturedRaceKey(_registry.Races, utcNow ?? DateTime.UtcNow, _config.FeaturedRaceMaxRequiredLevel)
+            : null;
+
+    /// <summary>Returns true when weekly Featured Race is enabled and <paramref name="raceKey"/> is this week's pick.</summary>
+    public bool IsFeaturedRace(string? raceKey, DateTime? utcNow = null)
+    {
+        if (!_config.FeaturedRaceEnabled || string.IsNullOrWhiteSpace(raceKey))
+            return false;
+        string? featuredKey = GetFeaturedRaceKey(utcNow);
+        return featuredKey != null && featuredKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase);
+    }
+
     public int GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier)
         => GiveXp(player, baseXp, reason, applyEventMultiplier, enforceMinPlayers: true);
 
@@ -911,9 +926,10 @@ public sealed class ProgressionService : ISessionProvider
         float activeMult = applyEventMultiplier
             ? _xpMultiplier.GetEffectiveMultiplier(DateTimeOffset.UtcNow)
             : 1.0f;
-        int scaledBaseXp = applyEventMultiplier
-            ? XpMultiplierState.Apply(baseXp, activeMult)
-            : baseXp;
+        bool isFeatured = applyEventMultiplier && IsFeaturedRace(session.CurrentRaceKey);
+        var (scaledBaseXp, _, featuredApplied) = applyEventMultiplier
+            ? FeaturedRaceHelper.ScaleXp(baseXp, activeMult, isFeatured, _config.FeaturedRaceEnabled, _config.FeaturedRaceXpFactor)
+            : (baseXp, 1.0f, false);
 
         // Draw down rested XP pool (flat base + percentage of remainder) for human players;
         // rested XP is added after event scaling so the rested pool is not distorted by events.
@@ -955,9 +971,12 @@ public sealed class ProgressionService : ISessionProvider
             string eventPart = applyEventMultiplier && MathF.Abs(activeMult - 1.0f) >= 0.0001f
                 ? $" ({XpMultiplierState.FormatMultiplier(activeMult)} event)"
                 : "";
+            string featuredPart = featuredApplied
+                ? $" ({FeaturedRaceHelper.FormatBonusPercent(_config.FeaturedRaceXpFactor)} featured)"
+                : "";
             string restedPart = bonusRested > 0 ? $" (+{bonusRested} rested)" : "";
             string reasonPart = string.IsNullOrEmpty(reason) ? "" : $" for {reason}";
-            _effects.PrintChat(player, $"You gained {ChatColors.Green}+{scaledBaseXp} XP{eventPart}{restedPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
+            _effects.PrintChat(player, $"You gained {ChatColors.Green}+{scaledBaseXp} XP{eventPart}{featuredPart}{restedPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
 
             if (levelsGained > 0)
             {
