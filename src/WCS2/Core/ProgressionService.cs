@@ -202,6 +202,8 @@ public sealed class ProgressionService : ISessionProvider
     private readonly ReviveContractTracker _reviveContracts = new();
     private readonly PredictionTracker _predictions = new();
     private readonly HashSet<ulong> _predictHintShownThisRound = new();
+    // First spawn race per human player this round (WCS-96); cleared at round end / map change.
+    private readonly Dictionary<ulong, TeamDiversityBonusHelper.Entry> _spawnRacesThisRound = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
     private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
@@ -280,6 +282,7 @@ public sealed class ProgressionService : ISessionProvider
         _reviveContracts.Clear();
         _predictions.Clear();
         _predictHintShownThisRound.Clear();
+        _spawnRacesThisRound.Clear();
         _minPlayersNotifiedThisRound.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
@@ -750,6 +753,7 @@ public sealed class ProgressionService : ISessionProvider
             _mostWanted.RemovePlayer(session.SteamId);
             _reviveContracts.OnPlayerDisconnectOrTeamChange(session.SteamId);
             _predictions.RemovePlayer(session.SteamId);
+            _spawnRacesThisRound.Remove(session.SteamId);
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -792,6 +796,7 @@ public sealed class ProgressionService : ISessionProvider
         _mostWanted.RemovePlayer(player.SteamID);
         _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
         _predictions.RemovePlayer(player.SteamID);
+        _spawnRacesThisRound.Remove(player.SteamID);
         if (removed == null) return false;
 
         removed.DbLoadGeneration++;
@@ -2047,6 +2052,48 @@ public sealed class ProgressionService : ISessionProvider
             int awarded = GiveXp(p, _config.PredictionXp, "correct round prediction", applyEventMultiplier: false, enforceMinPlayers: true);
             if (awarded > 0)
                 _effects.PrintChat(p, $"{ChatColors.Green}Prediction correct!{ChatColors.Default} {PredictionTracker.FormatTeamName((int)winner)} won (+{awarded} XP).");
+        }
+    }
+
+    // --- Opt-in Team Race-Diversity Bonus (WCS-96) ---
+
+    /// <summary>
+    /// Records a human player's first spawn race of the round. Later spawns
+    /// (respawn/reincarnation, race switch) never overwrite it, so the bonus
+    /// reflects the race actually played this round.
+    /// </summary>
+    public void RecordSpawnRaceForDiversity(CCSPlayerController player, string raceKey, bool raceEnabled, bool isWarmup)
+    {
+        if (!_config.TeamDiversityBonus || isWarmup || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+            return;
+        _spawnRacesThisRound.TryAdd(player.SteamID,
+            new TeamDiversityBonusHelper.Entry(player.SteamID, (int)player.Team, raceKey, IsBot: false, RaceEnabled: raceEnabled));
+    }
+
+    public void EvaluateTeamDiversityAtRoundEnd(bool isWarmup)
+    {
+        var entries = _spawnRacesThisRound.Values.ToList();
+        _spawnRacesThisRound.Clear();
+        if (isWarmup || !_config.TeamDiversityBonus || _config.TeamDiversityBonusXp <= 0 || entries.Count == 0)
+            return;
+
+        var (eligible, distinctByTeam) = TeamDiversityBonusHelper.Evaluate(entries, _config.TeamDiversityMinRaces);
+        if (eligible.Count == 0)
+            return;
+
+        var eligibleSet = new HashSet<ulong>(eligible);
+        foreach (var p in Utilities.GetPlayers())
+        {
+            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+                continue;
+            if (!eligibleSet.Remove(p.SteamID))
+                continue;
+
+            int distinct = distinctByTeam.TryGetValue((int)p.Team, out int d) ? d : _config.TeamDiversityMinRaces;
+            int awarded = GiveXp(p, _config.TeamDiversityBonusXp, $"team race diversity ({distinct} races)",
+                applyEventMultiplier: false, enforceMinPlayers: true);
+            if (awarded > 0)
+                _effects.PrintChat(p, $"{ChatColors.Green}Team diversity bonus!{ChatColors.Default} Your team fielded {distinct} different races (+{awarded} XP).");
         }
     }
 }

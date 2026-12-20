@@ -143,6 +143,20 @@ public sealed class WcsConfig
     [JsonPropertyName("prediction_xp")]
     public int PredictionXp { get; set; } = 0;
 
+    // Opt-in team race-diversity bonus (WCS-96): at round end, human players on a
+    // team that fielded at least team_diversity_min_races distinct spawn races earn
+    // team_diversity_bonus_xp. Default false = disabled (exact previous behavior).
+    [JsonPropertyName("team_diversity_bonus")]
+    public bool TeamDiversityBonus { get; set; } = false;
+
+    // Bonus XP per qualifying player; clamped to [0, 200] on sanitize.
+    [JsonPropertyName("team_diversity_bonus_xp")]
+    public int TeamDiversityBonusXp { get; set; } = 10;
+
+    // Distinct spawn races a team needs for the bonus; clamped to [2, 10] on sanitize.
+    [JsonPropertyName("team_diversity_min_races")]
+    public int TeamDiversityMinRaces { get; set; } = 4;
+
     // --- Rested XP & Level Bank ---
 
     [JsonPropertyName("rested_xp_enabled")]
@@ -545,6 +559,22 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config prediction_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", PredictionXp, PredictionTracker.MaxPredictionXp, clamped);
             onWarning?.Invoke("prediction_xp", $"Value {PredictionXp} out of [0, {PredictionTracker.MaxPredictionXp}]; clamping to {clamped}.");
             PredictionXp = clamped;
+        }
+
+        if (TeamDiversityBonusXp < 0 || TeamDiversityBonusXp > TeamDiversityBonusHelper.MaxBonusXp)
+        {
+            int clamped = TeamDiversityBonusHelper.ClampBonusXp(TeamDiversityBonusXp);
+            logger?.LogWarning("[WCS2] Config team_diversity_bonus_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", TeamDiversityBonusXp, TeamDiversityBonusHelper.MaxBonusXp, clamped);
+            onWarning?.Invoke("team_diversity_bonus_xp", $"Value {TeamDiversityBonusXp} out of [0, {TeamDiversityBonusHelper.MaxBonusXp}]; clamping to {clamped}.");
+            TeamDiversityBonusXp = clamped;
+        }
+
+        if (TeamDiversityMinRaces < TeamDiversityBonusHelper.MinRacesFloor || TeamDiversityMinRaces > TeamDiversityBonusHelper.MinRacesCap)
+        {
+            int clamped = TeamDiversityBonusHelper.ClampMinRaces(TeamDiversityMinRaces);
+            logger?.LogWarning("[WCS2] Config team_diversity_min_races ({Value}) out of [{Min}, {Max}]; clamping to {Clamped}.", TeamDiversityMinRaces, TeamDiversityBonusHelper.MinRacesFloor, TeamDiversityBonusHelper.MinRacesCap, clamped);
+            onWarning?.Invoke("team_diversity_min_races", $"Value {TeamDiversityMinRaces} out of [{TeamDiversityBonusHelper.MinRacesFloor}, {TeamDiversityBonusHelper.MinRacesCap}]; clamping to {clamped}.");
+            TeamDiversityMinRaces = clamped;
         }
 
         // bounty_streak_threshold <= 0 is the documented off switch; clamp bounty_xp typos into [0, 1000].

@@ -491,6 +491,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (!session.IsBot)
                     _raceStats.RecordPick(race.Key);
 
+                // WCS-96: remember first spawn race of the round for the team diversity bonus
+                if (!session.IsBot && _config.TeamDiversityBonus)
+                {
+                    bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                        .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                    _progression.RecordSpawnRaceForDiversity(p!, race.Key, race.Enabled, isWarmup);
+                }
+
                 UpdateRewindTracking(p!, session, race);
 
                 // Apply race weapon restrictions
@@ -901,6 +909,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             _progression.EvaluateReviveContractsAtRoundEnd(isWarmup);
             _progression.EvaluatePredictionsAtRoundEnd(winner, isWarmup);
+            _progression.EvaluateTeamDiversityAtRoundEnd(isWarmup);
             _shop.OnRoundEnd(sessions);
             _progression.SaveAllDirty();
             return HookResult.Continue;
