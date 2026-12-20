@@ -668,6 +668,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     _raceStats.RecordDeath(_progression.GetTypedSession(victim)?.CurrentRaceKey);
                     _progression.GetTypedSession(attacker)?.MapSession.RecordKill();
                     _progression.GetTypedSession(victim)?.MapSession.RecordDeath();
+
+                    if (_config.DailyQuestXp > 0)
+                    {
+                        bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                            .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                        if (ev.Headshot)
+                            _progression.RecordDailyQuestEvent(attacker, DailyQuestEvent.HeadshotKill, isWarmup);
+                        string weapon = ev.Weapon ?? string.Empty;
+                        if (weapon.Contains("knife", StringComparison.OrdinalIgnoreCase) || weapon.Contains("bayonet", StringComparison.OrdinalIgnoreCase))
+                            _progression.RecordDailyQuestEvent(attacker, DailyQuestEvent.KnifeKill, isWarmup);
+                    }
                 }
 
                 _progression.AwardKillXp(attacker, victim, ev.Weapon ?? string.Empty, ev.Headshot);
@@ -727,6 +738,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 && (_config.FfaEnabled || assister.Team != victim.Team))
             {
                 _progression.GiveXp(assister, _config.AssistXp, "assist");
+            }
+
+            if (_config.DailyQuestXp > 0 && assister != null && assister.IsValid && !assister.IsBot
+                && victim != null && victim.IsValid && !victim.IsBot
+                && assister.Slot != victim.Slot
+                && (_config.FfaEnabled || assister.Team != victim.Team))
+            {
+                bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                    .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                _progression.RecordDailyQuestEvent(assister, DailyQuestEvent.Assist, isWarmup);
             }
 
             return HookResult.Continue;
@@ -863,6 +884,33 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 _traceVerifyScheduled = true;
                 AddTimer(0.5f, TryAutoVerifyTracerOnce, TimerFlags.STOP_ON_MAPCHANGE);
+            }
+
+            // WCS-95: show round-start HTML toast listing remaining Daily Quest objectives for human players
+            if (_config.DailyQuestXp > 0)
+            {
+                int capturedGen = _roundGeneration;
+                AddTimer(1.2f, () =>
+                {
+                    if (_unloaded || capturedGen != _roundGeneration) return;
+                    bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                        .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                    if (isWarmup) return;
+
+                    foreach (var p in Utilities.GetPlayers())
+                    {
+                        if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+                            continue;
+                        if (p.Team != CsTeam.Terrorist && p.Team != CsTeam.CounterTerrorist)
+                            continue;
+                        if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                            continue;
+
+                        string? html = _progression.BuildRoundStartQuestToastHtml(p);
+                        if (!string.IsNullOrEmpty(html))
+                            p.PrintToCenterHtml(html, 5);
+                    }
+                }, TimerFlags.STOP_ON_MAPCHANGE);
             }
             return HookResult.Continue;
         });
@@ -1199,8 +1247,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
         RegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
-            if (ev.Userid != null && ev.Userid.IsValid && _config.BombPlantXp > 0)
-                _progression.GiveXp(ev.Userid, _config.BombPlantXp, "planting the bomb");
+            if (ev.Userid != null && ev.Userid.IsValid)
+            {
+                if (_config.BombPlantXp > 0)
+                    _progression.GiveXp(ev.Userid, _config.BombPlantXp, "planting the bomb");
+                if (_config.DailyQuestXp > 0)
+                {
+                    bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                        .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                    _progression.RecordDailyQuestEvent(ev.Userid, DailyQuestEvent.ObjectivePlantOrDefuse, isWarmup);
+                }
+            }
             return HookResult.Continue;
         });
 
@@ -1213,8 +1270,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventBombDefused>((ev, _) =>
         {
-            if (ev.Userid != null && ev.Userid.IsValid && _config.BombDefuseXp > 0)
-                _progression.GiveXp(ev.Userid, _config.BombDefuseXp, "defusing the bomb");
+            if (ev.Userid != null && ev.Userid.IsValid)
+            {
+                if (_config.BombDefuseXp > 0)
+                    _progression.GiveXp(ev.Userid, _config.BombDefuseXp, "defusing the bomb");
+                if (_config.DailyQuestXp > 0)
+                {
+                    bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                        .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                    _progression.RecordDailyQuestEvent(ev.Userid, DailyQuestEvent.ObjectivePlantOrDefuse, isWarmup);
+                }
+            }
             return HookResult.Continue;
         });
 
@@ -2049,6 +2115,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (p != null) _progression.HandlePrediction(p, explicitTeam: PredictionTracker.TeamCounterTerrorist, rawArg: null);
         });
+        AddCommand("css_quest", "Show your Daily Quest progress and reward", (p, _) => { if (p != null) _progression.ShowDailyQuestStatus(p); });
         AddCommand("css_wcsbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
         AddCommand("css_levelbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
         AddCommand("css_bank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);

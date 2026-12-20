@@ -250,6 +250,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 spawn_text_enabled INTEGER NOT NULL DEFAULT 1,
                 spectator_info_enabled INTEGER NOT NULL DEFAULT 1,
                 favorite_races TEXT NOT NULL DEFAULT '',
+                quest_date TEXT NOT NULL DEFAULT '',
+                quest_progress TEXT NOT NULL DEFAULT '',
                 total_level INTEGER NOT NULL DEFAULT 0
             );
 
@@ -345,6 +347,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN favorite_races TEXT NOT NULL DEFAULT '';");
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added favorite_races column.");
         }
+        if (!existingCols.Contains("quest_date"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_date TEXT NOT NULL DEFAULT '';");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added quest_date column.");
+        }
+        if (!existingCols.Contains("quest_progress"))
+        {
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_progress TEXT NOT NULL DEFAULT '';");
+            _logger.LogInformation("[WCS2] Migrated SQLite players table: added quest_progress column.");
+        }
 
         var existingRaceCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('races');"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -381,7 +393,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '9') ON CONFLICT(setting) DO UPDATE SET value = '9';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '10') ON CONFLICT(setting) DO UPDATE SET value = '10';");
 
         // A failed integrity check must not hard-block startup: reads may still be
         // partially possible, and the admin needs the log line plus a restore hint.
@@ -461,6 +473,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    spawn_text_enabled AS SpawnTextEnabled,
                    spectator_info_enabled AS SpectatorInfoEnabled,
                    favorite_races AS FavoriteRaces,
+                   quest_date AS QuestDate,
+                   quest_progress AS QuestProgress,
                    total_level AS TotalLevel
             FROM players WHERE steamid = @sid
             """,
@@ -519,7 +533,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
             ShopAutoBuyEnabled = player.ShopAutoBuyEnabled,
             SpawnTextEnabled = player.SpawnTextEnabled,
             SpectatorInfoEnabled = player.SpectatorInfoEnabled,
-            FavoriteRaces = player.FavoriteRaces ?? string.Empty
+            FavoriteRaces = player.FavoriteRaces ?? string.Empty,
+            QuestDate = player.QuestDate ?? string.Empty,
+            QuestProgress = player.QuestProgress ?? string.Empty
         };
         var rCopy = races.Select(r => new RaceRecord
         {
@@ -697,8 +713,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, total_level)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @TotalLevel)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -715,6 +731,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 spawn_text_enabled = excluded.spawn_text_enabled,
                 spectator_info_enabled = excluded.spectator_info_enabled,
                 favorite_races = excluded.favorite_races,
+                quest_date = excluded.quest_date,
+                quest_progress = excluded.quest_progress,
                 total_level = excluded.total_level;
             """,
             new
@@ -735,6 +753,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 SpawnTextEnabled = player.SpawnTextEnabled ? 1 : 0,
                 SpectatorInfoEnabled = player.SpectatorInfoEnabled ? 1 : 0,
                 FavoriteRaces = player.FavoriteRaces ?? string.Empty,
+                QuestDate = player.QuestDate ?? string.Empty,
+                QuestProgress = player.QuestProgress ?? string.Empty,
                 TotalLevel = Math.Max(0, player.TotalLevel)
             },
             tx);

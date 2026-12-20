@@ -157,6 +157,11 @@ public sealed class WcsConfig
     [JsonPropertyName("team_diversity_min_races")]
     public int TeamDiversityMinRaces { get; set; } = 4;
 
+    // Opt-in daily multi-objective quest XP (WCS-95, !quest): 5 headshot kills,
+    // 1 bomb plant/defuse, 5 assists, 1 knife kill. Default 0 disables tracking and toast.
+    [JsonPropertyName("daily_quest_xp")]
+    public int DailyQuestXp { get; set; } = 0;
+
     // --- Rested XP & Level Bank ---
 
     [JsonPropertyName("rested_xp_enabled")]
@@ -575,6 +580,14 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config team_diversity_min_races ({Value}) out of [{Min}, {Max}]; clamping to {Clamped}.", TeamDiversityMinRaces, TeamDiversityBonusHelper.MinRacesFloor, TeamDiversityBonusHelper.MinRacesCap, clamped);
             onWarning?.Invoke("team_diversity_min_races", $"Value {TeamDiversityMinRaces} out of [{TeamDiversityBonusHelper.MinRacesFloor}, {TeamDiversityBonusHelper.MinRacesCap}]; clamping to {clamped}.");
             TeamDiversityMinRaces = clamped;
+        }
+
+        if (DailyQuestXp < 0 || DailyQuestXp > DailyQuestProgress.MaxDailyQuestXp)
+        {
+            int clamped = Math.Clamp(DailyQuestXp, 0, DailyQuestProgress.MaxDailyQuestXp);
+            logger?.LogWarning("[WCS2] Config daily_quest_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", DailyQuestXp, DailyQuestProgress.MaxDailyQuestXp, clamped);
+            onWarning?.Invoke("daily_quest_xp", $"Value {DailyQuestXp} out of [0, {DailyQuestProgress.MaxDailyQuestXp}]; clamping to {clamped}.");
+            DailyQuestXp = clamped;
         }
 
         // bounty_streak_threshold <= 0 is the documented off switch; clamp bounty_xp typos into [0, 1000].
