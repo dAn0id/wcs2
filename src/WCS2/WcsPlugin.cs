@@ -1947,7 +1947,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_reset", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
         AddCommand("css_shopmenu", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
         AddCommand("css_shop", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
-        AddCommand("css_shopinfo", "Show WCS shop item info", (p, _) => { if (p != null) _menus.PrintShopInfo(p); });
+        AddCommand("css_shopinfo", "Show WCS shop item info (or one item: !shopinfo <item>)", (p, info) => { if (p != null) _menus.PrintShopInfo(p, CleanChatQuery(info)); });
         AddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {

@@ -1426,9 +1426,31 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
     }
 
-    public void PrintShopInfo(CCSPlayerController player)
+    // WCS-79: !shopinfo without a query prints the full list (unchanged);
+    // !shopinfo <query> shows one item's details via ShopQuickBuyHelper
+    // resolution + ShopInfoFormatter. Ambiguous/unknown queries only report,
+    // they never buy anything.
+    public void PrintShopInfo(CCSPlayerController player, string? query = null)
     {
         if (!player.IsValid || player.IsBot) return;
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            if (!ShopQuickBuyHelper.ResolveItem(_registry.Items, query, out var item, out var ambiguous))
+            {
+                _effects.PrintChat(player, ambiguous.Count > 1
+                    ? ShopInfoFormatter.FormatAmbiguous(query.Trim(), ambiguous)
+                    : ShopInfoFormatter.FormatUnknown(query.Trim()));
+                return;
+            }
+
+            var lines = ShopInfoFormatter.FormatItemDetail(item!);
+            _effects.PrintChat(player, $"{ChatColors.Gold}=== {lines[0]} ==={ChatColors.Default}");
+            for (int i = 1; i < lines.Count; i++)
+                _effects.PrintChat(player, lines[i]);
+            return;
+        }
+
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Shop Items ===");
         foreach (var item in _registry.Items)
         {
@@ -1945,7 +1967,7 @@ public sealed class WcsMenuService
     public static readonly IReadOnlyList<string> HelpLines =
     [
         "Chat (Core): !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
-        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo, !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank)",
+        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank)",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
 
