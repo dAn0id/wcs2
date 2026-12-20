@@ -32,6 +32,10 @@
   "mvp_xp": 0,
   "revive_contract_xp": 0,
   "prediction_xp": 0,
+  // Team race-diversity bonus (WCS-96): true = human players earn team_diversity_bonus_xp at round end when their team fielded at least team_diversity_min_races distinct spawn races.
+  "team_diversity_bonus": false,
+  "team_diversity_bonus_xp": 10,
+  "team_diversity_min_races": 4,
   "rested_xp_enabled": true,
   "rested_xp_gained_base": 10,
   "rested_xp_gained_percent": 0.01,
