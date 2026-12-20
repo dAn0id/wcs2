@@ -189,7 +189,7 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!resetskills`, `!reset` | Reset skill points for your current race |
 | `!prestige` | Prestige your maxed-out current race for a `★N` badge & Level Bank bonus |
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |
-| `!shopmenu`, `!shop [item]`, `!shopinfo` | Open shop menu (buyable items sorted first), quick-buy a matching item (`!shop boots`), or inspect WCS shop items |
+| `!shopmenu`, `!shop [item]`, `!shopinfo [item]` | Open shop menu (buyable items sorted first), quick-buy a matching item (`!shop boots`), or inspect all WCS shop items / one item's details (`!shopinfo boots`) |
 | `!rebuy` | Rebuy your last non-instant shop items |
 | `!playerinfo` | Inspect online players' races & levels |
 | `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
