@@ -209,6 +209,7 @@ bind c ability
 - `wcs_race_stats [csv|reset]` — Print, export (`csv`), or reset (`reset`) per-race picks/kills/deaths/K-D balance statistics from local SQLite (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Get, set, or reset the runtime XP multiplier event (WCS Admin / Root Admin / server console / RCON).
 - `wcs_playerinfo <name|steamid64>` — Inspect an online or offline player's progression (WCS Admin / Root Admin / server console / RCON).
+- `wcs_export_player <steamid64>` — Export one player's stored profile, races and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_admin_log [n]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
