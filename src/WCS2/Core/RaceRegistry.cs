@@ -295,6 +295,14 @@ public sealed class RaceRegistry
                 : null);
             _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
                 cfg.DefaultRace, cfg.XpInterval);
+            // WCS-99: real loads only (startup / wcs_reload), not the validate dry-run
+            // (issues != null). Console/logger only, never logs the token value.
+            if (issues == null
+                && TryGetUnixMode(path) is { } mode
+                && ConfigTokenPermissions.ShouldWarn(mode, !string.IsNullOrWhiteSpace(cfg.GitHubToken)))
+            {
+                _logger.LogWarning("{Warning}", ConfigTokenPermissions.BuildWarning(path, mode));
+            }
             return cfg;
         }
         catch (Exception ex)
