@@ -104,6 +104,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     CounterStrikeSharp.API.Modules.Timers.Timer ISkillServices.AddTimer(float delaySeconds, Action callback, TimerFlags? flags)
         => AddTimer(delaySeconds, callback, flags);
     void ISkillServices.RunNextFrame(Action action) => Server.NextFrame(action);
+    void ISkillServices.NotifyTeammateRevived(CCSPlayerController reviver, CCSPlayerController revived)
+        => _progression.RecordReviveContract(reviver, revived);
 
     // --- Plugin Lifecycle (Load / Unload) ---
 
@@ -418,6 +420,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (session != null) _engine.CleanupPlayer(player, session);
                 _state.ResetTransientState(player, isDisconnect: false);
                 _weapons.ClearRestrictions(player);
+                _progression.OnReviveContractPlayerLeft(player);
 
                 // Notify root admins of pending GitHub updates once they settle onto a playing team
                 if (!player.IsBot && (ev.Team == (int)CsTeam.Terrorist || ev.Team == (int)CsTeam.CounterTerrorist))
@@ -682,6 +685,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (victim != null && victim.IsValid)
             {
                 _progression.HandleMostWantedDeath(attacker, victim);
+                _progression.OnReviveContractPlayerDied(victim);
             }
 
             if (assister != null && assister.IsValid && victim != null && victim.IsValid
@@ -871,6 +875,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _engine.CleanupPlayer(p, s);
             }
 
+            _progression.EvaluateReviveContractsAtRoundEnd(isWarmup);
             _shop.OnRoundEnd(sessions);
             _progression.SaveAllDirty();
             return HookResult.Continue;

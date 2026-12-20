@@ -197,6 +197,7 @@ public interface ISkillServices
     CounterStrikeSharp.API.Modules.Timers.Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null);
     void RunNextFrame(Action action);
     void LogWarning(string message) => Console.WriteLine(message);
+    void NotifyTeammateRevived(CCSPlayerController reviver, CCSPlayerController revived) { }
 }
 
 // --- Value Records for Specialized Mechanics ---
