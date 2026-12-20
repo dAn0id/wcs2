@@ -2667,6 +2667,29 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         });
 
+        // List all loaded shop items with keys, costs, required levels, durations, limits, and categories (WCS admin/console/RCON, WCS-80)
+        AddCommand("wcs_list_items", "List loaded WCS2 shop items with keys, costs, durations and limits (WCS admin/console/RCON)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin) or the server console can run wcs_list_items.");
+                return;
+            }
+
+            var lines = ItemListFormatter.FormatLines(_registry.Items, _registry.SkippedItemCount);
+            if (p != null)
+            {
+                foreach (string line in lines)
+                    info.ReplyToCommand(line);
+                _effects.PrintChat(p, $"Listed {_registry.Items.Count} loaded shop item(s) in your console.");
+            }
+            else
+            {
+                foreach (string line in lines)
+                    Server.PrintToConsole(line);
+            }
+        });
+
         // Compact diagnostic summary for support reports (console/root-admin only, like wcs_race_stats)
         AddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
         {
