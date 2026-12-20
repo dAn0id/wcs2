@@ -2627,6 +2627,29 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         });
 
+        // List all loaded and disabled races with keys, categories, required levels, and skill counts (WCS admin/console/RCON, WCS-74)
+        AddCommand("wcs_list_races", "List loaded and disabled WCS2 races with keys and requirements (WCS admin/console/RCON)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin) or the server console can run wcs_list_races.");
+                return;
+            }
+
+            var lines = RaceListFormatter.FormatLines(_registry.Races, _registry.DisabledRaces);
+            if (p != null)
+            {
+                foreach (string line in lines)
+                    info.ReplyToCommand(line);
+                _effects.PrintChat(p, $"Listed {_registry.Races.Count} active and {_registry.DisabledRaces.Count} disabled race(s) in your console.");
+            }
+            else
+            {
+                foreach (string line in lines)
+                    Server.PrintToConsole(line);
+            }
+        });
+
         // Compact diagnostic summary for support reports (console/root-admin only, like wcs_race_stats)
         AddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
         {

@@ -25,6 +25,7 @@ public sealed class RaceRegistry
     private readonly Dictionary<string, RaceDefinition> _races = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _raceSourceFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RaceDefinition> _orderedRaces = new();
+    private readonly List<RaceDefinition> _disabledRaces = new();
     private readonly Dictionary<string, List<RaceDefinition>> _categories = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ItemDefinition> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ItemDefinition> _orderedItems = new();
@@ -35,6 +36,7 @@ public sealed class RaceRegistry
     }
 
     public IReadOnlyList<RaceDefinition> Races => _orderedRaces;
+    public IReadOnlyList<RaceDefinition> DisabledRaces => _disabledRaces;
     public IReadOnlyList<ItemDefinition> Items => _orderedItems;
     public IReadOnlyDictionary<string, List<RaceDefinition>> Categories => _categories;
 
@@ -423,6 +425,7 @@ public sealed class RaceRegistry
 
         var newRaces = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase);
         var newSourceFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var newDisabled = new List<RaceDefinition>();
         int skipped = 0;
         int disabled = 0;
 
@@ -450,6 +453,9 @@ public sealed class RaceRegistry
                 if (!race.Enabled)
                 {
                     disabled++;
+                    race.Skills ??= new List<SkillDefinition>();
+                    race.Categories ??= new List<string>();
+                    newDisabled.Add(race);
                     _logger.LogInformation("[WCS2] Race '{Key}' ({File}) is disabled (enabled=false); skipping.", race.Key, relFile);
                     continue;
                 }
@@ -567,6 +573,8 @@ public sealed class RaceRegistry
         foreach (var kv in newSourceFiles) _raceSourceFiles[kv.Key] = kv.Value;
         _orderedRaces.Clear();
         _orderedRaces.AddRange(newOrdered);
+        _disabledRaces.Clear();
+        _disabledRaces.AddRange(newDisabled);
         _categories.Clear();
         foreach (var kv in newCategories) _categories[kv.Key] = kv.Value;
 
