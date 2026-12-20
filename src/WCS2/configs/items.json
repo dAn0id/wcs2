@@ -429,5 +429,30 @@
         }
       }
     ]
+  },
+  {
+    "key": "mirror_shield",
+    "name": "Mirror Shield",
+    "description": "25% chance when hit to reflect 6-12 damage back to the attacker.",
+    "category": "Shop",
+    "cost": 4500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerVictim",
+    "chance": 25,
+    "actions": [
+      {
+        "type": "reflect_damage",
+        "target": "attacker",
+        "params": {
+          "min_damage": 6,
+          "max_damage": 12,
+          "center_message": "Mirror Shield reflected {damage} damage to {attacker}!",
+          "attacker_message": "Took {damage} mirror damage from {victim}'s Mirror Shield!"
+        }
+      }
+    ]
   }
 ]
