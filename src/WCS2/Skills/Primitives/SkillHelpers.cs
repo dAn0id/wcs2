@@ -210,6 +210,34 @@ internal static class SkillHelpers
             && services.State.IsUltimateImmune(target.Slot);
     }
 
+    /// <summary>
+    /// Default value for <c>respect_immunity</c>: true for active ultimate/ability triggers,
+    /// false for passive spawns and on-hit/on-kill procs to preserve existing race balance.
+    /// </summary>
+    public static bool DefaultRespectImmunity(SkillTrigger trigger)
+        => trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility;
+
+    /// <summary>
+    /// Resolves whether an action should honor Ultimate Immunity, using the explicit
+    /// <c>respect_immunity</c> param when present or falling back to <see cref="DefaultRespectImmunity"/>.
+    /// </summary>
+    public static bool ShouldRespectImmunity(SkillTrigger trigger, SkillActionConfig action)
+        => action.GetBool("respect_immunity", DefaultRespectImmunity(trigger));
+
+    public static bool ShouldRespectImmunity(SkillContext ctx, SkillActionConfig action)
+        => ShouldRespectImmunity(ctx.Trigger, action);
+
+    /// <summary>
+    /// Pure decision helper used by CC and aura primitives to determine whether Ultimate Immunity
+    /// blocks an effect on a target (never blocks self-targeted or beneficial effects).
+    /// </summary>
+    public static bool ShouldBlockByUltimateImmunity(
+        bool respectImmunity,
+        bool targetIsUltimateImmune,
+        bool targetIsSelf,
+        bool isBeneficialEffect = false)
+        => respectImmunity && targetIsUltimateImmune && !targetIsSelf && !isBeneficialEffect;
+
     // --- Weapon Classification & Filtering ---
 
     // Checks whether actualWeapon satisfies an allow-list, normalizing names, treating all

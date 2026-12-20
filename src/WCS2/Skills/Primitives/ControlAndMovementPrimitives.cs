@@ -20,6 +20,18 @@ public sealed class FreezePrimitive : ISkillPrimitive
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
         if (!SkillHelpers.IsAlive(victim)) return;
 
+        bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
+        if (SkillHelpers.ShouldBlockByUltimateImmunity(
+                respectImmunity,
+                SkillHelpers.IsUltimateImmune(ctx.Services, victim!),
+                targetIsSelf: victim!.Slot == ctx.Owner.Slot))
+        {
+            ctx.Activated = false;
+            string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Freeze");
+            ctx.Services.Effects.PrintChat(victim, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            return;
+        }
+
         if (ctx.Services.State.IsFreezeImmune(victim!))
         {
             ctx.Activated = false;
@@ -250,6 +262,18 @@ public sealed class PushPrimitive : ISkillPrimitive
     {
         var target = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
         if (!SkillHelpers.IsAlive(target)) return;
+
+        bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
+        if (SkillHelpers.ShouldBlockByUltimateImmunity(
+                respectImmunity,
+                SkillHelpers.IsUltimateImmune(ctx.Services, target!),
+                targetIsSelf: target!.Slot == ctx.Owner.Slot))
+        {
+            ctx.Activated = false;
+            string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Knockback");
+            ctx.Services.Effects.PrintChat(target, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            return;
+        }
 
         float vx = action.GetLevelFloat("vx", ctx.SkillLevel, 0f);
         float vy = action.GetLevelFloat("vy", ctx.SkillLevel, 0f);
@@ -889,7 +913,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
         float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
         float interval = Math.Clamp(action.GetLevelFloat("interval", ctx.SkillLevel, 0.25f), 0.1f, 2.0f);
         float damagePerPulse = MathF.Max(0f, action.GetLevelFloat("damage", ctx.SkillLevel, 0f));
-        bool respectImmunity = action.GetBool("respect_immunity", true);
+        bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
         string sound = action.GetString("sound");
         string particle = action.GetString("particle", "particles/explosions_fx/explosion_smokegrenade_distort.vpcf");
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(255, 160, 80, 255));
