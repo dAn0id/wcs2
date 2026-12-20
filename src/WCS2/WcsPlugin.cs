@@ -2082,6 +2082,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
         AddCommand("wcs_reset_skills", "Immediately reset an online player's skills (admin override, ignores resetskills_next_round): wcs_reset_skills <name|steamid64> (WCS admin/console/RCON)", HandleAdminResetSkillsCommand);
         AddCommand("wcs_set_level", "Set an online player's active-race level exactly (clamped to the race cap, XP reset to 0): wcs_set_level <name|steamid64> <level> (WCS admin/console/RCON)", HandleAdminSetLevelCommand);
+        AddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", HandleAdminSetBankCommand);
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
         AddCommand("wcs_update_check", "Check GitHub for WCS2 updates (console/root-admin only)", (p, _) =>
@@ -3671,6 +3672,83 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         Reply($"Set {target.PlayerName}'s {raceName} level to {newLevel} (was {oldLevel}){clampNote}{trimNote}.");
         if (caller == null || target.Slot != caller.Slot)
             _effects.PrintChat(target, $"An admin set your {raceName} level to {ChatColors.Green}{newLevel}{ChatColors.Default} (was {oldLevel}){trimNote}. Spend points with !spendskills.");
+    }
+
+    // wcs_set_bank (WCS-97): console/RCON or WCS admin only; resolves an online
+    // human target (offline players are rejected, like wcs_give_bank) and sets
+    // the level-bank balance exactly, including reductions. Saves immediately,
+    // audits old -> new and notifies the target.
+    private void HandleAdminSetBankCommand(CCSPlayerController? caller, CommandInfo info)
+    {
+        void Reply(string message)
+        {
+            if (caller != null) _effects.PrintChat(caller, message);
+            else Server.PrintToConsole($"[WCS2] {message}");
+        }
+
+        if (caller != null && !_menus.IsWcsAdmin(caller))
+        {
+            Reply("Only WCS Admins (@wcs/admin) or the server console can run wcs_set_bank.");
+            return;
+        }
+
+        var args = new List<string>(Math.Max(0, info.ArgCount - 1));
+        for (int i = 1; i < info.ArgCount; i++)
+            args.Add(info.GetArg(i));
+
+        if (!AdminSetBankCommand.TryParse(args, out string query, out int levels, out string error))
+        {
+            Reply(error);
+            return;
+        }
+
+        var online = Utilities.GetPlayers()
+            .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
+            .ToList();
+
+        CCSPlayerController? target = null;
+        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        {
+            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
+            if (target == null)
+            {
+                Reply($"No online player with SteamID64 {steamId} found.");
+                return;
+            }
+        }
+        else
+        {
+            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
+            var matches = PlayerInfo.MatchNameIndices(names, query);
+            if (matches.Count == 0)
+            {
+                Reply($"No online player matches '{query}'.");
+                return;
+            }
+            if (matches.Count > 1)
+            {
+                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
+                return;
+            }
+            target = online[matches[0]];
+        }
+
+        var session = _progression.GetTypedSession(target);
+        if (session == null || !session.IsLoaded)
+        {
+            Reply($"{target.PlayerName}'s WCS data is not loaded yet; try again in a moment.");
+            return;
+        }
+
+        int oldBank = session.BankLevel;
+        session.BankLevel = levels;
+        session.IsDirty = true;
+        _progression.SaveSession(session);
+        AuditAdminAction(caller, "set_bank", target.SteamID,
+            $"{target.PlayerName} bank {oldBank} -> {levels} via wcs_set_bank");
+        Reply($"Set {target.PlayerName}'s bank to {levels} (was {oldBank}).");
+        if (caller == null || target.Slot != caller.Slot)
+            _effects.PrintChat(target, $"An admin set your level bank to {ChatColors.Green}{levels}{ChatColors.Default} (was {oldBank} — use !wcsbank).");
     }
 
     // Best-effort local audit log for admin console commands and ReloadWcs (never blocks or throws)
