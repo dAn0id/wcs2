@@ -4,6 +4,37 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-20 — Milestone Release: Shop Expansion, Player QoL Shortcuts, RCON Admin Suite, Anti-Farm/Comeback XP & Automated Consistency Tests
+
+### Added
+- **2 New Shop Items (`configs/items.json`, 18 items total):**
+  - **Steady Grip (`steady_grip`, `$5500`):** Activates `no_recoil` for 18 seconds (`PlayerBuy` / `AliveOnly` / `Instant`, 1 per round, excluded from `!rebuy`/Auto-Buy, expires via timer and `ResetTransientState`).
+  - **Mirror Shield (`mirror_shield`, `$4500`):** Defensive `PlayerVictim` proc item (`max_count: 1`, 25% chance to reflect 6–12 damage via `reflect_damage`).
+- **Player QoL Chat Shortcuts & Leaderboards (`WcsPlugin`, `WcsMenuService`, `ProgressionService`, `SqliteWcsRepository`):**
+  - **`!shop <query>` Quick-Buy (`ShopQuickBuyHelper`):** Match shop items directly by key/name (exact > prefix > substring, underscores normalized to spaces) to purchase through `ShopService.TryBuyItem` without opening the menu.
+  - **`!bank <amount|all>` & Aligned Level Bank Menu (`BankWithdrawCommand`):** Withdraw a positive number of levels directly or withdraw only up to the open skill points still needed to max every skill on the active race (`!bank all` and `!wcsbank` *Withdraw All Needed*, bounded by race `max_level` and available balance).
+  - **`!wcstop <race>` & Own-Rank Footer (`RaceLeaderboardHelper`, `TopPlayersFooter`):** View the Top 10 leaderboard for any active race (ordered by `Prestige DESC, Level DESC, XP DESC`) and display your own rank footer automatically under `!wcstop` when outside the Top 10.
+  - **`!myinfo <race>` (`MyInfoFormatter`, `PlayerSession.GetOrPeekRaceProgress`):** Inspect your own level, XP, prestige, unused points, and invested skills on any active race without switching (pure read-only peek that creates no DB entry and shows Lv. 0 for unplayed races).
+- **Match Balance & Bot Controls (`WcsConfig`, `ProgressionService`, `TeamStreakTracker`, `BotRaceService`):**
+  - **`min_players_for_xp` (default `0`):** Optional minimum connected human player gate for match XP (with a once-per-round notice) to prevent empty-server XP farming while keeping admin grants and skill/item `give_xp` unaffected.
+  - **`comeback_xp` (default `0`, clamped `[0, 200]`) & `comeback_after_losses` (default `4`, clamped `>= 2`):** Opt-in comeback XP bonus awarded at most once per round to human players on a losing streak (disabled in FFA, resets on win/draw/warmup/map change, no event-multiplier stacking).
+  - **`bot_excluded_races` (`string[]`, default `[]`):** Exclude specific race keys (case-insensitive) from random bot race assignment, with a dry-run warning in `wcs_reload validate` for unknown keys.
+- **RCON & Admin Automation Suite (`WcsPlugin`, `SqliteWcsRepository`, `ProgressionService`, `RaceRegistry`):**
+  - **`wcs_give_xp <name|steamid64> <amount>`** and **`wcs_give_bank <name|steamid64> <levels>`** (`AdminGrantCommand`): Grant XP (without event multiplier) or bank levels to a uniquely matched online player with audit logging.
+  - **`wcs_set_race <name|steamid64> <race_key>`** (`AdminSetRaceCommand`): Force-switch an online player's active race via RCON/console with audit logging.
+  - **`wcs_reset_skills <name|steamid64>`** (`AdminResetSkillsCommand`): Immediate admin skill-reset override (ignores `resetskills_next_round`, rejects unloaded sessions, notifies target, audited).
+  - **`wcs_list_races`** (`RaceListFormatter`): Unabridged console list of active and `[DISABLED]` races with exact keys, categories, required levels, and skill counts.
+  - **`wcs_forget_player <steamid64> [confirm]`** (`ForgetPlayerCommand`, `ForgottenSessionTombstone`): Two-step preview and transactional deletion across `skills`, `races`, and `players` on the single-writer queue, unloading active online sessions with a disconnect tombstone and recording `forget_player` with target SteamID in `admin_log`.
+  - **`wcs_export_player <steamid64>`** (`PlayerExport`): Read-only Root-Admin JSON export of a player's stored profile, races, and skills to the console.
+- **Database Hardening & Automated Consistency Tests (`tests/WCS2.Tests`, 362 tests total):**
+  - Extracted `SqliteWcsRepository.CheckIntegrityAsync` returning all `PRAGMA quick_check` rows and logging a clear `wcs_db_backup` restore hint on errors without hard-blocking startup (`SqliteQuickCheckTests`).
+  - Added `LegacySchemaMigrationTests` (full migration fixture from earliest legacy schema through schema v8 + idempotency verification), `BundledWcsJsonKeysTests` (bidirectional reflection parity between `WcsConfig` and `configs/wcs.json`), and `HelpCommandsConsistencyTests` (ensuring every registered `css_*` player command is documented in `WcsMenuService.HelpLines`).
+
+### Changed & Fixed
+- **Flat Shop Menu Smart Sorting (`ShopMenuSorter`, `WcsMenuService.OpenShopMenu`):** Keeps `!shop` flat (no submenus) while stably sorting currently buyable items first and owned/round-capped/level-locked/wrong-state (`AliveOnly`/`DeadOnly`)/unaffordable items to the bottom with clear `[OWNED]`, `[LIMIT]`, `[LVL N]`, `[ALIVE]`, `[DEAD]` tags.
+- **Admin & Chat Consistency Polish (`WcsMenuService`, `WcsPlugin`, `README.md`):**
+  - Updated `!wcsadmin -> Admin Settings` *Ultimate Notifications* to cycle all 3 modes (`INFOBOX -> CHAT -> OFF`), unified audit action naming (`set_race`), standardized quote trimming (`CleanChatQuery`) across `!cr`, `!ri`, `!myinfo`, `!wcstop`, and `!shop`, and synchronized `README.md` permissions, commands, and config keys.
+
 ## [1.9.0] - 2026-12-19 — 3 New Standard Races, Extended Magazine, Nemesis Bounty, Favorites, Spectator HUD & Admin/Diagnostic Suite
 
 ### Added
