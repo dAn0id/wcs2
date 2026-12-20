@@ -138,6 +138,11 @@ public sealed class WcsConfig
     [JsonPropertyName("revive_contract_xp")]
     public int ReviveContractXp { get; set; } = 0;
 
+    // Opt-in dead/spectator round-winner prediction XP (WCS-94, !predict / !twin / !ctwin).
+    // Default 0 disables predictions and hides death hints; clamped to [0, 200] during sanitize.
+    [JsonPropertyName("prediction_xp")]
+    public int PredictionXp { get; set; } = 0;
+
     // --- Rested XP & Level Bank ---
 
     [JsonPropertyName("rested_xp_enabled")]
@@ -532,6 +537,14 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config revive_contract_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", ReviveContractXp, ReviveContractTracker.MaxContractXp, clamped);
             onWarning?.Invoke("revive_contract_xp", $"Value {ReviveContractXp} out of [0, {ReviveContractTracker.MaxContractXp}]; clamping to {clamped}.");
             ReviveContractXp = clamped;
+        }
+
+        if (PredictionXp < 0 || PredictionXp > PredictionTracker.MaxPredictionXp)
+        {
+            int clamped = Math.Clamp(PredictionXp, 0, PredictionTracker.MaxPredictionXp);
+            logger?.LogWarning("[WCS2] Config prediction_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", PredictionXp, PredictionTracker.MaxPredictionXp, clamped);
+            onWarning?.Invoke("prediction_xp", $"Value {PredictionXp} out of [0, {PredictionTracker.MaxPredictionXp}]; clamping to {clamped}.");
+            PredictionXp = clamped;
         }
 
         // bounty_streak_threshold <= 0 is the documented off switch; clamp bounty_xp typos into [0, 1000].

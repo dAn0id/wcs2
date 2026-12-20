@@ -200,6 +200,8 @@ public sealed class ProgressionService : ISessionProvider
     private readonly NemesisTracker _nemesis = new();
     private readonly MostWantedTracker _mostWanted = new();
     private readonly ReviveContractTracker _reviveContracts = new();
+    private readonly PredictionTracker _predictions = new();
+    private readonly HashSet<ulong> _predictHintShownThisRound = new();
     private readonly HashSet<ulong> _minPlayersNotifiedThisRound = new();
     private readonly ForgottenSessionTombstone _forgottenSessions = new();
     private readonly BasePlugin _plugin;
@@ -267,6 +269,8 @@ public sealed class ProgressionService : ISessionProvider
     {
         _minPlayersNotifiedThisRound.Clear();
         _reviveContracts.Clear();
+        _predictions.Clear();
+        _predictHintShownThisRound.Clear();
     }
 
     public void OnMapChange()
@@ -274,6 +278,8 @@ public sealed class ProgressionService : ISessionProvider
         _nemesis.Clear();
         _mostWanted.Clear();
         _reviveContracts.Clear();
+        _predictions.Clear();
+        _predictHintShownThisRound.Clear();
         _minPlayersNotifiedThisRound.Clear();
         foreach (var session in _sessionsBySlot.Values)
         {
@@ -743,6 +749,7 @@ public sealed class ProgressionService : ISessionProvider
             _nemesis.RemovePlayer(session.SteamId);
             _mostWanted.RemovePlayer(session.SteamId);
             _reviveContracts.OnPlayerDisconnectOrTeamChange(session.SteamId);
+            _predictions.RemovePlayer(session.SteamId);
             if (!session.IsBot)
             {
                 SaveSession(session);
@@ -784,6 +791,7 @@ public sealed class ProgressionService : ISessionProvider
         _nemesis.RemovePlayer(player.SteamID);
         _mostWanted.RemovePlayer(player.SteamID);
         _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
+        _predictions.RemovePlayer(player.SteamID);
         if (removed == null) return false;
 
         removed.DbLoadGeneration++;
@@ -1956,6 +1964,89 @@ public sealed class ProgressionService : ISessionProvider
             {
                 GiveXp(reviver, _config.ReviveContractXp, "support contract (revived teammate survived)", applyEventMultiplier: false, enforceMinPlayers: true);
             }
+        }
+    }
+
+    // --- Opt-in Dead/Spectator Round-Winner Predictions (WCS-94) ---
+
+    public void HandlePrediction(CCSPlayerController player, int? explicitTeam, string? rawArg)
+    {
+        if (player == null || !player.IsValid || player.IsBot)
+            return;
+
+        if (_config.PredictionXp <= 0)
+        {
+            _effects.PrintChat(player, "Round predictions are currently disabled on this server.");
+            return;
+        }
+
+        int team;
+        if (explicitTeam.HasValue)
+        {
+            team = explicitTeam.Value;
+        }
+        else if (string.IsNullOrWhiteSpace(rawArg))
+        {
+            if (_predictions.TryGetPrediction(player.SteamID, out int current))
+                _effects.PrintChat(player, $"Your prediction is locked: {ChatColors.Gold}{PredictionTracker.FormatTeamName(current)}{ChatColors.Default} win this round.");
+            else
+                _effects.PrintChat(player, $"Usage: {ChatColors.Yellow}!twin{ChatColors.Default} or {ChatColors.Yellow}!ctwin{ChatColors.Default} (or !predict t | !predict ct) while dead/spectating for +{ChatColors.Green}{_config.PredictionXp} XP{ChatColors.Default}.");
+            return;
+        }
+        else if (!PredictionTracker.TryParseTeam(rawArg, out team))
+        {
+            _effects.PrintChat(player, $"Invalid team '{rawArg.Trim()}'. Use {ChatColors.Yellow}!twin{ChatColors.Default}, {ChatColors.Yellow}!ctwin{ChatColors.Default}, or !predict t|ct.");
+            return;
+        }
+
+        if (player.PawnIsAlive)
+        {
+            _effects.PrintChat(player, "Only dead players and spectators can predict the round winner.");
+            return;
+        }
+
+        if (!_predictions.TryPlacePrediction(player.SteamID, team, player.IsBot, isAlive: false, _config.PredictionXp, out int existingTeam))
+        {
+            if (existingTeam != 0)
+                _effects.PrintChat(player, $"Prediction already locked this round: {ChatColors.Gold}{PredictionTracker.FormatTeamName(existingTeam)}{ChatColors.Default}.");
+            return;
+        }
+
+        _effects.PrintChat(player, $"Prediction locked: {ChatColors.Gold}{PredictionTracker.FormatTeamName(team)}{ChatColors.Default} win this round (+{ChatColors.Green}{_config.PredictionXp} XP{ChatColors.Default} if correct).");
+    }
+
+    public void MaybeHintPredictionOnDeath(CCSPlayerController victim, bool isWarmup)
+    {
+        if (isWarmup || _config.PredictionXp <= 0 || victim == null || !victim.IsValid || victim.IsBot || victim.IsHLTV)
+            return;
+        if (!_predictHintShownThisRound.Add(victim.SteamID))
+            return;
+        _effects.PrintChat(victim, $"Predict the round winner while waiting: {ChatColors.Yellow}!twin{ChatColors.Default} or {ChatColors.Yellow}!ctwin{ChatColors.Default} (+{ChatColors.Green}{_config.PredictionXp} XP{ChatColors.Default}).");
+    }
+
+    public void EvaluatePredictionsAtRoundEnd(CsTeam winner, bool isWarmup)
+    {
+        if (isWarmup || _config.PredictionXp <= 0)
+        {
+            _predictions.Clear();
+            return;
+        }
+
+        var winners = _predictions.EvaluateRoundEnd((int)winner);
+        if (winners.Count == 0)
+            return;
+
+        var winnerSet = new HashSet<ulong>(winners);
+        foreach (var p in Utilities.GetPlayers())
+        {
+            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+                continue;
+            if (!winnerSet.Remove(p.SteamID))
+                continue;
+
+            int awarded = GiveXp(p, _config.PredictionXp, "correct round prediction", applyEventMultiplier: false, enforceMinPlayers: true);
+            if (awarded > 0)
+                _effects.PrintChat(p, $"{ChatColors.Green}Prediction correct!{ChatColors.Default} {PredictionTracker.FormatTeamName((int)winner)} won (+{awarded} XP).");
         }
     }
 }

@@ -686,6 +686,30 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 _progression.HandleMostWantedDeath(attacker, victim);
                 _progression.OnReviveContractPlayerDied(victim);
+                if (_config.PredictionXp > 0 && !victim.IsBot)
+                {
+                    bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                        .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+                    // Print concise chat hint (never collides with the HTML Kill Recap toast; delayed if recap is active)
+                    bool waitForRecap = _config.KillRecapEnabled && (_progression.GetTypedSession(victim)?.KillRecapEnabled ?? false);
+                    if (waitForRecap)
+                    {
+                        int vSlot = victim.Slot;
+                        ulong vSteamId = victim.SteamID;
+                        int capturedGen = _roundGeneration;
+                        AddTimer(6.0f, () =>
+                        {
+                            if (_unloaded || capturedGen != _roundGeneration) return;
+                            var live = Utilities.GetPlayerFromSlot(vSlot);
+                            if (live != null && live.IsValid && !live.IsBot && live.SteamID == vSteamId && !live.PawnIsAlive)
+                                _progression.MaybeHintPredictionOnDeath(live, isWarmup);
+                        }, TimerFlags.STOP_ON_MAPCHANGE);
+                    }
+                    else
+                    {
+                        _progression.MaybeHintPredictionOnDeath(victim, isWarmup);
+                    }
+                }
             }
 
             if (assister != null && assister.IsValid && victim != null && victim.IsValid
@@ -876,6 +900,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
 
             _progression.EvaluateReviveContractsAtRoundEnd(isWarmup);
+            _progression.EvaluatePredictionsAtRoundEnd(winner, isWarmup);
             _shop.OnRoundEnd(sessions);
             _progression.SaveAllDirty();
             return HookResult.Continue;
@@ -2000,6 +2025,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_rank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
+        AddCommand("css_predict", "Predict round winner while dead/spectating: !predict t|ct", (p, info) =>
+        {
+            if (p != null) _progression.HandlePrediction(p, explicitTeam: null, rawArg: CleanChatQuery(info));
+        });
+        AddCommand("css_twin", "Predict Terrorists win this round (while dead/spectating)", (p, _) =>
+        {
+            if (p != null) _progression.HandlePrediction(p, explicitTeam: PredictionTracker.TeamTerrorist, rawArg: null);
+        });
+        AddCommand("css_ctwin", "Predict Counter-Terrorists win this round (while dead/spectating)", (p, _) =>
+        {
+            if (p != null) _progression.HandlePrediction(p, explicitTeam: PredictionTracker.TeamCounterTerrorist, rawArg: null);
+        });
         AddCommand("css_wcsbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
         AddCommand("css_levelbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
         AddCommand("css_bank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
