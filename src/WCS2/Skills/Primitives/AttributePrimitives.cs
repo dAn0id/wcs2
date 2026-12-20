@@ -808,6 +808,9 @@ public sealed class AuraPrimitive : ISkillPrimitive
         float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
         bool overheal = action.GetBool("overheal", false);
         bool includeSelf = action.GetBool("include_self", true);
+        bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
+        string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Aura");
+        var notifiedImmuneSlots = new HashSet<int>();
 
         string particle = action.GetString("particle", DefaultParticle);
         float particleInterval = action.GetLevelFloat("particle_interval", ctx.SkillLevel, 3.0f);
@@ -989,6 +992,15 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 {
                     if (!SkillHelpers.IsAlive(t))
                         continue;
+                    if (SkillHelpers.ShouldBlockByUltimateImmunity(
+                            respectImmunity,
+                            SkillHelpers.IsUltimateImmune(services, t),
+                            targetIsSelf: t.Slot == liveCaster.Slot))
+                    {
+                        if (notifiedImmuneSlots.Add(t.Slot))
+                            services.Effects.PrintChat(t, $"Your Ultimate Immunity blocked {immunityLabel}!");
+                        continue;
+                    }
                     if (!SkillHelpers.RollChance(services.Rng, chance))
                         continue;
 
@@ -1029,6 +1041,16 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 {
                     if (!SkillHelpers.IsAlive(t))
                         continue;
+                    if (SkillHelpers.ShouldBlockByUltimateImmunity(
+                            respectImmunity,
+                            SkillHelpers.IsUltimateImmune(services, t),
+                            targetIsSelf: t.Slot == liveCaster.Slot,
+                            isBeneficialEffect: effect == "heal"))
+                    {
+                        if (notifiedImmuneSlots.Add(t.Slot))
+                            services.Effects.PrintChat(t, $"Your Ultimate Immunity blocked {immunityLabel}!");
+                        continue;
+                    }
                     if (!SkillHelpers.RollChance(services.Rng, chance))
                         continue;
 
