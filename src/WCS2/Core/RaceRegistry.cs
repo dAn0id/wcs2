@@ -38,6 +38,7 @@ public sealed class RaceRegistry
     public IReadOnlyList<RaceDefinition> Races => _orderedRaces;
     public IReadOnlyList<RaceDefinition> DisabledRaces => _disabledRaces;
     public IReadOnlyList<ItemDefinition> Items => _orderedItems;
+    public int SkippedItemCount { get; private set; }
     public IReadOnlyDictionary<string, List<RaceDefinition>> Categories => _categories;
 
     // --- Default Config Seeding & Diffing ---
@@ -700,11 +701,13 @@ public sealed class RaceRegistry
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
             var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
             var newOrder = new List<string>();
+            int skippedItems = 0;
             for (int idx = 0; idx < list.Count; idx++)
             {
                 var item = list[idx];
                 if (item == null || string.IsNullOrWhiteSpace(item.Key))
                 {
+                    skippedItems++;
                     issues?.Add(new ConfigValidationIssue(
                         ConfigValidationSeverity.Warning,
                         "items.json",
@@ -747,6 +750,7 @@ public sealed class RaceRegistry
                 _items[key] = item;
                 _orderedItems.Add(item);
             }
+            SkippedItemCount = skippedItems;
             _logger.LogInformation("[WCS2] Loaded {Count} shop items.", _orderedItems.Count);
         }
         catch (Exception ex)
