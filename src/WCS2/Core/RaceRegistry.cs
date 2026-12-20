@@ -309,16 +309,23 @@ public sealed class RaceRegistry
         }
     }
 
-    // Persists wcs.json atomically via temp file + rename to avoid corruption on mid-write crashes
+    // Persists wcs.json atomically via temp file + rename to avoid corruption on mid-write crashes.
+    // Before overwriting an existing parseable wcs.json, atomically saves a previous-version snapshot
+    // to wcs.json.bak preserving Unix file permissions (best-effort: backup failures never block save).
     public bool SaveConfig(string configDir, WcsConfig config)
     {
         try
         {
             Directory.CreateDirectory(configDir);
             string path = Path.Combine(configDir, "wcs.json");
+            UnixFileMode? originalMode = TryGetUnixMode(path);
+
+            TryBackupExistingConfig(path, originalMode);
+
             string tmpPath = path + ".tmp";
             string json = JsonSerializer.Serialize(config, JsonWriteOpts);
             File.WriteAllText(tmpPath, json + Environment.NewLine);
+            TryApplyUnixMode(tmpPath, originalMode);
             File.Move(tmpPath, path, overwrite: true);
             return true;
         }
@@ -327,6 +334,70 @@ public sealed class RaceRegistry
             _logger.LogError(ex, "[WCS2] Failed to save wcs.json in {Dir}.", configDir);
             return false;
         }
+    }
+
+    private void TryBackupExistingConfig(string path, UnixFileMode? originalMode)
+    {
+        if (!File.Exists(path))
+            return;
+
+        string bakPath = path + ".bak";
+        string bakTmpPath = path + ".bak.tmp";
+        try
+        {
+            byte[] existingBytes = File.ReadAllBytes(path);
+            if (!IsParseableJsonObject(existingBytes))
+            {
+                _logger.LogWarning("[WCS2] Skipping wcs.json.bak update because existing wcs.json is not a valid JSON object.");
+                return;
+            }
+
+            File.WriteAllBytes(bakTmpPath, existingBytes);
+            TryApplyUnixMode(bakTmpPath, originalMode);
+            File.Move(bakTmpPath, bakPath, overwrite: true);
+            _logger.LogInformation("[WCS2] Backed up previous wcs.json to wcs.json.bak.");
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(bakTmpPath)) File.Delete(bakTmpPath); } catch { /* best-effort */ }
+            _logger.LogWarning(ex, "[WCS2] Failed to back up previous wcs.json to wcs.json.bak; continuing with save.");
+        }
+    }
+
+    private static bool IsParseableJsonObject(byte[] utf8Bytes)
+    {
+        if (utf8Bytes.Length == 0)
+            return false;
+        try
+        {
+            var docOpts = new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            };
+            using var doc = JsonDocument.Parse(utf8Bytes, docOpts);
+            return doc.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static UnixFileMode? TryGetUnixMode(string path)
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists(path))
+            return null;
+        try { return File.GetUnixFileMode(path); }
+        catch { return null; }
+    }
+
+    private static void TryApplyUnixMode(string path, UnixFileMode? mode)
+    {
+        if (mode == null || OperatingSystem.IsWindows())
+            return;
+        try { File.SetUnixFileMode(path, mode.Value); }
+        catch { /* best-effort */ }
     }
 
     // --- Race & Shop Item Loading ---
