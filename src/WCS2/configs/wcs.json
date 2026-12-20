@@ -35,6 +35,8 @@
   "new_player_bank_bonus": 15,
   "prestige_bank_bonus": 10,
   "prestige_max": 0,
+  "mastery_kill_thresholds": [100, 500, 2000],
+  "mastery_bank_rewards": [1, 3, 5],
   "ffa_enabled": false,
   "changerace_next_round": false,
   "resetskills_next_round": false,

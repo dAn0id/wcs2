@@ -148,6 +148,18 @@ public sealed class WcsConfig
     [JsonPropertyName("prestige_max")]
     public int PrestigeMax { get; set; } = 0;
 
+    // --- Race Mastery (WCS-57) ---
+
+    // Human-vs-human kills with a race required for each mastery tier
+    // (Bronze/Silver/Gold by default). Empty list disables mastery tracking.
+    [JsonPropertyName("mastery_kill_thresholds")]
+    public List<int> MasteryKillThresholds { get; set; } = new() { 100, 500, 2000 };
+
+    // One-time Level Bank reward per mastery tier, index-aligned with
+    // mastery_kill_thresholds. Missing entries pay 0, extra entries are ignored.
+    [JsonPropertyName("mastery_bank_rewards")]
+    public List<int> MasteryBankRewards { get; set; } = new() { 1, 3, 5 };
+
     // --- Gameplay, UI & Physics ---
 
     [JsonPropertyName("ffa_enabled")]
@@ -403,6 +415,22 @@ public sealed class WcsConfig
             onWarning?.Invoke("prestige_max", $"Value {PrestigeMax} cannot be negative; clamping to 0.");
             PrestigeMax = 0;
         }
+
+        // mastery_*: null coalesces to the defaults; thresholds keep only positive,
+        // strictly increasing values (sorted, de-duplicated), rewards are clamped to
+        // >= 0 and index-aligned to the thresholds (padded with 0 / truncated).
+        // An explicitly empty threshold list stays empty and disables mastery.
+        MasteryKillThresholds = (MasteryKillThresholds ?? new List<int> { 100, 500, 2000 })
+            .Where(t => t > 0)
+            .Distinct()
+            .OrderBy(t => t)
+            .ToList();
+        var masteryRewards = (MasteryBankRewards ?? new List<int> { 1, 3, 5 })
+            .Select(r => Math.Max(0, r))
+            .ToList();
+        while (masteryRewards.Count < MasteryKillThresholds.Count)
+            masteryRewards.Add(0);
+        MasteryBankRewards = masteryRewards.Take(MasteryKillThresholds.Count).ToList();
 
         if (!float.IsFinite(BotAbilityChance) || BotAbilityChance < 0f || BotAbilityChance > 1f)
         {
