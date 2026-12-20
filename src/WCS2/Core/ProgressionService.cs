@@ -871,17 +871,20 @@ public sealed class ProgressionService : ISessionProvider
         return count;
     }
 
-    public void GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
+    // Returns the XP actually awarded (0 when nothing was granted: invalid/unloaded
+    // session, min_players_for_xp not met, or race already at max level), so callers
+    // that announce a reward never claim XP that was not paid out (WCS-81).
+    public int GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
         => GiveXp(player, baseXp, reason, applyEventMultiplier: true, enforceMinPlayers: true);
 
-    public void GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier)
+    public int GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier)
         => GiveXp(player, baseXp, reason, applyEventMultiplier, enforceMinPlayers: true);
 
-    public void GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers)
+    public int GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers)
     {
-        if (baseXp <= 0 || player == null || !player.IsValid) return;
+        if (baseXp <= 0 || player == null || !player.IsValid) return 0;
         var session = GetTypedSession(player);
-        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return 0;
 
         if (enforceMinPlayers && _config.MinPlayersForXp > 0)
         {
@@ -892,16 +895,16 @@ public sealed class ProgressionService : ISessionProvider
                 {
                     _effects.PrintChat(player, $"Match XP is paused: at least {ChatColors.Gold}{_config.MinPlayersForXp}{ChatColors.Default} human players required (currently {humans}).");
                 }
-                return;
+                return 0;
             }
         }
 
         var race = _registry.GetRace(session.CurrentRaceKey);
-        if (race == null) return;
+        if (race == null) return 0;
 
         int maxLevel = race.MaxLevel; // 0 = uncapped (per legacy entity.py)
         var prog = session.CurrentProgress;
-        if (maxLevel > 0 && prog.Level >= maxLevel) return;
+        if (maxLevel > 0 && prog.Level >= maxLevel) return 0;
 
         float activeMult = applyEventMultiplier
             ? _xpMultiplier.GetEffectiveMultiplier(DateTimeOffset.UtcNow)
@@ -959,6 +962,8 @@ public sealed class ProgressionService : ISessionProvider
                 OnLevelUp(player, session, race, levelsGained, oldTotalLevel);
             }
         }
+
+        return totalGain;
     }
 
     public void GiveLevels(CCSPlayerController player, int levels)
@@ -1751,6 +1756,16 @@ public sealed class ProgressionService : ISessionProvider
         GiveXp(attacker, xp, string.Join(" + ", parts));
     }
 
+    // Only claims XP that GiveXp actually awarded; awardedXp <= 0 (bounty_xp disabled,
+    // min_players_for_xp not met, unloaded session, max level) announces the streak
+    // end without any XP claim.
+    public static string FormatBountyClaimedMessage(
+        string chatPrefix, string attackerName, string victimName, int victimStreak, int awardedXp)
+    {
+        string xpPart = awardedXp > 0 ? $" (+{awardedXp} XP)" : string.Empty;
+        return $" {ChatColors.Green}{chatPrefix} {ChatColors.Yellow}Bounty claimed! {ChatColors.LightBlue}{attackerName}{ChatColors.Default} ended {ChatColors.LightRed}{victimName}{ChatColors.Default}'s {victimStreak}-kill streak{xpPart}!";
+    }
+
     // Opt-in Most-Wanted bounty (WCS-81): tracks unbroken human kill streaks across the map,
     // resets on any death (including bots, suicides, world deaths, and TKs), announces once at
     // threshold, and pays flat bounty_xp once without XP-event multiplier stacking.
@@ -1778,17 +1793,12 @@ public sealed class ProgressionService : ISessionProvider
         if (outcome.BountyClaimed && attackerValid)
         {
             int bountyXp = _config.BountyXp;
-            if (bountyXp > 0)
-            {
-                GiveXp(attacker!, bountyXp, $"most-wanted bounty ({victim.PlayerName})", applyEventMultiplier: false);
-                Server.PrintToChatAll(
-                    $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Yellow}Bounty claimed! {ChatColors.LightBlue}{attacker!.PlayerName}{ChatColors.Default} ended {ChatColors.LightRed}{victim.PlayerName}{ChatColors.Default}'s {outcome.VictimStreakBeforeDeath}-kill streak (+{bountyXp} XP)!");
-            }
-            else
-            {
-                Server.PrintToChatAll(
-                    $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Yellow}Bounty claimed! {ChatColors.LightBlue}{attacker!.PlayerName}{ChatColors.Default} ended {ChatColors.LightRed}{victim.PlayerName}{ChatColors.Default}'s {outcome.VictimStreakBeforeDeath}-kill streak!");
-            }
+            int awardedXp = bountyXp > 0
+                ? GiveXp(attacker!, bountyXp, $"most-wanted bounty ({victim.PlayerName})", applyEventMultiplier: false)
+                : 0;
+            Server.PrintToChatAll(FormatBountyClaimedMessage(
+                _config.ChatPrefix, attacker!.PlayerName, victim.PlayerName,
+                outcome.VictimStreakBeforeDeath, awardedXp));
         }
 
         if (outcome.AttackerBecameMostWanted && attackerValid)

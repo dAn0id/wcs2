@@ -465,7 +465,7 @@ public interface ISessionProvider
     ItemDefinition? GetItem(string itemKey);
     IReadOnlyList<CCSPlayerController> GetAlivePlayers(CsTeam? team = null);
     void GiveLevels(CCSPlayerController player, int levels);
-    void GiveXp(CCSPlayerController player, int xp, string? reason = null);
-    void GiveXp(CCSPlayerController player, int xp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers);
+    int GiveXp(CCSPlayerController player, int xp, string? reason = null);
+    int GiveXp(CCSPlayerController player, int xp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers);
     bool IsFriendlyFireAllowed();
 }
