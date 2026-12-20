@@ -1183,6 +1183,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _progression.GiveXp(ev.Userid, _config.HostageRescueXp, "rescuing a hostage");
             return HookResult.Continue;
         });
+
+        // Opt-in round MVP XP (WCS-86): CS2 fires round_mvp once per round for its
+        // picked MVP; award through the same GiveXp path as the objective awards
+        // (event multiplier, min_players_for_xp and bot handling included).
+        RegisterEventHandler<EventRoundMvp>((ev, _) =>
+        {
+            bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+                .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+            if (MvpXpHelper.ShouldAward(_config.MvpXp, isWarmup, ev.Userid != null && ev.Userid.IsValid))
+                _progression.GiveXp(ev.Userid!, _config.MvpXp, "round MVP");
+            return HookResult.Continue;
+        });
     }
 
     // --- Poison Smoke Tracking & Cloud Ticks ---

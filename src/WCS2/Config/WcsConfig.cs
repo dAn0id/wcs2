@@ -128,6 +128,11 @@ public sealed class WcsConfig
     [JsonPropertyName("hostage_rescue_xp")]
     public int HostageRescueXp { get; set; } = 10;
 
+    // Opt-in round MVP XP (WCS-86): awarded once per round to the player CS2 picks
+    // as round MVP. Default 0 = disabled (exact previous behavior); clamped [0, 200].
+    [JsonPropertyName("mvp_xp")]
+    public int MvpXp { get; set; } = 0;
+
     // --- Rested XP & Level Bank ---
 
     [JsonPropertyName("rested_xp_enabled")]
@@ -550,6 +555,14 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config comeback_xp ({Value}) out of [0, 200]; clamping to {Clamped}.", ComebackXp, clamped);
             onWarning?.Invoke("comeback_xp", $"Value {ComebackXp} out of [0, 200]; clamping to {clamped}.");
             ComebackXp = clamped;
+        }
+
+        if (MvpXp < 0 || MvpXp > MvpXpHelper.MaxMvpXp)
+        {
+            int clamped = MvpXpHelper.ClampMvpXp(MvpXp);
+            logger?.LogWarning("[WCS2] Config mvp_xp ({Value}) out of [0, {Max}]; clamping to {Clamped}.", MvpXp, MvpXpHelper.MaxMvpXp, clamped);
+            onWarning?.Invoke("mvp_xp", $"Value {MvpXp} out of [0, {MvpXpHelper.MaxMvpXp}]; clamping to {clamped}.");
+            MvpXp = clamped;
         }
 
         if (ComebackAfterLosses < 2)

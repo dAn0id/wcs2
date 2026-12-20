@@ -29,6 +29,7 @@
   "bomb_explode_xp": 10,
   "bomb_defuse_xp": 20,
   "hostage_rescue_xp": 10,
+  "mvp_xp": 0,
   "rested_xp_enabled": true,
   "rested_xp_gained_base": 10,
   "rested_xp_gained_percent": 0.01,
