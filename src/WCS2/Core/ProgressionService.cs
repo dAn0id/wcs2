@@ -582,6 +582,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
                         cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
                         cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
+                        cur.DailyQuest = DailyQuestProgress.Parse(data.Player.QuestDate, data.Player.QuestProgress);
                         cur.RecordRecentRace(cur.CurrentRaceKey);
                         cur.LastConnect = data.Player.LastConnect;
 
@@ -2120,5 +2121,69 @@ public sealed class ProgressionService : ISessionProvider
         string raceName = _registry.GetRace(session.CurrentRaceKey)?.Name ?? session.CurrentRaceKey;
         foreach (string line in session.MapSession.FormatChatLines(raceName, session.RaceLevel))
             _effects.PrintChat(player, line);
+    }
+
+    // --- Opt-in Daily Multi-Objective Quest (WCS-95) ---
+
+    public void RecordDailyQuestEvent(CCSPlayerController player, DailyQuestEvent ev, bool isWarmup)
+    {
+        if (_config.DailyQuestXp <= 0 || isWarmup || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+            return;
+
+        if (_config.MinPlayersForXp > 0 && !ShouldAwardMatchXp(_config.MinPlayersForXp, CountConnectedHumanPlayers(), enforceMinPlayers: true))
+            return;
+
+        var session = GetTypedSession(player);
+        if (session == null || !session.IsLoaded)
+            return;
+
+        var (changed, justCompleted) = session.DailyQuest.RecordEvent(ev, DateTime.UtcNow);
+        if (!changed)
+            return;
+
+        if (justCompleted)
+        {
+            int awarded = GiveXp(player, _config.DailyQuestXp, "Daily Quest completed", applyEventMultiplier: false, enforceMinPlayers: true);
+            SaveSession(session);
+            _effects.PrintChat(player, $"{ChatColors.Gold}Daily Quest completed!{ChatColors.Default} Earned +{ChatColors.Green}{awarded} XP{ChatColors.Default}!");
+        }
+        else
+        {
+            session.MarkRaceDirty(session.CurrentRaceKey);
+        }
+    }
+
+    public void ShowDailyQuestStatus(CCSPlayerController player)
+    {
+        if (player == null || !player.IsValid || player.IsBot)
+            return;
+
+        if (_config.DailyQuestXp <= 0)
+        {
+            _effects.PrintChat(player, "Daily Quests are currently disabled on this server.");
+            return;
+        }
+
+        var session = GetTypedSession(player);
+        if (session == null || !session.IsLoaded)
+        {
+            _effects.PrintChat(player, "Your WCS profile is still loading — please try !quest again in a moment.");
+            return;
+        }
+
+        foreach (string line in session.DailyQuest.FormatChatLines(_config.DailyQuestXp, DateTime.UtcNow))
+            _effects.PrintChat(player, line);
+    }
+
+    public string? BuildRoundStartQuestToastHtml(CCSPlayerController player)
+    {
+        if (_config.DailyQuestXp <= 0 || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+            return null;
+
+        var session = GetTypedSession(player);
+        if (session == null || !session.IsLoaded)
+            return null;
+
+        return session.DailyQuest.FormatRoundStartToastHtml(_config.DailyQuestXp, DateTime.UtcNow);
     }
 }

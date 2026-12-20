@@ -36,6 +36,7 @@
   "team_diversity_bonus": false,
   "team_diversity_bonus_xp": 10,
   "team_diversity_min_races": 4,
+  "daily_quest_xp": 0,
   "rested_xp_enabled": true,
   "rested_xp_gained_base": 10,
   "rested_xp_gained_percent": 0.01,

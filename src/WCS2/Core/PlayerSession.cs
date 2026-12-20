@@ -127,6 +127,7 @@ public sealed class PlayerSession : IPlayerSession
     public int LastBotRandomizedRound { get; set; } = -1;
     // In-memory map-session counters for !wcssession (WCS-98); never persisted.
     public MapSessionStats MapSession { get; } = new();
+    public DailyQuestProgress DailyQuest { get; set; } = new();
 
     // Combat/respawn tracking
     public Vector? LastDeathOrigin { get; set; }
@@ -380,7 +381,9 @@ public sealed class PlayerSession : IPlayerSession
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
             SpawnTextEnabled = SpawnTextEnabled,
             SpectatorInfoEnabled = SpectatorInfoEnabled,
-            FavoriteRaces = SerializeFavoriteRaceKeys()
+            FavoriteRaces = SerializeFavoriteRaceKeys(),
+            QuestDate = DailyQuest.Date,
+            QuestProgress = string.IsNullOrEmpty(DailyQuest.Date) ? string.Empty : DailyQuest.SerializeProgress()
         };
 
         var raceRecs = new List<RaceRecord>(dirtyRacesOnly ? _dirtyRaces.Count : _races.Count);

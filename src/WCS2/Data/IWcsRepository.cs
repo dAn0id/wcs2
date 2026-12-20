@@ -23,6 +23,10 @@ public sealed class PlayerRecord
     public bool SpectatorInfoEnabled { get; set; } = true;
     /// <summary>Comma-separated favorite race keys for the !changerace Favorites category.</summary>
     public string FavoriteRaces { get; set; } = string.Empty;
+    /// <summary>UTC date (yyyy-MM-dd) of the player's current Daily Quest progress (WCS-95).</summary>
+    public string QuestDate { get; set; } = string.Empty;
+    /// <summary>Serialized Daily Quest progress counters and completion flag (WCS-95).</summary>
+    public string QuestProgress { get; set; } = string.Empty;
 }
 
 /// <summary>

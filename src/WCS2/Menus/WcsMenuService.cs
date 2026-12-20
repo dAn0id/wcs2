@@ -1972,7 +1972,7 @@ public sealed class WcsMenuService
     public static readonly IReadOnlyList<string> HelpLines =
     [
         "Chat (Core): !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
-        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank), !wcssession, !predict (!twin / !ctwin)",
+        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank), !wcssession, !predict (!twin / !ctwin), !quest",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
 
