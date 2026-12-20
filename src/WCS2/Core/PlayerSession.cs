@@ -179,6 +179,20 @@ public sealed class PlayerSession : IPlayerSession
         return prog;
     }
 
+    /// <summary>
+    /// Read-only peek at stored progress for <paramref name="raceKey"/> (WCS-76):
+    /// returns the stored entry, or a transient level-0 progress for a race the
+    /// player has not played yet. Unlike <see cref="GetOrCreateRaceProgress"/> this
+    /// never inserts into the session and never marks anything dirty, so merely
+    /// inspecting a race (e.g. <c>!myinfo &lt;race&gt;</c>) creates no DB entry.
+    /// </summary>
+    public RaceProgress GetOrPeekRaceProgress(string raceKey)
+    {
+        if (!string.IsNullOrWhiteSpace(raceKey) && _races.TryGetValue(raceKey, out var prog))
+            return prog;
+        return new RaceProgress { RaceKey = raceKey ?? string.Empty, Level = 0, Unused = 0 };
+    }
+
     public RaceProgress CurrentProgress => GetOrCreateRaceProgress(CurrentRaceKey);
 
     public int RaceLevel => CurrentProgress.Level;

@@ -1494,6 +1494,44 @@ public sealed class WcsMenuService
         }
     }
 
+    /// <summary>
+    /// <c>!myinfo [race]</c> (WCS-76): without a query this is exactly the existing
+    /// active-race output; with a query it shows the player's own stored progress on
+    /// the matched race without switching. Inspecting an unplayed race is read-only
+    /// (peek, no DB entry, nothing marked dirty).
+    /// </summary>
+    public void PrintMyInfo(CCSPlayerController player, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            PrintMySkills(player);
+            return;
+        }
+
+        if (!player.IsValid || player.IsBot) return;
+        var session = _progression.GetTypedSession(player);
+        if (session == null) return;
+
+        if (!RaceLeaderboardHelper.ResolveRace(_registry.Races, query, out var race, out var ambiguous))
+        {
+            if (ambiguous.Count > 1)
+            {
+                string list = string.Join(", ", ambiguous.Take(5).Select(r => r.Name));
+                _effects.PrintChat(player, $"Ambiguous race '{query.Trim()}' matches {ambiguous.Count} races: {list}.");
+            }
+            else
+            {
+                _effects.PrintChat(player, $"Unknown race '{query.Trim()}'. Use !changerace or !raceinfo to see available races.");
+            }
+            return;
+        }
+
+        var progress = session.GetOrPeekRaceProgress(race!.Key);
+        int reqXp = _progression.GetRequiredXp(progress.Level);
+        foreach (string line in MyInfoFormatter.FormatLines(race, progress, reqXp, session.TotalLevel))
+            _effects.PrintChat(player, line);
+    }
+
     public void OpenPlayerInfoMenu(CCSPlayerController player, IMenu? prev = null)
     {
         if (!player.IsValid || player.IsBot) return;
@@ -1866,7 +1904,7 @@ public sealed class WcsMenuService
     public static readonly IReadOnlyList<string> HelpLines =
     [
         "Chat (Core): !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
-        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo, !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank)",
+        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo, !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank)",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
 
