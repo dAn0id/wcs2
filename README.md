@@ -103,7 +103,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
-| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills` |
+| **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills`, `wcs_set_level` |
 | **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`[ROOT] WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`[ROOT] Sync Default Configs`** (`wcs_sync_defaults`), **`[ROOT] Backup SQLite Database`** (`wcs_db_backup`), **`[ROOT] XP Multiplier Event`** (`wcs_xp_multiplier`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, `wcs_forget_player`, `wcs_export_player`, and `wcs_tracetest` |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
@@ -154,6 +154,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
   - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Gives XP (1–100000, without the XP-event multiplier) or level-bank levels (1–1000) to a uniquely matched online player, e.g. for community events via RCON; grants are written to the admin audit log (WCS Admin / server console / RCON).
   - `wcs_set_race <name|steamid64> <race_key>` — Force-changes a uniquely matched online player's active race via RCON/console and records a `set_race` entry in the admin audit log (WCS Admin / server console / RCON).
   - `wcs_reset_skills <name|steamid64>` — Immediately resets a uniquely matched online player's skills for support/RCON use. This is a deliberate admin override: it ignores `resetskills_next_round` (unlike the player's own `!resetskills`), notifies the target, and is written to the admin audit log (WCS Admin / server console / RCON).
+  - `wcs_set_level <name|steamid64> <level>` — Sets a uniquely matched online player's active-race level exactly (clamped to the race cap, XP reset to 0) for balance tests/support. Lowering trims invested skill points deterministically (skills gated above the new level first, then last-defined skills) and cleans up active effects; prestige and level bank are untouched, the target is notified, and a `set_level` entry is written to the admin audit log (WCS Admin / server console / RCON).
   - `wcs_forget_player <steamid64> [confirm]` — Previews (without `confirm`) or transactionally deletes (with `confirm`) all stored SQLite rows (`players`, `races`, `skills`) for a player, unloading any active online session cleanly and recording a `forget_player` audit entry (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_export_player <steamid64>` — Exports a player's stored profile, races, and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_admin_log [n]` — Displays the latest `n` entries from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
@@ -220,6 +221,7 @@ bind c ability
 - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Grant XP or bank levels to an online player (WCS Admin / Root Admin / server console / RCON).
 - `wcs_set_race <name|steamid64> <race_key>` — Force-change an online player's active race (WCS Admin / Root Admin / server console / RCON).
 - `wcs_reset_skills <name|steamid64>` — Immediately reset an online player's skills (WCS Admin / Root Admin / server console / RCON).
+- `wcs_set_level <name|steamid64> <level>` — Set an online player's active-race level exactly, clamped to the race cap (WCS Admin / Root Admin / server console / RCON).
 - `wcs_forget_player <steamid64> [confirm]` — Preview or transactionally delete a player's stored SQLite data (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_export_player <steamid64>` — Export one player's stored profile, races and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_admin_log [n]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
