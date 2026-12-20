@@ -3,6 +3,7 @@
   "database_file": "wcs2.sqlite",
   "database_backup_keep": 5,
   "chat_prefix": "[WCS]",
+  "log_level": "info",
   "server_tag": "wcs2",
   "xp_interval": 80,
   "min_players_for_xp": 0,

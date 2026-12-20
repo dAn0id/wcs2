@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 
 namespace WCS2.Config;
 
@@ -25,6 +26,11 @@ public sealed class WcsConfig
 
     [JsonPropertyName("chat_prefix")]
     public string ChatPrefix { get; set; } = "[WCS]";
+
+    // Minimum log verbosity for internal WCS2 services: "debug" | "info" | "warn" | "error".
+    // Default "info" preserves standard startup/diagnostic messages; admins can switch live via wcs_reload.
+    [JsonPropertyName("log_level")]
+    public string LogLevel { get; set; } = FilteringLogger.DefaultLevelName;
 
     // Server browser tag appended to sv_tags for external server indexers (leave empty to disable)
     [JsonPropertyName("server_tag")]
@@ -347,6 +353,17 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config chat_prefix is null; defaulting to '[WCS]'.");
             onWarning?.Invoke("chat_prefix", "Null; defaulting to '[WCS]'.");
             ChatPrefix = "[WCS]";
+        }
+
+        if (!FilteringLogger.TryParseLevel(LogLevel, out _, out string canonicalLogLevel))
+        {
+            logger?.LogWarning("[WCS2] Config log_level ('{Value}') invalid (expected debug|info|warn|error); defaulting to '{Default}'.", LogLevel ?? "", canonicalLogLevel);
+            onWarning?.Invoke("log_level", $"Invalid value '{LogLevel ?? ""}' (expected debug|info|warn|error); defaulting to '{canonicalLogLevel}'.");
+            LogLevel = canonicalLogLevel;
+        }
+        else
+        {
+            LogLevel = canonicalLogLevel;
         }
 
         if (ServerTag == null)
