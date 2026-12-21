@@ -1321,27 +1321,38 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// Waits until every write enqueued before this call has finished (up to 5 seconds).
     /// Sequence-number based, so flushing never adds items to the bounded queue; saves that
     /// merge into a pre-flush pending entry afterwards are included as a harmless superset.
+    /// Returns <c>false</c> on timeout and when the repository is already disposed or no
+    /// longer accepting writes, so a caller needing a complete snapshot (backup) can fail
+    /// loudly instead of silently snapshotting without the queued saves (WCS-114).
     /// </summary>
-    public async Task FlushAsync()
+    public Task<bool> FlushAsync() => FlushAsync(TimeSpan.FromSeconds(5));
+
+    // Internal timeout seam so tests can exercise the blocked-writer path without
+    // waiting out the production 5s flush timeout.
+    internal async Task<bool> FlushAsync(TimeSpan timeout)
     {
         TaskCompletionSource tcs;
         lock (_queueGate)
         {
-            if (IsDisposed || !_accepting) return;
-            if (_completedSeq >= _nextSeq) return;
+            if (IsDisposed || !_accepting) return false;
+            if (_completedSeq >= _nextSeq) return true;
             tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _flushWaiters.Add((_nextSeq, tcs));
         }
 
         try
         {
-            await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await tcs.Task.WaitAsync(timeout);
+            return true;
         }
         catch (TimeoutException)
         {
             lock (_queueGate)
                 _flushWaiters.RemoveAll(w => ReferenceEquals(w.Tcs, tcs));
-            _logger.LogWarning("[WCS2] SQLite FlushAsync timed out after 5s.");
+            _logger.LogWarning(
+                "[WCS2] SQLite FlushAsync timed out after {TimeoutSeconds}s; queued writes may not be persisted yet.",
+                timeout.TotalSeconds);
+            return false;
         }
     }
 
@@ -1382,12 +1393,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return excess <= 0 ? new List<string>() : backups.Take(excess).ToList();
     }
 
-    public async Task<DbBackupResult> CreateBackupAsync(int keep)
+    public Task<DbBackupResult> CreateBackupAsync(int keep)
+        => CreateBackupAsync(keep, TimeSpan.FromSeconds(5));
+
+    // Internal flush-timeout seam for the blocked-writer test (see FlushAsync).
+    internal async Task<DbBackupResult> CreateBackupAsync(int keep, TimeSpan flushTimeout)
     {
         await _backupGate.WaitAsync();
         try
         {
-            return await CreateBackupCoreAsync(keep);
+            return await CreateBackupCoreAsync(keep, flushTimeout);
         }
         finally
         {
@@ -1395,10 +1410,21 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
-    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep)
+    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep, TimeSpan flushTimeout)
     {
         // Drain queued saves first so the snapshot includes everything accepted so far.
-        await FlushAsync();
+        // WCS-114: an unconfirmed flush (timeout / disposed) must fail the backup
+        // explicitly - no snapshot and no rotation, so older complete backups are
+        // never pruned by an incomplete one and success is never reported falsely.
+        if (!await FlushAsync(flushTimeout))
+        {
+            _logger.LogWarning(
+                "[WCS2] Database backup aborted: queued writes could not be flushed within {TimeoutSeconds}s, snapshot would be incomplete. Existing backups were left untouched.",
+                flushTimeout.TotalSeconds);
+            throw new InvalidOperationException(
+                $"Database backup aborted: queued writes could not be flushed within {flushTimeout.TotalSeconds:0.#}s, " +
+                "so the snapshot would be incomplete. No snapshot was written and existing backups were not rotated; retry when write load settles.");
+        }
 
         string fullDbPath = Path.GetFullPath(_databasePath);
         string dir = Path.GetDirectoryName(fullDbPath) ?? ".";

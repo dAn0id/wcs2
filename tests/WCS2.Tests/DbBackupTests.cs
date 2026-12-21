@@ -216,4 +216,56 @@ public sealed class DbBackupTests : IDisposable
             Assert.True(r.SizeBytes > 0);
         });
     }
+
+    // WCS-114: when queued writes cannot be flushed (blocked writer), the backup
+    // must fail explicitly - no new snapshot, no rotation of older backups -
+    // instead of reporting success for an incomplete snapshot.
+    [Fact]
+    public async Task CreateBackupAsync_BlockedWriterFailsWithoutSnapshotOrRotation()
+    {
+        string dbPath = Path.Combine(_root, "wcs2.sqlite");
+        string old1 = Path.Combine(_root, "wcs2.backup-20200101-000000Z.sqlite");
+        string old2 = Path.Combine(_root, "wcs2.backup-20200102-000000Z.sqlite");
+        await File.WriteAllTextAsync(old1, "old");
+        await File.WriteAllTextAsync(old2, "old");
+
+        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
+        await repo.InitializeAsync();
+        Assert.True(await repo.FlushAsync());
+
+        // Hold an exclusive lock so the background writer cannot persist the
+        // queued save; the flush then cannot be confirmed.
+        using var lockConn = new SqliteConnection($"Data Source={dbPath}");
+        await lockConn.OpenAsync();
+        using (var lockCmd = lockConn.CreateCommand())
+        {
+            lockCmd.CommandText = "BEGIN EXCLUSIVE;";
+            await lockCmd.ExecuteNonQueryAsync();
+        }
+
+        const ulong sid = 76561198000000003UL;
+        Assert.True(repo.EnqueueSavePlayer(
+            new PlayerRecord { SteamId = sid, Name = "BlockedWriter", CurrentRace = "undead_scourge" },
+            Array.Empty<RaceRecord>(),
+            Array.Empty<SkillRecord>()));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repo.CreateBackupAsync(keep: 1, flushTimeout: TimeSpan.FromMilliseconds(300)));
+        Assert.Contains("incomplete", ex.Message);
+        // No rotation: both older snapshots survive, and no new snapshot appeared.
+        Assert.True(File.Exists(old1));
+        Assert.True(File.Exists(old2));
+        Assert.Equal(2, Directory.EnumerateFiles(_root, "wcs2.backup-*.sqlite").Count());
+
+        // Release the lock: the queued save drains and a backup succeeds again.
+        using (var unlockCmd = lockConn.CreateCommand())
+        {
+            unlockCmd.CommandText = "ROLLBACK;";
+            await unlockCmd.ExecuteNonQueryAsync();
+        }
+        Assert.True(await repo.FlushAsync());
+        var result = await repo.CreateBackupAsync(keep: 5);
+        Assert.True(File.Exists(result.Path));
+        Assert.True(result.SizeBytes > 0);
+    }
 }
