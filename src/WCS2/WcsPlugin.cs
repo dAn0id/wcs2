@@ -3178,6 +3178,157 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             });
         });
+
+        // Loaded race definition as JSON for support/custom-race troubleshooting (WCS-102).
+        // Race definitions carry no secrets, so WCS admin (not only root) is enough.
+        AddCommand("wcs_export_race", "Export a loaded race definition as JSON: wcs_export_race <race_key> (WCS admin/console/RCON)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin, @css/root or admin_steam_ids) can run wcs_export_race.");
+                return;
+            }
+
+            void Reply(string message)
+            {
+                if (p != null)
+                {
+                    _effects.PrintChat(p, message);
+                    info.ReplyToCommand($"[WCS2] {message}");
+                }
+                else
+                {
+                    Server.PrintToConsole($"[WCS2] {message}");
+                }
+            }
+
+            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            if (query.Length == 0)
+            {
+                Reply("Usage: wcs_export_race <race_key> (see wcs_list_races)");
+                return;
+            }
+
+            var race = _registry.GetRace(query)
+                ?? _registry.DisabledRaces.FirstOrDefault(r =>
+                    string.Equals(r.Key, query, StringComparison.OrdinalIgnoreCase));
+            if (race == null)
+            {
+                Reply($"No loaded race matches '{query}'. Run wcs_list_races to see race keys.");
+                return;
+            }
+
+            string json = RaceExport.SerializeRace(race, DateTimeOffset.UtcNow);
+            if (RaceExport.ExceedsOutputCap(json))
+            {
+                // Never truncate silently: a cut document would be invalid JSON (WCS-102).
+                Reply($"Race '{race.Key}' export is {json.Length} chars and exceeds the {RaceExport.MaxOutputChars}-char console cap; not printed. Open races/{race.Key}.json on the server instead.");
+                return;
+            }
+
+            void PrintLine(string line)
+            {
+                if (p != null) p.PrintToConsole(line);
+                else Server.PrintToConsole(line);
+            }
+
+            PrintLine($"[WCS2] BEGIN wcs_export_race {race.Key}");
+            foreach (string line in json.Split('\n'))
+                PrintLine(line.TrimEnd('\r'));
+            PrintLine($"[WCS2] END wcs_export_race {race.Key}");
+            if (p != null)
+                _effects.PrintChat(p, $"Export for race '{race.Key}' written to your console.");
+        });
+
+        // Live session dump (race + invested skills + active shop items) for
+        // troubleshooting a skill/item combination on an online player (WCS-102).
+        AddCommand("wcs_dump_player", "Dump an online player's live race/skills/items as JSON: wcs_dump_player <name|steamid64> (WCS admin/console/RCON)", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                _effects.PrintChat(p, "Only WCS Admins (@wcs/admin, @css/root or admin_steam_ids) can run wcs_dump_player.");
+                return;
+            }
+
+            void Reply(string message)
+            {
+                if (p != null)
+                {
+                    _effects.PrintChat(p, message);
+                    info.ReplyToCommand($"[WCS2] {message}");
+                }
+                else
+                {
+                    Server.PrintToConsole($"[WCS2] {message}");
+                }
+            }
+
+            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            if (query.Length == 0)
+            {
+                Reply("Usage: wcs_dump_player <name|steamid64> (online players only; offline: wcs_export_player <steamid64>)");
+                return;
+            }
+
+            var online = Utilities.GetPlayers()
+                .Where(pl => pl != null && pl.IsValid && pl.Connected == PlayerConnectedState.Connected)
+                .ToList();
+
+            CCSPlayerController? target;
+            if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+            {
+                target = online.FirstOrDefault(pl => pl.SteamID == steamId);
+                if (target == null)
+                {
+                    Reply($"No online player with SteamID64 {steamId}. For stored data use wcs_export_player {steamId}.");
+                    return;
+                }
+            }
+            else
+            {
+                var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
+                var matches = PlayerInfo.MatchNameIndices(names, query);
+                if (matches.Count == 0)
+                {
+                    Reply($"No online player matches '{query}'. Offline lookup needs wcs_export_player <steamid64>.");
+                    return;
+                }
+                if (matches.Count > 1)
+                {
+                    Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
+                    return;
+                }
+                target = online[matches[0]];
+            }
+
+            var session = _progression.GetTypedSession(target);
+            if (session == null)
+            {
+                Reply($"No WCS session loaded for {target.PlayerName} ({target.SteamID}).");
+                return;
+            }
+
+            string json = RaceExport.SerializePlayerDump(
+                session, _registry.GetRace(session.CurrentRaceKey), _registry.GetItem, DateTimeOffset.UtcNow);
+            if (RaceExport.ExceedsOutputCap(json))
+            {
+                Reply($"Dump for {target.PlayerName} is {json.Length} chars and exceeds the {RaceExport.MaxOutputChars}-char console cap; not printed.");
+                return;
+            }
+
+            void PrintLine(string line)
+            {
+                if (p != null) p.PrintToConsole(line);
+                else Server.PrintToConsole(line);
+            }
+
+            PrintLine($"[WCS2] BEGIN wcs_dump_player {target.SteamID}");
+            foreach (string line in json.Split('\n'))
+                PrintLine(line.TrimEnd('\r'));
+            PrintLine($"[WCS2] END wcs_dump_player {target.SteamID}");
+            if (p != null)
+                _effects.PrintChat(p, $"Dump for {target.PlayerName} written to your console.");
+        });
     }
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
