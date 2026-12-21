@@ -334,6 +334,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _weapons.ClearAllRestrictions();
             _teamStreaks.Reset();
             _progression.OnMapChange();
+            _shop.OnMapChange();
             _menus.ClearAllTransientState();
             _effects.OnMapStart();
             _engine.OnRoundEnd();
@@ -354,6 +355,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _weapons.ClearAllRestrictions();
             _teamStreaks.Reset();
             _progression.OnMapChange();
+            _shop.OnMapChange();
             _menus.ClearAllTransientState();
             _progression.SaveAllDirty();
             _raceStats.Flush();
@@ -373,7 +375,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (session != null) _engine.CleanupPlayer(p, session, isDisconnect: true);
             }
             if (steamId > 0UL)
+            {
                 _menus.ClearPlayerState(steamId);
+                _shop.OnPlayerDisconnect(steamId);
+            }
             _state.ResetTransientStateBySlot(slot);
             _weapons.ClearRestrictionsBySlot(slot);
             _progression.OnPlayerDisconnectBySlot(slot);
@@ -403,7 +408,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 ulong steamId = session?.SteamId ?? player.SteamID;
                 if (session != null) _engine.CleanupPlayer(player, session, isDisconnect: true);
                 if (steamId > 0UL)
+                {
                     _menus.ClearPlayerState(steamId);
+                    _shop.OnPlayerDisconnect(steamId);
+                }
                 _state.ResetTransientState(player, isDisconnect: true);
                 _weapons.ClearRestrictions(player);
                 _progression.OnPlayerDisconnect(player);
@@ -2020,6 +2028,72 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private static string CleanChatQuery(CommandInfo info)
         => info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
 
+    // WCS-100: !gift opens a 2-stage menu (teammate -> item); !gift <player> <item> is an optional shortcut.
+    private void HandleGiftCommand(CCSPlayerController? player, CommandInfo info)
+    {
+        if (player == null || !player.IsValid || player.IsBot) return;
+
+        if (!_config.ShopGiftEnabled)
+        {
+            _effects.PrintChat(player, "Shop gifting is currently disabled on this server.");
+            return;
+        }
+
+        string raw = CleanChatQuery(info);
+        if (string.IsNullOrEmpty(raw))
+        {
+            _menus.OpenGiftMenu(player);
+            return;
+        }
+
+        if (!ShopGiftHelper.TrySplitShortcutArgs(raw, out string targetQuery, out string itemQuery))
+        {
+            _effects.PrintChat(player, "Usage: !gift (opens menu) or !gift <teammate> <item>");
+            return;
+        }
+
+        var teammates = Utilities.GetPlayers()
+            .Where(t => t != null && t.IsValid && !t.IsBot && !t.IsHLTV
+                && t.Connected == PlayerConnectedState.Connected
+                && t.Slot != player.Slot
+                && t.Team == player.Team
+                && t.PawnIsAlive)
+            .ToList();
+
+        var nameIndices = PlayerInfo.MatchNameIndices(teammates.Select(t => t.PlayerName).ToList(), targetQuery);
+        if (nameIndices.Count == 0)
+        {
+            _effects.PrintChat(player, $"No alive human teammate matches '{targetQuery}'. Use !gift to pick from a menu.");
+            return;
+        }
+        if (nameIndices.Count > 1)
+        {
+            string names = string.Join(", ", nameIndices.Take(5).Select(i => teammates[i].PlayerName));
+            _effects.PrintChat(player, $"Ambiguous teammate '{targetQuery}': {names}. Use !gift to pick from a menu.");
+            return;
+        }
+
+        if (!ShopQuickBuyHelper.ResolveItem(_registry.Items, itemQuery, out var matchedItem, out var ambiguousItems))
+        {
+            _effects.PrintChat(player, ambiguousItems.Count > 1
+                ? ShopInfoFormatter.FormatAmbiguous(itemQuery, ambiguousItems)
+                : ShopInfoFormatter.FormatUnknown(itemQuery));
+            return;
+        }
+
+        var recipient = teammates[nameIndices[0]];
+        if (_shop.TryGiftItem(player, recipient, matchedItem!.Key, _config.ShopGiftEnabled, out string payerMsg, out string? recMsg))
+        {
+            _effects.PrintChat(player, payerMsg);
+            if (!string.IsNullOrEmpty(recMsg))
+                _effects.PrintChat(recipient, recMsg);
+        }
+        else
+        {
+            _effects.PrintChat(player, payerMsg);
+        }
+    }
+
     // WCS-69: !shop without argument opens the menu (unchanged); !shop <query> quick-buys.
     private void HandleShopCommand(CCSPlayerController? player, CommandInfo info)
     {
@@ -2068,6 +2142,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_shop", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
         AddCommand("css_shopinfo", "Show WCS shop item info (or one item: !shopinfo <item>)", (p, info) => { if (p != null) _menus.PrintShopInfo(p, CleanChatQuery(info)); });
         AddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
+        AddCommand("css_gift", "Gift a shop item to an alive human teammate (!gift or !gift <player> <item>)", HandleGiftCommand);
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;

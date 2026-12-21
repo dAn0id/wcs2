@@ -21,6 +21,7 @@ public sealed class ShopService
     private readonly RaceRegistry _registry;
     private readonly ProgressionService _progression;
     private readonly IEffectsService _effects;
+    private readonly ShopGiftTracker _giftTracker = new();
     private ISkillExecutionEngine? _engine;
 
     public ShopService(RaceRegistry registry, ProgressionService progression, IEffectsService effects)
@@ -509,5 +510,117 @@ public sealed class ShopService
                 return item == null || item.Duration == ItemDuration.Round;
             });
         }
+        _giftTracker.Clear();
+    }
+
+    public void OnMapChange() => _giftTracker.Clear();
+
+    public void OnPlayerDisconnect(ulong steamId) => _giftTracker.RemovePlayer(steamId);
+
+    public bool HasGiftedThisRound(ulong steamId) => _giftTracker.HasGiftedThisRound(steamId);
+
+    public bool CanGiftItemTo(
+        CCSPlayerController payer,
+        CCSPlayerController recipient,
+        ItemDefinition item,
+        bool featureEnabled,
+        out string error)
+    {
+        if (payer == null || !payer.IsValid || recipient == null || !recipient.IsValid)
+        {
+            error = "Player is no longer available.";
+            return false;
+        }
+
+        var recSession = _progression.GetTypedSession(recipient);
+        int payerCash = payer.InGameMoneyServices?.Account ?? 0;
+        return ShopGiftHelper.Validate(
+            featureEnabled: featureEnabled,
+            payerIsBot: payer.IsBot,
+            payerAlreadyGiftedThisRound: _giftTracker.HasGiftedThisRound(payer.SteamID),
+            payerSteamId: payer.SteamID,
+            payerTeam: (int)payer.Team,
+            payerCash: payerCash,
+            recipientSteamId: recipient.SteamID,
+            recipientIsBot: recipient.IsBot,
+            recipientIsAlive: recipient.PawnIsAlive,
+            recipientProfileLoaded: recSession != null && (recSession.IsBot || recSession.IsLoaded),
+            recipientTeam: (int)recipient.Team,
+            recipientTotalLevel: recSession?.TotalLevel ?? 0,
+            recipientOwnedCount: recSession?.GetItemCount(item.Key) ?? 0,
+            recipientRoundBoughtCount: recSession?.GetRoundPurchaseCount(item.Key) ?? 0,
+            item: item,
+            out error);
+    }
+
+    /// <summary>
+    /// Purchases <paramref name="itemKey"/> with <paramref name="payer"/>'s cash and grants it
+    /// to <paramref name="recipient"/>. Re-validates all eligibility, team, alive, level, and
+    /// stack constraints immediately before deducting cash, rolling back on execution failure.
+    /// </summary>
+    public bool TryGiftItem(
+        CCSPlayerController payer,
+        CCSPlayerController recipient,
+        string itemKey,
+        bool featureEnabled,
+        out string payerMessage,
+        out string? recipientMessage)
+    {
+        recipientMessage = null;
+        if (_engine == null)
+        {
+            payerMessage = "Shop engine is not ready.";
+            return false;
+        }
+
+        var item = _registry.GetItem(itemKey);
+        if (!CanGiftItemTo(payer, recipient, item!, featureEnabled, out payerMessage))
+            return false;
+
+        var recSession = _progression.GetTypedSession(recipient);
+        var moneyServices = payer.InGameMoneyServices;
+        if (recSession == null || moneyServices == null)
+        {
+            payerMessage = "Unable to complete gift right now.";
+            return false;
+        }
+
+        int cost = Math.Max(0, item!.Cost);
+        if (moneyServices.Account < cost)
+        {
+            payerMessage = $"Not enough money to gift {item.Name} (need ${cost}, have ${moneyServices.Account}).";
+            return false;
+        }
+
+        moneyServices.Account -= cost;
+        Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
+        recSession.RecordRoundPurchase(item.Key);
+
+        bool addedToInventory = item.Duration != ItemDuration.Instant;
+        if (addedToInventory)
+            recSession.AddItemCount(item.Key, 1);
+
+        if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && recipient.PawnIsAlive))
+        {
+            try
+            {
+                _engine.ExecuteItemActions(recipient, recSession, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+            }
+            catch
+            {
+                moneyServices.Account += cost;
+                Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
+                recSession.RevertRoundPurchase(item.Key);
+                if (addedToInventory)
+                    recSession.AddItemCount(item.Key, -1);
+                payerMessage = $"Failed to apply {item.Name}; your ${cost} was refunded.";
+                return false;
+            }
+        }
+
+        _giftTracker.MarkGifted(payer.SteamID);
+        payerMessage = $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}).";
+        recipientMessage = $"{ChatColors.LightBlue}{payer.PlayerName}{ChatColors.Default} gifted you {ChatColors.Gold}{item.Name}{ChatColors.Default}!";
+        return true;
     }
 }

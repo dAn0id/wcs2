@@ -1431,6 +1431,117 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
     }
 
+    // WCS-100: 2-stage !gift menu (select alive human teammate -> select eligible & affordable shop item).
+    // Re-validates recipient alive/team/level/limits and payer cash immediately at confirmation time.
+    public void OpenGiftMenu(CCSPlayerController player, IMenu? prev = null)
+    {
+        if (player == null || !player.IsValid || player.IsBot) return;
+
+        if (!_config.ShopGiftEnabled)
+        {
+            _effects.PrintChat(player, "Shop gifting is currently disabled on this server.");
+            return;
+        }
+
+        if (_shop.HasGiftedThisRound(player.SteamID))
+        {
+            _effects.PrintChat(player, "You can only gift one shop item per round.");
+            return;
+        }
+
+        if (player.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
+        {
+            _effects.PrintChat(player, "You must join a team before gifting shop items.");
+            return;
+        }
+
+        var teammates = Utilities.GetPlayers()
+            .Where(t => t != null && t.IsValid && !t.IsBot && !t.IsHLTV
+                && t.Connected == PlayerConnectedState.Connected
+                && t.Slot != player.Slot
+                && t.Team == player.Team
+                && t.PawnIsAlive)
+            .OrderBy(t => t.PlayerName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (teammates.Count == 0)
+        {
+            _effects.PrintChat(player, "No alive human teammates available to gift right now.");
+            return;
+        }
+
+        int cash = player.InGameMoneyServices?.Account ?? 0;
+        var menu = CreateMenu(player, $"Gift Shop Item (${cash})", prev);
+        foreach (var mate in teammates)
+        {
+            int mateSlot = mate.Slot;
+            ulong mateSteamId = mate.SteamID;
+            string mateName = mate.PlayerName;
+            var recSession = _progression.GetTypedSession(mate);
+            int recLvl = recSession?.TotalLevel ?? 0;
+
+            menu.AddItem($"{mateName} (Total Lvl {recLvl})", (p, _) =>
+            {
+                var liveMate = Utilities.GetPlayerFromSlot(mateSlot);
+                if (liveMate == null || !liveMate.IsValid || liveMate.IsBot || liveMate.SteamID != mateSteamId || liveMate.Team != p.Team || !liveMate.PawnIsAlive)
+                {
+                    _effects.PrintChat(p, $"{mateName} is no longer an alive teammate.");
+                    return;
+                }
+                OpenGiftItemMenu(p, liveMate, menu);
+            });
+        }
+        menu.Display(player, 30);
+    }
+
+    private void OpenGiftItemMenu(CCSPlayerController payer, CCSPlayerController recipient, IMenu prev)
+    {
+        if (!payer.IsValid || !recipient.IsValid) return;
+
+        int cash = payer.InGameMoneyServices?.Account ?? 0;
+        int recSlot = recipient.Slot;
+        ulong recSteamId = recipient.SteamID;
+        string recName = recipient.PlayerName;
+
+        var menu = CreateMenu(payer, $"Gift to {recName} (${cash})", prev);
+        var sortedItems = _registry.Items
+            .OrderBy(i => i.Cost)
+            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var item in sortedItems)
+        {
+            var it = item;
+            bool canGift = _shop.CanGiftItemTo(payer, recipient, it, _config.ShopGiftEnabled, out string reason);
+            string tag = canGift ? $"${it.Cost}" : $"${it.Cost} [UNAVAILABLE]";
+            var disable = canGift ? DisableOption.None : DisableOption.DisableShowNumber;
+
+            var opt = menu.AddItem($"{it.Name} ({tag})", (p, _) =>
+            {
+                var liveRec = Utilities.GetPlayerFromSlot(recSlot);
+                if (liveRec == null || !liveRec.IsValid || liveRec.IsBot || liveRec.SteamID != recSteamId)
+                {
+                    _effects.PrintChat(p, $"{recName} is no longer connected.");
+                    return;
+                }
+
+                if (_shop.TryGiftItem(p, liveRec, it.Key, _config.ShopGiftEnabled, out string payerMsg, out string? recMsg))
+                {
+                    _effects.PrintChat(p, payerMsg);
+                    if (!string.IsNullOrEmpty(recMsg))
+                        _effects.PrintChat(liveRec, recMsg);
+                }
+                else
+                {
+                    _effects.PrintChat(p, payerMsg);
+                }
+            }, disable);
+
+            SetOptionDescription(menu, opt, canGift ? it.Description : $"{it.Description} — {reason}");
+        }
+        menu.Display(payer, 30);
+    }
+
     // WCS-79: !shopinfo without a query prints the full list (unchanged);
     // !shopinfo <query> shows one item's details via ShopQuickBuyHelper
     // resolution + ShopInfoFormatter. Ambiguous/unknown queries only report,
@@ -1972,7 +2083,7 @@ public sealed class WcsMenuService
     public static readonly IReadOnlyList<string> HelpLines =
     [
         "Chat (Core): !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
-        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank), !wcssession, !predict (!twin / !ctwin), !quest",
+        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !gift, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank), !wcssession, !predict (!twin / !ctwin), !quest",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
 
