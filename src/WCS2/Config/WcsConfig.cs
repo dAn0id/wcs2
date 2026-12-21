@@ -219,6 +219,10 @@ public sealed class WcsConfig
     [JsonPropertyName("changerace_next_round")]
     public bool ChangeraceNextRound { get; set; } = false;
 
+    // Opt-in shop gifting (WCS-100, !gift): false = disabled (exact previous behavior).
+    [JsonPropertyName("shop_gift_enabled")]
+    public bool ShopGiftEnabled { get; set; } = false;
+
     [JsonPropertyName("resetskills_next_round")]
     public bool ResetskillsNextRound { get; set; } = false;
 

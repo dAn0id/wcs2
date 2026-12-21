@@ -52,6 +52,7 @@
   "ffa_enabled": false,
   "changerace_next_round": false,
   "resetskills_next_round": false,
+  "shop_gift_enabled": false,
   "race_clan_tag": true,
   "spawn_text": true,
   "spawn_text_disable_level": 20,
