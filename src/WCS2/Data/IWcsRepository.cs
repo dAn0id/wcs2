@@ -139,7 +139,13 @@ public interface IWcsRepository : IDisposable
     Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10);
     Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10);
     Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId);
-    Task FlushAsync();
+    /// <summary>
+    /// Waits until every write enqueued before this call has finished.
+    /// Returns <c>false</c> when the flush could not be confirmed (timeout, or the
+    /// repository is already disposed / no longer accepting writes), so callers that
+    /// need a complete snapshot (e.g. backups) can fail instead of assuming success.
+    /// </summary>
+    Task<bool> FlushAsync();
 
     /// <summary>Queues per-race stat increments on the background writer; never blocks the caller.</summary>
     bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas);
@@ -160,6 +166,8 @@ public interface IWcsRepository : IDisposable
     /// Creates a consistent online snapshot of the database next to it (timestamped
     /// file name) without stopping the server, then prunes older snapshots beyond
     /// <paramref name="keep"/>. Only files matching the backup naming pattern are pruned.
+    /// Throws when queued writes could not be flushed first, so an incomplete snapshot
+    /// is never reported as success and never rotates older, complete snapshots away.
     /// </summary>
     Task<DbBackupResult> CreateBackupAsync(int keep);
 }
