@@ -1,5 +1,5 @@
 using CounterStrikeSharp.API.Modules.Extensions;
-﻿using CounterStrikeSharp.API;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 
 namespace WCS2.Hud;

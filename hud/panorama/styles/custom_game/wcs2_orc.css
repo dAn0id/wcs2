@@ -1,4 +1,4 @@
-﻿.WcsScreen { width: 100%; height: 100%; }
+.WcsScreen { width: 100%; height: 100%; }
 .WcsBar {
     horizontal-align: center; vertical-align: bottom; margin-bottom: 104px;
     width: 400px; height: 170px; border-radius: 8px; background-color: #120f0ddb;
@@ -19,10 +19,10 @@
 .Tile { width: 80px; height: 80px; border-radius: 8px; background-color: #55220eff; border: 3px solid #ff9847; }
 .Ultimate { background-color: #092846; border-color: #63beff; }
 .Art { width: 70px; height: 70px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
-.crit { background-image: url("s2r://panorama/images/wcs2/crit.vsvg_c"); }
-.nade { background-image: url("s2r://panorama/images/wcs2/nade.vsvg_c"); }
-.reinc { background-image: url("s2r://panorama/images/wcs2/reinc.vsvg_c"); }
-.blitz { background-image: url("s2r://panorama/images/wcs2/blitz.vsvg_c"); }
+.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
+.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
+.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.blitz { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
 .Shade { width: 100%; height: 100%; background-color: #01060e99; visibility: collapse; }
 .cooling .Shade { visibility: visible; }
 .locked { background-color: #232323; border-color: #6b6b6b; saturation: 0; }

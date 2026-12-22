@@ -1,6 +1,6 @@
-﻿<root>
+<root>
   <styles><include src="s2r://panorama/styles/custom_game/wcs2_orc.vcss_c" /></styles>
-  <Panel class="WcsScreen" hittest="false" hittestchildren="false">
+  <Panel class="WcsScreen" hittest="false">
     <Panel id="wcsBar" class="WcsBar" hittest="false">
       <Label class="Race" text="Orcish Horde" />
       <Label id="wcsLevel" class="Level" text="{s:text}" />

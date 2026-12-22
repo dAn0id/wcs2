@@ -33,6 +33,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private readonly Hud.OrcHud _orcHud = new();
     private readonly Dictionary<int, float> _orcDemo = new();
     private bool _hudFailed;
+    private int _demoRequests;
+    private int _demoFrames;
+
+    private void StartOrcPreview(CCSPlayerController player)
+    {
+        if (_hudFailed)
+        {
+            player.PrintToChat("[WCS2] HUD unavailable. See server logs.");
+            return;
+        }
+        _demoRequests++;
+        _orcDemo[player.Slot] = Server.CurrentTime + 15f;
+        _orcHud.Forget(player.Slot);
+        DrawOrcHud();
+        player.PrintToChat(_hudFailed ? "[WCS2] HUD error." : "[WCS2] Orcish Horde HUD preview started (15s).");
+    }
 
     private void DrawOrcHud()
     {
@@ -56,6 +72,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
                 _orcHud.Draw(p, bar);
+                if (bar != null && end > Server.CurrentTime) _demoFrames++;
             }
         }
         catch (Exception ex)
@@ -203,12 +220,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
         AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
         {
-            if (p is { IsValid: true, IsBot: false }) _orcDemo[p.Slot] = Server.CurrentTime + 15f;
+            if (p is { IsValid: true, IsBot: false }) StartOrcPreview(p);
         });
         AddCommand("wcs_hud_status", "Check the Orc HUD layout", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p)) return;
             if (!_hudFailed) _orcHud.Start();
+            info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
             info.ReplyToCommand($"[WCS2] Orc HUD ready={_orcHud.Ready}, layout={Hud.OrcHud.Layout}");
         });
 
