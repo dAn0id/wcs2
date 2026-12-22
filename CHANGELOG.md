@@ -4,96 +4,37 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.0.0-preview.20]
+## [3.0.0] - 2026-12-22
 
-### Changed
+### Upgrade
 
-- Clarify the level bonus in kill XP messages without changing rewards.
-- Close an open Panorama menu if CS2 forwards Cancel or cancelselect. ESC may stay client-side. Use !wcsclose for explicit dismissal. wcs_hud_status reports both cancellation counters.
-
-## [3.0.0-preview.19]
-
-### Changed
-
-- Block WCS shop purchases, gifts, rebuys and automatic purchases during warmup. The catalog remains available.
-- Select from 37 packaged icons in the offline race builder or keep automatic artwork. The skill bar and skill allocation menu share the selection.
-- Include ability countdowns in skill bar previews.
-
-## [3.0.0-preview.18]
-
-### Fixed
-
-- Read the Inspect button directly for opted-in players, once per press outside menus.
-- Route named sounds through CS2 sound events, restrict UI sounds to the intended player and replace the missing helmet sound. File-based client sounds still use play.
-
-## [3.0.0-preview.17]
-
-### Changed
-
-- Show the skill bar at its new position for 1.5 seconds while the main menu stays open. Each click restarts the preview.
-- Show the menu confirmation key only in classic WASD settings. Clarify which skill notifications and sounds still apply in Panorama.
-
-## [3.0.0-preview.16]
-
-### Fixed
-
-- Leave scoreboard brackets to CS2 so prestige appears with a single pair of brackets in both the scoreboard and chat.
-
-## [3.0.0-preview.15]
-
-### Changed
-
-- The skill bar again shows prestige for the active race. Scoreboard and chat keep the total prestige badge without the race name.
-
-## [3.0.0-preview.14]
-
-### Fixed
-
-- The live skill bar now shows total prestige across races, matching chat and the scoreboard. The scoreboard tag contains only the prestige badge and is empty at zero prestige.
-
-## [3.0.0-preview.13]
+- Configure MultiAddonManager and Workshop item [3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) before updating. Keep CS2MenuManager for fallback. See the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0).
+- Back up WCS2 and SQLite first. Run `wcs_update` on 2.1.0 or `wcs_update stable` on 2.1.1 and previews. The automatic migration adds `players.kill_recap_seconds` with a seven-second default. Existing JSON files remain in place.
 
 ### Added
 
-- Show total prestige across races before the player name in native chat and the scoreboard race tag. The original player name stays unchanged.
+- Panorama player and admin menus, clickable skill allocation, refunds and a live skill bar with rank, XP, race prestige and independent ability and ultimate countdowns. The position switch previews the new anchor for 1.5 seconds.
+- Custom races use automatic artwork or one of 37 icons from the offline race builder. Up to six slots fit at once. Longer lists rotate every six seconds. Test with `!skillpreview [race_key]`.
+- Fading skill, daily quest and kill recap notifications. Players can toggle the recap and choose 3, 5, 7, 10 or 15 seconds. The live HUD replaces passive ultimate-ready notifications.
+- Total prestige badges in chat and the scoreboard. The skill bar retains race-specific prestige.
 
-## [3.0.0-preview.12]
+### Changed
+
+- Panorama is the default. Detected layout, rendering and input failures trigger classic fallback. The classic style and WASD confirmation key appear only where applicable. Use the close button or `!wcsclose`. Escape remains under CS2 control.
+- The shop stays browsable during warmup while purchases, gifts, rebuys and auto-buy are blocked. Standardized English menu capitalization.
 
 ### Fixed
 
-- Extended Magazine waits for reload completion and recognizes manual magazine swaps even when the new base clip holds the same or fewer rounds. CS2 retains control of spare magazines.
+- Extended Magazine preserves spare magazines, reconciles clamped shots and recognizes manual and empty reloads.
+- Inspect activation uses the player's Inspect button once per press outside menus. Named audio events and file paths use separate playback routes.
+- Clarified the level bonus in kill XP messages and removed duplicate scoreboard brackets.
 
-## [3.0.0-preview.11]
+## [2.1.1] - 2026-12-22 - Stable and Preview Updates
 
 ### Added
 
-- Fading Panorama notifications for skills, daily quests and kill recaps. Players can set the recap duration in settings. Existing profiles default to seven seconds.
-- The skill HUD replaces passive ultimate-ready alerts. Classic notifications remain available on detected HUD failure.
-
-## [3.0.0-preview.10]
-
-### Changed
-
-- Standardized English capitalization in Panorama and classic menus. Update Workshop item 3861001356 for the static labels.
-
-## [3.0.0-preview.9]
-
-### Changed
-
-- Use Panorama by default for all players. Removed manual classic overrides. Only classic settings show the fallback style.
-- Automatically use classic menus on detected menu layout, rendering or input capture failure. Inactivity does not trigger fallback.
-
-## [3.0.0-preview.8]
-
-### Fixed
-
-- Reconcile Extended Magazine after firing to prevent losing bonus rounds when the clip drops to the weapon's base capacity.
-
-## [3.0.0-preview.7]
-
-### Fixed
-
-- Extended Magazine now boosts full clips without consuming spare magazines, including on the last reload. Partially loaded weapons receive the bonus on their next full reload.
+- Switch channels in the root admin update menu or with `wcs_update preview` and `wcs_update stable`. Explicitly switching back to Stable permits a downgrade. Regular checks and updates follow the installed channel.
+- Preview tags publish as GitHub pre-releases and leave the latest stable release in place.
 
 ## [2.1.0] - 2026-12-22 — Race Mastery, Daily Quests, Shop Gifting, Opt-In Match Events, Safe Config Patching & Expanded Diagnostics
 

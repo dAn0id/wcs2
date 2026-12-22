@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.20";
+    public override string ModuleVersion => "3.0.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -277,7 +277,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
             info.ReplyToCommand($"[WCS2] HUD races={_registry.Races.Count(r => r.Skills.Count > 0)} skills={_registry.Races.Sum(r => r.Skills.Count)}");
             _panorama.Start();
-            info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks} cancelButtons={_panorama.CancelButtons} cancelCommands={_panorama.CancelCommands}");
+            info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
             info.ReplyToCommand($"[WCS2] Skill HUD ready={_skillHud.Ready}, layout={Hud.SkillHud.Layout}");
         });
@@ -437,7 +437,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             _state.OnTick();
             CheckInspectUltimate();
-            _panorama.PollCancel();
             CheckSpectatorInfo();
         });
 
@@ -2261,12 +2260,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     private void RegisterCommands()
     {
-        // Leave the native pause menu and key bindings untouched.
-        AddCommandListener("cancelselect", (p, _) =>
-        {
-            _panorama.CancelCommand(p);
-            return HookResult.Continue;
-        }, HookMode.Pre);
         AddCommand("css_wcsclose", "Close the active WCS Panorama menu", (p, _) =>
         {
             if (p is { IsValid: true }) _panorama.Close(p);

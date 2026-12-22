@@ -70,37 +70,6 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     public bool IsOpen(int slot) => _views.ContainsKey(slot);
     public int OpenCount => _views.Count;
     public int Clicks { get; private set; }
-    public int CancelButtons { get; private set; }
-    public int CancelCommands { get; private set; }
-
-    internal static bool CancelPressed(PlayerButtons buttons) => (buttons & PlayerButtons.Cancel) != 0;
-
-    // ESC may be consumed locally by CS2. Only react to cancellation delivered by the engine.
-    public void PollCancel()
-    {
-        if (_views.Count == 0) return;
-        List<CCSPlayerController>? pending = null;
-        foreach (int slot in _views.Keys)
-        {
-            var player = Utilities.GetPlayerFromSlot(slot);
-            if (player is { IsValid: true } && player.PlayerPawn?.Value is { IsValid: true } &&
-                CancelPressed(player.Buttons))
-                (pending ??= new()).Add(player);
-        }
-        if (pending == null) return;
-        foreach (var player in pending)
-        {
-            CancelButtons++;
-            Close(player);
-        }
-    }
-
-    public void CancelCommand(CCSPlayerController? player)
-    {
-        if (player is not { IsValid: true } || !IsOpen(player.Slot)) return;
-        CancelCommands++;
-        Close(player);
-    }
 
     internal static string Icon(SkillDefinition skill) => SkillVisual.Resolve(skill).Icon;
 

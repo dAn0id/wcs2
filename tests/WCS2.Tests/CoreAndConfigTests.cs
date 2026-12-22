@@ -366,6 +366,49 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.Equal(71, playerRec.TotalLevel);
     }
 
+    [Fact]
+    public async Task UpgradeFrom21RetainsProgressAndRecapPreferencesAcrossSecondStartup()
+    {
+        string path = Path.Combine(CreateTempDir(), "upgrade.sqlite");
+        var logger = new CapturingLogger();
+        var session = new PlayerSession { SteamId = 76561198000000101UL, PlayerName = "Migration",
+            CurrentRaceKey = "orc", BankLevel = 9, KillRecapEnabled = false, MenuType = "html", IsLoaded = true };
+        var race = session.GetOrCreateRaceProgress("orc");
+        race.Level = 14;
+        race.Xp = 37;
+        race.Prestige = 2;
+        session.SetSkillLevel("crit", 3);
+        using (var repo = new SqliteWcsRepository(path, logger))
+        {
+            await repo.InitializeAsync();
+            var (player, races, skills) = session.ToDbRecords();
+            Assert.True(repo.EnqueueSavePlayer(player, races, skills));
+            await repo.FlushAsync();
+        }
+        // 2.1.x has the same player columns except for the new recap duration.
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            await db.OpenAsync();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "ALTER TABLE players DROP COLUMN kill_recap_seconds";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using var repo = new SqliteWcsRepository(path, logger);
+            await repo.InitializeAsync();
+            var data = await repo.LoadPlayerAsync(session.SteamId);
+            Assert.Equal(7, data.Player!.KillRecapSeconds);
+            Assert.False(data.Player.KillRecapEnabled);
+            Assert.Equal(9, data.Player.BankLevel);
+            Assert.Equal("html", data.Player.MenuType);
+            Assert.Equal(14, Assert.Single(data.Races).Level);
+            Assert.Equal(37, Assert.Single(data.Races).Xp);
+            Assert.Equal(2, Assert.Single(data.Races).Prestige);
+            Assert.Equal(3, Assert.Single(data.Skills).Level);
+        }
+    }
+
     // --- 4. SqliteWcsRepository End-to-End ---
 
     [Fact]
