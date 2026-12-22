@@ -164,13 +164,32 @@ public interface ISkillHandler
 }
 
 /// <summary>
+/// Outcome of executing a shop item's action list at purchase time (WCS-115).
+/// An action counts as failed when its primitive throws or its type is unknown;
+/// delayed actions count as applied once scheduled (a later failure of a delayed
+/// action cannot refund a completed purchase). Already-applied effects are never
+/// rolled back: many primitives (heal, teleport, damage) cannot be undone.
+/// </summary>
+public enum ItemActionResult
+{
+    /// <summary>Every action ran (or was scheduled) without failure.</summary>
+    FullSuccess,
+
+    /// <summary>At least one action applied and at least one failed; the purchase stands.</summary>
+    PartialFailure,
+
+    /// <summary>No action applied and at least one failed; the purchase is refunded.</summary>
+    TotalFailure
+}
+
+/// <summary>
 /// Central dispatcher that evaluates skill triggers, race lifecycle actions, shop items, and active abilities.
 /// </summary>
 public interface ISkillExecutionEngine
 {
     void TriggerEvent(SkillTrigger trigger, SkillContext ctx);
     void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race);
-    void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false);
+    ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false);
     bool TryActivateUltimate(CCSPlayerController player, IPlayerSession session);
     bool TryActivateAbility(CCSPlayerController player, IPlayerSession session);
     void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false);

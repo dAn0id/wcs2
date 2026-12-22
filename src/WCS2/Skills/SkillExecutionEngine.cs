@@ -451,13 +451,13 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
     }
 
-    public void ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false)
+    public ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false)
     {
         if (!SkillHelpers.IsValidPlayer(player))
-            return;
+            return ItemActionResult.TotalFailure;
 
         if (item.BuyMode == ItemBuyMode.AliveOnly && !SkillHelpers.IsAlive(player))
-            return;
+            return ItemActionResult.TotalFailure;
 
         var race = _services.Sessions.GetRace(session.CurrentRaceKey) ?? new RaceDefinition
         {
@@ -479,12 +479,32 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         try
         {
-            ExecuteActionList(ctx, item.Actions);
+            var (succeeded, failed) = ExecuteActionList(ctx, item.Actions);
+            var result = ClassifyItemActionResult(succeeded, failed);
+            if (result != ItemActionResult.FullSuccess)
+            {
+                LogWarning($"[WCS2] Item action execution for '{item.Key}' on {item.Trigger}: {result} ({succeeded} applied, {failed} failed).");
+            }
+            return result;
         }
         catch (Exception ex)
         {
             LogWarning($"[WCS2] Item action execution for '{item.Key}' failed on {item.Trigger}: {ex.Message}");
+            return ItemActionResult.TotalFailure;
         }
+    }
+
+    /// <summary>
+    /// WCS-115 purchase semantics: no failure is a full success, failures with at
+    /// least one applied action are a partial failure (purchase stands, honest
+    /// feedback), and failures with nothing applied are a total failure (refund).
+    /// An item without actions is a full success (passive/inventory-only item).
+    /// </summary>
+    internal static ItemActionResult ClassifyItemActionResult(int succeeded, int failed)
+    {
+        if (failed <= 0)
+            return ItemActionResult.FullSuccess;
+        return succeeded > 0 ? ItemActionResult.PartialFailure : ItemActionResult.TotalFailure;
     }
 
     // --- Active Skills (Ultimates & Abilities) & Notifications ---
@@ -1005,10 +1025,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// Runs immediate primitives in order (aborting early if a primary action sets <c>ctx.Activated = false</c>)
     /// and schedules any delayed actions with captured slot/SteamID validation so stale controllers are never touched.
     /// </summary>
-    private void ExecuteActionList(SkillContext ctx, IReadOnlyList<SkillActionConfig> actions)
+    private (int Succeeded, int Failed) ExecuteActionList(SkillContext ctx, IReadOnlyList<SkillActionConfig> actions)
     {
+        int succeeded = 0;
+        int failed = 0;
         if (actions.Count == 0)
-            return;
+            return (succeeded, failed);
 
         int capturedRound = _roundTracker.CurrentRoundId;
         List<(SkillActionConfig Action, ISkillPrimitive Primitive)>? pendingDelayed = null;
@@ -1021,6 +1043,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (!_primitives.TryGetValue(action.Type, out var primitive))
             {
                 LogWarning($"[WCS2] Unknown skill action primitive '{action.Type}' on {ctx.Trigger} (skill='{ctx.Skill?.Key ?? "none"}', race='{ctx.Race.Key}').");
+                failed++;
                 continue;
             }
 
@@ -1038,18 +1061,25 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 catch (Exception ex)
                 {
                     LogWarning($"[WCS2] Skill action '{action.Type}' failed on {ctx.Trigger} (skill='{ctx.Skill?.Key ?? "none"}', race='{ctx.Race.Key}'): {ex.Message}");
+                    failed++;
                     continue;
                 }
+
+                succeeded++;
 
                 // If a primary action rejected activation (e.g. insufficient HP/cash, target immune, already frozen/slowed),
                 // stop executing trailing visual/secondary actions in this skill's action pipeline.
                 if (!ctx.Activated)
-                    return;
+                    return (succeeded, failed);
             }
         }
 
         if (pendingDelayed == null || !ctx.Activated)
-            return;
+            return (succeeded, failed);
+
+        // Delayed actions count as applied once scheduled (WCS-115); a failure
+        // when they later run is logged there and cannot refund the purchase.
+        succeeded += pendingDelayed.Count;
 
         // Capture value-type identities so delayed callbacks re-resolve live player handles safely
         int ownerSlot = ctx.Owner.Slot;
@@ -1184,6 +1214,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     repeat: false, tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }
+
+        return (succeeded, failed);
     }
 
     private bool IsValidCombatPair(CCSPlayerController attacker, CCSPlayerController victim)

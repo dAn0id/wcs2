@@ -120,15 +120,24 @@ public sealed class ShopService
             session.AddItemCount(item.Key, 1);
         }
 
-        // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items;
-        // roll back economy and inventory mutations if instant execution throws.
+        // Apply item actions immediately only for instant PlayerBuy items or alive PlayerSpawn items.
+        // WCS-115 semantics: a total failure (nothing applied) rolls back money, round
+        // limit and inventory; a partial failure keeps the purchase (already-applied
+        // effects cannot be undone) but is reported honestly instead of as a success.
+        bool partiallyApplied = false;
         if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && isAlive))
         {
+            ItemActionResult result;
             try
             {
-                _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+                result = _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
             }
             catch
+            {
+                result = ItemActionResult.TotalFailure;
+            }
+
+            if (result == ItemActionResult.TotalFailure)
             {
                 moneyServices.Account += cost;
                 Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
@@ -139,6 +148,8 @@ public sealed class ShopService
                 feedback = $"Failed to apply {item.Name}; your ${cost} has been refunded.";
                 return false;
             }
+
+            partiallyApplied = result == ItemActionResult.PartialFailure;
         }
 
         if (!isRebuy && addedToInventory)
@@ -147,7 +158,9 @@ public sealed class ShopService
         }
 
         char itemColor = SkillExecutionEngine.GetActionBuffColor(item.Actions);
-        feedback = $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${cost}!";
+        feedback = partiallyApplied
+            ? $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${cost}, but part of its effect could not be applied."
+            : $"Purchased {itemColor}{item.Name}{ChatColors.Default} for ${cost}!";
         return true;
     }
 
@@ -600,13 +613,23 @@ public sealed class ShopService
         if (addedToInventory)
             recSession.AddItemCount(item.Key, 1);
 
+        // Same WCS-115 semantics as TryBuyItem: total failure refunds the payer
+        // and reverts the recipient's round limit/inventory; partial failure
+        // keeps the gift and is reported to the payer.
+        bool partiallyApplied = false;
         if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && recipient.PawnIsAlive))
         {
+            ItemActionResult result;
             try
             {
-                _engine.ExecuteItemActions(recipient, recSession, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+                result = _engine.ExecuteItemActions(recipient, recSession, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
             }
             catch
+            {
+                result = ItemActionResult.TotalFailure;
+            }
+
+            if (result == ItemActionResult.TotalFailure)
             {
                 moneyServices.Account += cost;
                 Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
@@ -616,10 +639,14 @@ public sealed class ShopService
                 payerMessage = $"Failed to apply {item.Name}; your ${cost} was refunded.";
                 return false;
             }
+
+            partiallyApplied = result == ItemActionResult.PartialFailure;
         }
 
         _giftTracker.MarkGifted(payer.SteamID);
-        payerMessage = $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}).";
+        payerMessage = partiallyApplied
+            ? $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}), but part of its effect could not be applied."
+            : $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}).";
         recipientMessage = $"{ChatColors.LightBlue}{payer.PlayerName}{ChatColors.Default} gifted you {ChatColors.Gold}{item.Name}{ChatColors.Default}!";
         return true;
     }
