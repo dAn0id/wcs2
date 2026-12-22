@@ -4,10 +4,12 @@ using CounterStrikeSharp.API.Core;
 
 namespace WCS2.Hud;
 
-internal sealed class OrcHud : IDisposable
+internal sealed class SkillHud : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_orc.xml";
-    internal static readonly string[] Keys = ["critical_strike", "critical_grenade", "reincarnation", "chain_lightning"];
+    internal const int Capacity = 6;
+    internal static int PageStart(int count, float time) =>
+        count <= Capacity ? 0 : (int)(time / 6) % ((count + Capacity - 1) / Capacity) * Capacity;
     private CCSCustomHudLayout? _entity;
     private readonly Dictionary<int, Dictionary<string, string>> _cache = new();
     private readonly HashSet<ulong> _centered = new();
@@ -57,7 +59,21 @@ internal sealed class OrcHud : IDisposable
             _entity!.SetHasClassForPlayer(player, id, name, on);
             values[key] = on.ToString();
         }
-        if (bar == null) { Flag("wcsBar", "shown", false); return; }
+        if (bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return; }
+        void Variant(string id, string next)
+        {
+            if (values.TryGetValue(id, out var previous))
+            {
+                if (previous == next) return;
+                _entity!.SetHasClassForPlayer(player, id, previous, false);
+            }
+            _entity!.SetHasClassForPlayer(player, id, next, true);
+            values[id] = next;
+        }
+        int start = PageStart(bar.Slots.Count, Server.CurrentTime);
+        int count = Math.Min(Capacity, bar.Slots.Count - start);
+        Text("wcsRace", bar.RaceName);
+        Variant("wcsBar", $"size{count}");
         Flag("wcsBar", "centered", Centered(player.SteamID));
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Level {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
@@ -68,11 +84,17 @@ internal sealed class OrcHud : IDisposable
             Flag("wcsXp", xp, true);
             values["xp"] = xp;
         }
-        for (int i = 0; i < Keys.Length; ++i)
+        for (int i = 0; i < Capacity; ++i)
         {
-            var skill = bar.Slots.FirstOrDefault(x => string.Equals(x.Key, Keys[i], StringComparison.OrdinalIgnoreCase));
-            int rank = skill?.Level ?? 0;
-            int seconds = skill?.SecondsLeft ?? 0;
+            Flag($"wcsCell{i}", "unused", i >= count);
+            if (i >= count) continue;
+            var skill = bar.Slots[start + i];
+            Variant($"wcsIcon{i}", skill.Icon);
+            Text($"wcsCaption{i}", skill.Name);
+            Flag($"wcsSlot{i}", "Ultimate", skill.Ultimate);
+            Flag($"wcsSlot{i}", "Ability", skill.Ability);
+            int rank = skill.Level;
+            int seconds = skill.SecondsLeft;
             Flag($"wcsSlot{i}", "locked", rank <= 0);
             Flag($"wcsSlot{i}", "cooling", seconds > 0 && rank > 0);
             Text($"wcsRank{i}", rank.ToString());

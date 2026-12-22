@@ -26,32 +26,37 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.5";
+    public override string ModuleVersion => "3.0.0-preview.6";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
     private Hud.PanoramaMenus _panorama = null!;
-    private readonly Hud.OrcHud _orcHud = new();
-    private readonly Dictionary<int, float> _orcDemo = new();
+    private readonly Hud.SkillHud _skillHud = new();
+    private readonly Dictionary<int, (string Key, float End)> _skillDemo = new();
     private bool _hudFailed;
     private int _demoRequests;
     private int _demoFrames;
 
-    private void StartOrcPreview(CCSPlayerController player)
+    private void StartSkillPreview(CCSPlayerController player, string raceKey = "orcish_horde")
     {
         if (_hudFailed)
         {
             player.PrintToChat("[WCS2] HUD unavailable. See server logs.");
             return;
         }
+        var race = _registry.GetRace(raceKey);
+        if (race == null || race.Skills.Count == 0)
+        {
+            player.PrintToChat("[WCS2] Unknown race or no skills. Use !skillpreview <race_key>.");
+            return;
+        }
         _demoRequests++;
-        _orcDemo[player.Slot] = Server.CurrentTime + 15f;
-        _orcHud.Forget(player.Slot);
-        DrawOrcHud();
-        player.PrintToChat(_hudFailed ? "[WCS2] HUD error." : "[WCS2] Orcish Horde HUD preview started (15s).");
+        _skillDemo[player.Slot] = (race.Key, Server.CurrentTime + 15f);
+        DrawSkillHud();
+        player.PrintToChat(_hudFailed ? "[WCS2] HUD error." : $"[WCS2] {race.Name} HUD preview started (15s).");
     }
 
-    private void DrawOrcHud()
+    private void DrawSkillHud()
     {
         if (_unloaded || _hudFailed) return;
         try
@@ -59,32 +64,29 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             foreach (var p in Utilities.GetPlayers())
             {
                 if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
-                _orcHud.Start();
+                _skillHud.Start();
                 if (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                 {
-                    _orcHud.Draw(p, null);
+                    _skillHud.Draw(p, null);
                     continue;
                 }
                 Hud.SkillBarState? bar = null;
-                if (_orcDemo.TryGetValue(p.Slot, out var end) && end > Server.CurrentTime)
+                if (_skillDemo.TryGetValue(p.Slot, out var demo) && demo.End > Server.CurrentTime
+                    && _registry.GetRace(demo.Key) is { } previewRace)
                 {
-                    var seconds = Hud.SkillBarState.Countdown(end - Server.CurrentTime - 3f);
-                    bar = new("Orcish Horde", 19, 0, 975, 1520, false, [
-                        new("critical_strike", "Crit", 5, false, 0), new("critical_grenade", "Nade", 3, false, 0),
-                        new("reincarnation", "Reinc.", 0, false, 0), new("chain_lightning", "Blitz", 4, true, seconds)]);
+                    bar = Hud.SkillBarState.Demo(previewRace, Hud.SkillBarState.Countdown(demo.End - Server.CurrentTime - 3f));
+                    _demoFrames++;
                 }
                 else if (p.PawnIsAlive && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
-                    && session.CurrentRaceKey.Equals("orcish_horde", StringComparison.OrdinalIgnoreCase)
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
-                _orcHud.Draw(p, bar);
-                if (bar != null && end > Server.CurrentTime) _demoFrames++;
+                _skillHud.Draw(p, bar);
             }
         }
         catch (Exception ex)
         {
             _hudFailed = true;
-            Logger.LogError(ex, "[WCS2] Orc HUD disabled until next map.");
+            Logger.LogError(ex, "[WCS2] Skill HUD disabled until next map.");
         }
     }
 
@@ -203,7 +205,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
-        _panorama = new(_orcHud, _progression, _registry, _menus, Logger);
+        _panorama = new(_skillHud, _progression, _registry, _menus, Logger);
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
         RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click);
@@ -222,27 +224,39 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterGameEvents();
         RegisterCommands();
         RegisterTimers();
-        AddTimer(0.25f, DrawOrcHud, TimerFlags.REPEAT);
-        RegisterListener<Listeners.OnMapEnd>(() => { _orcHud.Reset(); _orcDemo.Clear(); _hudFailed = false; });
-        RegisterListener<Listeners.OnClientDisconnect>(slot => { _orcHud.Forget(slot); _orcDemo.Remove(slot); });
+        AddTimer(0.25f, DrawSkillHud, TimerFlags.REPEAT);
+        RegisterListener<Listeners.OnMapEnd>(() => { _skillHud.Reset(); _skillDemo.Clear(); _hudFailed = false; });
+        RegisterListener<Listeners.OnClientDisconnect>(slot => { _skillHud.Forget(slot); _skillDemo.Remove(slot); });
         RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
             if (ev.Userid is { IsValid: true, IsBot: false })
-                AddTimer(1.5f, () => { if (!_unloaded) { _orcHud.Dispose(); _panorama.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
+                AddTimer(1.5f, () => { if (!_unloaded) { _skillHud.Dispose(); _panorama.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
             return HookResult.Continue;
         });
         AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
         {
-            if (p is { IsValid: true, IsBot: false }) StartOrcPreview(p);
+            if (p is { IsValid: true, IsBot: false }) StartSkillPreview(p);
         });
-        AddCommand("wcs_hud_status", "Check the Orc HUD layout", (p, info) =>
+        AddCommand("css_skillpreview", "Preview a race skill bar for 15 seconds", (p, info) =>
+        {
+            if (p is not { IsValid: true, IsBot: false }) return;
+            var key = info.ArgCount > 1 ? info.GetArg(1) : _progression.GetSessionBySlot(p.Slot)?.CurrentRaceKey;
+            if (!string.IsNullOrWhiteSpace(key)) StartSkillPreview(p, key);
+        });
+        AddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p)) return;
-            if (!_hudFailed) _orcHud.Start();
+            if (!_hudFailed) _skillHud.Start();
+            if (info.ArgCount > 1 && _registry.GetRace(info.GetArg(1)) is { } selected)
+            {
+                var demo = Hud.SkillBarState.Demo(selected, 12);
+                info.ReplyToCommand($"[WCS2] {demo.RaceName}: " + string.Join(", ", demo.Slots.Select(x => $"{x.Name} ({x.Icon})")));
+            }
+            info.ReplyToCommand($"[WCS2] HUD races={_registry.Races.Count(r => r.Skills.Count > 0)} skills={_registry.Races.Sum(r => r.Skills.Count)}");
             _panorama.Start();
             info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
-            info.ReplyToCommand($"[WCS2] Orc HUD ready={_orcHud.Ready}, layout={Hud.OrcHud.Layout}");
+            info.ReplyToCommand($"[WCS2] Skill HUD ready={_skillHud.Ready}, layout={Hud.SkillHud.Layout}");
         });
 
         VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Hook(OnCanAcquire, HookMode.Pre);
@@ -275,7 +289,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
         _panorama?.Dispose();
-        _orcHud.Dispose();
+        _skillHud.Dispose();
         _progression?.MarkUnloaded();
         _teleport?.MarkUnloaded();
         try { _restedXpTimer?.Kill(); } catch { }
@@ -2207,7 +2221,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
             if (!_menus.UsesPanorama(p) || !_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
-            DrawOrcHud();
+            DrawSkillHud();
         }
         AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
         AddCommand("css_wcsmenu", "Open WCS main menu", MainMenuCmd);
@@ -2238,7 +2252,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
             if (!_menus.UsesPanorama(p) || !_panorama.Open(p)) _menus.OpenSpendSkillsMenu(p);
-            DrawOrcHud();
+            DrawSkillHud();
         }
         AddCommand("css_spendskills", "Spend WCS skill points", SpendSkillsCmd);
         AddCommand("css_spend", "Spend WCS skill points", SpendSkillsCmd);

@@ -20,10 +20,43 @@
 .Tile { width: 64px; height: 64px; border-radius: 6px; background-color: #55220eff; border: 2px solid #ff9847; }
 .Ultimate { background-color: #092846; border-color: #63beff; }
 .Art { width: 56px; height: 56px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
-.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
-.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
-.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
-.blitz { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
+.Art.quake { background-image: url("s2r://panorama/images/custom_game/wcs2/quake.vsvg"); }
+.Art.dash { background-image: url("s2r://panorama/images/custom_game/wcs2/dash.vsvg"); }
+.Art.crystal { background-image: url("s2r://panorama/images/custom_game/wcs2/crystal.vsvg"); }
+.Art.arrow { background-image: url("s2r://panorama/images/custom_game/wcs2/arrow.vsvg"); }
+.Art.blitz { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
+.Art.armor { background-image: url("s2r://panorama/images/custom_game/wcs2/armor.vsvg"); }
+.Art.burst { background-image: url("s2r://panorama/images/custom_game/wcs2/burst.vsvg"); }
+.Art.aura { background-image: url("s2r://panorama/images/custom_game/wcs2/aura.vsvg"); }
+.Art.axe { background-image: url("s2r://panorama/images/custom_game/wcs2/axe.vsvg"); }
+.Art.guard { background-image: url("s2r://panorama/images/custom_game/wcs2/guard.vsvg"); }
+.Art.heart { background-image: url("s2r://panorama/images/custom_game/wcs2/heart.vsvg"); }
+.Art.wing { background-image: url("s2r://panorama/images/custom_game/wcs2/wing.vsvg"); }
+.Art.portal { background-image: url("s2r://panorama/images/custom_game/wcs2/portal.vsvg"); }
+.Art.drop { background-image: url("s2r://panorama/images/custom_game/wcs2/drop.vsvg"); }
+.Art.flame { background-image: url("s2r://panorama/images/custom_game/wcs2/flame.vsvg"); }
+.Art.cross { background-image: url("s2r://panorama/images/custom_game/wcs2/cross.vsvg"); }
+.Art.bullet { background-image: url("s2r://panorama/images/custom_game/wcs2/bullet.vsvg"); }
+.Art.clock { background-image: url("s2r://panorama/images/custom_game/wcs2/clock.vsvg"); }
+.Art.rewind { background-image: url("s2r://panorama/images/custom_game/wcs2/rewind.vsvg"); }
+.Art.snow { background-image: url("s2r://panorama/images/custom_game/wcs2/snow.vsvg"); }
+.Art.moon { background-image: url("s2r://panorama/images/custom_game/wcs2/moon.vsvg"); }
+.Art.spark { background-image: url("s2r://panorama/images/custom_game/wcs2/spark.vsvg"); }
+.Art.wind { background-image: url("s2r://panorama/images/custom_game/wcs2/wind.vsvg"); }
+.Art.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.Art.eye { background-image: url("s2r://panorama/images/custom_game/wcs2/eye.vsvg"); }
+.Art.claws { background-image: url("s2r://panorama/images/custom_game/wcs2/claws.vsvg"); }
+.Art.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
+.Art.hammer { background-image: url("s2r://panorama/images/custom_game/wcs2/hammer.vsvg"); }
+.Art.target { background-image: url("s2r://panorama/images/custom_game/wcs2/target.vsvg"); }
+.Art.roots { background-image: url("s2r://panorama/images/custom_game/wcs2/roots.vsvg"); }
+.Art.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
+.Art.skull { background-image: url("s2r://panorama/images/custom_game/wcs2/skull.vsvg"); }
+.Art.mask { background-image: url("s2r://panorama/images/custom_game/wcs2/mask.vsvg"); }
+.Art.fang { background-image: url("s2r://panorama/images/custom_game/wcs2/fang.vsvg"); }
+.Art.swap { background-image: url("s2r://panorama/images/custom_game/wcs2/swap.vsvg"); }
+.Art.venom { background-image: url("s2r://panorama/images/custom_game/wcs2/venom.vsvg"); }
+.Art.star { background-image: url("s2r://panorama/images/custom_game/wcs2/star.vsvg"); }
 .Shade { width: 100%; height: 100%; background-color: #01060e99; visibility: collapse; }
 .cooling .Shade { visibility: visible; }
 .locked { background-color: #232323; border-color: #6b6b6b; saturation: 0; }
@@ -149,3 +182,99 @@
 .Progress.x98 { width: 98%; }
 .Progress.x99 { width: 99%; }
 .Progress.x100 { width: 100%; }
+.WcsBar .Race { width: 163px; height: 23px; white-space: nowrap; text-overflow: shrink; }
+.WcsBar .Level { width: 92px; text-align: right; white-space: nowrap; text-overflow: shrink; }
+.WcsBar .Caption { width: 100%; text-align: center; white-space: nowrap; text-overflow: shrink; }
+.WcsBar .unused { visibility: collapse; }
+.WcsBar .Ability { border-color: #61ded1; background-color: #113b38; }
+.WcsBar .Tile.locked { background-color: #232323; border-color: #6b6b6b; }
+.WcsBar.size1 .Cell { width: 60px; }
+.WcsBar.size1 .Tile { width: 60px; height: 60px; }
+.WcsBar.size1 .Art { width: 52px; height: 52px; }
+.WcsBar.size1 .Caption { margin-top: 65px; }
+.WcsBar.size1 .Slot0 { margin-left: 112px; }
+.WcsBar.centered.size1 .Cell { width: 64px; }
+.WcsBar.centered.size1 .Tile { width: 64px; height: 64px; }
+.WcsBar.centered.size1 .Art { width: 56px; height: 56px; }
+.WcsBar.centered.size1 .Caption { margin-top: 69px; }
+.WcsBar.centered.size1 .Slot0 { margin-left: 128px; }
+.WcsBar.size2 .Cell { width: 60px; }
+.WcsBar.size2 .Tile { width: 60px; height: 60px; }
+.WcsBar.size2 .Art { width: 52px; height: 52px; }
+.WcsBar.size2 .Caption { margin-top: 65px; }
+.WcsBar.size2 .Slot0 { margin-left: 76px; }
+.WcsBar.size2 .Slot1 { margin-left: 148px; }
+.WcsBar.centered.size2 .Cell { width: 64px; }
+.WcsBar.centered.size2 .Tile { width: 64px; height: 64px; }
+.WcsBar.centered.size2 .Art { width: 56px; height: 56px; }
+.WcsBar.centered.size2 .Caption { margin-top: 69px; }
+.WcsBar.centered.size2 .Slot0 { margin-left: 90px; }
+.WcsBar.centered.size2 .Slot1 { margin-left: 166px; }
+.WcsBar.size3 .Cell { width: 60px; }
+.WcsBar.size3 .Tile { width: 60px; height: 60px; }
+.WcsBar.size3 .Art { width: 52px; height: 52px; }
+.WcsBar.size3 .Caption { margin-top: 65px; }
+.WcsBar.size3 .Slot0 { margin-left: 40px; }
+.WcsBar.size3 .Slot1 { margin-left: 112px; }
+.WcsBar.size3 .Slot2 { margin-left: 184px; }
+.WcsBar.centered.size3 .Cell { width: 64px; }
+.WcsBar.centered.size3 .Tile { width: 64px; height: 64px; }
+.WcsBar.centered.size3 .Art { width: 56px; height: 56px; }
+.WcsBar.centered.size3 .Caption { margin-top: 69px; }
+.WcsBar.centered.size3 .Slot0 { margin-left: 52px; }
+.WcsBar.centered.size3 .Slot1 { margin-left: 128px; }
+.WcsBar.centered.size3 .Slot2 { margin-left: 204px; }
+.WcsBar.size5 .Cell { width: 48px; }
+.WcsBar.size5 .Tile { width: 48px; height: 48px; }
+.WcsBar.size5 .Art { width: 40px; height: 40px; }
+.WcsBar.size5 .Caption { margin-top: 53px; }
+.WcsBar.size5 .Slot0 { margin-left: 14px; }
+.WcsBar.size5 .Slot1 { margin-left: 66px; }
+.WcsBar.size5 .Slot2 { margin-left: 118px; }
+.WcsBar.size5 .Slot3 { margin-left: 170px; }
+.WcsBar.size5 .Slot4 { margin-left: 222px; }
+.WcsBar.size5 { height: 124px; }
+.WcsBar.size5 .Rank { width: 17px; height: 15px; font-size: 13px; }
+.WcsBar.size5 .Time { font-size: 21px; margin-bottom: 6px; }
+.WcsBar.size5 .Cell { height: 79px; }
+.WcsBar.centered.size5 .Cell { width: 56px; }
+.WcsBar.centered.size5 .Tile { width: 56px; height: 56px; }
+.WcsBar.centered.size5 .Art { width: 48px; height: 48px; }
+.WcsBar.centered.size5 .Caption { margin-top: 61px; }
+.WcsBar.centered.size5 .Slot0 { margin-left: 12px; }
+.WcsBar.centered.size5 .Slot1 { margin-left: 72px; }
+.WcsBar.centered.size5 .Slot2 { margin-left: 132px; }
+.WcsBar.centered.size5 .Slot3 { margin-left: 192px; }
+.WcsBar.centered.size5 .Slot4 { margin-left: 252px; }
+.WcsBar.centered.size5 { height: 132px; }
+.WcsBar.centered.size5 .Rank { width: 17px; height: 15px; font-size: 13px; }
+.WcsBar.centered.size5 .Time { font-size: 21px; margin-bottom: 6px; }
+.WcsBar.centered.size5 .Cell { height: 87px; }
+.WcsBar.size6 .Cell { width: 40px; }
+.WcsBar.size6 .Tile { width: 40px; height: 40px; }
+.WcsBar.size6 .Art { width: 32px; height: 32px; }
+.WcsBar.size6 .Caption { margin-top: 45px; }
+.WcsBar.size6 .Slot0 { margin-left: 12px; }
+.WcsBar.size6 .Slot1 { margin-left: 56px; }
+.WcsBar.size6 .Slot2 { margin-left: 100px; }
+.WcsBar.size6 .Slot3 { margin-left: 144px; }
+.WcsBar.size6 .Slot4 { margin-left: 188px; }
+.WcsBar.size6 .Slot5 { margin-left: 232px; }
+.WcsBar.size6 { height: 116px; }
+.WcsBar.size6 .Rank { width: 17px; height: 15px; font-size: 13px; }
+.WcsBar.size6 .Time { font-size: 21px; margin-bottom: 6px; }
+.WcsBar.size6 .Cell { height: 71px; }
+.WcsBar.centered.size6 .Cell { width: 46px; }
+.WcsBar.centered.size6 .Tile { width: 46px; height: 46px; }
+.WcsBar.centered.size6 .Art { width: 38px; height: 38px; }
+.WcsBar.centered.size6 .Caption { margin-top: 51px; }
+.WcsBar.centered.size6 .Slot0 { margin-left: 12px; }
+.WcsBar.centered.size6 .Slot1 { margin-left: 62px; }
+.WcsBar.centered.size6 .Slot2 { margin-left: 112px; }
+.WcsBar.centered.size6 .Slot3 { margin-left: 162px; }
+.WcsBar.centered.size6 .Slot4 { margin-left: 212px; }
+.WcsBar.centered.size6 .Slot5 { margin-left: 262px; }
+.WcsBar.centered.size6 { height: 122px; }
+.WcsBar.centered.size6 .Rank { width: 17px; height: 15px; font-size: 13px; }
+.WcsBar.centered.size6 .Time { font-size: 21px; margin-bottom: 6px; }
+.WcsBar.centered.size6 .Cell { height: 77px; }

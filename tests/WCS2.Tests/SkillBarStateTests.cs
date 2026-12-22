@@ -15,7 +15,7 @@ public class SkillBarStateTests
     [InlineData(1, 0, 0)]
     [InlineData(int.MaxValue, int.MaxValue, 100)]
     public void BarUsesBoundedPercentage(int xp, int target, int percent)
-        => Assert.Equal(percent, OrcHud.Percent(xp, target));
+        => Assert.Equal(percent, SkillHud.Percent(xp, target));
 
     [Fact]
     public void UsesActiveRaceOrderAndIncludesUnlearnedSkills()

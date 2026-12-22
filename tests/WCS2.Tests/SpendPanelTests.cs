@@ -10,7 +10,7 @@ public class SpendPanelTests
     [Fact]
     public void AnchorDefaultsToRightAndStaysPlayerSpecific()
     {
-        var hud = new OrcHud();
+        var hud = new SkillHud();
         Assert.False(hud.Centered(1));
         hud.ToggleAnchor(1);
         Assert.True(hud.Centered(1));

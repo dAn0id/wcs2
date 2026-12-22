@@ -16,11 +16,42 @@
 .Badge { width: 68px; height: 68px; margin-left: 14px; vertical-align: center; border-radius: 7px; background-color: #562812; border: 2px solid #ff9847; }
 .ultimate .Badge { background-color: #0c2b45; border-color: #63beff; }
 .Glyph { width: 58px; height: 58px; vertical-align: center; horizontal-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
-.Glyph.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
-.Glyph.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
-.Glyph.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.Glyph.quake { background-image: url("s2r://panorama/images/custom_game/wcs2/quake.vsvg"); }
+.Glyph.dash { background-image: url("s2r://panorama/images/custom_game/wcs2/dash.vsvg"); }
+.Glyph.crystal { background-image: url("s2r://panorama/images/custom_game/wcs2/crystal.vsvg"); }
+.Glyph.arrow { background-image: url("s2r://panorama/images/custom_game/wcs2/arrow.vsvg"); }
 .Glyph.blitz { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
+.Glyph.armor { background-image: url("s2r://panorama/images/custom_game/wcs2/armor.vsvg"); }
+.Glyph.burst { background-image: url("s2r://panorama/images/custom_game/wcs2/burst.vsvg"); }
+.Glyph.aura { background-image: url("s2r://panorama/images/custom_game/wcs2/aura.vsvg"); }
+.Glyph.axe { background-image: url("s2r://panorama/images/custom_game/wcs2/axe.vsvg"); }
 .Glyph.guard { background-image: url("s2r://panorama/images/custom_game/wcs2/guard.vsvg"); }
+.Glyph.heart { background-image: url("s2r://panorama/images/custom_game/wcs2/heart.vsvg"); }
+.Glyph.wing { background-image: url("s2r://panorama/images/custom_game/wcs2/wing.vsvg"); }
+.Glyph.portal { background-image: url("s2r://panorama/images/custom_game/wcs2/portal.vsvg"); }
+.Glyph.drop { background-image: url("s2r://panorama/images/custom_game/wcs2/drop.vsvg"); }
+.Glyph.flame { background-image: url("s2r://panorama/images/custom_game/wcs2/flame.vsvg"); }
+.Glyph.cross { background-image: url("s2r://panorama/images/custom_game/wcs2/cross.vsvg"); }
+.Glyph.bullet { background-image: url("s2r://panorama/images/custom_game/wcs2/bullet.vsvg"); }
+.Glyph.clock { background-image: url("s2r://panorama/images/custom_game/wcs2/clock.vsvg"); }
+.Glyph.rewind { background-image: url("s2r://panorama/images/custom_game/wcs2/rewind.vsvg"); }
+.Glyph.snow { background-image: url("s2r://panorama/images/custom_game/wcs2/snow.vsvg"); }
+.Glyph.moon { background-image: url("s2r://panorama/images/custom_game/wcs2/moon.vsvg"); }
+.Glyph.spark { background-image: url("s2r://panorama/images/custom_game/wcs2/spark.vsvg"); }
+.Glyph.wind { background-image: url("s2r://panorama/images/custom_game/wcs2/wind.vsvg"); }
+.Glyph.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.Glyph.eye { background-image: url("s2r://panorama/images/custom_game/wcs2/eye.vsvg"); }
+.Glyph.claws { background-image: url("s2r://panorama/images/custom_game/wcs2/claws.vsvg"); }
+.Glyph.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
+.Glyph.hammer { background-image: url("s2r://panorama/images/custom_game/wcs2/hammer.vsvg"); }
+.Glyph.target { background-image: url("s2r://panorama/images/custom_game/wcs2/target.vsvg"); }
+.Glyph.roots { background-image: url("s2r://panorama/images/custom_game/wcs2/roots.vsvg"); }
+.Glyph.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
+.Glyph.skull { background-image: url("s2r://panorama/images/custom_game/wcs2/skull.vsvg"); }
+.Glyph.mask { background-image: url("s2r://panorama/images/custom_game/wcs2/mask.vsvg"); }
+.Glyph.fang { background-image: url("s2r://panorama/images/custom_game/wcs2/fang.vsvg"); }
+.Glyph.swap { background-image: url("s2r://panorama/images/custom_game/wcs2/swap.vsvg"); }
+.Glyph.venom { background-image: url("s2r://panorama/images/custom_game/wcs2/venom.vsvg"); }
 .Glyph.star { background-image: url("s2r://panorama/images/custom_game/wcs2/star.vsvg"); }
 .Name { margin-left: 98px; margin-top: 10px; width: 389px; font-size: 22px; font-weight: bold; white-space: nowrap; text-overflow: shrink; }
 .SpendWindow .Desc { margin-left: 98px; margin-top: 39px; width: 460px; height: 57px; font-size: 17px; color: #e3d6c9; white-space: normal; text-overflow: shrink; }

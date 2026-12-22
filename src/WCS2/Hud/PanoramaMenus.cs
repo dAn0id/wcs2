@@ -10,12 +10,12 @@ using WCS2.Skills;
 
 namespace WCS2.Hud;
 
-internal sealed partial class PanoramaMenus(OrcHud hud, ProgressionService progression, RaceRegistry registry,
+internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService progression, RaceRegistry registry,
     WcsMenuService menus, ILogger log) : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
     private const int Size = 4;
-    private static readonly string[] Icons = ["crit", "nade", "reinc", "blitz", "guard", "star"];
+    private readonly Dictionary<(int Slot, int Row), string> _icons = new();
     private sealed class View(PlayerSession session, RaceDefinition race)
     {
         public readonly PlayerSession Session = session;
@@ -38,21 +38,7 @@ internal sealed partial class PanoramaMenus(OrcHud hud, ProgressionService progr
     public int OpenCount => _views.Count;
     public int Clicks { get; private set; }
 
-    internal static string Icon(SkillDefinition skill) => skill.Key.ToLowerInvariant() switch
-    {
-        "critical_grenade" => "nade",
-        "critical_strike" => "crit",
-        "reincarnation" => "reinc",
-        "chain_lightning" => "blitz",
-        _ => skill.Trigger switch
-        {
-            SkillTrigger.PlayerUltimate => "blitz",
-            SkillTrigger.PlayerDeath => "reinc",
-            SkillTrigger.PlayerVictim => "guard",
-            SkillTrigger.PlayerAttacker or SkillTrigger.PlayerKill => "crit",
-            _ => "star"
-        }
-    };
+    internal static string Icon(SkillDefinition skill) => SkillVisual.Resolve(skill).Icon;
 
     internal static string ActionLabel(int points, int level, int rank, SkillDefinition skill)
         => rank >= skill.MaxLevel ? "MAX" : level < skill.RequiredLevel ? $"Lvl {skill.RequiredLevel}"
@@ -247,7 +233,11 @@ internal sealed partial class PanoramaMenus(OrcHud hud, ProgressionService progr
             if (index >= skills.Count) continue;
             var sk = skills[index];
             string icon = Icon(sk);
-            foreach (string key in Icons) Flag($"spArt{row}", key, key == icon);
+            var key = (p.Slot, row);
+            if (_icons.TryGetValue(key, out string? previous) && previous != icon)
+                Flag($"spArt{row}", previous, false);
+            Flag($"spArt{row}", icon, true);
+            _icons[key] = icon;
             Flag($"spRow{row}", "ultimate", sk.Trigger == SkillTrigger.PlayerUltimate);
             Text($"spName{row}", sk.Name);
             Text($"spDesc{row}", sk.Description);
@@ -281,6 +271,7 @@ internal sealed partial class PanoramaMenus(OrcHud hud, ProgressionService progr
         foreach (int slot in _views.Keys.ToArray())
             if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
         _views.Clear();
+        _icons.Clear();
         if (Ready) _layout!.Remove();
         _layout = null;
     }

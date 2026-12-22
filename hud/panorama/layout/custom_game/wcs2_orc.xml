@@ -2,44 +2,62 @@
   <styles><include src="s2r://panorama/styles/custom_game/wcs2_orc.vcss_c" /></styles>
   <Panel class="WcsScreen" hittest="false">
     <Panel id="wcsBar" class="WcsBar" hittest="false">
-      <Label class="Race" text="Orcish Horde" />
+      <Label id="wcsRace" class="Race" text="{s:text}" />
       <Label id="wcsLevel" class="Level" text="{s:text}" />
       <Panel class="Track"><Panel id="wcsXp" class="Progress" /></Panel>
-      <Panel class="Cell Slot0">
+      <Panel id="wcsCell0" class="Cell Slot0">
         <Panel id="wcsSlot0" class="Tile">
-          <Panel class="Art crit" />
+          <Panel id="wcsIcon0" class="Art" />
           <Panel class="Shade" />
           <Label id="wcsTime0" class="Time" text="{s:text}" />
           <Label id="wcsRank0" class="Rank" text="{s:text}" />
         </Panel>
-        <Label class="Caption" text="Crit" />
+        <Label id="wcsCaption0" class="Caption" text="{s:text}" />
       </Panel>
-      <Panel class="Cell Slot1">
+      <Panel id="wcsCell1" class="Cell Slot1">
         <Panel id="wcsSlot1" class="Tile">
-          <Panel class="Art nade" />
+          <Panel id="wcsIcon1" class="Art" />
           <Panel class="Shade" />
           <Label id="wcsTime1" class="Time" text="{s:text}" />
           <Label id="wcsRank1" class="Rank" text="{s:text}" />
         </Panel>
-        <Label class="Caption" text="Nade" />
+        <Label id="wcsCaption1" class="Caption" text="{s:text}" />
       </Panel>
-      <Panel class="Cell Slot2">
+      <Panel id="wcsCell2" class="Cell Slot2">
         <Panel id="wcsSlot2" class="Tile">
-          <Panel class="Art reinc" />
+          <Panel id="wcsIcon2" class="Art" />
           <Panel class="Shade" />
           <Label id="wcsTime2" class="Time" text="{s:text}" />
           <Label id="wcsRank2" class="Rank" text="{s:text}" />
         </Panel>
-        <Label class="Caption" text="Reinc." />
+        <Label id="wcsCaption2" class="Caption" text="{s:text}" />
       </Panel>
-      <Panel class="Cell Slot3">
-        <Panel id="wcsSlot3" class="Tile Ultimate">
-          <Panel class="Art blitz" />
+      <Panel id="wcsCell3" class="Cell Slot3">
+        <Panel id="wcsSlot3" class="Tile">
+          <Panel id="wcsIcon3" class="Art" />
           <Panel class="Shade" />
           <Label id="wcsTime3" class="Time" text="{s:text}" />
           <Label id="wcsRank3" class="Rank" text="{s:text}" />
         </Panel>
-        <Label class="Caption" text="Blitz" />
+        <Label id="wcsCaption3" class="Caption" text="{s:text}" />
+      </Panel>
+      <Panel id="wcsCell4" class="Cell Slot4">
+        <Panel id="wcsSlot4" class="Tile">
+          <Panel id="wcsIcon4" class="Art" />
+          <Panel class="Shade" />
+          <Label id="wcsTime4" class="Time" text="{s:text}" />
+          <Label id="wcsRank4" class="Rank" text="{s:text}" />
+        </Panel>
+        <Label id="wcsCaption4" class="Caption" text="{s:text}" />
+      </Panel>
+      <Panel id="wcsCell5" class="Cell Slot5">
+        <Panel id="wcsSlot5" class="Tile">
+          <Panel id="wcsIcon5" class="Art" />
+          <Panel class="Shade" />
+          <Label id="wcsTime5" class="Time" text="{s:text}" />
+          <Label id="wcsRank5" class="Rank" text="{s:text}" />
+        </Panel>
+        <Label id="wcsCaption5" class="Caption" text="{s:text}" />
       </Panel>
     </Panel>
   </Panel>

@@ -4,7 +4,16 @@ using WCS2.Skills;
 
 namespace WCS2.Hud;
 
-internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultimate, int SecondsLeft);
+internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultimate, int SecondsLeft,
+    string Icon, bool Ability)
+{
+    internal static SkillSlot Create(SkillDefinition skill, int level, int seconds)
+    {
+        var visual = SkillVisual.Resolve(skill);
+        return new(skill.Key, visual.Caption, level, skill.Trigger == SkillTrigger.PlayerUltimate,
+            seconds, visual.Icon, skill.Trigger == SkillTrigger.PlayerAbility);
+    }
+}
 
 internal sealed record SkillBarState(string RaceName, int Level, int Prestige, int Xp,
     int RequiredXp, bool Disabled, IReadOnlyList<SkillSlot> Slots)
@@ -22,9 +31,17 @@ internal sealed record SkillBarState(string RaceName, int Level, int Prestige, i
             int level = progress.Skills.GetValueOrDefault(skill.Key);
             int seconds = level > 0 && session.IsOnCooldown(skill.Key, out float remaining)
                 ? Countdown(remaining) : 0;
-            slots.Add(new(skill.Key, skill.Name, level, skill.Trigger == SkillTrigger.PlayerUltimate, seconds));
+            slots.Add(SkillSlot.Create(skill, level, seconds));
         }
         return new(race.Name, progress.Level, progress.Prestige, progress.Xp, requiredXp, session.SkillsDisabled, slots);
+    }
+
+    internal static SkillBarState Demo(RaceDefinition race, int seconds)
+    {
+        var slots = race.Skills.Select((skill, i) => SkillSlot.Create(skill,
+            Math.Min(skill.MaxLevel, i switch { 0 => 5, 1 => 3, 2 when race.Skills.Count > 3 => 0, _ => 4 }),
+            skill.Trigger == SkillTrigger.PlayerUltimate ? seconds : 0)).ToArray();
+        return new(race.Name, 19, 0, 975, 1520, false, slots);
     }
 
     internal static int Countdown(float remaining) => Math.Max(0, (int)MathF.Ceiling(remaining));
