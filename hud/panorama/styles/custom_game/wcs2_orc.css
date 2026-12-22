@@ -1,0 +1,134 @@
+﻿.WcsScreen { width: 100%; height: 100%; }
+.WcsBar {
+    horizontal-align: center; vertical-align: bottom; margin-bottom: 104px;
+    width: 400px; height: 170px; border-radius: 8px; background-color: #120f0ddb;
+    visibility: collapse;
+}
+.WcsBar.shown { visibility: visible; }
+.WcsBar.disabled { saturation: 0; opacity: 0.6; }
+.WcsBar Label { font-family: Stratum2; color: #fffaf5; text-shadow: 1px 1px 3px 2 #000000; }
+.WcsBar .Race { margin-left: 17px; margin-top: 6px; font-size: 24px; font-weight: bold; color: #ff9a49; }
+.Level { horizontal-align: right; margin-right: 17px; margin-top: 9px; font-size: 20px; }
+.Track { margin-left: 17px; margin-top: 38px; width: 366px; height: 7px; background-color: #ffffff40; }
+.Progress { height: 100%; width: 0%; background-color: #ff9a49; }
+.Cell { margin-top: 53px; width: 80px; height: 114px; }
+.Slot0 { margin-left: 17px; }
+.Slot1 { margin-left: 111px; }
+.Slot2 { margin-left: 205px; }
+.Slot3 { margin-left: 303px; }
+.Tile { width: 80px; height: 80px; border-radius: 8px; background-color: #55220eff; border: 3px solid #ff9847; }
+.Ultimate { background-color: #092846; border-color: #63beff; }
+.Art { width: 70px; height: 70px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.crit { background-image: url("s2r://panorama/images/wcs2/crit.vsvg_c"); }
+.nade { background-image: url("s2r://panorama/images/wcs2/nade.vsvg_c"); }
+.reinc { background-image: url("s2r://panorama/images/wcs2/reinc.vsvg_c"); }
+.blitz { background-image: url("s2r://panorama/images/wcs2/blitz.vsvg_c"); }
+.Shade { width: 100%; height: 100%; background-color: #01060e99; visibility: collapse; }
+.cooling .Shade { visibility: visible; }
+.locked { background-color: #232323; border-color: #6b6b6b; saturation: 0; }
+.locked .Art { opacity: 0.23; }
+.locked .Rank, .locked .Time { visibility: collapse; }
+.Rank { horizontal-align: right; vertical-align: bottom; background-color: #070604ec; width: 26px; height: 21px; text-align: center; font-size: 18px; font-weight: bold; }
+.Time { horizontal-align: center; vertical-align: center; font-size: 38px; font-weight: bold; visibility: collapse; }
+.cooling .Time { visibility: visible; }
+.Caption { horizontal-align: center; margin-top: 86px; font-size: 17px; }
+.Progress.x1 { width: 1%; }
+.Progress.x2 { width: 2%; }
+.Progress.x3 { width: 3%; }
+.Progress.x4 { width: 4%; }
+.Progress.x5 { width: 5%; }
+.Progress.x6 { width: 6%; }
+.Progress.x7 { width: 7%; }
+.Progress.x8 { width: 8%; }
+.Progress.x9 { width: 9%; }
+.Progress.x10 { width: 10%; }
+.Progress.x11 { width: 11%; }
+.Progress.x12 { width: 12%; }
+.Progress.x13 { width: 13%; }
+.Progress.x14 { width: 14%; }
+.Progress.x15 { width: 15%; }
+.Progress.x16 { width: 16%; }
+.Progress.x17 { width: 17%; }
+.Progress.x18 { width: 18%; }
+.Progress.x19 { width: 19%; }
+.Progress.x20 { width: 20%; }
+.Progress.x21 { width: 21%; }
+.Progress.x22 { width: 22%; }
+.Progress.x23 { width: 23%; }
+.Progress.x24 { width: 24%; }
+.Progress.x25 { width: 25%; }
+.Progress.x26 { width: 26%; }
+.Progress.x27 { width: 27%; }
+.Progress.x28 { width: 28%; }
+.Progress.x29 { width: 29%; }
+.Progress.x30 { width: 30%; }
+.Progress.x31 { width: 31%; }
+.Progress.x32 { width: 32%; }
+.Progress.x33 { width: 33%; }
+.Progress.x34 { width: 34%; }
+.Progress.x35 { width: 35%; }
+.Progress.x36 { width: 36%; }
+.Progress.x37 { width: 37%; }
+.Progress.x38 { width: 38%; }
+.Progress.x39 { width: 39%; }
+.Progress.x40 { width: 40%; }
+.Progress.x41 { width: 41%; }
+.Progress.x42 { width: 42%; }
+.Progress.x43 { width: 43%; }
+.Progress.x44 { width: 44%; }
+.Progress.x45 { width: 45%; }
+.Progress.x46 { width: 46%; }
+.Progress.x47 { width: 47%; }
+.Progress.x48 { width: 48%; }
+.Progress.x49 { width: 49%; }
+.Progress.x50 { width: 50%; }
+.Progress.x51 { width: 51%; }
+.Progress.x52 { width: 52%; }
+.Progress.x53 { width: 53%; }
+.Progress.x54 { width: 54%; }
+.Progress.x55 { width: 55%; }
+.Progress.x56 { width: 56%; }
+.Progress.x57 { width: 57%; }
+.Progress.x58 { width: 58%; }
+.Progress.x59 { width: 59%; }
+.Progress.x60 { width: 60%; }
+.Progress.x61 { width: 61%; }
+.Progress.x62 { width: 62%; }
+.Progress.x63 { width: 63%; }
+.Progress.x64 { width: 64%; }
+.Progress.x65 { width: 65%; }
+.Progress.x66 { width: 66%; }
+.Progress.x67 { width: 67%; }
+.Progress.x68 { width: 68%; }
+.Progress.x69 { width: 69%; }
+.Progress.x70 { width: 70%; }
+.Progress.x71 { width: 71%; }
+.Progress.x72 { width: 72%; }
+.Progress.x73 { width: 73%; }
+.Progress.x74 { width: 74%; }
+.Progress.x75 { width: 75%; }
+.Progress.x76 { width: 76%; }
+.Progress.x77 { width: 77%; }
+.Progress.x78 { width: 78%; }
+.Progress.x79 { width: 79%; }
+.Progress.x80 { width: 80%; }
+.Progress.x81 { width: 81%; }
+.Progress.x82 { width: 82%; }
+.Progress.x83 { width: 83%; }
+.Progress.x84 { width: 84%; }
+.Progress.x85 { width: 85%; }
+.Progress.x86 { width: 86%; }
+.Progress.x87 { width: 87%; }
+.Progress.x88 { width: 88%; }
+.Progress.x89 { width: 89%; }
+.Progress.x90 { width: 90%; }
+.Progress.x91 { width: 91%; }
+.Progress.x92 { width: 92%; }
+.Progress.x93 { width: 93%; }
+.Progress.x94 { width: 94%; }
+.Progress.x95 { width: 95%; }
+.Progress.x96 { width: 96%; }
+.Progress.x97 { width: 97%; }
+.Progress.x98 { width: 98%; }
+.Progress.x99 { width: 99%; }
+.Progress.x100 { width: 100%; }

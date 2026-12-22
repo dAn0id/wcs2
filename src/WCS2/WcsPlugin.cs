@@ -26,9 +26,44 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.1";
+    public override string ModuleVersion => "3.0.0-preview.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
+
+    private readonly Hud.OrcHud _orcHud = new();
+    private readonly Dictionary<int, float> _orcDemo = new();
+    private bool _hudFailed;
+
+    private void DrawOrcHud()
+    {
+        if (_unloaded || _hudFailed) return;
+        try
+        {
+            foreach (var p in Utilities.GetPlayers())
+            {
+                if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
+                _orcHud.Start();
+                Hud.SkillBarState? bar = null;
+                if (_orcDemo.TryGetValue(p.Slot, out var end) && end > Server.CurrentTime)
+                {
+                    var seconds = Hud.SkillBarState.Countdown(end - Server.CurrentTime - 3f);
+                    bar = new("Orcish Horde", 19, 0, 975, 1520, false, [
+                        new("critical_strike", "Crit", 5, false, 0), new("critical_grenade", "Nade", 3, false, 0),
+                        new("reincarnation", "Reinc.", 0, false, 0), new("chain_lightning", "Blitz", 4, true, seconds)]);
+                }
+                else if (p.PawnIsAlive && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
+                    && session.CurrentRaceKey.Equals("orcish_horde", StringComparison.OrdinalIgnoreCase)
+                    && _registry.GetRace(session.CurrentRaceKey) is { } race)
+                    bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
+                _orcHud.Draw(p, bar);
+            }
+        }
+        catch (Exception ex)
+        {
+            _hudFailed = true;
+            Logger.LogError(ex, "[WCS2] Orc HUD disabled until next map.");
+        }
+    }
 
     private WcsConfig _config = new();
     private RaceRegistry _registry = null!;
@@ -157,6 +192,25 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterGameEvents();
         RegisterCommands();
         RegisterTimers();
+        AddTimer(0.25f, DrawOrcHud, TimerFlags.REPEAT);
+        RegisterListener<Listeners.OnMapEnd>(() => { _orcHud.Reset(); _orcDemo.Clear(); _hudFailed = false; });
+        RegisterListener<Listeners.OnClientDisconnect>(slot => { _orcHud.Forget(slot); _orcDemo.Remove(slot); });
+        RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
+        {
+            if (ev.Userid is { IsValid: true, IsBot: false })
+                AddTimer(1.5f, () => { if (!_unloaded) _orcHud.Dispose(); }, TimerFlags.STOP_ON_MAPCHANGE);
+            return HookResult.Continue;
+        });
+        AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
+        {
+            if (p is { IsValid: true, IsBot: false }) _orcDemo[p.Slot] = Server.CurrentTime + 15f;
+        });
+        AddCommand("wcs_hud_status", "Check the Orc HUD layout", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p)) return;
+            if (!_hudFailed) _orcHud.Start();
+            info.ReplyToCommand($"[WCS2] Orc HUD ready={_orcHud.Ready}, layout={Hud.OrcHud.Layout}");
+        });
 
         VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Hook(OnCanAcquire, HookMode.Pre);
 
@@ -187,6 +241,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
+        _orcHud.Dispose();
         _progression?.MarkUnloaded();
         _teleport?.MarkUnloaded();
         try { _restedXpTimer?.Kill(); } catch { }
