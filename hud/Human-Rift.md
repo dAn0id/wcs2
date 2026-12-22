@@ -1,8 +1,8 @@
-# WCS2 3.1.0-preview.2
+# WCS2 Human Rift (preview branch)
 
 ## Human Rift for Human Alliance
 
-The Teleport ultimate now has a contracting blue ring at departure, a cyan wave and rising gold sparks at arrival, and the stock CS2 sound `Player.GhostKnifeSwish` for the caster. No custom audio is bundled. Existing Human Alliance race files with the original safe Teleport work without replacement.
+The Teleport ultimate now has a contracting blue ring and a chest-height electric glow at departure, a cyan wave and rising gold sparks at arrival, and the stock CS2 sound `Player.GhostKnifeSwish` for the caster. No custom audio is bundled. Existing Human Alliance race files with the original safe Teleport work without replacement.
 
 **Preview server setup** ? Back up WCS2 and run `wcs_update preview`. Existing registrations of [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) migrate automatically in preview.2. If the item is missing, add it to `mm_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Keep unrelated IDs. Restart the server and reconnect for precaching.
 
@@ -29,7 +29,7 @@ The command reports the active flag and resource index for each server entity. T
 
 ## Test with two players
 
-1. Equip Human Alliance, learn Teleport at level 8 or higher and use !ultimate while aiming at a safe surface. A blue ring should contract at the origin. A cyan ring should expand at the destination with rising gold sparks. Only the caster should hear Player.GhostKnifeSwish. Check with a second player. Try failed casts and cooldowns, which must not trigger the rift or its sound. The separate WCS2 cooldown and failure alerts are unchanged.
+1. Equip Human Alliance, learn Teleport at level 8 or higher and use !ultimate while aiming at a safe surface. In the preview branch, a blue ring should contract at the origin while the stock glow from the left side of `!rifttest` flashes above it. A cyan ring should expand at the destination with rising gold sparks. Only the caster should hear Player.GhostKnifeSwish. Check with a second player. Try failed casts and cooldowns, which must not trigger the rift or its sound. The separate WCS2 cooldown and failure alerts are unchanged.
 2. The preset applies to the original human_alliance / teleport safe action even on servers retaining their race JSON. To opt out, set "effect_preset": "classic" and "sound": "" in the action params and run wcs_reload. The push and teleport_dash variants are independent.
 
 ## Rebuild

@@ -589,6 +589,8 @@ public sealed class EffectsService : IEffectsService
         // A ground-level burst disappears below the caster's view almost immediately.
         if (!TrySpawnRift(new Vector(to.X, to.Y, to.Z + 48), HumanRift.Arrive, out _)) return false;
         TrySpawnRift(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, out _);
+        // Keep both rings when only two slots remain. TrySpawnRift checks the cap per spawn.
+        TrySpawnRift(new Vector(from.X, from.Y, from.Z + 48), HumanRift.DepartureGlow, out _);
         return true;
     }
 

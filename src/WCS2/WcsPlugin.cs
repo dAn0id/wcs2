@@ -287,7 +287,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var (sin, cos) = MathF.SinCos(yaw);
             Vector Offset(float left) => new(origin.X + 128 * cos - left * sin,
                 origin.Y + 128 * sin + left * cos, origin.Z + 48);
-            _effects.TrySpawnRift(Offset(56), "particles/ui/ui_electric_exp_glow.vpcf", out string stock);
+            _effects.TrySpawnRift(Offset(56), HumanRift.DepartureGlow, out string stock);
             _effects.TrySpawnRift(Offset(-56), HumanRift.Arrive, out string custom);
             info.ReplyToCommand($"[WCS2] Left (CS2): {stock} | Right (Human Rift): {custom}");
         });
@@ -454,7 +454,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             manifest.AddResource("models/weapons/w_muzzlefireshape.vmdl");
             manifest.AddResource("particles/inferno_fx/molotov_fire01.vpcf");
             manifest.AddResource("particles/survival_fx/gas_cannister_impact.vpcf");
-            manifest.AddResource("particles/ui/ui_electric_exp_glow.vpcf");
+            manifest.AddResource(HumanRift.DepartureGlow);
             manifest.AddResource("particles/explosions_fx/explosion_smokegrenade_distort.vpcf");
             manifest.AddResource("particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf");
             _effects.RiftPrecached = false;

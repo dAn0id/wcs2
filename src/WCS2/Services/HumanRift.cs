@@ -6,6 +6,7 @@ namespace WCS2.Services;
 
 internal static class HumanRift
 {
+    internal const string DepartureGlow = "particles/ui/ui_electric_exp_glow.vpcf";
     internal const string Depart = "particles/wcs2/rift_depart.vpcf";
     internal const string Arrive = "particles/wcs2/rift_arrive.vpcf";
     internal const string Sparks = "particles/wcs2/rift_sparks.vpcf";
