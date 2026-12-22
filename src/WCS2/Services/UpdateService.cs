@@ -94,6 +94,26 @@ public sealed class UpdateService : IDisposable
         };
     }
 
+    public bool IsPreview => CurrentVersion.Contains("-preview.", StringComparison.Ordinal);
+
+    internal static JsonElement SelectPreview(JsonElement releases)
+    {
+        JsonElement best = default;
+        Version? highest = null;
+        foreach (var release in releases.EnumerateArray())
+        {
+            if (release.GetProperty("draft").GetBoolean() || !release.GetProperty("prerelease").GetBoolean())
+                continue;
+            var tag = release.GetProperty("tag_name").GetString();
+            if (tag == null || !tag.Contains("-preview.", StringComparison.Ordinal)
+                || !TryParseSemVer(tag, out var version) || version <= highest)
+                continue;
+            highest = version;
+            best = release;
+        }
+        return best;
+    }
+
     public string CurrentVersion => _plugin.ModuleVersion;
     public bool IsUpdating => Volatile.Read(ref _isUpdating) != 0;
 
@@ -242,7 +262,7 @@ public sealed class UpdateService : IDisposable
         });
     }
 
-    public void TriggerInstallUpdate(CCSPlayerController? requester)
+    public void TriggerInstallUpdate(CCSPlayerController? requester, bool? preview = null)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         if (requester != null && !IsRootAdmin(requester))
@@ -255,7 +275,7 @@ public sealed class UpdateService : IDisposable
         int? slot = requester != null && requester.IsValid ? requester.Slot : null;
         ulong steamId = requester != null && requester.IsValid ? requester.SteamID : 0UL;
 
-        _ = Task.Run(() => InstallLatestUpdateCoreAsync(slot, steamId));
+        _ = Task.Run(() => InstallLatestUpdateCoreAsync(slot, steamId, preview));
     }
 
     public Task InstallLatestUpdateAsync(CCSPlayerController? requester)
@@ -276,17 +296,19 @@ public sealed class UpdateService : IDisposable
 
     // --- GitHub Release Lookup ---
 
-    public async Task<UpdateCheckResult> CheckLatestAsync(bool forceRefresh = false)
+    public async Task<UpdateCheckResult> CheckLatestAsync(bool forceRefresh = false, bool? preview = null)
     {
         var now = DateTimeOffset.UtcNow;
         var cfg = _config;
         int configGen;
+        bool targetPreview = preview ?? IsPreview;
+        bool switching = targetPreview != IsPreview;
 
         // Return cached lookup within CacheDuration unless caller explicitly forced a refresh.
         lock (_cacheLock)
         {
-            configGen = _configGeneration;
-            if (!forceRefresh && _cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
+            configGen = switching ? -1 : _configGeneration; // Never cache a cross-channel lookup.
+            if (!switching && !forceRefresh && _cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
                 return _cachedResult;
         }
 
@@ -319,7 +341,9 @@ public sealed class UpdateService : IDisposable
             return MakeError("Update check cancelled (plugin unloading).", now);
         }
 
-        string url = $"https://api.github.com/repos/{repo}/releases/latest";
+        string url = targetPreview
+            ? $"https://api.github.com/repos/{repo}/releases?per_page=100"
+            : $"https://api.github.com/repos/{repo}/releases/latest";
 
         try
         {
@@ -366,7 +390,9 @@ public sealed class UpdateService : IDisposable
             // Parse release tag and locate the linux-x64 release zip plus required SHA256SUMS.txt asset.
             string json = await ReadContentAsStringBoundedAsync(resp.Content, MaxMetadataJsonBytes, "GitHub release metadata", cts.Token);
             using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
+            var root = targetPreview ? SelectPreview(doc.RootElement) : doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Undefined)
+                return CacheResult(MakeError("No published WCS2 preview found.", now), configGen);
 
             string? tagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(tagName))
@@ -433,7 +459,7 @@ public sealed class UpdateService : IDisposable
                 apiAssetUrl = fallbackApiAssetUrl;
             }
 
-            bool updateAvailable = latestVer > currentVer;
+            bool updateAvailable = switching || latestVer > currentVer;
             string status = updateAvailable
                 ? $"Update available: v{CurrentVersion} -> v{normalizedLatest}" + (assetName != null ? $" ({assetName})" : " (no linux-x64 .zip asset found)")
                 : $"WCS2 is up to date (current v{CurrentVersion}, latest v{normalizedLatest}).";
@@ -475,7 +501,7 @@ public sealed class UpdateService : IDisposable
 
     // --- Atomic Update Installation Pipeline ---
 
-    private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId)
+    private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId, bool? preview = null)
     {
         if (!TryAcquireOp())
             return;
@@ -495,7 +521,7 @@ public sealed class UpdateService : IDisposable
             UpdateCheckResult? check = null;
             lock (_cacheLock)
             {
-                if (_cachedResult != null
+                if (preview == null && _cachedResult != null
                     && (DateTimeOffset.UtcNow - _lastCheckUtc) < CacheDuration
                     && _cachedResult.Success
                     && _cachedResult.UpdateAvailable
@@ -513,7 +539,7 @@ public sealed class UpdateService : IDisposable
             if (check == null)
             {
                 NotifyRequester(requesterSlot, requesterSteamId, "Checking GitHub for the latest WCS2 release...");
-                check = await CheckLatestAsync(forceRefresh: true);
+                check = await CheckLatestAsync(forceRefresh: true, preview: preview);
             }
             else
             {
@@ -1130,24 +1156,16 @@ public sealed class UpdateService : IDisposable
         return trimmed;
     }
 
-    private static bool TryParseSemVer(string raw, out Version version)
+    internal static bool TryParseSemVer(string raw, out Version version)
     {
-        version = new Version(0, 0, 0, 0);
-        if (string.IsNullOrWhiteSpace(raw)) return false;
-
-        string core = NormalizeVersionTag(raw);
-        int sepIdx = core.IndexOfAny(new[] { '-', '+' });
-        if (sepIdx >= 0)
-            core = core[..sepIdx];
-
-        if (!Version.TryParse(core, out var parsed))
+        version = new Version();
+        var match = Regex.Match(NormalizeVersionTag(raw), @"^([0-9]+\.[0-9]+\.[0-9]+)(?:-preview\.([1-9][0-9]*))?$");
+        if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var core))
             return false;
-
-        version = new Version(
-            Math.Max(0, parsed.Major),
-            Math.Max(0, parsed.Minor),
-            Math.Max(0, parsed.Build),
-            Math.Max(0, parsed.Revision));
+        int revision = int.MaxValue;
+        if (match.Groups[2].Success && (!int.TryParse(match.Groups[2].Value, out revision) || revision == int.MaxValue))
+            return false;
+        version = new Version(core.Major, core.Minor, core.Build, revision);
         return true;
     }
 
