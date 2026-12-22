@@ -1,0 +1,232 @@
+﻿using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Extensions;
+using CS2MenuManager.API.Class;
+using Microsoft.Extensions.Logging;
+using WCS2.Config;
+using WCS2.Core;
+using WCS2.Menus;
+using WCS2.Skills;
+
+namespace WCS2.Hud;
+
+internal sealed class SpendPanel(ProgressionService progression, RaceRegistry registry,
+    WcsMenuService menus, ILogger log) : IDisposable
+{
+    internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
+    private const int Size = 4;
+    private static readonly string[] Icons = ["crit", "nade", "reinc", "blitz", "guard", "star"];
+    private sealed class View(PlayerSession session, RaceDefinition race)
+    {
+        public readonly PlayerSession Session = session;
+        public readonly RaceDefinition Race = race;
+        public int Page;
+        public float Deadline = Server.CurrentTime + 30;
+        public float NextClick;
+        public int Points = -1;
+        public int Level = -1;
+        public int[] Ranks = new int[race.Skills.Count];
+    }
+
+    private readonly Dictionary<int, View> _views = new();
+    private CCSCustomHudLayout? _layout;
+    public bool Ready => _layout is { IsValid: true };
+    public bool IsOpen(int slot) => _views.ContainsKey(slot);
+    public int OpenCount => _views.Count;
+    public int Clicks { get; private set; }
+
+    internal static string Icon(SkillDefinition skill) => skill.Key.ToLowerInvariant() switch
+    {
+        "critical_grenade" => "nade",
+        "critical_strike" => "crit",
+        "reincarnation" => "reinc",
+        "chain_lightning" => "blitz",
+        _ => skill.Trigger switch
+        {
+            SkillTrigger.PlayerUltimate => "blitz",
+            SkillTrigger.PlayerDeath => "reinc",
+            SkillTrigger.PlayerVictim => "guard",
+            SkillTrigger.PlayerAttacker or SkillTrigger.PlayerKill => "crit",
+            _ => "star"
+        }
+    };
+
+    internal static string ActionLabel(int points, int level, int rank, SkillDefinition skill)
+        => rank >= skill.MaxLevel ? "MAX" : level < skill.RequiredLevel ? $"Lvl {skill.RequiredLevel}"
+            : points <= 0 ? "No points" : "+ 1";
+
+    internal static int SkillIndex(string button, int page, int count)
+    {
+        if (page < 0 || count <= 0 || page > (count - 1) / Size ||
+            button.Length != 6 || !button.StartsWith("spAdd", StringComparison.Ordinal)
+            || button[5] is < '0' or > '3') return -1;
+        int idx = page * Size + (button[5] - '0');
+        return idx < count ? idx : -1;
+    }
+
+    public void Start()
+    {
+        if (Ready) return;
+        _layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout")
+            ?? throw new InvalidOperationException("No spend layout entity");
+        _layout.StrLayout = Layout;
+        _layout.DispatchSpawn();
+    }
+
+    public bool Open(CCSPlayerController p)
+    {
+        if (!p.IsValid || p.IsBot) return false;
+        if (IsOpen(p.Slot)) { Close(p); return true; }
+        if (progression.GetTypedSession(p) is not { IsLoaded: true } s ||
+            registry.GetRace(s.CurrentRaceKey) is not { } race || race.Skills.Count == 0) return false;
+        try
+        {
+            MenuManager.CloseActiveMenu(p);
+            Start();
+            var view = _views[p.Slot] = new(s, race);
+            Render(p, view);
+            _layout!.SetHasClassForPlayer(p, "spWindow", "shown", true);
+            _layout!.SetInputCaptureEnabled(p, true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Unable to open Panorama skill menu");
+            Close(p);
+            return false;
+        }
+    }
+
+    private bool Current(CCSPlayerController p, View view)
+        => Ready && Server.CurrentTime < view.Deadline && view.Session.IsLoaded &&
+           ReferenceEquals(progression.GetTypedSession(p), view.Session) &&
+           ReferenceEquals(registry.GetRace(view.Session.CurrentRaceKey), view.Race) &&
+           view.Ranks.Length == view.Race.Skills.Count && MenuManager.GetActiveMenu(p) == null;
+
+    public void Tick()
+    {
+        if (_views.Count == 0) return;
+        foreach (int slot in _views.Keys.ToArray())
+        {
+            var p = Utilities.GetPlayerFromSlot(slot);
+            if (p is not { IsValid: true }) { Forget(slot); continue; }
+            try
+            {
+                var v = _views[slot];
+                if (!Current(p, v)) { Close(p); continue; }
+                if (v.Level != v.Session.RaceLevel || v.Points != v.Session.UnusedPoints ||
+                    v.Race.Skills.Where((skill, i) => v.Ranks[i] != v.Session.GetSkillLevel(skill.Key)).Any())
+                    Render(p, v);
+            }
+            catch (Exception ex) { log.LogError(ex, "Skill menu refresh failed"); Close(p); }
+        }
+    }
+
+    public void Click(CCSPlayerController p, CCSCustomHudLayout layout, string button)
+    {
+        if (!p.IsValid || !Ready || !layout.IsValid || layout.Index != _layout!.Index ||
+            !_views.TryGetValue(p.Slot, out var v)) return;
+        try
+        {
+            if (!Current(p, v) || button == "spClose") { Close(p); return; }
+            if (Server.CurrentTime < v.NextClick) return;
+            v.NextClick = Server.CurrentTime + 0.18f;
+            v.Deadline = Server.CurrentTime + 30;
+            Clicks++;
+            var s = v.Session;
+            int count = v.Race.Skills.Count;
+            switch (button)
+            {
+                case "spClassic": Close(p); menus.OpenSpendSkillsMenu(p); return;
+                case "spRefund":
+                    if (v.Race.Skills.Any(sk => s.GetSkillLevel(sk.Key) > 0))
+                    { Close(p); menus.OpenRefundSkillMenu(p); }
+                    return;
+                case "spNext": v.Page = Math.Min(v.Page + 1, (count - 1) / Size); break;
+                case "spPrev": v.Page = Math.Max(0, v.Page - 1); break;
+                case "spAll":
+                    if (s.UnusedPoints >= 2)
+                    {
+                        int spent = progression.SpendAllSkillsEvenly(p, out var summary);
+                        p.PrintToChat($"[WCS2] {spent} pts: {summary}");
+                    }
+                    break;
+                default:
+                    int index = SkillIndex(button, v.Page, count);
+                    if (index < 0) return;
+                    var skill = v.Race.Skills[index];
+                    if (s.UnusedPoints > 0 && s.RaceLevel >= skill.RequiredLevel && s.GetSkillLevel(skill.Key) < skill.MaxLevel)
+                    {
+                        progression.TrySpendSkill(p, skill.Key, out var feedback);
+                        p.PrintToChat(feedback);
+                    }
+                    break;
+            }
+            if (Current(p, v)) Render(p, v); else Close(p);
+        }
+        catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Close(p); }
+    }
+
+    private void Render(CCSPlayerController p, View v)
+    {
+        void Text(string id, string value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value);
+        void Flag(string id, string name, bool on) => _layout!.SetHasClassForPlayer(p, id, name, on);
+        var s = v.Session;
+        var skills = v.Race.Skills;
+        v.Level = s.RaceLevel;
+        v.Points = s.UnusedPoints;
+        for (int i = 0; i < skills.Count; i++) v.Ranks[i] = s.GetSkillLevel(skills[i].Key);
+        Text("spRace", $"{v.Race.Name}   /   Level {v.Level}");
+        Text("spPoints", $"{v.Points} skill point{(v.Points == 1 ? "" : "s")}");
+        int pages = (skills.Count + Size - 1) / Size;
+        Flag("spPages", "absent", pages == 1);
+        Text("spPage", $"{v.Page + 1} / {pages}");
+        Flag("spPrev", "blocked", v.Page == 0);
+        Flag("spNext", "blocked", v.Page + 1 == pages);
+        Flag("spAll", "blocked", v.Points < 2);
+        Flag("spRefund", "blocked", !v.Ranks.Any(rank => rank > 0));
+        for (int row = 0; row < Size; row++)
+        {
+            int index = v.Page * Size + row;
+            Flag($"spRow{row}", "absent", index >= skills.Count);
+            if (index >= skills.Count) continue;
+            var sk = skills[index];
+            string icon = Icon(sk);
+            foreach (string key in Icons) Flag($"spArt{row}", key, key == icon);
+            Flag($"spRow{row}", "ultimate", sk.Trigger == SkillTrigger.PlayerUltimate);
+            Text($"spName{row}", sk.Name);
+            Text($"spDesc{row}", sk.Description);
+            Text($"spRank{row}", $"{v.Ranks[index]} / {sk.MaxLevel}");
+            string label = ActionLabel(v.Points, v.Level, v.Ranks[index], sk);
+            Text($"spCost{row}", label);
+            Flag($"spAdd{row}", "blocked", label != "+ 1");
+        }
+    }
+
+    public void Close(CCSPlayerController p)
+    {
+        if (!_views.Remove(p.Slot) || !Ready || !p.IsValid) return;
+        _layout!.SetInputCaptureEnabled(p, false);
+        _layout!.SetHasClassForPlayer(p, "spWindow", "shown", false);
+    }
+
+    public void Forget(int slot)
+    {
+        if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
+        _views.Remove(slot);
+    }
+
+    // CS2 clears dialog-variable bindings on slot reuse. Recreate when no cursor is captured.
+    public void ResetIfIdle()
+    {
+        if (_views.Count == 0) Dispose();
+    }
+    public void Dispose()
+    {
+        foreach (int slot in _views.Keys.ToArray())
+            if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
+        _views.Clear();
+        if (Ready) _layout!.Remove();
+        _layout = null;
+    }
+}

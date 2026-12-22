@@ -26,10 +26,11 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.2";
+    public override string ModuleVersion => "3.0.0-preview.3";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
+    private Hud.SpendPanel _spendPanel = null!;
     private readonly Hud.OrcHud _orcHud = new();
     private readonly Dictionary<int, float> _orcDemo = new();
     private bool _hudFailed;
@@ -59,7 +60,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
                 _orcHud.Start();
-                if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                if (_spendPanel.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                 {
                     _orcHud.Draw(p, null);
                     continue;
@@ -202,6 +203,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
+        _spendPanel = new(_progression, _registry, _menus, Logger);
+        _menus.ShowSpendPanel = _spendPanel.Open;
+        RegisterListener<Listeners.OnCustomHudClicked>(_spendPanel.Click);
+        RegisterListener<Listeners.OnClientDisconnect>(_spendPanel.Forget);
+        RegisterListener<Listeners.OnMapEnd>(_spendPanel.Dispose);
+        AddTimer(0.25f, _spendPanel.Tick, TimerFlags.REPEAT);
         _engine = new SkillExecutionEngine(this);
         _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
         _shop.BindEngine(_engine);
@@ -220,7 +227,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
             if (ev.Userid is { IsValid: true, IsBot: false })
-                AddTimer(1.5f, () => { if (!_unloaded) _orcHud.Dispose(); }, TimerFlags.STOP_ON_MAPCHANGE);
+                AddTimer(1.5f, () => { if (!_unloaded) { _orcHud.Dispose(); _spendPanel.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
             return HookResult.Continue;
         });
         AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
@@ -231,6 +238,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (p != null && !_updater.IsRootAdmin(p)) return;
             if (!_hudFailed) _orcHud.Start();
+            _spendPanel.Start();
+            info.ReplyToCommand($"[WCS2] Skills ready={_spendPanel.Ready} open={_spendPanel.OpenCount} clicks={_spendPanel.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
             info.ReplyToCommand($"[WCS2] Orc HUD ready={_orcHud.Ready}, layout={Hud.OrcHud.Layout}");
         });
@@ -264,6 +273,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
+        _spendPanel?.Dispose();
         _orcHud.Dispose();
         _progression?.MarkUnloaded();
         _teleport?.MarkUnloaded();
@@ -2208,7 +2218,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     _effects.PrintChat(p, string.IsNullOrWhiteSpace(summary) ? "No skill points could be spent." : summary);
                 return;
             }
-            _menus.OpenSpendSkillsMenu(p);
+            if (info.ArgCount > 1 && info.GetArg(1).Trim().Equals("classic", StringComparison.OrdinalIgnoreCase))
+            {
+                _spendPanel.Close(p);
+                _menus.OpenSpendSkillsMenu(p);
+                return;
+            }
+            if (!_spendPanel.Open(p)) _menus.OpenSpendSkillsMenu(p);
+            DrawOrcHud();
         }
         AddCommand("css_spendskills", "Spend WCS skill points", SpendSkillsCmd);
         AddCommand("css_spend", "Spend WCS skill points", SpendSkillsCmd);

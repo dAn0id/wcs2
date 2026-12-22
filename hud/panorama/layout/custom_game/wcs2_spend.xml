@@ -1,0 +1,52 @@
+<root>
+  <styles><include src="s2r://panorama/styles/custom_game/wcs2_spend.vcss_c" /></styles>
+  <Panel class="SpendScreen" hittest="false">
+    <Panel id="spWindow" class="SpendWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label class="Heading" text="Spend Skills" />
+      <Label id="spRace" class="Subheading" text="{s:text}" />
+      <Label id="spPoints" class="Balance" text="{s:text}" />
+      <Button id="spClose" class="Control Close"><Label text="×" hittest="false" /></Button>
+      <Panel class="Rows">
+        <Panel id="spRow0" class="Skill">
+          <Panel class="Badge"><Panel id="spArt0" class="Glyph" /></Panel>
+          <Label id="spName0" class="Name" text="{s:text}" />
+          <Label id="spDesc0" class="Desc" text="{s:text}" />
+          <Label id="spRank0" class="Rank" text="{s:text}" />
+          <Button id="spAdd0" class="Control Add"><Label id="spCost0" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow1" class="Skill">
+          <Panel class="Badge"><Panel id="spArt1" class="Glyph" /></Panel>
+          <Label id="spName1" class="Name" text="{s:text}" />
+          <Label id="spDesc1" class="Desc" text="{s:text}" />
+          <Label id="spRank1" class="Rank" text="{s:text}" />
+          <Button id="spAdd1" class="Control Add"><Label id="spCost1" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow2" class="Skill">
+          <Panel class="Badge"><Panel id="spArt2" class="Glyph" /></Panel>
+          <Label id="spName2" class="Name" text="{s:text}" />
+          <Label id="spDesc2" class="Desc" text="{s:text}" />
+          <Label id="spRank2" class="Rank" text="{s:text}" />
+          <Button id="spAdd2" class="Control Add"><Label id="spCost2" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow3" class="Skill">
+          <Panel class="Badge"><Panel id="spArt3" class="Glyph" /></Panel>
+          <Label id="spName3" class="Name" text="{s:text}" />
+          <Label id="spDesc3" class="Desc" text="{s:text}" />
+          <Label id="spRank3" class="Rank" text="{s:text}" />
+          <Button id="spAdd3" class="Control Add"><Label id="spCost3" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="spAll" class="Control Even"><Label text="Spend evenly" hittest="false" /></Button>
+        <Button id="spRefund" class="Control Refund"><Label text="Refund point" hittest="false" /></Button>
+        <Button id="spClassic" class="Control Classic"><Label text="Classic menu" hittest="false" /></Button>
+        <Panel id="spPages" class="Pages">
+          <Button id="spPrev" class="Control Prev"><Label text="‹" hittest="false" /></Button>
+          <Label id="spPage" class="Page" text="{s:text}" />
+          <Button id="spNext" class="Control Next"><Label text="›" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+    </Panel>
+  </Panel>
+</root>

@@ -1,0 +1,49 @@
+.SpendScreen { width: 100%; height: 100%; }
+.SpendWindow {
+    horizontal-align: center; vertical-align: center;
+    width: 740px; height: 592px; background-color: #130f0df7;
+    border: 1px solid #6b503b; border-radius: 12px;
+    visibility: collapse; opacity: 0; position: -3000px 0px 0px;
+}
+.SpendWindow.shown { visibility: visible; opacity: 1; position: 0px 0px 0px; }
+.SpendWindow Label { font-family: Stratum2; color: #fff3e8; }
+.TopLine { width: 100%; height: 3px; background-color: #ff9847; }
+.Heading { margin-left: 24px; margin-top: 13px; font-size: 32px; font-weight: bold; }
+.SpendWindow .Subheading { margin-left: 25px; margin-top: 51px; font-size: 18px; color: #ffaf6e; }
+.SpendWindow .Balance { horizontal-align: right; margin-right: 84px; margin-top: 24px; color: #ffb774; font-size: 22px; font-weight: bold; }
+.Rows { margin-top: 86px; margin-left: 22px; flow-children: down; }
+.Skill { width: 694px; height: 101px; margin-bottom: 7px; background-color: #2b231f; border-radius: 6px; }
+.Badge { width: 68px; height: 68px; margin-left: 14px; vertical-align: center; border-radius: 7px; background-color: #562812; border: 2px solid #ff9847; }
+.ultimate .Badge { background-color: #0c2b45; border-color: #63beff; }
+.Glyph { width: 58px; height: 58px; vertical-align: center; horizontal-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.Glyph.crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
+.Glyph.nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
+.Glyph.reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.Glyph.blitz { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
+.Glyph.guard { background-image: url("s2r://panorama/images/custom_game/wcs2/guard.vsvg"); }
+.Glyph.star { background-image: url("s2r://panorama/images/custom_game/wcs2/star.vsvg"); }
+.Name { margin-left: 98px; margin-top: 10px; width: 389px; font-size: 22px; font-weight: bold; white-space: nowrap; text-overflow: shrink; }
+.SpendWindow .Desc { margin-left: 98px; margin-top: 39px; width: 460px; height: 57px; font-size: 17px; color: #e3d6c9; white-space: normal; text-overflow: shrink; }
+.SpendWindow .Rank { margin-left: 487px; margin-top: 12px; width: 72px; text-align: right; font-size: 19px; font-weight: bold; color: #ffb774; }
+.SpendWindow .ultimate .Rank { color: #87ceff; }
+.Control { width: 144px; height: 40px; border-radius: 5px; background-color: #40352e; }
+.Control Label { horizontal-align: center; vertical-align: center; font-size: 17px; font-weight: bold; }
+.Control:hover { background-color: #73513b; }
+.Control:active { brightness: 0.8; }
+.Close { horizontal-align: right; margin-right: 22px; margin-top: 21px; width: 40px; }
+.Close Label, .Pages .Control Label { font-size: 26px; }
+.Add { vertical-align: center; horizontal-align: right; margin-right: 14px; width: 101px; height: 48px; background-color: #ff9949; }
+.Add Label { font-size: 20px; color: #26160b; }
+.Add:hover { background-color: #ffc286; }
+.ultimate .Add { background-color: #70c4ff; }
+.ultimate .Add:hover { background-color: #a4d8ff; }
+.SpendWindow .Control.blocked { background-color: #383431; }
+.SpendWindow .blocked Label { color: #ada39b; font-size: 16px; }
+.Footer { margin-left: 22px; margin-bottom: 19px; vertical-align: bottom; width: 694px; height: 40px; }
+.Refund { margin-left: 154px; }
+.Classic { margin-left: 308px; }
+.Pages { horizontal-align: right; width: 156px; height: 40px; }
+.Prev, .Next { width: 40px; }
+.Next { horizontal-align: right; }
+.Page { vertical-align: center; horizontal-align: center; font-size: 17px; }
+.SpendWindow .absent { visibility: collapse; }
