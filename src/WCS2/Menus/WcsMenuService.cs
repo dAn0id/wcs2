@@ -823,7 +823,7 @@ public sealed class WcsMenuService
                     return;
                 }
 
-                _effects.PlaySound(p, "UI.XP.LevelUp");
+                _effects.PlayNotificationSound(p, "UI.XP.LevelUp");
                 if (_config.LevelUpEffect && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin is { } origin)
                 {
                     _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
@@ -1903,19 +1903,28 @@ public sealed class WcsMenuService
             _effects.PrintChat(p, $"Ultimate notifications set to {ChatColors.Green}{display}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, notifOpt, "Choose how skill feedback appears. Off silences passive alerts only.");
+        SetOptionDescription(menu, notifOpt, "Choose where ready messages appear. Sound is controlled separately.");
 
-        var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "On" : "Off")}", (p, _) =>
+        void SaveAudio(CCSPlayerController p, Action<PlayerSession> change)
         {
-            var s = _progression.GetTypedSession(p);
-            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
-            s.UltimateSounds = !s.UltimateSounds;
-            s.IsDirty = true;
-            _progression.SaveSession(s);
-            _effects.PrintChat(p, $"Skill feedback sounds: {ChatColors.Green}{(s.UltimateSounds ? "On" : "Off")}{ChatColors.Default}.");
+            if (_progression.GetTypedSession(p) is not { IsLoaded: true } current) return;
+            change(current);
+            current.IsDirty = true;
+            _progression.SaveSession(current);
             OpenSettingsMenu(p, prev);
-        });
-        SetOptionDescription(menu, soundOpt, "Toggle cooldown sounds and ability-ready alerts.");
+        }
+
+        static string Status(bool server, bool personal) => !server ? "Disabled by Server" : personal ? "On" : "Off";
+        var ready = menu.AddItem($"Ultimate Ready Sound: {Status(_config.UltimateReadySound, session.UltimateSounds)}",
+            (p, _) => SaveAudio(p, s => s.UltimateSounds = !s.UltimateSounds), _config.UltimateReadySound ? DisableOption.None : DisableOption.DisableShowNumber);
+        SetOptionDescription(menu, ready, "Play a chime when your ultimate is ready, even with text alerts off.");
+        var skills = menu.AddItem($"Skill Sounds: {Status(_config.SkillSounds, session.SkillSounds)}",
+            (p, _) => SaveAudio(p, s => s.SkillSounds = !s.SkillSounds), _config.SkillSounds ? DisableOption.None : DisableOption.DisableShowNumber);
+        SetOptionDescription(menu, skills, "Hear skill effects and ability feedback. The ultimate ready chime is separate.");
+        string volumeLabel = session.SkillSoundVolume is int percent ? $"{percent}%" : $"Server Default ({_config.SkillSoundVolume}%)";
+        var volume = menu.AddItem($"Skill Sound Volume: {volumeLabel}", (p, _) =>
+            OpenSkillVolumeMenu(p, menu, false, (listener, level) => SaveAudio(listener, s => s.SkillSoundVolume = level)));
+        SetOptionDescription(menu, volume, "Choose a personal volume or follow the server default.");
 
         if (_config.DamageNumbersEnabled)
         {
@@ -2331,6 +2340,22 @@ public sealed class WcsMenuService
     }
 
     // Server-wide settings menu; toggles mutate live config, persist to configs/wcs.json, and stay open in-place
+    private void OpenSkillVolumeMenu(CCSPlayerController player, IMenu parent, bool admin, Action<CCSPlayerController, int?> select)
+    {
+        if (admin && !IsWcsAdmin(player)) return;
+        var menu = CreateMenu(player, "Skill Sound Volume", parent, settings: !admin);
+        if (!admin)
+            menu.AddItem($"Server Default ({_config.SkillSoundVolume}%)", (p, _) => select(p, null));
+        for (int i = 0; i <= 100; i += 10)
+        {
+            int value = i;
+            var option = menu.AddItem($"{value}%", (p, _) => select(p, value));
+            if (admin) option.PostSelectAction = PostSelectAction.Nothing;
+        }
+        if (admin) DisplayAdminMenu(menu, player);
+        else menu.Display(player, 30);
+    }
+
     private void OpenAdminSettingsMenu(CCSPlayerController admin, IMenu? prev = null)
     {
         if (!IsWcsAdmin(admin))
@@ -2343,6 +2368,34 @@ public sealed class WcsMenuService
         string currentLabel = MenuPreference.Label(currentMode);
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
+        void SaveAudio<T>(CCSPlayerController a, string key, T old, T next, Action<T> assign)
+        {
+            if (!IsWcsAdmin(a)) return;
+            assign(next);
+            if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config, key))
+            {
+                assign(old);
+                _effects.PrintChat(a, "Could not save wcs.json. Audio setting unchanged.");
+                return;
+            }
+            AuditAdminAction(a, "admin_setting", 0UL, $"{key}={next}");
+            OpenAdminSettingsMenu(a, prev);
+        }
+
+        var ready = menu.AddItem($"Ultimate Ready Sound: {(_config.UltimateReadySound ? "On" : "Off")}", (a, _) =>
+            SaveAudio(a, "ultimate_ready_sound", _config.UltimateReadySound, !_config.UltimateReadySound, v => _config.UltimateReadySound = v));
+        ready.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, ready, "Allow players to hear the ultimate ready chime.");
+        var skills = menu.AddItem($"Skill Sounds: {(_config.SkillSounds ? "On" : "Off")}", (a, _) =>
+            SaveAudio(a, "skill_sounds", _config.SkillSounds, !_config.SkillSounds, v => _config.SkillSounds = v));
+        skills.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, skills, "Disable skill sounds for all listeners without changing personal preferences.");
+        var volume = menu.AddItem($"Skill Sound Volume: {_config.SkillSoundVolume}%", (a, _) =>
+            OpenSkillVolumeMenu(a, menu, true, (p, level) =>
+                SaveAudio(p, "skill_sound_volume", _config.SkillSoundVolume, level!.Value, v => _config.SkillSoundVolume = v)));
+        volume.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, volume, "Set the default for players without a personal volume.");
+
         var damageOpt = menu.AddItem($"Damage Numbers: {(_config.DamageNumbersEnabled ? "On" : "Off")}", (a, opt) =>
         {
             if (!IsWcsAdmin(a))

@@ -64,6 +64,8 @@ public static class PlayerExport
                 ["inspect_ultimate"] = player.InspectUltimate,
                 ["ultimate_notifications"] = player.UltimateNotifications,
                 ["ultimate_sounds"] = player.UltimateSounds,
+                ["skill_sounds"] = player.SkillSounds,
+                ["skill_sound_volume"] = player.SkillSoundVolume,
                 ["kill_recap_enabled"] = player.KillRecapEnabled,
                 ["kill_recap_seconds"] = player.KillRecapSeconds,
                 ["shop_auto_buy_enabled"] = player.ShopAutoBuyEnabled,

@@ -6,6 +6,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.UserMessages;
 using CounterStrikeSharp.API.Modules.Utils;
+using WCS2.Core;
 using WCS2.Config;
 using WCS2.Skills;
 
@@ -729,20 +730,38 @@ public sealed partial class EffectsService : IEffectsService
         value.StartsWith("UI.", StringComparison.OrdinalIgnoreCase) ||
         value.StartsWith("HudChat.", StringComparison.OrdinalIgnoreCase);
 
-    // Named events must be emitted with a recipient filter. Only file paths use play.
+    internal Func<CCSPlayerController, PlayerSession?>? ResolveSession { get; set; }
+
+    internal static float SkillGain(WcsConfig config, PlayerSession? listener)
+        => !config.SkillSounds || listener?.SkillSounds == false
+            ? 0f : Math.Clamp(listener?.SkillSoundVolume ?? config.SkillSoundVolume, 0, 100) / 100f;
+
+    private float ListenerGain(CCSPlayerController listener) => SkillGain(_config, ResolveSession?.Invoke(listener));
+
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
         if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
+        EmitLocal(player, soundEvent, 1f);
+    }
+
+    private void EmitLocal(CCSPlayerController player, string soundEvent, float volume)
+        => EmitRaw(player, soundEvent, volume * ListenerGain(player));
+
+    public void PlayNotificationSound(CCSPlayerController player, string soundEvent)
+    {
+        if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
+        EmitRaw(player, soundEvent, 1f);
+    }
+
+    private void EmitRaw(CCSPlayerController player, string soundEvent, float volume)
+    {
+        if (volume <= 0) return;
+        // Legacy file playback supports mute only. Stock WCS2 cues use named events.
         if (IsSoundFile(soundEvent))
         {
             player.ExecuteClientCommand($"play {soundEvent}");
             return;
         }
-        EmitLocal(player, soundEvent, 1f);
-    }
-
-    private void EmitLocal(CCSPlayerController player, string soundEvent, float volume)
-    {
         try
         {
             CBaseEntity source = !IsUiSound(soundEvent) && player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
@@ -768,7 +787,12 @@ public sealed partial class EffectsService : IEffectsService
         {
             float clampedVol = Math.Clamp(volume, 0.05f, 1.0f);
             CBaseEntity emitter = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
-            emitter.EmitSound(soundEvent, volume: clampedVol);
+            foreach (var listener in Utilities.GetPlayers())
+            {
+                if (!listener.IsValid || listener.IsBot || listener.Connected != PlayerConnectedState.Connected) continue;
+                float gain = ListenerGain(listener);
+                if (gain > 0) emitter.EmitSound(soundEvent, new RecipientFilter(listener), volume: clampedVol * gain);
+            }
         }
         catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
     }

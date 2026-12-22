@@ -558,7 +558,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// <summary>
     /// Evaluates whether a passive cooldown-ready notification should fire and which channels to emit.
     /// Fires strictly on a genuine <c>cooldown -&gt; ready</c> transition within the same round/life and race,
-    /// and suppresses both text and sound when the resolved mode is <c>"off"</c>.
+    /// and suppresses only text when the resolved mode is <c>"off"</c>.
     /// </summary>
     public static bool ShouldNotifyCooldownReady(
         bool wasOnCooldown,
@@ -577,8 +577,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             return false;
 
         string mode = ResolveUltimateNotificationMode(modePref, serverDefaultMode);
-        if (mode == "off")
-            return false;
 
         decision = new UltimateReadyDecision(
             SendInfobox: mode == "infobox",
@@ -607,7 +605,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         else
             _services.Effects.PrintCenter(player, message);
 
-        if (session.UltimateSounds && !string.IsNullOrEmpty(soundEvent))
+        if (!string.IsNullOrEmpty(soundEvent))
             _services.Effects.PlaySound(player, soundEvent);
     }
 
@@ -714,6 +712,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             bool isNowReady = liveSession != null
                 && (!liveSession.IsOnCooldown(skillKey, out float rem) || rem <= 0.15f);
 
+            bool ultimate = skill.Trigger == SkillTrigger.PlayerUltimate;
             if (!ShouldNotifyCooldownReady(
                     wasOnCooldown: true,
                     isNowReady: isNowReady,
@@ -722,15 +721,18 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     isSameRoundOrLife: isSameRoundOrLife,
                     modePref: liveSession?.UltimateNotifications,
                     serverDefaultMode: _services.Config.UltimateNotifications,
-                    soundEnabled: liveSession?.UltimateSounds ?? false,
+                    soundEnabled: !ultimate || (_services.Config.UltimateReadySound && liveSession?.UltimateSounds == true),
                     out var decision))
             {
                 return;
             }
 
-            if (skill.Trigger == SkillTrigger.PlayerUltimate && HasSkillHud?.Invoke(live!) == true) return;
             if (decision.PlaySound)
-                _services.Effects.PlaySound(live!, CooldownReadySoundEvent);
+            {
+                if (ultimate) _services.Effects.PlayNotificationSound(live!, CooldownReadySoundEvent);
+                else _services.Effects.PlaySound(live!, CooldownReadySoundEvent);
+            }
+            if (ultimate && HasSkillHud?.Invoke(live!) == true) return;
             if (decision.SendInfobox)
                 _services.Effects.PrintCenter(live!, $"{skillName} is ready!");
             if (decision.SendChat)

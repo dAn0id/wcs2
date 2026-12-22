@@ -40,7 +40,7 @@ public sealed class SpawnTextSettingTests : IDisposable
     }
 
     [Fact]
-    public async Task SpawnTextEnabled_MigratesLegacyDbWithDefaultTrueAndPersistsOptOut()
+    public async Task PlayerPreferences_MigrateLegacyDbAndPersistSpawnAndSoundSettings()
     {
         string dbPath = Path.Combine(_root, "wcs2.sqlite");
 
@@ -80,6 +80,11 @@ public sealed class SpawnTextSettingTests : IDisposable
             Assert.True(loaded.Player!.SpawnTextEnabled);
 
             // Player explicitly opts out in !settings
+            Assert.True(loaded.Player.SkillSounds);
+            Assert.Null(loaded.Player.SkillSoundVolume);
+            loaded.Player.SkillSounds = false;
+            loaded.Player.SkillSoundVolume = 40;
+            loaded.Player.UltimateSounds = false;
             loaded.Player.SpawnTextEnabled = false;
             Assert.True(repo.EnqueueSavePlayer(loaded.Player, Array.Empty<RaceRecord>(), Array.Empty<SkillRecord>()));
             await repo.FlushAsync();
@@ -91,7 +96,17 @@ public sealed class SpawnTextSettingTests : IDisposable
             await repo2.InitializeAsync(); // idempotent re-run
             var reloaded = await repo2.LoadPlayerAsync(76561198000000017UL);
             Assert.NotNull(reloaded.Player);
+            Assert.False(reloaded.Player!.SkillSounds);
+            Assert.Equal(40, reloaded.Player.SkillSoundVolume);
+            Assert.False(reloaded.Player.UltimateSounds);
             Assert.False(reloaded.Player!.SpawnTextEnabled);
+
+            reloaded.Player.SkillSoundVolume = null;
+            Assert.True(repo2.EnqueueSavePlayer(reloaded.Player, Array.Empty<RaceRecord>(), Array.Empty<SkillRecord>()));
+            await repo2.FlushAsync();
+            var inherited = await repo2.LoadPlayerAsync(76561198000000017UL);
+            Assert.NotNull(inherited.Player);
+            Assert.Null(inherited.Player.SkillSoundVolume);
         }
     }
 }

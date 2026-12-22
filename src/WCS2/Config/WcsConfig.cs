@@ -253,9 +253,18 @@ public sealed class WcsConfig
     [JsonPropertyName("allow_inspect_ultimate_bind")]
     public bool AllowInspectUltimateBind { get; set; } = true;
 
-    // Ultimate & Ability cooldown/ready notifications: "infobox" (center toast + sounds) or "chat"
+    // Ultimate & Ability cooldown/ready text: "infobox", "chat" or "off"
     [JsonPropertyName("ultimate_notifications")]
     public string UltimateNotifications { get; set; } = "infobox";
+
+    [JsonPropertyName("ultimate_ready_sound")]
+    public bool UltimateReadySound { get; set; } = true;
+
+    [JsonPropertyName("skill_sounds")]
+    public bool SkillSounds { get; set; } = true;
+
+    [JsonPropertyName("skill_sound_volume")]
+    public int SkillSoundVolume { get; set; } = 100;
 
     [JsonPropertyName("damage_numbers_enabled")]
     public bool DamageNumbersEnabled { get; set; } = true;
@@ -398,6 +407,7 @@ public sealed class WcsConfig
             DatabaseFile = "wcs2.sqlite";
         }
 
+        SkillSoundVolume = Math.Clamp(SkillSoundVolume, 0, 100);
         if (!float.IsFinite(DamageNumbersSize) || DamageNumbersSize is < 1 or > 250)
         {
             logger?.LogWarning("[WCS2] Invalid damage_numbers_size {Size}. Using 100.", DamageNumbersSize);

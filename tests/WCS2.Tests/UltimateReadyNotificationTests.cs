@@ -6,6 +6,20 @@ namespace WCS2.Tests;
 
 public sealed class UltimateReadyNotificationTests
 {
+    [Theory]
+    [InlineData(true, true, null, 0.6f)]
+    [InlineData(true, true, 30, 0.3f)]
+    [InlineData(true, true, 0, 0f)]
+    [InlineData(true, true, 150, 1f)]
+    [InlineData(false, true, 100, 0f)]
+    [InlineData(true, false, null, 0f)]
+    public void SkillVolume_RespectsListenerAndServer(bool enabled, bool personal, int? percent, float expected)
+    {
+        var config = new WCS2.Config.WcsConfig { SkillSounds = enabled, SkillSoundVolume = 60 };
+        var session = new WCS2.Core.PlayerSession { SkillSounds = personal, SkillSoundVolume = percent, UltimateSounds = false };
+        Assert.Equal(expected, EffectsService.SkillGain(config, session));
+    }
+
     [Fact]
     public void CooldownReadySoundEvent_PassesWhitelist()
     {
@@ -77,7 +91,7 @@ public sealed class UltimateReadyNotificationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ShouldNotifyCooldownReady_Off_SuppressesTextAndSound(bool soundEnabled)
+    public void ShouldNotifyCooldownReady_Off_SuppressesOnlyText(bool soundEnabled)
     {
         bool notify = SkillExecutionEngine.ShouldNotifyCooldownReady(
             wasOnCooldown: true,
@@ -90,8 +104,8 @@ public sealed class UltimateReadyNotificationTests
             soundEnabled: soundEnabled,
             out var decision);
 
-        Assert.False(notify);
-        Assert.Equal(default(UltimateReadyDecision), decision);
+        Assert.Equal(soundEnabled, notify);
+        Assert.Equal(new UltimateReadyDecision(false, false, soundEnabled), decision);
     }
 
     [Theory]
@@ -116,7 +130,7 @@ public sealed class UltimateReadyNotificationTests
     }
 
     [Fact]
-    public void ShouldNotifyCooldownReady_ServerDefaultOff_SuppressesWhenPlayerInherits()
+    public void ShouldNotifyCooldownReady_ServerDefaultOff_AllowsIndependentChime()
     {
         bool notify = SkillExecutionEngine.ShouldNotifyCooldownReady(
             wasOnCooldown: true,
@@ -129,8 +143,8 @@ public sealed class UltimateReadyNotificationTests
             soundEnabled: true,
             out var decision);
 
-        Assert.False(notify);
-        Assert.Equal(default(UltimateReadyDecision), decision);
+        Assert.True(notify);
+        Assert.Equal(new UltimateReadyDecision(false, false, true), decision);
     }
 
     [Theory]

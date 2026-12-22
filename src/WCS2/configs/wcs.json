@@ -62,6 +62,9 @@
   "default_menu_type": "wasd", // Classic fallback menu: wasd, html, chat or console.
   "allow_inspect_ultimate_bind": true, // Allow players to bind their ultimate to Inspect.
   "ultimate_notifications": "infobox", // Default ability alerts: infobox, chat or off.
+  "ultimate_ready_sound": true, // Allow the ultimate ready chime independently of text alerts.
+  "skill_sounds": true, // Allow skill effects and ability feedback sounds.
+  "skill_sound_volume": 100, // Default skill volume in percent (0-100). Players can override it.
   "damage_numbers_enabled": true, // Show floating damage numbers to the attacker.
   "damage_numbers_size": 100, // Damage number font size from 1 to 250.
   "kill_recap_enabled": true, // Show the post-death kill recap.

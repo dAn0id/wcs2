@@ -202,8 +202,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
     private long _renderOverrideSeq;
     private float _nextRewindSampleTime;
 
-    public PlayerStateManager(BasePlugin plugin)
+    private readonly IEffectsService _effects;
+
+    public PlayerStateManager(BasePlugin plugin, IEffectsService effects)
     {
+        _effects = effects;
         _plugin = plugin;
     }
 
@@ -2366,13 +2369,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                         state.AirDashNextReadyAt = now + airDashCfg.Cooldown;
 
                         if (!string.IsNullOrWhiteSpace(airDashCfg.Sound))
-                        {
-                            try
-                            {
-                                pawn.EmitSound(airDashCfg.Sound, volume: Math.Clamp(airDashCfg.SoundVolume, 0.05f, 1.0f));
-                            }
-                            catch { /* ignore invalid sound event */ }
-                        }
+                            _effects.EmitSound(player!, airDashCfg.Sound, airDashCfg.SoundVolume);
 
                         if (!string.IsNullOrWhiteSpace(airDashCfg.Message) && !player!.IsBot)
                         {

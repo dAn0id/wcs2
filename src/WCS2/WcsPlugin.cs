@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.1.0-preview.4";
+    public override string ModuleVersion => "3.1.0-preview.5";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -205,8 +205,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
         _weapons = new WeaponService();
-        _state = new PlayerStateManager(this);
+        _state = new PlayerStateManager(this, _effects);
         _progression = new ProgressionService(this, _config, _registry, _repo, _effects, _log);
+        _effects.ResolveSession = _progression.GetTypedSession;
         _combat = new CombatService(_state, _effects, _progression);
         var gamedata = GamedataConfig.Load(configDir, _log);
         _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
@@ -1856,7 +1857,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (isHeadshot && info.Damage > 0f && _state.TryConsumeHeadshotBlock(victim))
         {
             info.Damage = 0f;
-            _effects.PlaySound(victim, "Player.DamageHeadShotArmor.Victim");
+            _effects.PlayNotificationSound(victim, "Player.DamageHeadShotArmor.Victim");
             _effects.PrintChat(victim, $"{ChatColors.Gold}Helm of Excellence{ChatColors.Default} blocked a headshot!");
             return HookResult.Handled;
         }

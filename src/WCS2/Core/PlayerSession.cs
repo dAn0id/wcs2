@@ -64,6 +64,8 @@ public sealed class PlayerSession : IPlayerSession
     }
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
+    public bool SkillSounds { get; set; } = true;
+    public int? SkillSoundVolume { get; set; }
     public bool KillRecapEnabled { get; set; } = true;
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
@@ -387,6 +389,8 @@ public sealed class PlayerSession : IPlayerSession
             InspectUltimate = InspectUltimate,
             UltimateNotifications = UltimateNotifications,
             UltimateSounds = UltimateSounds,
+            SkillSounds = SkillSounds,
+            SkillSoundVolume = SkillSoundVolume,
             KillRecapEnabled = KillRecapEnabled,
             KillRecapSeconds = KillRecapSeconds,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,

@@ -471,6 +471,7 @@ public interface IEffectsService
     void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null);
     void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001);
     void SendShake(CCSPlayerController player, float amplitude, float frequency, float duration);
+    void PlayNotificationSound(CCSPlayerController player, string soundEvent) => PlaySound(player, soundEvent);
     void PlaySound(CCSPlayerController player, string soundEvent);
     void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f);
     void PlaySoundAll(string soundEvent);

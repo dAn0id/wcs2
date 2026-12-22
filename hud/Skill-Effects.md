@@ -1,8 +1,22 @@
-# WCS2 skill effects · 3.1.0-preview.4
+# WCS2 skill effects · 3.1.0-preview.5
 
 Back up WCS2, run `wcs_update preview`, restart CS2 and reconnect. [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) must be in `mm_extra_addons`. See [channel migration](Human-Rift.md). Existing race files do not need replacement. Check `wcs_hud_status` for both precache requests. A server request does not verify rendering on the client.
 
 The new Workshop manifest is `2990900806838969419` (172,347 bytes across both VPKs). The earlier 133,152-byte package has Human Rift only. Steam may distribute an older version while publishing the update.
+
+## Audio controls in preview.5
+
+Open `!wcsadmin` > **Admin Settings** to change server settings in `configs/wcs.json`. Open `!settings` for personal preferences. Server switches take priority and preserve individual choices.
+
+| Setting | Server key | Default | Scope |
+| --- | --- | --- | --- |
+| Ultimate Ready Sound | `ultimate_ready_sound` | On | Ultimate cooldown chime, independent of Panorama and text alerts |
+| Skill Sounds | `skill_sounds` | On | Skill effects, ability alerts and cooldown feedback |
+| Skill Sound Volume | `skill_sound_volume` | 100% | Choose 0 to 100% in 10% steps. Players start on **Server Default** and can select it again. |
+
+Each listener's volume scales the existing mix, including the quieter Strike, Frost and Heal cues. The ready chime, XP and shop notifications have separate playback. Legacy custom files played by the client support mute only. Use named CS2 events for volume control.
+
+SQLite schema 11 keeps the previous ultimate sound preference and adds the personal skill switch and optional volume. To test, compare `!rifttest strike` at 100%, 50% and 0%, reconnect and select **Server Default**. Turn off Skill Sounds and let an ultimate recharge with its chime enabled.
 
 ## Timing and volume in preview.4
 
