@@ -33,7 +33,7 @@ internal sealed record SkillBarState(string RaceName, int Level, int Prestige, i
                 ? Countdown(remaining) : 0;
             slots.Add(SkillSlot.Create(skill, level, seconds));
         }
-        return new(race.Name, progress.Level, progress.Prestige, progress.Xp, requiredXp, session.SkillsDisabled, slots);
+        return new(race.Name, progress.Level, session.TotalPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots);
     }
 
     internal static SkillBarState Demo(RaceDefinition race, int seconds)

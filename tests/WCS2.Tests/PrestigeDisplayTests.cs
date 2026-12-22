@@ -1,4 +1,5 @@
-using System.Text;
+using WCS2.Config;
+using WCS2.Hud;
 using WCS2.Core;
 using Xunit;
 
@@ -14,7 +15,7 @@ public class PrestigeDisplayTests
         player.GetOrCreateRaceProgress("b").Prestige = 2;
         player.CurrentRaceKey = "c";
         Assert.Equal("[\u26053] Daniel", PrestigeDisplay.Name(player.PlayerName, player.TotalPrestige));
-        Assert.Equal("Orc [\u26053]", PrestigeDisplay.Scoreboard("Orc", player.TotalPrestige));
+        Assert.Equal("[\u26053]", PrestigeDisplay.Badge(player.TotalPrestige));
         Assert.Equal("Daniel", player.PlayerName);
     }
 
@@ -31,18 +32,29 @@ public class PrestigeDisplayTests
     public void NoZeroOrDuplicateBadge()
     {
         Assert.Equal("Daniel", PrestigeDisplay.Name("Daniel", 0));
-        Assert.Equal("Orc", PrestigeDisplay.Scoreboard("Orc", 0));
+        Assert.Empty(PrestigeDisplay.Badge(0));
         Assert.Equal("[\u26051] Daniel", PrestigeDisplay.Name("[\u26051] Daniel", 1));
     }
 
     [Theory]
-    [InlineData("Defiladed Destructor")]
-    [InlineData("\U0001F409\U0001F409\U0001F409")]
-    public void KeepBadgeAndValidUtf8(string race)
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(0, 3)]
+    public void LiveBarUsesTotalPrestigeButKeepsRaceLevel(int active, int other)
     {
-        var tag = PrestigeDisplay.Scoreboard(race, 123);
-        Assert.EndsWith("[\u2605123]", tag);
-        Assert.True(tag.Length <= 12);
-        Assert.True(new UTF8Encoding(false, true).GetByteCount(tag) <= 15);
+        var player = new PlayerSession { CurrentRaceKey = "a" };
+        var race = new RaceDefinition { Key = "a", Name = "Orcish Horde" };
+        var progress = player.GetOrCreateRaceProgress("a");
+        progress.Level = 9;
+        progress.Prestige = active;
+        player.GetOrCreateRaceProgress("b").Prestige = other;
+        var bar = SkillBarState.Capture(player, race, 100)!;
+        Assert.Equal(active + other, bar.Prestige);
+        Assert.Equal(9, bar.Level);
+        Assert.Equal(race.Name, bar.RaceName);
+        progress.Prestige++;
+        var updated = SkillBarState.Capture(player, race, 100)!;
+        Assert.Equal(active + other + 1, updated.Prestige);
+        Assert.Equal($"[\u2605{updated.Prestige}]", PrestigeDisplay.Badge(player.TotalPrestige));
     }
 }

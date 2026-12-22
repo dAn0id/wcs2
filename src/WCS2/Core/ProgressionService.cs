@@ -846,11 +846,7 @@ public sealed class ProgressionService : ISessionProvider
     public void ApplyClanTag(CCSPlayerController player, PlayerSession session)
     {
         if (!_config.RaceClanTag || !player.IsValid) return;
-        var race = _registry.GetRace(session.CurrentRaceKey);
-        if (race == null) return;
-
-        string tag = PrestigeDisplay.Scoreboard(race.Name, session.TotalPrestige);
-        player.Clan = tag;
+        player.Clan = PrestigeDisplay.Badge(session.TotalPrestige);
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_szClan");
     }
 
