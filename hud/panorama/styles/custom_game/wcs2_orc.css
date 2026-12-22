@@ -1,24 +1,24 @@
 .WcsScreen { width: 100%; height: 100%; }
 .WcsBar {
     horizontal-align: center; vertical-align: bottom; margin-bottom: 104px;
-    width: 400px; height: 170px; border-radius: 8px; background-color: #120f0ddb;
+    width: 320px; height: 136px; border-radius: 6px; background-color: #120f0ddb;
     visibility: collapse;
 }
 .WcsBar.shown { visibility: visible; }
 .WcsBar.disabled { saturation: 0; opacity: 0.6; }
 .WcsBar Label { font-family: Stratum2; color: #fffaf5; text-shadow: 1px 1px 3px 2 #000000; }
-.WcsBar .Race { margin-left: 17px; margin-top: 6px; font-size: 24px; font-weight: bold; color: #ff9a49; }
-.Level { horizontal-align: right; margin-right: 17px; margin-top: 9px; font-size: 20px; }
-.Track { margin-left: 17px; margin-top: 38px; width: 366px; height: 7px; background-color: #ffffff40; }
+.WcsBar .Race { margin-left: 14px; margin-top: 5px; font-size: 19px; font-weight: bold; color: #ff9a49; }
+.Level { horizontal-align: right; margin-right: 14px; margin-top: 7px; font-size: 16px; }
+.Track { margin-left: 14px; margin-top: 30px; width: 293px; height: 6px; background-color: #ffffff40; }
 .Progress { height: 100%; width: 0%; background-color: #ff9a49; }
-.Cell { margin-top: 53px; width: 80px; height: 114px; }
-.Slot0 { margin-left: 17px; }
-.Slot1 { margin-left: 111px; }
-.Slot2 { margin-left: 205px; }
-.Slot3 { margin-left: 303px; }
-.Tile { width: 80px; height: 80px; border-radius: 8px; background-color: #55220eff; border: 3px solid #ff9847; }
+.Cell { margin-top: 42px; width: 64px; height: 91px; }
+.Slot0 { margin-left: 14px; }
+.Slot1 { margin-left: 89px; }
+.Slot2 { margin-left: 164px; }
+.Slot3 { margin-left: 242px; }
+.Tile { width: 64px; height: 64px; border-radius: 6px; background-color: #55220eff; border: 2px solid #ff9847; }
 .Ultimate { background-color: #092846; border-color: #63beff; }
-.Art { width: 70px; height: 70px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.Art { width: 56px; height: 56px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .crit { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
 .nade { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
 .reinc { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
@@ -28,10 +28,10 @@
 .locked { background-color: #232323; border-color: #6b6b6b; saturation: 0; }
 .locked .Art { opacity: 0.23; }
 .locked .Rank, .locked .Time { visibility: collapse; }
-.Rank { horizontal-align: right; vertical-align: bottom; background-color: #070604ec; width: 26px; height: 21px; text-align: center; font-size: 18px; font-weight: bold; }
-.Time { horizontal-align: center; vertical-align: center; font-size: 38px; font-weight: bold; visibility: collapse; }
+.Rank { horizontal-align: right; vertical-align: bottom; background-color: #070604ec; width: 23px; height: 18px; text-align: center; font-size: 15px; font-weight: bold; }
+.Time { horizontal-align: center; vertical-align: center; font-size: 30px; font-weight: bold; visibility: collapse; }
 .cooling .Time { visibility: visible; }
-.Caption { horizontal-align: center; margin-top: 86px; font-size: 17px; }
+.Caption { horizontal-align: center; margin-top: 69px; font-size: 14px; }
 .Progress.x1 { width: 1%; }
 .Progress.x2 { width: 2%; }
 .Progress.x3 { width: 3%; }

@@ -59,6 +59,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
                 _orcHud.Start();
+                if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                {
+                    _orcHud.Draw(p, null);
+                    continue;
+                }
                 Hud.SkillBarState? bar = null;
                 if (_orcDemo.TryGetValue(p.Slot, out var end) && end > Server.CurrentTime)
                 {
