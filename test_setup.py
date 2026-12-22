@@ -136,6 +136,45 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(list(self.stage.iterdir()))
 
 
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.a = self.root / "host/.ampdata/instances/CS201/counter-strike2/730/game"
+        self.b = self.root / "custom/serverfiles/game"
+        for game in [self.a, self.b]:
+            for rel in ("csgo/gameinfo.gi", setup.CS2_BINARY):
+                file = game / rel
+                file.parent.mkdir(parents=True)
+                file.touch()
+
+    def test_search(self):
+        (self.root / "alias").symlink_to(self.a, target_is_directory=True)
+        self.assertEqual(setup.find_servers([self.root, self.root, self.b], {self.a: "12"}),
+                         sorted([self.a, self.b]))
+        self.assertIn("RUNNING", setup.server_label(self.a, {self.a: "12"}))
+        (self.a / setup.CS2_BINARY).unlink()
+        self.assertEqual(setup.find_servers([self.root], {}), [self.b])
+        (self.b / "csgo/gameinfo.gi").unlink()
+        self.assertEqual(setup.find_servers([self.root], {}), [])
+
+    def test_running_then_stopped(self):
+        with patch("setup.Path.cwd", return_value=self.root), patch("setup.search_roots", return_value=[self.root]), \
+             patch("setup.running_games", return_value=[(self.a, "12")]), \
+             patch("setup.menu", side_effect=[2, 1]), patch("setup.ask", side_effect=["", "yes"]):
+            self.assertEqual(setup.choose_game(), self.b)
+            with self.assertRaises(ValueError):
+                setup.check_stopped(self.a)
+
+    def test_manual_and_current_directory(self):
+        with patch("setup.Path.cwd", return_value=self.a.parent):
+            self.assertEqual(setup.choose_game(), self.a)
+        with patch("setup.Path.cwd", return_value=self.root), patch("setup.search_roots", return_value=[]), \
+             patch("setup.running_games", return_value=[]), patch("setup.ask", return_value=str(self.b)):
+            self.assertEqual(setup.choose_game(), self.b)
+
+
 class AdminTests(unittest.TestCase):
     sid = "76561198012345678"
 
@@ -224,6 +263,7 @@ import setup
 from pathlib import Path
 states = dict.fromkeys(setup.OPTIONS, 'Not detected')
 game = Path.cwd()
+assert setup.menu('Choose server', ['Manual', 'CS202'], 'SERVER SELECTION') == 1
 assert setup.menu('Choose access', ['Skip', 'Root']) == 1
 assert setup.select(states, game) == [setup.OPTIONS[1]]
 assert setup.panel(game, changes=[Path(str(i)) for i in range(50)]) is True
@@ -240,7 +280,7 @@ except EOFError:
         with subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave,
                               stderr=slave, env=env) as child:
             try:
-                for prompt, keys in [(b"Choose access", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
+                for prompt, keys in [(b"Choose server", b"\x1bOB\r"), (b"Choose access", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
                                      (b"COMPONENTS", b"q"), (b"cancelled safely", b"")]:
                     data = b""
                     while prompt not in data:

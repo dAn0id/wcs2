@@ -46,16 +46,122 @@ def ask(prompt):
     return answer
 
 
+CS2_BINARY = "bin/linuxsteamrt64/cs2"
+
+
+def running_games():
+    for proc in Path("/proc").glob("[0-9]*/exe"):
+        try:
+            path = Path(os.readlink(proc).removesuffix(" (deleted)"))
+        except OSError:
+            continue
+        if path.parts[-3:] == Path(CS2_BINARY).parts:
+            yield path.parents[2], proc.parent.name
+
+
+def search_roots():
+    paths = [Path.cwd(), Path.home(), Path("/home"), Path("/srv"), Path("/opt"),
+             Path("/var/lib/pterodactyl/volumes"), Path("/var/lib/pelican/volumes"),
+             Path("/home/container"), Path("/games"), Path("/servers"),
+             Path("/data"), Path("/steam"), Path("/var/games"), Path("/usr/local/games")]
+    try:
+        paths.extend(p for p in Path("/home").iterdir() if not p.is_symlink())
+    except OSError:
+        pass
+    return [path for path in dict.fromkeys(paths) if path != Path("/")]
+
+
+def find_servers(roots, running, seconds=6, limit=40000):
+    """Prioritize known server layouts. Never follow directory links or descend into game content."""
+    from collections import deque
+    import time
+    deadline = time.monotonic() + seconds
+    queue = deque((path, 0) for path in dict.fromkeys([*running, *roots]))
+    seen = set()
+    found = []
+    skip = {".git", ".cache", "node_modules", "Backups", "workshop", "logs", "lost+found"}
+    preferred = {"game", "730", "cs2", "cs2server", "server", "serverfiles",
+                 "counter-strike2", "steamapps", "common", "instances", ".ampdata",
+                 "counter-strike global offensive", "counter-strike 2"}
+    while queue and limit > 0 and time.monotonic() < deadline:
+        path, depth = queue.popleft()
+        if path in seen:
+            continue
+        seen.add(path)
+        try:
+            if path.is_symlink() or not path.is_dir():
+                continue
+            if (path.name == "game" or depth == 0) and (path / CS2_BINARY).is_file():
+                if (path / "csgo/gameinfo.gi").is_file() and not (path / "csgo").is_symlink():
+                    found.append(path.resolve(strict=True))
+                continue
+            if depth >= 10:
+                continue
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    if limit <= 0 or time.monotonic() >= deadline:
+                        break
+                    limit -= 1
+                    if (entry.name not in skip and not entry.name.startswith(".wcs2-")
+                            and entry.is_dir(follow_symlinks=False)):
+                        push = queue.appendleft if entry.name.lower() in preferred else queue.append
+                        push((Path(entry.path), depth + 1))
+        except (OSError, RuntimeError):
+            continue
+    return sorted(game for game in set(found) if all(ch.isprintable() for ch in str(game)))
+
+
+def server_label(game, running):
+    import pwd
+    uid = (game / "csgo").stat().st_uid
+    try:
+        owner = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        owner = str(uid)
+    state = "RUNNING" if game in running else "WCS2" if (game / "csgo" / WCS_DIR / "WCS2.dll").is_file() else "CS2"
+    return f"{state:<7}  {owner}  {game}"
+
+
 def choose_game():
     base = Path.cwd()
+    for game in (base, base / "game"):
+        if (game / "csgo/gameinfo.gi").is_file() and (game / CS2_BINARY).is_file():
+            return game.resolve()
     while True:
-        for game in (base, base / "game"):
-            if (game / "csgo/gameinfo.gi").is_file():
-                return game.resolve()
-        raw = ask("CS2 game directory (or server root):").strip("'\"")
-        base = Path(raw).expanduser()
-        if not any((base / p).is_file() for p in ("csgo/gameinfo.gi", "game/csgo/gameinfo.gi")):
-            print("Cannot find csgo/gameinfo.gi. Check the directory and permissions.")
+        print("Looking for CS2 servers in common installation directories...", flush=True)
+        running = dict(running_games())
+        games = find_servers(search_roots(), running)
+        labels = ["Enter a game path manually"]
+        candidates = []
+        for game in games:
+            try:
+                labels.append(server_label(game, running))
+                candidates.append(game)
+            except OSError:
+                continue
+        if candidates:
+            choice = menu("Choose a CS2 server  /  status, owner, path", labels, "SERVER SELECTION")
+            if choice:
+                game = candidates[choice - 1]
+                print("Selected:", game)
+                if game in running:
+                    print("Stop this server in your manager before continuing.")
+                    ask("Press Enter to scan again.")
+                    continue
+                if ask("Use this installation? [y/N]").lower() in ("y", "yes"):
+                    return game
+                continue
+        else:
+            print("No server found in the accessible search locations.")
+        while True:
+            raw = ask("CS2 game directory or server root (Enter to rescan):").strip("'\"")
+            if not raw:
+                break
+            base = Path(raw).expanduser()
+            for game in (base, base / "game"):
+                if (game / "csgo/gameinfo.gi").is_file() and (game / CS2_BINARY).is_file():
+                    return game.resolve()
+            print("Expected csgo/gameinfo.gi and " + CS2_BINARY + " under game.")
 
 
 def inspect(root):
@@ -499,13 +605,9 @@ def install(root, stage, changes):
 
 
 def check_stopped(game):
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            executable = os.readlink(proc / "exe").removesuffix(" (deleted)")
-        except OSError:
-            continue
-        if executable == str(game / "bin/linuxsteamrt64/cs2"):
-            raise ValueError(f"Stop CS2 (PID {proc.name}) before setup.")
+    for active, pid in running_games():
+        if active == game:
+            raise ValueError(f"Stop CS2 (PID {pid}) before setup.")
 
 
 def assume_owner(game):
@@ -539,8 +641,8 @@ def assume_owner(game):
     os.chdir(game)
 
 
-def menu(title, labels):
-    """Choose one entry. The first entry always cancels or skips the operation."""
+def menu(title, labels, section="ADMIN ACCESS"):
+    """Choose one entry. The first entry is the safe default."""
     c = terminal()
 
     def draw(win):
@@ -554,17 +656,21 @@ def menu(title, labels):
             win.erase()
             width = min(w - 4, 92)
             left = (w - width) // 2
-            win.addnstr(1, left, "WCS2    /    ADMIN ACCESS", width, c.A_BOLD)
+            win.addnstr(1, left, "WCS2    /    " + section, width, c.A_BOLD)
             win.addnstr(3, left, title, width, c.A_BOLD)
             start = max(0, pos - (h - 8))
             for i, label in enumerate(labels[start:start + h - 7]):
                 active = start + i == pos
+                if section == "SERVER SELECTION" and len(label) > width - 3:
+                    label = label[:16] + "..." + label[-(width - 22):]
                 win.addnstr(5 + i, left, ((" > " if active else "   ") + label).ljust(width),
                             width, c.A_REVERSE if active else c.A_NORMAL)
             win.addnstr(h - 2, left, "Up/Down   Enter select   Esc/Q back", width)
             win.refresh()
             key = win.getch()
             if key in (27, ord("q"), ord("Q")):
+                if section == "SERVER SELECTION":
+                    raise EOFError
                 return 0
             if key in (10, 13, c.KEY_ENTER):
                 return pos
