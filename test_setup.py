@@ -48,9 +48,21 @@ class SetupTests(unittest.TestCase):
         for name in ("old", "new"):
             (self.stage / name).write_bytes(b"test")
         with self.assertRaises(FileNotFoundError):
-            setup.install(self.root, self.stage, ["new", "old", "missing"])
+            setup.install(self.root, self.stage, ["new", "old", "nested/missing"])
         self.assertEqual((self.root / "old").read_bytes(), b"original")
         self.assertFalse((self.root / "new").exists())
+        self.assertFalse((self.root / "nested").exists())
+
+    def test_existing_metamod(self):
+        for rel in setup.MM:
+            for folder in (self.root, self.stage):
+                (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder / rel).write_bytes(folder.name.encode())
+        with patch("setup.ask", side_effect=["n", "REPLACE"]):
+            changes = setup.plan(self.root, self.stage, [setup.OPTIONS[0]])
+        self.assertEqual(set(changes), set(setup.MM))
+        with patch("setup.ask", return_value="y"):
+            self.assertEqual(setup.plan(self.root, self.stage, [setup.OPTIONS[0]]), [])
 
     @patch("setup.subprocess.run")
     def test_corrupt_download(self, download):

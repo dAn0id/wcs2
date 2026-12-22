@@ -101,6 +101,10 @@ def workshop(text):
             '"' + match[3] + text[lines[0].end():])
 
 
+MM = tuple(Path("addons/metamod/bin/linuxsteamrt64") / file
+           for file in ("libserver.so", "metamod.2.cs2.so"))
+
+
 def unpack(name, stage):
     url, digest, prefix = PACKAGES[name]
     print("Downloading and verifying", name, flush=True)
@@ -111,6 +115,9 @@ def unpack(name, stage):
         raise ValueError("SHA-256 mismatch for " + name)
 
     def save(path, source):
+        if name == OPTIONS[0] and Path(path) not in MM:
+            source.close()
+            return
         if prefix == CSS and not path.startswith("shared/CS2MenuManager/"):
             return
         if path.startswith("/") or ".." in Path(path).parts:
@@ -154,6 +161,22 @@ def plan(root, stage, selected):
             source.write_bytes(transform(data.decode("utf-8-sig")).encode(
                 "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"))
             edits[Path(rel)] = option
+    if OPTIONS[0] in selected:
+        if not all((stage / rel).is_file() for rel in MM):
+            raise ValueError("Missing CS2 Metamod files in download. No server files changed.")
+        existing = [rel for rel in MM if safe(root, rel).exists()]
+        if any((root / rel).read_bytes() != (stage / rel).read_bytes() for rel in existing):
+            print("Existing Metamod files differ from the recommended CS2 build.")
+            if len(existing) == 2:
+                print("Keep only if you have verified Metamod 2.x with meta version.")
+                if ask("Keep existing Metamod? [y/N]").lower() in ("y", "yes"):
+                    for rel in MM:
+                        (stage / rel).unlink()
+                    existing = []
+            if existing:
+                if ask("Back up and replace the CS2 Metamod pair? Type REPLACE:") != "REPLACE":
+                    raise EOFError
+                edits.update(dict.fromkeys(MM))
     changes = []
     for src in sorted(stage.rglob("*")):
         if not src.is_file():
@@ -165,7 +188,7 @@ def plan(root, stage, selected):
                 continue
             if rel not in edits:
                 if dest.suffix in (".dll", ".so", ".vdf"):
-                    raise ValueError(f"Different binary or loader at {dest}. Use Custom and skip that package.")
+                    raise ValueError(f"No server files changed. Different binary or loader at {dest}. Use Custom and skip that package.")
                 print("Keeping existing", rel)
                 continue
             print("Edit", rel)
@@ -178,6 +201,7 @@ def install(root, stage, changes):
     print("Backup and file list:", backup)
     created = []
     replaced = []
+    directories = []
     for rel in changes:
         dest = safe(root, rel)
         if dest.exists():
@@ -191,11 +215,17 @@ def install(root, stage, changes):
     try:
         for rel in changes:
             dest = safe(root, rel)
-            dest.parent.mkdir(parents=True, exist_ok=True)
+            for parent in reversed(dest.parents):
+                if not parent.exists():
+                    parent.mkdir()
+                    directories.append(parent)
             if (backup / rel).exists():
                 if dest.read_bytes() != (backup / rel).read_bytes():
                     raise ValueError(f"File changed during setup: {dest}")
                 shutil.copymode(dest, stage / rel)
+                original = stage.parent / "originals" / rel
+                original.parent.mkdir(parents=True, exist_ok=True)
+                os.link(dest, original)
                 replaced.append(rel)
                 os.replace(stage / rel, dest)
             else:
@@ -203,10 +233,25 @@ def install(root, stage, changes):
                 created.append(rel)
     except BaseException:
         print("Rolling back file changes...")
-        for rel in reversed(replaced):
-            shutil.copy2(backup / rel, root / rel)
+        failures = []
+
+        def undo(action, *args):
+            try:
+                action(*args)
+            except OSError as error:
+                failures.append(str(error))
+
         for rel in reversed(created):
-            (root / rel).unlink()
+            undo(os.unlink, root / rel)
+        for rel in reversed(replaced):
+            undo(os.replace, stage.parent / "originals" / rel, root / rel)
+        for directory in reversed(directories):
+            undo(os.rmdir, directory)
+        if failures:
+            print("Rollback incomplete. Keep CS2 stopped. Recovery files:", backup)
+            print(*failures, sep="\n")
+        else:
+            print("Rollback complete. Server files restored.")
         raise
 
 
