@@ -136,5 +136,74 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(list(self.stage.iterdir()))
 
 
+class TerminalTests(unittest.TestCase):
+    def test_real_terminal(self):
+        import os
+        import pty
+        import subprocess
+        import sys
+
+        script = """
+import setup
+from pathlib import Path
+states = dict.fromkeys(setup.OPTIONS, 'Not detected')
+game = Path.cwd()
+assert setup.select(states, game) == [setup.OPTIONS[1]]
+assert setup.panel(game, changes=[Path(str(i)) for i in range(50)]) is True
+try:
+    setup.select(states, game)
+except EOFError:
+    print('cancelled safely')
+"""
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        env = dict(os.environ, TERM="xterm", LINES="24", COLUMNS="80")
+        import select
+        with subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave,
+                              stderr=slave, env=env) as child:
+            try:
+                for prompt, keys in [(b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
+                                     (b"COMPONENTS", b"q"), (b"cancelled safely", b"")]:
+                    data = b""
+                    while prompt not in data:
+                        self.assertTrue(select.select([master], [], [], 4)[0], data[-500:])
+                        data += os.read(master, 8192)
+                    os.write(master, keys)
+                self.assertEqual(child.wait(timeout=5), 0)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+    def test_shell_bootstrap(self):
+        import os
+        import pty
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            def stub(name, code):
+                path = directory / name
+                path.write_text("#!/bin/sh\n" + code + "\n")
+                path.chmod(0o755)
+            stub("uname", "echo Linux x86_64")
+            stub("id", "echo 1000")
+            stub("sudo", 'echo "$@" >> actions; exec "$@"')
+            stub("apt-get", 'if [ "$1" = install ]; then echo installed > ready; fi')
+            stub("curl", 'echo wizard')
+            stub("python3", 'test -f ready || exit 1; if [ "$3" = wizard ]; then echo started >> actions; fi')
+            master, slave = pty.openpty()
+            self.addCleanup(os.close, master)
+            self.addCleanup(os.close, slave)
+            for answer, expected in [(b"n\n", 1), (b"y\n", 0), (b"", 0)]:
+                os.write(master, answer)
+                result = subprocess.run(["/bin/sh", str(Path("setup.sh").resolve())], env={"PATH": tmp},
+                                        cwd=tmp, stdin=slave, stdout=slave, timeout=5)
+                self.assertEqual(result.returncode, expected)
+                if expected:
+                    self.assertFalse((directory / "actions").exists())
+            self.assertEqual((directory / "actions").read_text().splitlines(),
+                             ["apt-get update", "apt-get install python3", "started", "started"])
+
+
 if __name__ == "__main__":
     unittest.main()

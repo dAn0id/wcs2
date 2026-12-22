@@ -1,8 +1,8 @@
 # WCS2 skill effects
 
-## Local 3.2 development build
+## WCS2 3.2.0
 
-The new effects require the matching plugin and Workshop package. Back up the WCS2 directory, including SQLite, before testing. Keep item 3861001356 in `mm_extra_addons`. Restart the server and reconnect for precaching. Verify `wcs_hud_status` and test with two clients. Server precache requests alone cannot confirm rendering.
+The new effects require the matching plugin and Workshop package. Back up the WCS2 directory, including SQLite, before upgrading. Keep item 3861001356 in `mm_extra_addons`. Restart the server and reconnect for precaching. Verify `wcs_hud_status` and test with two clients. Server precache requests alone cannot confirm rendering.
 
 ### Who can see and hear an effect?
 

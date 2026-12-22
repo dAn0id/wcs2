@@ -116,16 +116,10 @@ jobs:
 
           **Panorama requires [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356).** Back up the complete plugin and SQLite database before installation. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) and [changelog](https://github.com/dAn0id/wcs2/blob/main/CHANGELOG.md).
 
-          ### Quick Install / Safe Update
-          1. Ensure **Metamod:Source 2.0**, **CounterStrikeSharp \`v1.0.381+\`** (\`with-runtime\`), and **\`CS2MenuManager\`** (\`shared/CS2MenuManager/\`) are installed.
-          2. Extract \`WCS2-${RELEASE_TAG}-linux-x64.zip\` (or \`.tar.gz\`) directly into:
-             \`game/csgo/addons/counterstrikesharp/plugins/\`
-             so that \`plugins/WCS2/WCS2.dll\`, \`libe_sqlite3.so\`, and \`defaults/configs/\` are extracted cleanly.
-             Missing JSON files are seeded on startup. Existing JSON is retained, the bundled HTML editor is refreshed and SQLite migrations run automatically.
-          3. Configure admins in \`addons/counterstrikesharp/configs/admins.json\` (or \`plugins/WCS2/configs/wcs.json\` -> \`admin_steam_ids\`).
-          4. Restart your CS2 server and verify \`css_plugins list\`.
-
-          See the [README Setup Guide](https://github.com/${GITHUB_REPOSITORY}#setup) for full details.
+          ### Installation
+          - **New server** — Use the [recommended SSH installer](https://github.com/${GITHUB_REPOSITORY}#setup). It checks Python and server dependencies, then shows the planned file changes.
+          - **Existing server** — Back up WCS2 including SQLite. Run \`wcs_update stable\` for the latest stable version. Restart CS2 and reconnect after updating.
+          - **Manual setup** — Follow the [server reference](https://github.com/${GITHUB_REPOSITORY}/blob/main/MANUAL.md).
           EOF
           )
 

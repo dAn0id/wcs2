@@ -36,7 +36,7 @@ PACKAGES = {
         GH + "dAn0id/wcs2/releases/download/v3.1.0/WCS2-v3.1.0-linux-x64.zip",
         "c9b6ead8e19b289aeb252665337791d94448273dc8b43f4e26c53e20ede96f9b", CSS + "plugins/"),
 }
-OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles on server and clients (mm_extra_addons) " + ITEM]
+OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles / " + ITEM]
 
 
 def ask(prompt):
@@ -85,7 +85,135 @@ def inspect(root):
     return states
 
 
-def select(states):
+def terminal():
+    if not sys.stdout.isatty() or not sys.stdin.isatty() or os.getenv("TERM", "dumb") == "dumb":
+        return None
+    try:
+        import curses
+    except ImportError:
+        return None
+    return curses
+
+
+def panel(game, states=None, changes=None):
+    """Return None for the line interface. Never approve a write on terminal failure."""
+    c = terminal()
+    if not c:
+        return None
+
+    def draw(win):
+        if hasattr(c, "set_escdelay"):
+            c.set_escdelay(120)
+        try:
+            c.curs_set(0)
+        except c.error:
+            pass
+        accent, muted, focus = c.A_BOLD, c.A_NORMAL, c.A_REVERSE
+        if c.has_colors() and "NO_COLOR" not in os.environ and c.COLORS >= 8 and c.COLOR_PAIRS >= 4:
+            try:
+                c.use_default_colors()
+                c.init_pair(1, c.COLOR_YELLOW, -1)
+                c.init_pair(2, c.COLOR_CYAN, -1)
+                c.init_pair(3, c.COLOR_BLACK, c.COLOR_CYAN)
+                accent, muted, focus = c.color_pair(1) | c.A_BOLD, c.color_pair(2), c.color_pair(3) | c.A_BOLD
+            except c.error:
+                pass
+
+        review = changes is not None
+        if review:
+            rows = [(str(path), "Replace" if (game / "csgo" / path).exists() else "New") for path in changes]
+        else:
+            rows = list(states.items())
+        recommended = [name for name, state in rows if state != "Configured"]
+        chosen = set(recommended)
+        custom = False
+        pos = offset = 0
+        typed = ""
+        while True:
+            height, width = win.getmaxyx()
+            if height < 19 or width < 68:
+                return None
+            w = min(100, width - 2)
+            x = (width - w) // 2
+
+            def put(y, label, style=0):
+                win.addnstr(y, x, label, w, style)
+
+            win.erase()
+            step = "03   REVIEW" if review else "02   COMPONENTS"
+            put(1, " WCS2   /   SERVER SETUP".ljust(w - 18) + step, accent)
+            put(2, "=" * (w * (3 if review else 2) // 4), muted)
+            put(3, " " + str(game)[-w+3:])
+            if review:
+                count = sum(status == "Replace" for _, status in rows)
+                put(5, f" {len(rows)-count} new files    {count} replacements    Backup before writing", accent)
+                put(6, " Review the plan. No server files have changed yet.")
+            else:
+                put(5, "  [R] Recommended    [C] Custom", muted)
+                win.addstr(5, x + (20 if custom else 1), " [C] Custom " if custom else " [R] Recommended ", focus)
+                put(6, " Select components to verify or configure." if custom else
+                    " Verify packages and configure missing registrations.")
+            put(8, (" STATUS".ljust(17) + ("FILE" if review else "COMPONENT")), muted)
+            limit = height - 12
+            offset = max(0, min(pos, max(offset, pos - limit + 1)))
+            for index in range(offset, min(offset + limit, len(rows))):
+                name, state = rows[index]
+                marker = "" if review else ("[x] " if name in chosen else "[ ] ")
+                room = w - 18 - len(marker)
+                name = "".join(ch if ch.isprintable() else "?" for ch in name)
+                short = name if len(name) <= room else "..." + name[3-room:]
+                line = (" " + state).ljust(17) + marker + short
+                put(9 + index - offset, line.ljust(w), focus if index == pos else
+                    accent if state in ("Review", "Partial", "Replace") else c.A_NORMAL)
+            if review:
+                hint = " Type INSTALL to apply   > " + typed
+                keys = " Up/Down  PgUp/PgDn   |   Esc/Q cancel"
+            else:
+                hint = f" {len(chosen)} selected   /   Detected files still need verification."
+                keys = " Up/Down   Tab mode   Space toggle   Enter continue   Q quit"
+            put(height - 3, hint, accent)
+            put(height - 2, keys, muted)
+            win.refresh()
+            key = win.getch()
+            if key in (27, ord("q"), ord("Q")):
+                raise EOFError
+            if key in (c.KEY_UP, c.KEY_DOWN, c.KEY_PPAGE, c.KEY_NPAGE):
+                delta = {c.KEY_UP: -1, c.KEY_DOWN: 1, c.KEY_PPAGE: -limit, c.KEY_NPAGE: limit}
+                pos = max(0, min(len(rows)-1, pos + delta[key]))
+            elif key in (10, 13, c.KEY_ENTER):
+                if review and typed == "INSTALL":
+                    return True
+                if not review and chosen:
+                    return [name for name, _ in rows if name in chosen]
+                c.beep()
+            elif review:
+                if key in (8, 127, c.KEY_BACKSPACE):
+                    typed = typed[:-1]
+                elif 32 <= key <= 126 and len(typed) < 12:
+                    typed += chr(key)
+            elif key in (9, ord("r"), ord("R"), ord("c"), ord("C")):
+                custom = not custom if key == 9 else key in (ord("c"), ord("C"))
+                chosen = set() if custom else set(recommended)
+            elif key == 32:
+                custom = True
+                chosen.symmetric_difference_update([rows[pos][0]])
+
+    try:
+        return c.wrapper(draw)
+    except c.error:
+        return None
+
+
+def heading(step, title):
+    print(f"\n  WCS2   /   {step:02d} of 04   {title}")
+    print("  " + "-" * 54)
+
+
+def select(states, game=None):
+    if game is not None:
+        result = panel(game, states)
+        if result is not None:
+            return result
     print("\nServer scan                   Target packages and settings")
     for name, state in states.items():
         print(f"  {state:<26} {name}")
@@ -383,7 +511,8 @@ def check_stopped(game):
 def main():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
-    print("\n=== WCS2 Setup | Linux x64 ===\nEnter q to quit. Stop the CS2 server before installing.")
+    heading(1, "Locate server")
+    print("Enter q to quit. Stop the CS2 server before installing.")
     game = choose_game()
     root = game / "csgo"
     print("Game directory:", game)
@@ -393,7 +522,8 @@ def main():
         print("Warning: running as root. A dedicated server account is recommended.")
     check_stopped(game)
     states = inspect(root)
-    selected = select(states)
+    heading(2, "Verify components")
+    selected = select(states, game)
     for name in selected:
         if states[name] == "Review":
             raise ValueError(f"Review this setting first or exclude it in Custom: {name}")
@@ -414,7 +544,8 @@ def main():
         stage = Path(tmp) / "files"
         skipped = []
         planned = []
-        for name in selected:
+        for index, name in enumerate(selected, 1):
+            print(f"\n  [{index}/{len(selected)}] {name}", flush=True)
             action = prepare(root, stage, name, states) if name in PACKAGES else "stage"
             if action == "skip":
                 skipped.append(name)
@@ -422,7 +553,8 @@ def main():
                 planned.append(name)
         changes = plan(root, stage, planned)
         if changes:
-            if ask(f"Apply {len(changes)} file changes? Type INSTALL to confirm:") != "INSTALL":
+            heading(3, "Review changes")
+            if panel(game, changes=changes) is None and ask(f"Apply {len(changes)} file changes? Type INSTALL to confirm:") != "INSTALL":
                 raise EOFError
             check_stopped(game)
             install(root, stage, changes)
@@ -431,6 +563,7 @@ def main():
             print("No files changed.")
         if skipped:
             print("Skipped packages requiring manual verification:", ", ".join(skipped))
+    heading(4, "Verify installation")
     print("Start CS2 and check the server console:")
     print("  meta list\n  css_plugins list\n  wcs2_version\n  mm_extra_addons\n  wcs_hud_status\n  wcs_reload validate")
     print("Join the server and type !wcs to check Panorama.")
