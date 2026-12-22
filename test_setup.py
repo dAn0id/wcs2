@@ -136,6 +136,82 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(list(self.stage.iterdir()))
 
 
+class AdminTests(unittest.TestCase):
+    sid = "76561198012345678"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.game = Path(temp.name).resolve()
+        self.root = self.game / "csgo"
+        api = self.root / setup.CSS / "api/CounterStrikeSharp.API.dll"
+        api.parent.mkdir(parents=True)
+        api.touch()
+
+    def test_existing_flags(self):
+        import json
+        admins = {"Owner": {"identity": self.sid, "immunity": 55, "flags": ["@css/ban"]},
+                  "Other": {"identity": "other"}}
+        data = setup.admin_data(json.dumps(admins).encode(), self.sid, setup.FLAGS)
+        admins["Owner"]["flags"].extend(setup.FLAGS)
+        self.assertEqual(json.loads(data), admins)
+        self.assertEqual(setup.admin_data(data, self.sid, setup.FLAGS), data)
+
+    def test_invalid_records(self):
+        for sid in ("", "0", "99999999999999999", "76561197960265728", self.sid + "0"):
+            self.assertFalse(setup.valid_id(sid))
+        for raw in (b'{"a":{},"a":{}}', b'[]', b'// comments', b'{"a": null}'):
+            with self.assertRaises(ValueError):
+                setup.admin_data(raw, self.sid, setup.FLAGS)
+
+    def test_confirm(self):
+        import json
+        path = self.root / setup.ADMIN_FILE
+        for code in ("wrong", self.sid[-6:]):
+            with patch("setup.menu", side_effect=[1, 1]), patch("setup.ask", side_effect=[self.sid, code]):
+                setup.configure_admin(self.game)
+            if code == "wrong":
+                self.assertFalse(path.exists())
+        self.assertEqual(list(json.loads(path.read_text()).values()),
+                         [{"identity": self.sid, "flags": ["@wcs/admin"]}])
+
+    def test_join(self):
+        import sqlite3
+        path = self.root / setup.WCS_DIR / "data/wcs2.sqlite"
+        path.parent.mkdir(parents=True)
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE players (steamid INTEGER, name TEXT, lastconnect INTEGER)")
+        db.executemany("INSERT INTO players VALUES (?, ?, ?)",
+                       [(self.sid, "test\n\x1b", 20), (0, "fake", 30), (int(self.sid)+1, "old", 2)])
+        db.commit()
+        db.close()
+        with patch("time.time", return_value=15), patch("setup.ask"), patch("setup.menu", side_effect=[1, 1]):
+            self.assertEqual(setup.discover(self.game), self.sid)
+        self.assertEqual(setup.recent_players(self.root, 15), [(self.sid, "test")])
+
+    def test_instance_match(self):
+        path = Path("/home/server/.ampdata/instances/CS202")
+        listing = f"Instance ID | 123\nInstance Name | CS202\nRunning | No\nData Path | {path}\n"
+        self.assertTrue(setup.stopped_instance(listing.replace("|", chr(0x2502)), path))
+        self.assertFalse(setup.stopped_instance(listing.replace("No", "Yes"), path))
+        self.assertFalse(setup.stopped_instance(listing, path.parent / "CS201"))
+
+    def test_owner_switch(self):
+        import os
+        from types import SimpleNamespace
+        account = SimpleNamespace(pw_name="server", pw_uid=1234, pw_gid=1235, pw_dir="/srv")
+        with patch.dict(os.environ, {"TERM": "xterm"}), patch("pwd.getpwuid", return_value=account), \
+             patch("setup.ask", return_value="yes"), patch("os.geteuid", side_effect=[0, 0, 1234]), \
+             patch("os.getuid", return_value=1234), patch("os.initgroups") as groups, \
+             patch("os.setgid") as gid, patch("os.setuid") as uid, patch("os.chdir"), patch("os.umask"):
+            setup.assume_owner(self.game)
+            groups.assert_called_once_with("server", 1235)
+            gid.assert_called_once_with(1235)
+            uid.assert_called_once_with(1234)
+            self.assertEqual(os.environ["HOME"], "/srv")
+            self.assertEqual(os.environ["TERM"], "xterm")
+
+
 class TerminalTests(unittest.TestCase):
     def test_real_terminal(self):
         import os
@@ -148,6 +224,7 @@ import setup
 from pathlib import Path
 states = dict.fromkeys(setup.OPTIONS, 'Not detected')
 game = Path.cwd()
+assert setup.menu('Choose access', ['Skip', 'Root']) == 1
 assert setup.select(states, game) == [setup.OPTIONS[1]]
 assert setup.panel(game, changes=[Path(str(i)) for i in range(50)]) is True
 try:
@@ -163,7 +240,7 @@ except EOFError:
         with subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave,
                               stderr=slave, env=env) as child:
             try:
-                for prompt, keys in [(b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
+                for prompt, keys in [(b"Choose access", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
                                      (b"COMPONENTS", b"q"), (b"cancelled safely", b"")]:
                     data = b""
                     while prompt not in data:

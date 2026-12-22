@@ -508,6 +508,233 @@ def check_stopped(game):
             raise ValueError(f"Stop CS2 (PID {proc.name}) before setup.")
 
 
+def assume_owner(game):
+    import pwd
+    root = game / "csgo"
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Expected a real csgo directory.")
+    target = root.stat()
+    owner = pwd.getpwuid(target.st_uid)
+    print(f"Server owner: {owner.pw_name} (UID {owner.pw_uid})")
+    if not owner.pw_uid:
+        raise ValueError("The csgo directory belongs to root. Assign it to a dedicated account first.")
+    if os.geteuid() != owner.pw_uid:
+        if os.geteuid():
+            raise ValueError(f"Run setup as {owner.pw_name} or use sudo sh for the launcher.")
+        if ask(f"Continue as {owner.pw_name}? [y/N]").lower() not in ("y", "yes"):
+            raise EOFError
+        os.initgroups(owner.pw_name, owner.pw_gid)
+        os.setgid(owner.pw_gid)
+        os.setuid(owner.pw_uid)
+        terminal_env = {k: os.environ[k] for k in ("TERM", "NO_COLOR") if k in os.environ}
+        os.environ.clear()
+        os.environ.update(terminal_env)
+        os.environ.update(HOME=owner.pw_dir, USER=owner.pw_name, LOGNAME=owner.pw_name,
+                          PATH="/usr/local/bin:/usr/bin:/bin", LANG="C.UTF-8")
+        os.umask(0o022)
+        tempfile.tempdir = None
+    if (os.getuid() != owner.pw_uid or os.geteuid() != owner.pw_uid or root.resolve() != root or
+            not root.stat().samestat(target) or not os.access(game, os.W_OK)):
+        raise ValueError("Check the server owner's access to the game directory.")
+    os.chdir(game)
+
+
+def menu(title, labels):
+    """Choose one entry. The first entry always cancels or skips the operation."""
+    c = terminal()
+
+    def draw(win):
+        pos = 0
+        if hasattr(c, "set_escdelay"):
+            c.set_escdelay(120)
+        while True:
+            h, w = win.getmaxyx()
+            if h < 10 or w < 60:
+                return None
+            win.erase()
+            width = min(w - 4, 92)
+            left = (w - width) // 2
+            win.addnstr(1, left, "WCS2    /    ADMIN ACCESS", width, c.A_BOLD)
+            win.addnstr(3, left, title, width, c.A_BOLD)
+            start = max(0, pos - (h - 8))
+            for i, label in enumerate(labels[start:start + h - 7]):
+                active = start + i == pos
+                win.addnstr(5 + i, left, ((" > " if active else "   ") + label).ljust(width),
+                            width, c.A_REVERSE if active else c.A_NORMAL)
+            win.addnstr(h - 2, left, "Up/Down   Enter select   Esc/Q back", width)
+            win.refresh()
+            key = win.getch()
+            if key in (27, ord("q"), ord("Q")):
+                return 0
+            if key in (10, 13, c.KEY_ENTER):
+                return pos
+            if key in (c.KEY_DOWN, 9, c.KEY_UP):
+                pos = (pos + (-1 if key == c.KEY_UP else 1)) % len(labels)
+
+    if c:
+        try:
+            choice = c.wrapper(draw)
+            if choice is not None:
+                return choice
+        except c.error:
+            pass
+    print("\n" + title)
+    for i, label in enumerate(labels):
+        print(f"  {i}  {label}")
+    while True:
+        raw = ask("Choice [0]:") or "0"
+        if raw in map(str, range(len(labels))):
+            return int(raw)
+
+
+ADMIN_FILE = Path(CSS + "configs/admins.json")
+WCS_DIR = Path(CSS + "plugins/WCS2")
+FLAGS = ("@wcs/admin", "@css/root")
+
+
+def valid_id(value):
+    return bool(re.fullmatch("[0-9]{17}", value) and
+                76561197960265728 < int(value) < 76561197960265728 + 2**32)
+
+
+def admin_data(data, identity, flags):
+    import json
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate JSON keys in admins.json. Resolve them manually.")
+        return obj
+
+    if not valid_id(identity) or flags not in (FLAGS, FLAGS[:1]):
+        raise ValueError("Invalid SteamID64 or role.")
+    admins = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
+    if not isinstance(admins, dict) or not all(isinstance(a, dict) for a in admins.values()):
+        raise ValueError("Unexpected admins.json format.")
+    matches = [a for a in admins.values() if str(a.get("identity")) == identity]
+    key = "WCS2 " + identity
+    if len(matches) > 1 or (not matches and key in admins):
+        raise ValueError("Conflicting admin records. Review admins.json manually.")
+    entry = matches[0] if matches else admins.setdefault(key, {"identity": identity})
+    current = entry.setdefault("flags", [])
+    if not isinstance(current, list) or not all(isinstance(f, str) for f in current):
+        raise ValueError("Invalid admin flags.")
+    if all(flag in current for flag in flags):
+        return data
+    current.extend(flag for flag in flags if flag not in current)
+    return (json.dumps(admins, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+
+
+def recent_players(root, since):
+    import sqlite3
+    from contextlib import closing
+    db = safe(root, WCS_DIR / "data/wcs2.sqlite")
+    if not db.exists():
+        return []
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        rows = connection.execute("SELECT steamid, name FROM players WHERE lastconnect >= ? "
+                                  "ORDER BY lastconnect DESC LIMIT 100", (since,))
+        return [(str(sid), "".join(ch for ch in str(name) if ch.isprintable())[:32])
+                for sid, name in rows if valid_id(str(sid))]
+
+
+def stopped_instance(listing, instance):
+    for section in re.split(r"(?m)^Instance ID", listing):
+        fields = {}
+        for line in section.splitlines():
+            key, sep, value = line.replace(chr(0x2502), "|").partition("|")
+            if sep:
+                fields[key.strip()] = value.strip()
+        if (fields.get("Instance Name") == instance.name and fields.get("Running") == "No"
+                and fields.get("Data Path") == str(instance)):
+            return True
+    return False
+
+
+def discover(game):
+    import time
+    since = int(time.time())
+    choices = ["Back", "Start and stop CS2 yourself (any server manager)"]
+    instance = game.parent.parent.parent
+    amp = Path("/usr/bin/ampinstmgr")
+    if (instance.parent == Path.home() / ".ampdata/instances" and
+            re.fullmatch(r"[a-zA-Z0-9_]+", instance.name) and amp.is_file() and
+            (instance / "AMPConfig.conf").is_file() and
+            "AMP.AppStartupMode=StartApplication" in (instance / "AMPConfig.conf").read_text().splitlines()):
+        choices.append(f"Start and stop AMP instance {instance.name} (must be stopped)")
+    choice = menu("How should CS2 start for player discovery?", choices)
+    if not choice:
+        return None
+    check_stopped(game)
+    if choice == 2:
+        listing = subprocess.check_output([amp, "-l"], text=True)
+        if not stopped_instance(listing, instance):
+            raise ValueError("Cannot confirm AMP instance is stopped. Use manual startup.")
+        subprocess.run([amp, "-s", instance.name], check=True)
+    else:
+        print("Start CS2 with your usual server manager.")
+    try:
+        ask("Join this server, wait for !wcs to work, disconnect, then press Enter.")
+    finally:
+        if choice == 2:
+            subprocess.run([amp, "-q", instance.name], check=True)
+    if choice == 1:
+        ask("Stop CS2 in your server manager, then press Enter.")
+    check_stopped(game)
+    players = recent_players(game / "csgo", since)
+    if not players:
+        print("No new profiles in data/wcs2.sqlite. Use SteamID64 for custom databases.")
+        return None
+    index = menu("Verify your SteamID64. Names can be impersonated.",
+                 ["Back"] + [sid + "   " + name for sid, name in players])
+    return players[index - 1][0] if index else None
+
+
+def configure_admin(game):
+    root = game / "csgo"
+    if not safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists():
+        return
+    while True:
+        choices = ["Skip admin setup", "Enter my SteamID64"]
+        if safe(root, WCS_DIR / "WCS2.dll").exists():
+            choices.append("Identify me by joining this server")
+        source = menu("Add administrator permissions", choices)
+        if not source:
+            return
+        identity = ask("Your 17-digit SteamID64:") if source == 1 else discover(game)
+        if not identity:
+            continue
+        if not valid_id(identity):
+            print("Invalid SteamID64.")
+            continue
+        role = menu("Grant access to " + identity, ["Back", "WCS Admin only",
+                    "CounterStrikeSharp Root + WCS Admin (full access)"])
+        if role:
+            break
+    flags = FLAGS if role == 2 else FLAGS[:1]
+    path = safe(root, ADMIN_FILE)
+    before = path.read_bytes() if path.exists() else b"{}"
+    updated = admin_data(before, identity, flags)
+    if before == updated:
+        print("Already authorized.")
+        return
+    print(f"Grant {', '.join(flags)} to {identity}. Existing permissions are retained.")
+    if ask("Verify against your Steam account. Re-enter the last six digits to grant:") != identity[-6:]:
+        print("No permissions changed.")
+        return
+    check_stopped(game)
+    if (safe(root, ADMIN_FILE).read_bytes() if path.exists() else b"{}") != before:
+        raise ValueError("admins.json changed. Retry admin setup.")
+    with tempfile.TemporaryDirectory(dir=game, prefix=".wcs2-admin-") as tmp:
+        stage = Path(tmp) / "files"
+        dest = stage / ADMIN_FILE
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(updated)
+        install(root, stage, [ADMIN_FILE])
+    print("Admin access saved. Start CS2 to activate it.")
+
+
 def main():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
@@ -516,11 +743,14 @@ def main():
     game = choose_game()
     root = game / "csgo"
     print("Game directory:", game)
-    if root.is_symlink() or root.stat().st_uid != os.geteuid():
-        raise ValueError("Use the account that owns the csgo directory and a non-symlinked csgo path.")
-    if not os.geteuid():
-        print("Warning: running as root. A dedicated server account is recommended.")
+    assume_owner(game)
+    lock = os.open(game, os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     check_stopped(game)
+    if safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists():
+        if menu("CounterStrikeSharp detected", ["Continue package setup", "Admin setup only"]):
+            configure_admin(game)
+            return
     states = inspect(root)
     heading(2, "Verify components")
     selected = select(states, game)
@@ -539,8 +769,6 @@ def main():
     if ask("Server stopped and ready to download? [y/N]").lower() not in ("y", "yes"):
         raise EOFError
     with tempfile.TemporaryDirectory(dir=game, prefix=".wcs2-stage-") as tmp:
-        lock = os.open(game, os.O_RDONLY)
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stage = Path(tmp) / "files"
         skipped = []
         planned = []
@@ -563,7 +791,13 @@ def main():
             print("No files changed.")
         if skipped:
             print("Skipped packages requiring manual verification:", ", ".join(skipped))
-    heading(4, "Verify installation")
+    heading(4, "Admin access and verification")
+    try:
+        configure_admin(game)
+    except (EOFError, KeyboardInterrupt):
+        print("Admin setup cancelled. Installed packages are retained.")
+    except Exception as error:
+        print(f"Admin setup failed: {error}. Packages retained. Rerun setup for admin access.")
     print("Start CS2 and check the server console:")
     print("  meta list\n  css_plugins list\n  wcs2_version\n  mm_extra_addons\n  wcs_hud_status\n  wcs_reload validate")
     print("Join the server and type !wcs to check Panorama.")

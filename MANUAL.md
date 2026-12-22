@@ -92,6 +92,8 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 ### 3. Configure Admins
 
+The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these flags during installation or later through **Admin setup only**. It accepts a SteamID64 directly or lists players who joined during setup. Check the full identity against your Steam account before granting access.
+
 `WCS2` supports two admin permission tiers, configured via **CounterStrikeSharp `admins.json`** and/or **`configs/wcs.json`**:
 
 | Tier | How to Grant | Permissions |
