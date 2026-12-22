@@ -15,6 +15,12 @@ internal static class MenuPreference
         _ => "wasd"
     };
 
+    internal static string Label(string value) => value.ToLowerInvariant() switch
+    {
+        "wasd" => "WASD", "html" => "HTML", "console" => "Console",
+        "chat" => "Chat", "infobox" => "Infobox", "off" => "Off", _ => value
+    };
+
     internal static string Cycle(string? value) => (Legacy(value) switch
         {
             "wasd" => "html", "html" => "chat", "chat" => "console", _ => "wasd"

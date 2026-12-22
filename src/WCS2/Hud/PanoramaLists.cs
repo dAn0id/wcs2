@@ -86,8 +86,8 @@ internal sealed partial class PanoramaMenus
         int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
         list.Page = Math.Clamp(list.Page, 0, pages - 1);
         Text("listTitle", list.Title);
-        Text("listContext", count == 0 ? "No entries available" :
-            list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} options");
+        Text("listContext", count == 0 ? "No Entries Available" :
+            list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} Options");
         Flag("listPages", "absent", pages == 1);
         Flag("listPrev", "blocked", list.Page == 0);
         Flag("listNext", "blocked", list.Page == pages - 1);

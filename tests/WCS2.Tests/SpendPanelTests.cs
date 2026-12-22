@@ -38,9 +38,9 @@ public class SpendPanelTests
 
     [Theory]
     [InlineData(2, 6, 2, "+ 1")]
-    [InlineData(0, 6, 2, "No points")]
+    [InlineData(0, 6, 2, "No Points")]
     [InlineData(1, 5, 0, "Lvl 6")]
-    [InlineData(2, 10, 4, "MAX")]
+    [InlineData(2, 10, 4, "Max")]
     public void ButtonExplainsAvailability(int points, int level, int rank, string expected)
         => Assert.Equal(expected, PanoramaMenus.ActionLabel(points, level, rank, new SkillDefinition { RequiredLevel = 6, MaxLevel = 4 }));
 

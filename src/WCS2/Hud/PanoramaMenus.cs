@@ -68,8 +68,8 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal static string Icon(SkillDefinition skill) => SkillVisual.Resolve(skill).Icon;
 
     internal static string ActionLabel(int points, int level, int rank, SkillDefinition skill)
-        => rank >= skill.MaxLevel ? "MAX" : level < skill.RequiredLevel ? $"Lvl {skill.RequiredLevel}"
-            : points <= 0 ? "No points" : "+ 1";
+        => rank >= skill.MaxLevel ? "Max" : level < skill.RequiredLevel ? $"Lvl {skill.RequiredLevel}"
+            : points <= 0 ? "No Points" : "+ 1";
 
     internal static int SkillIndex(string button, int page, int count)
     {
@@ -245,15 +245,15 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         v.Points = s.UnusedPoints;
         for (int i = 0; i < skills.Count; i++) v.Ranks[i] = s.GetSkillLevel(skills[i].Key);
         Text("spRace", $"{v.Race.Name}   /   Level {v.Level}");
-        Text("spPoints", $"{v.Points} skill point{(v.Points == 1 ? "" : "s")}");
+        Text("spPoints", $"{v.Points} Skill Point{(v.Points == 1 ? "" : "s")}");
         if (v.Main)
         {
             var badge = s.CurrentRacePrestige > 0 ? $" \u2605{s.CurrentRacePrestige}" : "";
             Text("mainRace", $"{v.Race.Name}{badge}   /   Level {v.Level}");
-            Text("mainPoints", $"{v.Points} available");
-            Text("titleBank", $"Level bank ({s.BankLevel})");
-            Text("titlePrestige", progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _) ? "Prestige ready" : "Prestige race");
-            Text("anchorLabel", hud.Centered(p.SteamID) ? "HUD: bottom center" : "HUD: bottom right");
+            Text("mainPoints", $"{v.Points} Available");
+            Text("titleBank", $"Level Bank ({s.BankLevel})");
+            Text("titlePrestige", progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _) ? "Prestige Ready" : "Prestige Race");
+            Text("anchorLabel", hud.Centered(p.SteamID) ? "HUD: Bottom Center" : "HUD: Bottom Right");
             Flag("mainAdmin", "absent", !menus.IsWcsAdmin(p));
             return;
         }

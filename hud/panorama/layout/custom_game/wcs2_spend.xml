@@ -46,7 +46,7 @@
       </Panel>
       <Panel class="Footer">
         <Button id="listBack" class="Control"><Label text="Back" hittest="false" /></Button>
-        <Button id="listHome" class="Control Refund"><Label text="Main menu" hittest="false" /></Button>
+        <Button id="listHome" class="Control Refund"><Label text="Main Menu" hittest="false" /></Button>
         <Panel id="listPages" class="Pages">
           <Button id="listPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
           <Label id="listPage" class="Page" text="{s:text}" />
@@ -59,25 +59,25 @@
       <Label class="Heading" text="Warcraft: Source" />
       <Label id="mainRace" class="Subheading" text="{s:text}" />
       <Button id="mainClose" class="Control Close"><Label text="×" hittest="false" /></Button>
-      <Button id="mainSpend" class="Hero Orange"><Panel class="Glyph crit" hittest="false" /><Label text="Spend skills" hittest="false" /><Label id="mainPoints" class="Detail" text="{s:text}" hittest="false" /></Button>
-      <Button id="mainRaceChange" class="Hero Blue"><Panel class="Glyph guard" hittest="false" /><Label text="Change race" hittest="false" /><Label class="Detail" text="Browse races" hittest="false" /></Button>
+      <Button id="mainSpend" class="Hero Orange"><Panel class="Glyph crit" hittest="false" /><Label text="Spend Skills" hittest="false" /><Label id="mainPoints" class="Detail" text="{s:text}" hittest="false" /></Button>
+      <Button id="mainRaceChange" class="Hero Blue"><Panel class="Glyph guard" hittest="false" /><Label text="Change Race" hittest="false" /><Label class="Detail" text="Browse Races" hittest="false" /></Button>
       <Panel class="Group Column0">
-        <Label class="Section" text="RACE" />
-        <Button id="mainSkills" class="Nav"><Label text="Show my skills" hittest="false" /></Button>
-        <Button id="mainReset" class="Nav"><Label text="Reset skills" hittest="false" /></Button>
+        <Label class="Section" text="Race" />
+        <Button id="mainSkills" class="Nav"><Label text="Show My Skills" hittest="false" /></Button>
+        <Button id="mainReset" class="Nav"><Label text="Reset Skills" hittest="false" /></Button>
         <Button id="mainPrestige" class="Nav"><Label id="titlePrestige" text="{s:text}" hittest="false" /></Button>
-        <Button id="mainRaceInfo" class="Nav"><Label text="Race info" hittest="false" /></Button>
+        <Button id="mainRaceInfo" class="Nav"><Label text="Race Info" hittest="false" /></Button>
       </Panel>
       <Panel class="Group Column1">
-        <Label class="Section" text="PROGRESSION" />
-        <Button id="mainShop" class="Nav"><Label text="Item shop" hittest="false" /></Button>
+        <Label class="Section" text="Progression" />
+        <Button id="mainShop" class="Nav"><Label text="Item Shop" hittest="false" /></Button>
         <Button id="mainBank" class="Nav"><Label id="titleBank" text="{s:text}" hittest="false" /></Button>
-        <Button id="mainRank" class="Nav"><Label text="My rank &amp; XP" hittest="false" /></Button>
+        <Button id="mainRank" class="Nav"><Label text="My Rank &amp; XP" hittest="false" /></Button>
         <Button id="mainTop" class="Nav"><Label text="Top 10" hittest="false" /></Button>
       </Panel>
       <Panel class="Group Column2">
-        <Label class="Section" text="SERVER" />
-        <Button id="mainPlayers" class="Nav"><Label text="Player info" hittest="false" /></Button>
+        <Label class="Section" text="Server" />
+        <Button id="mainPlayers" class="Nav"><Label text="Player Info" hittest="false" /></Button>
         <Button id="mainSettings" class="Nav"><Label text="Settings" hittest="false" /></Button>
         <Button id="mainHelp" class="Nav"><Label text="Help" hittest="false" /></Button>
         <Button id="mainAdmin" class="Nav"><Label text="Administration" hittest="false" /></Button>
@@ -123,9 +123,9 @@
         </Panel>
       </Panel>
       <Panel class="Footer">
-        <Button id="spAll" class="Control Even"><Label text="Spend evenly" hittest="false" /></Button>
-        <Button id="spRefund" class="Control Refund"><Label text="Refund point" hittest="false" /></Button>
-        <Button id="spHome" class="Control Home"><Label text="Main menu" hittest="false" /></Button>
+        <Button id="spAll" class="Control Even"><Label text="Spend Evenly" hittest="false" /></Button>
+        <Button id="spRefund" class="Control Refund"><Label text="Refund Point" hittest="false" /></Button>
+        <Button id="spHome" class="Control Home"><Label text="Main Menu" hittest="false" /></Button>
         <Button id="spClassic" class="Control Classic"><Label text="Settings" hittest="false" /></Button>
         <Panel id="spPages" class="Pages">
           <Button id="spPrev" class="Control Prev"><Label text="‹" hittest="false" /></Button>

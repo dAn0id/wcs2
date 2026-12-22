@@ -752,7 +752,7 @@ public sealed class WcsMenuService
 
         bool canPrestige = _progression.CanPrestigeCurrentRace(player, out _, out int curPrestige, out _, out _);
         string prestigeLabel = canPrestige
-            ? "Prestige Race [READY]"
+            ? "Prestige Race [Ready]"
             : curPrestige > 0
                 ? $"Prestige Race (★{curPrestige})"
                 : "Prestige Race";
@@ -769,7 +769,7 @@ public sealed class WcsMenuService
 
         if (IsWcsAdmin(player))
         {
-            menu.AddItem("[ADMIN] WCS Admin", (p, _) => OpenAdminMenu(p, menu));
+            menu.AddItem("[Admin] WCS Admin", (p, _) => OpenAdminMenu(p, menu));
         }
 
         menu.Display(player, 30);
@@ -805,7 +805,7 @@ public sealed class WcsMenuService
                 DisableOption.DisableShowNumber);
             SetOptionDescription(menu, infoOpt, "All unlocked races stay safe (Total Level preserved).");
 
-            var confirmOpt = menu.AddItem($">> CONFIRM PRESTIGE (★{nextPrestige})", (p, _) =>
+            var confirmOpt = menu.AddItem($">> Confirm Prestige (★{nextPrestige})", (p, _) =>
             {
                 var curSession = _progression.GetTypedSession(p);
                 if (curSession == null || !curSession.CurrentRaceKey.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
@@ -1074,7 +1074,7 @@ public sealed class WcsMenuService
             int cur = s.GetSkillLevel(sk.Key);
             bool maxed = cur >= sk.MaxLevel;
             bool lvlLocked = s.RaceLevel < sk.RequiredLevel;
-            string suffix = maxed ? "[MAX]" : lvlLocked ? $"[Req Lvl {sk.RequiredLevel}]" : $"[{cur}/{sk.MaxLevel}]";
+            string suffix = maxed ? "[Max]" : lvlLocked ? $"[Req Lvl {sk.RequiredLevel}]" : $"[{cur}/{sk.MaxLevel}]";
             var disable = (s.UnusedPoints > 0 && !maxed && !lvlLocked) ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{sk.Name} {suffix}", disable);
         }
@@ -1352,17 +1352,17 @@ public sealed class WcsMenuService
 
         bool autoBuyEnabled = session?.ShopAutoBuyEnabled ?? false;
         ItemOption? autoBuyOpt = null;
-        autoBuyOpt = menu.AddItem($"Auto-Buy on Spawn: {(autoBuyEnabled ? "ON" : "OFF")}", (p, _) =>
+        autoBuyOpt = menu.AddItem($"Auto-Buy on Spawn: {(autoBuyEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             bool next = !s.ShopAutoBuyEnabled;
             _progression.SetShopAutoBuyEnabled(p, next);
-            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
 
             if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu) && autoBuyOpt != null)
             {
-                autoBuyOpt.Text = $"Auto-Buy on Spawn: {(next ? "ON" : "OFF")}";
+                autoBuyOpt.Text = $"Auto-Buy on Spawn: {(next ? "On" : "Off")}";
                 activeWasd.Display();
             }
             else if (menu is not WasdMenu)
@@ -1763,7 +1763,7 @@ public sealed class WcsMenuService
         // Preset withdrawal increments strictly below current balance, followed by a full withdrawal option
         if (session.BankLevel <= 0)
         {
-            menu.AddItem("No levels available in bank", (_, _) => { }, DisableOption.DisableShowNumber);
+            menu.AddItem("No Levels Available in Bank", (_, _) => { }, DisableOption.DisableShowNumber);
         }
         else
         {
@@ -1780,7 +1780,7 @@ public sealed class WcsMenuService
             {
                 if (amt >= session.BankLevel) continue;
                 int a = amt;
-                menu.AddItem($"Withdraw {a} level(s)", (p, _) =>
+                menu.AddItem($"Withdraw {a} Level(s)", (p, _) =>
                 {
                     if (_progression.TryWithdrawBankLevels(p, a, out var feedback))
                         PlayLevelBankWithdrawEffect(p);
@@ -1813,7 +1813,7 @@ public sealed class WcsMenuService
             }
             else
             {
-                menu.AddItem("All race skills already maxable", (_, _) => { }, DisableOption.DisableShowNumber);
+                menu.AddItem("All Race Skills Already Maxable", (_, _) => { }, DisableOption.DisableShowNumber);
             }
         }
         menu.Display(player, 30);
@@ -1829,7 +1829,7 @@ public sealed class WcsMenuService
         var menu = CreateMenu(player, "WCS Settings", settings: true);
         if (menu is not PanoramaList)
         {
-            var legacy = menu.AddItem($"Classic style: {MenuPreference.Legacy(session.MenuType).ToUpperInvariant()}", (p, _) =>
+            var legacy = menu.AddItem($"Classic Style: {MenuPreference.Label(MenuPreference.Legacy(session.MenuType))}", (p, _) =>
             {
                 var current = _progression.GetTypedSession(p);
                 if (current is not { IsLoaded: true }) return;
@@ -1858,27 +1858,27 @@ public sealed class WcsMenuService
 
         if (_config.AllowInspectUltimateBind)
         {
-            var inspectOpt = menu.AddItem($"Inspect Key (F) triggers Ultimate: {(session.InspectUltimate ? "ON" : "OFF")}", (p, _) =>
+            var inspectOpt = menu.AddItem($"Inspect Key (F) Triggers Ultimate: {(session.InspectUltimate ? "On" : "Off")}", (p, _) =>
             {
                 var s = _progression.GetTypedSession(p);
                 if (s == null || (!s.IsBot && !s.IsLoaded)) return;
                 s.InspectUltimate = !s.InspectUltimate;
                 s.IsDirty = true;
                 _progression.SaveSession(s);
-                _effects.PrintChat(p, $"Inspect-key (F) ultimate trigger: {(s.InspectUltimate ? "ON" : "OFF")}.");
+                _effects.PrintChat(p, $"Inspect-key (F) ultimate trigger: {(s.InspectUltimate ? "On" : "Off")}.");
                 OpenSettingsMenu(p, prev);
             });
             SetOptionDescription(menu, inspectOpt, "Press F (Inspect) to trigger your Ultimate.");
         }
 
-        string serverDefault = SkillExecutionEngine.ResolveUltimateNotificationMode(
-            string.Empty, _config.UltimateNotifications).ToUpperInvariant();
+        string serverDefault = MenuPreference.Label(SkillExecutionEngine.ResolveUltimateNotificationMode(
+            string.Empty, _config.UltimateNotifications));
         string ultNotifLabel = (session.UltimateNotifications ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "infobox" => "INFOBOX",
-            "chat" => "CHAT",
-            "off" => "OFF",
-            _ => $"DEFAULT ({serverDefault})"
+            "infobox" => "Infobox",
+            "chat" => "Chat",
+            "off" => "Off",
+            _ => $"Default ({serverDefault})"
         };
         var notifOpt = menu.AddItem($"Ultimate Notifications: {ultNotifLabel}", (p, _) =>
         {
@@ -1894,68 +1894,68 @@ public sealed class WcsMenuService
             s.IsDirty = true;
             _progression.SaveSession(s);
             string display = string.IsNullOrEmpty(s.UltimateNotifications)
-                ? $"DEFAULT ({serverDefault})"
-                : s.UltimateNotifications.ToUpperInvariant();
+                ? $"Default ({serverDefault})"
+                : MenuPreference.Label(s.UltimateNotifications);
             _effects.PrintChat(p, $"Ultimate notifications set to {ChatColors.Green}{display}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, notifOpt, "Choose toast (INFOBOX), CHAT, OFF, or server DEFAULT.");
+        SetOptionDescription(menu, notifOpt, "Choose Infobox, Chat, Off, or the server default.");
 
-        var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "ON" : "OFF")}", (p, _) =>
+        var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             s.UltimateSounds = !s.UltimateSounds;
             s.IsDirty = true;
             _progression.SaveSession(s);
-            _effects.PrintChat(p, $"Ultimate ready & cooldown sounds: {ChatColors.Green}{(s.UltimateSounds ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Ultimate ready & cooldown sounds: {ChatColors.Green}{(s.UltimateSounds ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
         SetOptionDescription(menu, soundOpt, "Toggle Zeus ready chime & cooldown click sounds.");
 
-        var recapOpt = menu.AddItem($"Kill Recap Toast: {(session.KillRecapEnabled ? "ON" : "OFF")}", (p, _) =>
+        var recapOpt = menu.AddItem($"Kill Recap Toast: {(session.KillRecapEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             bool next = !s.KillRecapEnabled;
             _progression.SetKillRecapEnabled(p, next);
-            _effects.PrintChat(p, $"Kill Recap toast: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Kill Recap toast: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
         SetOptionDescription(menu, recapOpt, "Show killer race, HP & WCS bonus damage on death.");
 
-        var autoBuyOpt = menu.AddItem($"Shop Auto-Buy: {(session.ShopAutoBuyEnabled ? "ON" : "OFF")}", (p, _) =>
+        var autoBuyOpt = menu.AddItem($"Shop Auto-Buy: {(session.ShopAutoBuyEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             bool next = !s.ShopAutoBuyEnabled;
             _progression.SetShopAutoBuyEnabled(p, next);
-            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
         SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
 
-        var spawnTextOpt = menu.AddItem($"Spawn Text: {(session.SpawnTextEnabled ? "ON" : "OFF")}", (p, _) =>
+        var spawnTextOpt = menu.AddItem($"Spawn Text: {(session.SpawnTextEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             bool next = !s.SpawnTextEnabled;
             _progression.SetSpawnTextEnabled(p, next);
-            _effects.PrintChat(p, $"Spawn text hint: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Spawn text hint: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, spawnTextOpt, "Show race & level hint in chat on spawn (default ON; opt out here).");
+        SetOptionDescription(menu, spawnTextOpt, "Show race & level hint in chat on spawn (enabled by default).");
 
-        var spectatorOpt = menu.AddItem($"Spectator Info: {(session.SpectatorInfoEnabled ? "ON" : "OFF")}", (p, _) =>
+        var spectatorOpt = menu.AddItem($"Spectator Info: {(session.SpectatorInfoEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
             if (s == null || (!s.IsBot && !s.IsLoaded)) return;
             bool next = !s.SpectatorInfoEnabled;
             _progression.SetSpectatorInfoEnabled(p, next);
-            _effects.PrintChat(p, $"Spectator race/level info: {ChatColors.Green}{(next ? "ON" : "OFF")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Spectator race/level info: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, spectatorOpt, "Show race, level & prestige of the player you spectate (default ON; opt out here).");
+        SetOptionDescription(menu, spectatorOpt, "Show race, level & prestige of the player you spectate (enabled by default).");
 
         menu.Display(player, 30);
     }
@@ -2165,25 +2165,25 @@ public sealed class WcsMenuService
         {
             var cached = _updater.CachedResult;
             string updateLabel = cached is { Success: true, UpdateAvailable: true, LatestVersion: not null }
-                ? $"[ROOT] WCS2 Updates (v{cached.LatestVersion} available!)"
-                : "[ROOT] WCS2 Updates";
+                ? $"[Root] WCS2 Updates (v{cached.LatestVersion} Available!)"
+                : "[Root] WCS2 Updates";
             menu.AddItem(updateLabel, (a, _) => OpenUpdatesMenu(a, menu));
 
             int diffCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
             string syncLabel = diffCount > 0
-                ? $"[ROOT] Sync Default Configs ({diffCount} pending)"
-                : "[ROOT] Sync Default Configs (Up to date)";
+                ? $"[Root] Sync Default Configs ({diffCount} Pending)"
+                : "[Root] Sync Default Configs (Up to Date)";
             menu.AddItem(syncLabel, (a, _) => OpenSyncDefaultConfigsMenu(a, menu));
 
             var (mult, rem) = _progression.XpMultiplier.GetStatus(DateTimeOffset.UtcNow);
             string xpEventLabel = MathF.Abs(mult - 1.0f) >= 0.0001f
                 ? (rem.HasValue
-                    ? $"[ROOT] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)}, {XpMultiplierState.FormatRemaining(rem.Value)} left)"
-                    : $"[ROOT] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
-                : "[ROOT] XP Multiplier Event (1x)";
+                    ? $"[Root] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)}, {XpMultiplierState.FormatRemaining(rem.Value)} left)"
+                    : $"[Root] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
+                : "[Root] XP Multiplier Event (1x)";
             menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
 
-            var backupOpt = menu.AddItem("[ROOT] Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
+            var backupOpt = menu.AddItem("[Root] Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
             backupOpt.PostSelectAction = PostSelectAction.Nothing;
             SetOptionDescription(menu, backupOpt, "Online snapshot next to the database (same as wcs_db_backup).");
         }
@@ -2317,7 +2317,7 @@ public sealed class WcsMenuService
         }
 
         string currentMode = SkillExecutionEngine.ResolveUltimateNotificationMode(string.Empty, _config.UltimateNotifications);
-        string currentLabel = currentMode.ToUpperInvariant();
+        string currentLabel = MenuPreference.Label(currentMode);
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
         var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Cycle)", (a, opt) =>
@@ -2334,7 +2334,7 @@ public sealed class WcsMenuService
                 "chat" => "off",
                 _ => "infobox"
             };
-            string newLabel = _config.UltimateNotifications.ToUpperInvariant();
+            string newLabel = MenuPreference.Label(_config.UltimateNotifications);
 
             string configDir = Path.Combine(_plugin.ModuleDirectory, "configs");
             bool saved = _registry.SaveConfig(configDir, _config);
@@ -2419,16 +2419,16 @@ public sealed class WcsMenuService
         }
 
         var diffs = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory);
-        var menu = CreateMenu(admin, $"Sync Default Configs ({diffs.Count} pending)", prev);
+        var menu = CreateMenu(admin, $"Sync Default Configs ({diffs.Count} Pending)", prev);
 
         if (diffs.Count == 0)
         {
-            menu.AddItem("All default races & items are up to date", (_, _) => { }, DisableOption.DisableShowNumber);
+            menu.AddItem("All Default Races & Items Are Up to Date", (_, _) => { }, DisableOption.DisableShowNumber);
             DisplayAdminMenu(menu, admin);
             return;
         }
 
-        var allOpt = menu.AddItem($"Install ALL New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
+        var allOpt = menu.AddItem($"Install All New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
         SetOptionDescription(menu, allOpt, "Install all new/updated defaults & reload races/items.");
 
         foreach (var diff in diffs)
@@ -2466,8 +2466,8 @@ public sealed class WcsMenuService
             return;
         }
 
-        var menu = CreateMenu(admin, $"Install ALL {count} Default Config(s)?", prev);
-        var yesOpt = menu.AddItem($"YES — Install All ({count}) & Reload", (a, _) =>
+        var menu = CreateMenu(admin, $"Install All {count} Default Config(s)?", prev);
+        var yesOpt = menu.AddItem($"Yes — Install All ({count}) & Reload", (a, _) =>
         {
             if (!_updater.IsRootAdmin(a)) return;
             int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
@@ -2504,7 +2504,7 @@ public sealed class WcsMenuService
                     : cached.Success && cached.UpdateAvailable && !string.IsNullOrWhiteSpace(cached.LatestVersion)
                         ? $"Latest: v{cached.LatestVersion} (UPDATE AVAILABLE)"
                         : cached.Success && !string.IsNullOrWhiteSpace(cached.LatestVersion)
-                            ? $"Latest: v{cached.LatestVersion} (Up to date)"
+                            ? $"Latest: v{cached.LatestVersion} (Up to Date)"
                             : "Status: Check failed (select to view)";
         }
 
@@ -2589,7 +2589,7 @@ public sealed class WcsMenuService
             : "Latest GitHub Release";
 
         var menu = CreateMenu(admin, $"Confirm Update ({targetDesc}) + Reload?", prev);
-        menu.AddItem($"YES — Download, Verify & Reload ({targetDesc})", (a, _) =>
+        menu.AddItem($"Yes — Download, Verify & Reload ({targetDesc})", (a, _) =>
         {
             if (!_updater.IsRootAdmin(a)) return;
             _updater.TriggerInstallUpdate(a, preview);
