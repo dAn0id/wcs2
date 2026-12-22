@@ -29,7 +29,8 @@ public sealed class TelemetryService : IDisposable
     private const int InitialDelaySeconds = 15;
     private const int MinReportIntervalSeconds = 58;
     private const int MinManualIntervalSeconds = 60;
-    private const int MinConfiguredIntervalSeconds = 60;
+    private const int ReportIntervalSeconds = 300;
+    private static readonly Uri ReportEndpoint = new("https://wcs2stats.tactical-waiting.com/api/v1/report");
     private const int MinChallengeRetrySeconds = 62;
     private const int DefaultRetryAfterSeconds = 300;
     private const int MinRetryAfterSeconds = 60;
@@ -139,25 +140,18 @@ public sealed class TelemetryService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
-        var tel = GetTelemetryConfig(_config);
         lock (_stateLock)
         {
             _started = true;
         }
 
-        if (!tel.Enabled)
+        if (!_config.TelemetryEnabled)
         {
             SetState("disabled", lastError: null);
             return;
         }
 
-        if (!TryParseEndpoint(tel.Endpoint, out _))
-        {
-            SetState("disabled (invalid endpoint)", lastError: "Invalid endpoint URI");
-            return;
-        }
-
-        EnsureKeyPairLoaded(tel.KeyFile);
+        EnsureKeyPairLoaded(DefaultKeyFileName);
         SetState("scheduled", lastError: null);
         ScheduleNext(InitialDelaySeconds);
     }
@@ -166,22 +160,9 @@ public sealed class TelemetryService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
-        var prevTel = GetTelemetryConfig(_config);
-        var nextTel = GetTelemetryConfig(config);
+        bool wasEnabled = _config.TelemetryEnabled;
         _config = config;
-
-        bool wasEnabled = prevTel.Enabled;
-        bool nowEnabled = nextTel.Enabled;
-        bool endpointChanged = !string.Equals(
-            (prevTel.Endpoint ?? string.Empty).Trim(),
-            (nextTel.Endpoint ?? string.Empty).Trim(),
-            StringComparison.Ordinal);
-        bool keyFileChanged = !string.Equals(
-            SanitizeKeyFileName(prevTel.KeyFile),
-            SanitizeKeyFileName(nextTel.KeyFile),
-            StringComparison.Ordinal);
-
-        if (!nowEnabled)
+        if (!config.TelemetryEnabled)
         {
             StopTimer();
             SetState("disabled", lastError: null);
@@ -190,29 +171,7 @@ public sealed class TelemetryService : IDisposable
             return;
         }
 
-        if (!TryParseEndpoint(nextTel.Endpoint, out _))
-        {
-            StopTimer();
-            SetState("disabled (invalid endpoint)", lastError: "Invalid endpoint URI");
-            if (ClearActiveChallengeTag())
-                MarshalToMainThread(_onChallengeTagChanged);
-            return;
-        }
-
-        if (keyFileChanged || !HasLoadedKeyPair())
-        {
-            EnsureKeyPairLoaded(nextTel.KeyFile);
-        }
-
-        if (endpointChanged || keyFileChanged)
-        {
-            lock (_stateLock)
-                _consecutiveFailures = 0;
-
-            if (ClearActiveChallengeTag())
-                MarshalToMainThread(_onChallengeTagChanged);
-        }
-
+        if (!HasLoadedKeyPair()) EnsureKeyPairLoaded(DefaultKeyFileName);
         bool isStarted;
         lock (_stateLock)
             isStarted = _started;
@@ -220,7 +179,7 @@ public sealed class TelemetryService : IDisposable
         if (!isStarted)
             return;
 
-        if (!wasEnabled || endpointChanged || keyFileChanged)
+        if (!wasEnabled)
         {
             int delay = ComputeCooldownAwareDelay(InitialDelaySeconds);
             SetState("scheduled", lastError: null);
@@ -230,8 +189,7 @@ public sealed class TelemetryService : IDisposable
 
     public string GetStatusSummary()
     {
-        var tel = GetTelemetryConfig(_config);
-        string endpoint = string.IsNullOrWhiteSpace(tel.Endpoint) ? "(none)" : tel.Endpoint.Trim();
+        string endpoint = ReportEndpoint.AbsoluteUri;
         string keyId = KeyFingerprint;
         if (string.IsNullOrEmpty(keyId)) keyId = "none";
         string challengeTag = _activeChallengeTag ?? "none";
@@ -260,7 +218,7 @@ public sealed class TelemetryService : IDisposable
                 : "never";
 
         var sb = new StringBuilder();
-        sb.Append($"Telemetry: enabled={tel.Enabled.ToString().ToLowerInvariant()}, ");
+        sb.Append($"Telemetry: enabled={_config.TelemetryEnabled.ToString().ToLowerInvariant()}, ");
         sb.Append($"state={state}, ");
         sb.Append($"key_id={keyId}, ");
         sb.Append($"challenge_tag={challengeTag}, ");
@@ -283,16 +241,9 @@ public sealed class TelemetryService : IDisposable
             return false;
         }
 
-        var tel = GetTelemetryConfig(_config);
-        if (!tel.Enabled)
+        if (!_config.TelemetryEnabled)
         {
-            message = "Telemetry is disabled in configs/wcs.json (telemetry.enabled=false).";
-            return false;
-        }
-
-        if (!TryParseEndpoint(tel.Endpoint, out var endpointUri))
-        {
-            message = "Telemetry endpoint is empty or invalid in configs/wcs.json.";
+            message = "Telemetry is disabled in configs/wcs.json (telemetry_enabled=false).";
             return false;
         }
 
@@ -327,22 +278,22 @@ public sealed class TelemetryService : IDisposable
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags before reporting (handles cold-boot hibernation).
         _onChallengeTagChanged();
 
-        _localBindIp = ResolveEffectiveBindIp(tel.BindIp, ReadGameBindIp());
+        _localBindIp = ReadGameBindIp();
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
         SetLastAttemptUtc(DateTimeOffset.UtcNow);
 
-        int intervalSeconds = Math.Max(tel.IntervalSeconds, MinConfiguredIntervalSeconds);
-        string keyFile = tel.KeyFile;
+        int intervalSeconds = ReportIntervalSeconds;
+        string keyFile = DefaultKeyFileName;
         string version = SanitizeVersion(_plugin.ModuleVersion);
 
         EnsureKeyPairLoaded(keyFile);
         string keyId = KeyFingerprint;
 
-        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, raceCount, keyFile, intervalSeconds));
+        _ = Task.Run(() => ExecuteReportAsync(ReportEndpoint, port, version, raceCount, keyFile, intervalSeconds));
 
-        message = $"Sending telemetry report to {endpointUri} (port={port}, races={raceCount}, key_id={keyId})...";
+        message = $"Sending telemetry report to {ReportEndpoint} (port={port}, races={raceCount}, key_id={keyId})...";
         return true;
     }
 
@@ -358,16 +309,9 @@ public sealed class TelemetryService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
-        var tel = GetTelemetryConfig(_config);
-        if (!tel.Enabled)
+        if (!_config.TelemetryEnabled)
         {
             SetState("disabled", lastError: null);
-            return;
-        }
-
-        if (!TryParseEndpoint(tel.Endpoint, out var endpointUri))
-        {
-            SetState("disabled (invalid endpoint)", lastError: "Invalid endpoint URI");
             return;
         }
 
@@ -386,24 +330,24 @@ public sealed class TelemetryService : IDisposable
         {
             Interlocked.Exchange(ref _inFlight, 0);
             _logger.LogWarning("[WCS2] Telemetry skipped: CS2 hostport is outside valid range 1024..65535.");
-            ScheduleNext(Math.Max(tel.IntervalSeconds, MinConfiguredIntervalSeconds));
+            ScheduleNext(ReportIntervalSeconds);
             return;
         }
 
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags even if AddTimer was paused by hibernation.
         _onChallengeTagChanged();
 
-        _localBindIp = ResolveEffectiveBindIp(tel.BindIp, ReadGameBindIp());
+        _localBindIp = ReadGameBindIp();
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
         SetLastAttemptUtc(DateTimeOffset.UtcNow);
 
-        int intervalSeconds = Math.Max(tel.IntervalSeconds, MinConfiguredIntervalSeconds);
-        string keyFile = tel.KeyFile;
+        int intervalSeconds = ReportIntervalSeconds;
+        string keyFile = DefaultKeyFileName;
         string version = SanitizeVersion(_plugin.ModuleVersion);
 
-        _ = Task.Run(() => ExecuteReportAsync(endpointUri, port, version, raceCount, keyFile, intervalSeconds));
+        _ = Task.Run(() => ExecuteReportAsync(ReportEndpoint, port, version, raceCount, keyFile, intervalSeconds));
     }
 
     // --- Async Report Execution & State Machine ---
@@ -447,7 +391,7 @@ public sealed class TelemetryService : IDisposable
                 SetLastAttemptUtc(DateTimeOffset.UtcNow);
 
                 // Discard late responses if telemetry was disabled or disposed while the request was in flight.
-                if (Volatile.Read(ref _disposed) != 0 || !GetTelemetryConfig(_config).Enabled)
+                if (Volatile.Read(ref _disposed) != 0 || !_config.TelemetryEnabled)
                 {
                     shouldReschedule = false;
                     return;
@@ -496,8 +440,7 @@ public sealed class TelemetryService : IDisposable
 
             if (shouldReschedule && Volatile.Read(ref _disposed) == 0)
             {
-                var currentTel = GetTelemetryConfig(_config);
-                if (currentTel.Enabled && TryParseEndpoint(currentTel.Endpoint, out _))
+                if (_config.TelemetryEnabled)
                 {
                     ScheduleNext(Math.Max(nextDelaySeconds, MinReportIntervalSeconds));
                 }
@@ -554,7 +497,7 @@ public sealed class TelemetryService : IDisposable
             _logger.LogInformation("[WCS2] Telemetry verified (key_id={KeyId}, port={Port}).", KeyFingerprint, port);
         }
 
-        return Math.Max(intervalSeconds, MinConfiguredIntervalSeconds);
+        return intervalSeconds;
     }
 
     private int HandlePendingResponse(string responseBody)
@@ -1002,22 +945,6 @@ public sealed class TelemetryService : IDisposable
         return port >= 1024 && port <= 65535;
     }
 
-    /// <summary>
-    /// Resolves the outbound socket bind address: prefers an explicit valid IPv4 <c>telemetry.bind_ip</c>,
-    /// falling back to the CS2 <c>ip</c> ConVar when unset.
-    /// </summary>
-    public static IPAddress? ResolveEffectiveBindIp(string? configuredBindIp, IPAddress? conVarBindIp)
-    {
-        if (!string.IsNullOrWhiteSpace(configuredBindIp)
-            && WcsConfig.TryParseBindIpv4(configuredBindIp, out var explicitIp)
-            && explicitIp != null)
-        {
-            return explicitIp;
-        }
-
-        return conVarBindIp;
-    }
-
     private static IPAddress? ReadGameBindIp()
     {
         if (TryReadConVarString("ip", out string? raw))
@@ -1104,9 +1031,6 @@ public sealed class TelemetryService : IDisposable
         return false;
     }
 
-    private static WcsConfig.TelemetryConfig GetTelemetryConfig(WcsConfig config)
-        => config.Telemetry ?? new WcsConfig.TelemetryConfig();
-
     private static string SanitizeKeyFileName(string? raw)
     {
         string normalized = (raw ?? string.Empty).Replace('\\', '/').Trim();
@@ -1147,26 +1071,6 @@ public sealed class TelemetryService : IDisposable
         }
 
         return sb.Length > 0 ? sb.ToString() : "0.0.0";
-    }
-
-    private static bool TryParseEndpoint(string? raw, out Uri uri)
-    {
-        uri = null!;
-        string trimmed = (raw ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(trimmed))
-            return false;
-
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
-            return false;
-
-        if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        uri = parsed;
-        return true;
     }
 
     private static string? ExtractJsonError(string? body)

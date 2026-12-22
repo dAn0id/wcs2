@@ -10,6 +10,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 using WCS2.Config;
 
 namespace WCS2.Services;
@@ -646,7 +647,8 @@ public sealed class UpdateService : IDisposable
             // Atomically replace files in ModuleDirectory via POSIX rename() (never truncates live WCS2.dll!)
             // All non-WCS2.dll files are installed first, then WCS2.pdb, then WCS2.dll LAST.
             var workshop = WorkshopMigration.Stage(_gameDirectory, check.LatestVersion, tmpDir);
-            int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory, workshop);
+            var legacyConfig = StageLegacyConfig(_plugin.ModuleDirectory, extractDir, tmpDir);
+            int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory, workshop, legacyConfig);
             _logger.LogInformation("[WCS2] Atomically installed {Count} file(s) for v{Version}.",
                 installedCount, check.LatestVersion);
 
@@ -966,8 +968,40 @@ public sealed class UpdateService : IDisposable
         return extracted;
     }
 
+    // A previous preview cannot read the flat toggle. Translate our local file
+    // only when the target ships the old schema, in the same rollback as the DLL.
+    internal static WorkshopMigration.Change? StageLegacyConfig(string module, string extracted, string staging)
+    {
+        string template = Path.Combine(extracted, "defaults", "configs", "wcs.json");
+        string path = Path.Combine(module, "configs", "wcs.json");
+        if (!File.Exists(template) || !File.Exists(path)) return null;
+        using var defaults = JsonDocument.Parse(File.ReadAllText(template), new JsonDocumentOptions
+        {
+            AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip
+        });
+        if (!defaults.RootElement.TryGetProperty("telemetry", out _) ||
+            defaults.RootElement.TryGetProperty("telemetry_enabled", out _)) return null;
+        if (new DirectoryInfo(Path.GetDirectoryName(path)!).LinkTarget != null || new FileInfo(path).LinkTarget != null)
+            throw new IOException("Refusing to edit linked wcs.json.");
+
+        string backup = Path.Combine(staging, "wcs-original.json");
+        string staged = Path.Combine(staging, "wcs-legacy.json");
+        File.Copy(path, backup);
+        byte[] bytes = File.ReadAllBytes(backup);
+        bool bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        var encoding = new UTF8Encoding(bom, true);
+        string current = encoding.GetString(bytes.AsSpan(bom ? 3 : 0));
+        string legacy = ConfigText.ConvertTelemetry(current, legacy: true);
+        if (legacy == current) return null;
+        if (ConfigText.ConvertTelemetry(legacy, legacy: true) != legacy)
+            throw new InvalidDataException("Failed to validate converted wcs.json.");
+        File.Copy(backup, staged);
+        File.WriteAllText(staged, legacy, encoding);
+        return new WorkshopMigration.Change(staged, path, backup);
+    }
+
     private int ApplyExtractedFilesAtomically(string extractDir, string moduleDir,
-        WorkshopMigration.Change? workshop)
+        WorkshopMigration.Change? workshop, WorkshopMigration.Change? legacyConfig)
     {
         string fullModuleRoot = Path.GetFullPath(moduleDir);
         if (!fullModuleRoot.EndsWith(Path.DirectorySeparatorChar))
@@ -1000,7 +1034,9 @@ public sealed class UpdateService : IDisposable
         // config joins the rollback set, immediately before the live assembly.
         if (workshop is { } change)
             installs.Insert(installs.Count - 1, (change.SrcFile, change.DestPath));
-        return ApplyFilesWithRollback(installs, workshop);
+        if (legacyConfig != null)
+            installs.Insert(installs.Count - 1, (legacyConfig.SrcFile, legacyConfig.DestPath));
+        return ApplyFilesWithRollback(installs, workshop, legacyConfig);
     }
 
     /// <summary>
@@ -1012,7 +1048,7 @@ public sealed class UpdateService : IDisposable
     /// Internal for unit tests, which simulate a mid-install failure.
     /// </summary>
     internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs,
-        WorkshopMigration.Change? workshop = null)
+        WorkshopMigration.Change? workshop = null, WorkshopMigration.Change? legacyConfig = null)
     {
         var applied = new List<(string DestPath, string? BackupPath)>();
         try
@@ -1041,6 +1077,8 @@ public sealed class UpdateService : IDisposable
 
                     if (workshop != null && destPath == workshop.DestPath)
                         workshop.CheckUnchanged();
+                    if (legacyConfig != null && destPath == legacyConfig.DestPath)
+                        legacyConfig.CheckUnchanged();
                     if (File.Exists(destPath))
                     {
                         backupPath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.bak";

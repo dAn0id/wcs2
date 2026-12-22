@@ -75,7 +75,57 @@ internal static class ConfigText
         return Encoding.UTF8.GetString(output.ToArray());
     }
 
-    // Only the three scalar settings exposed in WCS Admin are edited in place.
+    // Convert only the root setting. Older updaters may already have appended
+    // telemetry_enabled=true to an opted-out file. A false value always wins.
+    internal static string ConvertTelemetry(string text, bool legacy = false)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions
+        {
+            AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip
+        });
+        var spans = new List<(int Start, int End)>();
+        bool enabled = true, convert = false;
+        while (reader.Read())
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName || reader.CurrentDepth != 1) continue;
+            bool nested = string.Equals(reader.GetString(), "telemetry", StringComparison.OrdinalIgnoreCase);
+            if (!nested && !string.Equals(reader.GetString(), "telemetry_enabled", StringComparison.OrdinalIgnoreCase)) continue;
+            convert |= legacy != nested;
+            int start = (int)reader.TokenStartIndex;
+            reader.Read();
+            using var value = JsonDocument.ParseValue(ref reader);
+            var root = value.RootElement;
+            if (nested && root.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in root.EnumerateObject())
+                    if (field.Name.Equals("enabled", StringComparison.OrdinalIgnoreCase))
+                        enabled &= field.Value.ValueKind == JsonValueKind.True;
+            }
+            else enabled &= !nested && root.ValueKind == JsonValueKind.True;
+            spans.Add((start, (int)reader.BytesConsumed));
+        }
+        if (!convert && spans.Count <= 1) return text;
+
+        var result = new StringBuilder();
+        int last = 0;
+        foreach (var (start, end) in spans)
+        {
+            result.Append(Encoding.UTF8.GetString(bytes, last, start - last));
+            if (last == 0)
+            {
+                result.Append(legacy ? "\"telemetry\": { \"enabled\": " : "\"telemetry_enabled\": ");
+                result.Append(enabled ? "true" : "false");
+                if (legacy) result.Append(" }");
+                last = end;
+            }
+            else last = AfterComma(bytes, end);
+        }
+        result.Append(Encoding.UTF8.GetString(bytes, last, bytes.Length - last));
+        return result.ToString();
+    }
+
+    // Edit the selected scalar without reserializing unrelated settings.
     internal static string SetScalar(string text, string name, JsonElement value)
     {
         var bytes = Encoding.UTF8.GetBytes(text);

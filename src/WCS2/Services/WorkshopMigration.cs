@@ -11,7 +11,7 @@ internal static class WorkshopMigration
     private const string ClientKey = "mm_client_extra_addons";
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    // Human Rift shipped in 3.1.0-preview.1. Future stable releases need the same mount.
+    // Human Rift shipped in 3.1.0-preview.1. Stable and Preview share this mount from 3.1 onward.
     internal static bool RequiresServer(string version) =>
         UpdateService.TryParseSemVer(version, out var target)
             ? target >= new Version(3, 1)

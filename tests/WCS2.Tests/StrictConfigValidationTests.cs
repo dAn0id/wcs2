@@ -455,12 +455,7 @@ public sealed class StrictConfigValidationTests : IDisposable
               "prestige_bank_bonus": -1,
               "top_announcement_limit": 0,
               "default_menu_type": "",
-              "telemetry": {
-                "enabled": true,
-                "endpoint": "https://example.invalid/report",
-                "interval_seconds": 10,
-                "key_file": "telemetry_key.pkcs8"
-              }
+              "telemetry_enabled": true
             }
             """;
 
@@ -474,7 +469,6 @@ public sealed class StrictConfigValidationTests : IDisposable
         Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'prestige_bank_bonus'"));
         Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'top_announcement_limit'"));
         Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'default_menu_type'"));
-        Assert.Contains(wcsErrors, e => e.Contains("wcs.json") && e.Contains("field 'telemetry.interval_seconds'"));
     }
 
     [Fact]
@@ -1042,8 +1036,8 @@ public sealed class StrictConfigValidationTests : IDisposable
                     return null;
                 }
 
-                if (TryGetPropertyCaseInsensitive(root, "telemetry", out JsonElement telEl) && telEl.ValueKind == JsonValueKind.Null)
-                    errors.Add($"[{fileLabel}] config field 'telemetry': must not be null.");
+                if (TryGetPropertyCaseInsensitive(root, "telemetry_enabled", out JsonElement telEl) && telEl.ValueKind == JsonValueKind.Null)
+                    errors.Add($"[{fileLabel}] config field 'telemetry_enabled': must not be null.");
             }
 
             WcsConfig? raw;
@@ -1087,11 +1081,6 @@ public sealed class StrictConfigValidationTests : IDisposable
             if (raw.RestedXpOfflineMaxSeconds < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_offline_max_seconds': value {raw.RestedXpOfflineMaxSeconds} must be >= 0.");
             if (raw.RestedXpPoolCap < 0) errors.Add($"[{fileLabel}] config field 'rested_xp_pool_cap': value {raw.RestedXpPoolCap} must be >= 0.");
             if (raw.TopAnnouncementLimit < 1) errors.Add($"[{fileLabel}] config field 'top_announcement_limit': value {raw.TopAnnouncementLimit} must be >= 1.");
-
-            CheckRequiredString(raw.Telemetry.Endpoint, fileLabel, "config", "telemetry.endpoint", errors);
-            CheckRequiredString(raw.Telemetry.KeyFile, fileLabel, "config", "telemetry.key_file", errors);
-            if (raw.Telemetry.IntervalSeconds < 60)
-                errors.Add($"[{fileLabel}] config field 'telemetry.interval_seconds': value {raw.Telemetry.IntervalSeconds} must be >= 60.");
 
             var logger = new CapturingLogger();
             int beforeCount = errors.Count;

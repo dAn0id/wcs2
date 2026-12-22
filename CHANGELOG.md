@@ -4,6 +4,22 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-22
+
+### Added
+
+- Workshop particles and CS2 sound cues for skill effects, including Human Rift, Frost Nova and Vortex. Root admins can use `!rifttest list` to test individual cues.
+- Independent ultimate ready and skill sound switches in `!wcsadmin` and `!settings`. Players can follow the server volume or choose 0 to 100% in 10% steps. SQLite schema 11 preserves these preferences.
+
+### Changed
+
+- Existing registrations of Workshop item `3861001356` move from `mm_client_extra_addons` to `mm_extra_addons` for server precaching. Upgrades preserve other IDs and back up changed files. Restart CS2 and reconnect after migration.
+- Skill effects follow gameplay timing. Strike, Frost and Heal use quieter audio. The ultimate ready chime works independently of Panorama text alerts.
+
+### Upgrade
+
+Back up WCS2 and SQLite. Run `wcs_update stable` from 3.0.x or 3.1 previews. Both 3.1 channels share the server mount. Workshop moderation can delay particle availability independently of the plugin update.
+
 ## [3.0.5] - 2026-12-22
 
 ### Changed

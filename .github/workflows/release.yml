@@ -44,6 +44,9 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Using release tag: ${TAG}"
 
+      - name: Test SSH installer on Linux
+        run: python3 test_setup.py
+
       - name: Run unit tests
         shell: bash
         run: |

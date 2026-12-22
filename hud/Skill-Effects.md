@@ -1,10 +1,10 @@
-# WCS2 skill effects · 3.1.0-preview.5
+# WCS2 skill effects · 3.1.0
 
-Back up WCS2, run `wcs_update preview`, restart CS2 and reconnect. [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) must be in `mm_extra_addons`. See [channel migration](Human-Rift.md). Existing race files do not need replacement. Check `wcs_hud_status` for both precache requests. A server request does not verify rendering on the client.
+Back up WCS2, run `wcs_update stable`, restart CS2 and reconnect. [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) must be in `mm_extra_addons`. See [channel migration](Human-Rift.md). Existing race files do not need replacement. Check `wcs_hud_status` for both precache requests. A server request does not verify rendering on the client.
 
 The new Workshop manifest is `2990900806838969419` (172,347 bytes across both VPKs). The earlier 133,152-byte package has Human Rift only. Steam may distribute an older version while publishing the update.
 
-## Audio controls in preview.5
+## Audio controls
 
 Open `!wcsadmin` > **Admin Settings** to change server settings in `configs/wcs.json`. Open `!settings` for personal preferences. Server switches take priority and preserve individual choices.
 
@@ -18,7 +18,7 @@ Each listener's volume scales the existing mix, including the quieter Strike, Fr
 
 SQLite schema 11 keeps the previous ultimate sound preference and adds the personal skill switch and optional volume. To test, compare `!rifttest strike` at 100%, 50% and 0%, reconnect and select **Server Default**. Turn off Skill Sounds and let an ultimate recharge with its chime enabled.
 
-## Timing and volume in preview.4
+## Timing and volume
 
 Use `!rifttest vortex 0.5`, `!rifttest vortex 1.45` and `!rifttest vortex 2` to compare short, fractional and full Monk casts. The optional duration accepts 0.25 through 5 seconds and defaults to 2. Live casts use the configured duration and pulse interval. The rotating arms advance on each pull and the final damage tick does not start another animation.
 

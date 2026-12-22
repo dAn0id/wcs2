@@ -72,6 +72,22 @@ public sealed class WorkshopMigrationTests : IDisposable
     }
 
     [Fact]
+    public void DirectUpgradeAndPreviewRoundTripKeepSingleServerMount()
+    {
+        File.WriteAllText(_path, Old);
+        var configStamp = Path.Combine(_game, "configs", ".wcs-config-version");
+        File.WriteAllText(configStamp, "3.0.7");
+        foreach (var target in new[] { "3.1.0", "3.1.0-preview.5", "3.1.0" })
+        {
+            WorkshopMigration.OnLoad(_game, _game, target, NullLogger.Instance);
+            File.WriteAllText(configStamp, target);
+            Assert.Equal(New, File.ReadAllText(_path));
+            Assert.Null(WorkshopMigration.Stage(_game, target));
+        }
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(_path)!, "*.bak"));
+    }
+
+    [Fact]
     public void ConcurrentAdminEditAbortsInstall()
     {
         File.WriteAllText(_path, New);

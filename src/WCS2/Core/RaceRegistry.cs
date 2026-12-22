@@ -289,7 +289,7 @@ public sealed class RaceRegistry
         try
         {
             var json = File.ReadAllText(path);
-            var cfg = JsonSerializer.Deserialize<WcsConfig>(json, JsonOpts) ?? new WcsConfig();
+            var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
             cfg.ValidateAndSanitize(_logger, issues != null
                 ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
                 : null);
@@ -314,7 +314,7 @@ public sealed class RaceRegistry
                 "wcs.json",
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
-            return fallback ?? new WcsConfig();
+            return fallback ?? new WcsConfig { TelemetryEnabled = false };
         }
     }
 

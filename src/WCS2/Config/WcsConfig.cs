@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using WCS2.Core;
@@ -320,14 +318,8 @@ public sealed class WcsConfig
 
     // --- Server Statistics Telemetry (opt-out) ---
 
-    private TelemetryConfig _telemetry = new();
-
-    [JsonPropertyName("telemetry")]
-    public TelemetryConfig Telemetry
-    {
-        get => _telemetry;
-        set => _telemetry = value ?? new();
-    }
+    [JsonPropertyName("telemetry_enabled")]
+    public bool TelemetryEnabled { get; set; } = true;
 
     // --- Stock CS2 Model Paths (prop disguises / mole / spawned props) ---
 
@@ -339,53 +331,6 @@ public sealed class WcsConfig
 
     [JsonPropertyName("default_ct_agent_model")]
     public string DefaultCtAgentModel { get; set; } = "characters/models/ctm_sas/ctm_sas.vmdl";
-
-    /// <summary>
-    /// Opt-out server statistics telemetry client settings (`telemetry` block in `configs/wcs.json`).
-    /// </summary>
-    public sealed class TelemetryConfig
-    {
-        [JsonPropertyName("enabled")]
-        public bool Enabled { get; set; } = true;
-
-        [JsonPropertyName("endpoint")]
-        public string Endpoint { get; set; } = "https://wcs2stats.tactical-waiting.com/api/v1/report";
-
-        [JsonPropertyName("interval_seconds")]
-        public int IntervalSeconds { get; set; } = 300;
-
-        [JsonPropertyName("key_file")]
-        public string KeyFile { get; set; } = "telemetry_key.pkcs8";
-
-        // Optional explicit IPv4 source address for outbound telemetry sockets on multi-homed servers
-        // started without -ip (0.0.0.0). Empty = fall back to CS2 'ip' ConVar / OS default route.
-        [JsonPropertyName("bind_ip")]
-        public string BindIp { get; set; } = string.Empty;
-    }
-
-    /// <summary>
-    /// Validates an optional <c>telemetry.bind_ip</c> setting. Empty/whitespace succeeds with
-    /// <paramref name="address"/> = <c>null</c>; non-empty values must be a non-wildcard,
-    /// non-loopback IPv4 address.
-    /// </summary>
-    public static bool TryParseBindIpv4(string? raw, out IPAddress? address)
-    {
-        address = null;
-        if (string.IsNullOrWhiteSpace(raw))
-            return true;
-
-        string trimmed = raw.Trim();
-        if (!IPAddress.TryParse(trimmed, out var parsed)
-            || parsed.AddressFamily != AddressFamily.InterNetwork
-            || parsed.Equals(IPAddress.Any)
-            || IPAddress.IsLoopback(parsed))
-        {
-            return false;
-        }
-
-        address = parsed;
-        return true;
-    }
 
     /// <summary>
     /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
@@ -670,23 +615,5 @@ public sealed class WcsConfig
             ComebackAfterLosses = 2;
         }
 
-        Telemetry ??= new TelemetryConfig();
-        if (string.IsNullOrWhiteSpace(Telemetry.Endpoint))
-            Telemetry.Endpoint = "https://wcs2stats.tactical-waiting.com/api/v1/report";
-        if (string.IsNullOrWhiteSpace(Telemetry.KeyFile))
-            Telemetry.KeyFile = "telemetry_key.pkcs8";
-        if (Telemetry.IntervalSeconds < 60)
-        {
-            logger?.LogWarning("[WCS2] Config telemetry.interval_seconds ({Value}) must be >= 60; clamping to 60.", Telemetry.IntervalSeconds);
-            onWarning?.Invoke("telemetry.interval_seconds", $"Value {Telemetry.IntervalSeconds} must be >= 60; clamping to 60.");
-            Telemetry.IntervalSeconds = 60;
-        }
-        Telemetry.BindIp = (Telemetry.BindIp ?? string.Empty).Trim();
-        if (!string.IsNullOrEmpty(Telemetry.BindIp) && !TryParseBindIpv4(Telemetry.BindIp, out _))
-        {
-            logger?.LogWarning("[WCS2] Config telemetry.bind_ip ('{Value}') is not a valid non-loopback IPv4 address; ignoring.", Telemetry.BindIp);
-            onWarning?.Invoke("telemetry.bind_ip", $"Invalid IPv4 address '{Telemetry.BindIp}'; ignoring.");
-            Telemetry.BindIp = string.Empty;
-        }
     }
 }

@@ -77,13 +77,7 @@
   "update_check_enabled": true, // Check GitHub for new WCS2 releases.
   "github_repo": "dAn0id/wcs2", // GitHub repository for updates (owner/repo).
   "github_token": "", // Read-only token for private repositories. Leave empty for public ones.
-  "telemetry": { // Configure server statistics reporting.
-    "enabled": true, // Send server statistics to the reporting endpoint.
-    "endpoint": "https://wcs2stats.tactical-waiting.com/api/v1/report", // URL that receives server statistics.
-    "interval_seconds": 300, // Seconds between reports (minimum 60).
-    "bind_ip": "", // Optional source IPv4 address for telemetry. Leave empty for automatic routing.
-    "key_file": "telemetry_key.pkcs8" // Local file for the server identity key.
-  },
+  "telemetry_enabled": true, // Send server statistics every five minutes. Set false to opt out.
   "default_barrel_model": "models/props/containers/barrels/steel_drum_barrel_01a.vmdl", // Default barrel model for disguise effects.
   "default_t_agent_model": "characters/models/tm_phoenix/tm_phoenix.vmdl", // Default Terrorist agent model.
   "default_ct_agent_model": "characters/models/ctm_sas/ctm_sas.vmdl" // Default Counter-Terrorist agent model.

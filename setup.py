@@ -32,9 +32,9 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.1.0-preview.5": (
-        GH + "dAn0id/wcs2/releases/download/v3.1.0-preview.5/WCS2-v3.1.0-preview.5-linux-x64.zip",
-        "0b22e21f1aa7b11a81b959bab61336d73f6a06ed7abb7069e79b98534dfbda2e", CSS + "plugins/"),
+    "WCS2 3.0.7": (
+        GH + "dAn0id/wcs2/releases/download/v3.0.7/WCS2-v3.0.7-linux-x64.zip",
+        "eca0dce34a3c5fa56be42b37db55dcbfe51857eee50db05dbe44dc689ca7e667", CSS + "plugins/"),
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles on server and clients (mm_extra_addons) " + ITEM]
 
@@ -124,7 +124,7 @@ def newline(text):
 
 
 def workshop(text):
-    """The preview serves both HUD and particle resources from the same item."""
+    """WCS2 serves both HUD and particle resources from the same item."""
     target = "mm_extra_addons"
     for key in ("mm_client_extra_addons", target):
         lines = list(re.finditer(r'(?im)^[ \t]*"?' + key + r'\b[^\r\n]*', text))
@@ -201,7 +201,7 @@ def prepare(root, stage, name, states):
             if name == OPTIONS[1]:
                 print("Check meta list and css_plugins list. WCS2 needs CounterStrikeSharp 1.0.381+ with .NET 10.")
             if name == OPTIONS[4]:
-                print("Use wcs_update preview for existing WCS2 installations.")
+                print("Use wcs_update stable for existing WCS2 installations.")
             print("Setup will not mix builds. Verify compatibility before keeping this package.")
             if states[name] != "Detected":
                 print("Warning: key files are missing. Repair this component separately.")
@@ -383,7 +383,7 @@ def check_stopped(game):
 def main():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
-    print("\n=== WCS2 Preview Setup | Linux x64 ===\nEnter q to quit. Stop the CS2 server before installing.")
+    print("\n=== WCS2 Setup | Linux x64 ===\nEnter q to quit. Stop the CS2 server before installing.")
     game = choose_game()
     root = game / "csgo"
     print("Game directory:", game)

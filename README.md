@@ -25,13 +25,13 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ---
 
-## Preview: Skill effects
+## Skill effects
 
-Preview.3 includes [particle and audio previews](hud/Skill-Effects.md) for individual skills. Use `!rifttest list` as a root admin. Existing race files continue to work.
+WCS2 3.1 includes [particle and audio previews](hud/Skill-Effects.md) for individual skills. Use `!rifttest list` as a root admin. Existing race files continue to work.
 
 ### Human Rift
 
-See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The preview installer mounts Workshop item 3861001356 on the server and clients. Starting with preview.2, WCS2 migrates existing Workshop registrations automatically. Use `!rifttest` as a root admin to compare stock and Workshop particles.
+See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The installer mounts Workshop item 3861001356 on the server and clients. WCS2 migrates existing Workshop registrations automatically. Use `!rifttest` as a root admin to compare stock and Workshop particles.
 
 ## Damage Numbers
 
@@ -55,10 +55,10 @@ Stop CS2 and sign in as the Linux account that owns the server files. Use an int
 Run the WCS2 setup wizard from your SSH terminal.
 
 ```sh
-(setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/preview/setup.py) && python3 -I -c "$setup")
+(setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py) && python3 -I -c "$setup")
 ```
 
-The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/preview/setup.py) from the preview branch. This installs the preview package pinned in the installer. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
+The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/main/setup.py) from the main branch. This installs the stable package pinned in the installer. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
 
 ### Manual Setup
 
@@ -138,7 +138,7 @@ Back up the plugin and SQLite before updating. See the [upgrade and rollback ins
 
 The bundled `wcs.json` now includes short English comments for every setting. WCS2 adds missing descriptions on upgrade and with `wcs_sync_defaults patch`. Existing inline notes take priority. Compact lines with several settings are left intact when a comment would hide another value.
 
-WCS Admin edits only the selected setting and preserves comments and custom keys. The template now documents the optional `telemetry.bind_ip` setting. Leave it empty for automatic routing.
+WCS Admin edits only the selected setting and preserves comments and custom keys.
 
 ### Automatic configuration updates (3.0.4+)
 
@@ -187,7 +187,7 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 > For a full key-by-key reference of every setting in `wcs.json`, `items.json`, `gamedata.json`, `CS2MenuManager/config.toml`, and admin tiers, see the **[Configuration Guide](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide)** (and **[Troubleshooting Native Tracing](https://github.com/dAn0id/wcs2/wiki/Troubleshooting-Native-Tracing)** for CS2 update recovery).
 
-- **[Preview audio controls](hud/Skill-Effects.md)** in `!wcsadmin` and `!settings` cover the ultimate ready chime, skill sounds and per-listener volume.
+- **[Audio controls](hud/Skill-Effects.md)** in `!wcsadmin` and `!settings` cover the ultimate ready chime, skill sounds and per-listener volume.
 - **`configs/wcs.json`**: XP rates (`xp_interval`, `min_players_for_xp`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, `comeback_xp`, `comeback_after_losses`, `mvp_xp` (opt-in round MVP XP, default `0`), `nemesis_kills`, `nemesis_bonus_xp`, etc.), `database_backup_keep`, Rested XP intervals & pool cap (`rested_xp_pool_cap`), Level Bank new-player bonus, Prestige settings (`prestige_bank_bonus`, `prestige_max`), race mastery tiers (`mastery_kill_thresholds`, `mastery_bank_rewards`; empty threshold list disables), Kill Recap toggle (`kill_recap_enabled`), `ultimate_notifications` (`infobox`, `chat`, `off`), bot race behavior (`bot_random_race`, `bot_excluded_races`, `bot_ability_chance`, `bot_ignore_level_requirement`), classic fallback menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
 - **`configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable):
   - `"resolution_mode": "auto"` *(default)* — Automatically resolves all 3 symbols directly from `libserver.so` ELF64 metadata on disk (Itanium RTTI for `12CTraceFilter`, VProf string xref + `.eh_frame_hdr`/prologue for `"Physics/TraceShape (Server)"`, and caller consensus for `GameTraceManager`) so `WCS2` survives CS2 compiler updates without recompiling. Any symbol that cannot be resolved dynamically falls back to `linux_signatures` in `gamedata.json`.
@@ -223,7 +223,7 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 - **Pseudonymous Server Statistics (Stable Server Key) / Opt-Out:**
   - By default, `WCS2` sends a periodic pseudonymous server heartbeat (identified by a stable per-server key) to help track active `WCS2` servers and version adoption.
   - **Information collected:** persistent per-server ECDSA public key (generated locally on first run), public server IP (derived from the outbound connection), game port, `WCS2` plugin version, number of installed races, and public A2S server info (server name, current map, player count, max slots — password-protected servers are excluded; **no** player names, SteamIDs, chat logs, or gameplay statistics are ever collected).
-  - **How to opt out / multi-homed binding:** In `configs/wcs.json`, set `"telemetry": { "enabled": false }` and run `wcs_reload` (or restart the server). On multi-homed hosts, you can optionally set `"telemetry": { "bind_ip": "1.2.3.4" }` to bind outbound heartbeats to a specific IPv4 address.
+  - **Opt out** by setting `"telemetry_enabled": false` in `configs/wcs.json`, then running `wcs_reload` or restarting. The default is on. WCS2 reports to `https://wcs2stats.tactical-waiting.com/api/v1/report` every 300 seconds using `telemetry_key.pkcs8` and automatic source address selection. The old nested switch migrates automatically. Other legacy reporting settings no longer apply.
 
 ### 5. Start & Verify
 

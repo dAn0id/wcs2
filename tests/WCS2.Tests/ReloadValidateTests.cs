@@ -92,7 +92,7 @@ public sealed class ReloadValidateTests : IDisposable
           "default_race": "ok_race",
           "xp_interval": 0,
           "rested_xp_pool_cap": -25,
-          "telemetry": { "interval_seconds": 10 }
+          "telemetry_enabled": false
         }
         """);
         File.WriteAllText(Path.Combine(dir, "gamedata.json"), "{ not valid json");
@@ -161,7 +161,6 @@ public sealed class ReloadValidateTests : IDisposable
         // Clamped wcs.json fields
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.File == "wcs.json" && i.Field == "xp_interval");
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.File == "wcs.json" && i.Field == "rested_xp_pool_cap");
-        Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.File == "wcs.json" && i.Field == "telemetry.interval_seconds");
 
         // Race clamps & duplicates
         Assert.Contains(report.Issues, i => i.File == "races/01_ok.json" && i.Field == "required_level");

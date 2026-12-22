@@ -58,6 +58,13 @@ public static class WcsJsonPatcher
             if (defaultDoc.RootElement.ValueKind != JsonValueKind.Object)
                 return Fail("bundled default wcs.json root is not a JSON object; nothing was changed.");
 
+            if (defaultDoc.RootElement.TryGetProperty("telemetry_enabled", out _))
+            {
+                string migrated = ConfigText.ConvertTelemetry(liveText);
+                if (migrated != liveText)
+                    return TryAddMissingKeys(migrated, defaultText, marker);
+            }
+
             var liveKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var prop in liveDoc.RootElement.EnumerateObject())
                 liveKeys.Add(prop.Name);

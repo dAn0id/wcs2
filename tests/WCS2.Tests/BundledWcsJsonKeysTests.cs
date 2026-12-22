@@ -11,8 +11,6 @@ namespace WCS2.Tests;
 /// <c>src/WCS2/configs/wcs.json</c> must match the <see cref="JsonPropertyNameAttribute"/>
 /// names of <see cref="WcsConfig"/> exactly, so a new config field cannot be added to
 /// the code without showing up in the shipped config (and dead keys cannot linger).
-/// Nested blocks such as <c>telemetry.*</c> are intentionally out of scope: only the
-/// top-level <c>telemetry</c> key itself is compared.
 /// </summary>
 public sealed class BundledWcsJsonKeysTests
 {
@@ -50,8 +48,6 @@ public sealed class BundledWcsJsonKeysTests
 
     private static string[] TopLevelJsonPropertyNames()
     {
-        // Only WcsConfig's own properties: the nested TelemetryConfig fields
-        // (enabled, endpoint, ...) are not top-level keys and stay out of scope.
         return typeof(WcsConfig)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name)
