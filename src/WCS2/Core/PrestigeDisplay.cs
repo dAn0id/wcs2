@@ -2,12 +2,13 @@ namespace WCS2.Core;
 
 internal static class PrestigeDisplay
 {
-    internal static string Badge(int total) => total > 0 ? $"[\u2605{total}]" : "";
+    // CS2 wraps the clan tag in brackets. Native chat needs its own pair.
+    internal static string ScoreboardTag(int total) => total > 0 ? $"\u2605{total}" : "";
 
     internal static string Name(string name, int total)
     {
         if (total <= 0 || string.IsNullOrWhiteSpace(name)) return name;
-        string prefix = Badge(total) + " ";
+        string prefix = $"[{ScoreboardTag(total)}] ";
         return name.StartsWith(prefix, StringComparison.Ordinal) ? name : prefix + name;
     }
 

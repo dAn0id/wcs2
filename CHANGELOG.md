@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.16]
+
+### Fixed
+
+- Leave scoreboard brackets to CS2 so prestige appears with a single pair of brackets in both the scoreboard and chat.
+
 ## [3.0.0-preview.15]
 
 ### Changed

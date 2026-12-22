@@ -15,7 +15,7 @@ public class PrestigeDisplayTests
         player.GetOrCreateRaceProgress("b").Prestige = 2;
         player.CurrentRaceKey = "c";
         Assert.Equal("[\u26053] Daniel", PrestigeDisplay.Name(player.PlayerName, player.TotalPrestige));
-        Assert.Equal("[\u26053]", PrestigeDisplay.Badge(player.TotalPrestige));
+        Assert.Equal("\u26053", PrestigeDisplay.ScoreboardTag(player.TotalPrestige));
         Assert.Equal("Daniel", player.PlayerName);
     }
 
@@ -29,10 +29,18 @@ public class PrestigeDisplayTests
         Assert.Equal(expected, PrestigeDisplay.IsPlayerChat(key));
 
     [Fact]
+    public void ScoreboardAndChatEachShowOneBracketPair()
+    {
+        var tag = PrestigeDisplay.ScoreboardTag(2);
+        Assert.Equal("[\u26052] dAn!EL", $"[{tag}] dAn!EL");
+        Assert.Equal("[\u26052] dAn!EL", PrestigeDisplay.Name("dAn!EL", 2));
+    }
+
+    [Fact]
     public void NoZeroOrDuplicateBadge()
     {
         Assert.Equal("Daniel", PrestigeDisplay.Name("Daniel", 0));
-        Assert.Empty(PrestigeDisplay.Badge(0));
+        Assert.Empty(PrestigeDisplay.ScoreboardTag(0));
         Assert.Equal("[\u26051] Daniel", PrestigeDisplay.Name("[\u26051] Daniel", 1));
     }
 
@@ -55,6 +63,6 @@ public class PrestigeDisplayTests
         progress.Prestige++;
         var updated = SkillBarState.Capture(player, race, 100)!;
         Assert.Equal(active + 1, updated.Prestige);
-        Assert.Equal($"[\u2605{active + other + 1}]", PrestigeDisplay.Badge(player.TotalPrestige));
+        Assert.Equal($"\u2605{active + other + 1}", PrestigeDisplay.ScoreboardTag(player.TotalPrestige));
     }
 }
