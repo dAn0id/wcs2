@@ -147,6 +147,8 @@
           },
           "params": {
             "mode": "safe",
+            "effect_preset": "human_rift",
+            "sound": "Player.GhostKnifeSwish",
             "push_factor": 1.8
           }
         }

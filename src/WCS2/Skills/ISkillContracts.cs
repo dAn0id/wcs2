@@ -450,6 +450,7 @@ public interface IEffectsService
     void DrawCage(Vector origin, float radius, float height, Color color, float duration = 1.2f, int pillars = 6, float width = 2.5f);
     void DrawPillar(Vector origin, float radius, float height, Color color, float duration = 1.0f, int rays = 4, float width = 3.5f);
     void DrawPlayerTrail(CCSPlayerController player, Color color, float duration, float interval = 0.10f, float segmentLife = 0.45f, float width = 3.0f, float zOffset = 36f);
+    bool TryHumanRift(Vector from, Vector to) => false;
     void SpawnParticle(string effectName, Vector origin, float duration = 2f);
     void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null);
     void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001);

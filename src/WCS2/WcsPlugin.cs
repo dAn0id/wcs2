@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.7";
+    public override string ModuleVersion => "3.1.0-preview.1";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -278,6 +278,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var demo = Hud.SkillBarState.Demo(selected, 12);
                 info.ReplyToCommand($"[WCS2] {demo.RaceName}: " + string.Join(", ", demo.Slots.Select(x => $"{x.Name} ({x.Icon})")));
             }
+            info.ReplyToCommand($"[WCS2] Human Rift precache requested={_effects.RiftPrecached}");
             info.ReplyToCommand($"[WCS2] HUD races={_registry.Races.Count(r => r.Skills.Count > 0)} skills={_registry.Races.Sum(r => r.Skills.Count)}");
             _panorama.Start();
             info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
@@ -434,6 +435,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             manifest.AddResource("particles/ui/ui_electric_exp_glow.vpcf");
             manifest.AddResource("particles/explosions_fx/explosion_smokegrenade_distort.vpcf");
             manifest.AddResource("particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf");
+            _effects.RiftPrecached = false;
+            try
+            {
+                if (HumanRift.AssetsAvailable())
+                {
+                    foreach (string path in HumanRift.Resources) manifest.AddResource(path);
+                    _effects.RiftPrecached = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Human Rift precache failed. Using classic teleport effects.");
+            }
         });
 
         // Core per-frame, combat pre-damage, visibility filtering, and footstep audio suppression hooks
@@ -448,7 +462,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
 
         RegisterListener<Listeners.CheckTransmit>(OnCheckTransmit);
-        RegisterListener<Listeners.OnMapEnd>(() => _damageNumbers.Clear());
+        RegisterListener<Listeners.OnMapEnd>(() =>
+        {
+            _effects.RiftPrecached = false;
+            _damageNumbers.Clear();
+        });
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
         RegisterEventHandler<EventPlayerHurt>((ev, _) =>
         {

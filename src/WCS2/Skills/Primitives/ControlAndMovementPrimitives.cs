@@ -4,6 +4,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
+using WCS2.Services;
 
 namespace WCS2.Skills.Primitives;
 
@@ -309,7 +310,8 @@ public sealed class TeleportPrimitive : ISkillPrimitive
 
         float range = action.GetLevelFloat("range", ctx.SkillLevel, 1200f);
         string mode = action.GetString("mode", "safe").ToLowerInvariant();
-        string sound = action.GetString("sound");
+        bool rift = HumanRift.Selected(action, ctx.Race.Key, ctx.Skill?.Key);
+        string sound = action.GetString("sound", rift ? HumanRift.Sound : "");
         Color fxColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(230, 150, 215, 255));
         var fromOrigin = SkillHelpers.CloneOrigin(owner);
 
@@ -360,6 +362,7 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         var landed = SkillHelpers.CloneOrigin(owner);
         if (landed != null)
         {
+            if (rift && fromOrigin != null && ctx.Services.Effects.TryHumanRift(fromOrigin, landed)) return;
             if (fromOrigin != null)
             {
                 float distSq = SwapPositionPrimitive.DistSq(fromOrigin, landed);

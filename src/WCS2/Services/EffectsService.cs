@@ -581,6 +581,27 @@ public sealed class EffectsService : IEffectsService
 
     // --- Particle Systems ---
 
+    internal bool RiftPrecached { get; set; }
+
+    public bool TryHumanRift(Vector from, Vector to)
+    {
+        if (!RiftPrecached || _activeParticleCount > MaxConcurrentParticles - 2) return false;
+        int previous = _activeParticleCount;
+        try
+        {
+            SpawnParticle(new Vector(to.X, to.Y, to.Z + 6), HumanRift.Arrive, 1.0f);
+            if (_activeParticleCount == previous) return false;
+            SpawnParticle(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, 0.6f);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RiftPrecached = false;
+            _plugin.Logger.LogWarning(ex, "Human Rift disabled until next map. Using classic teleport effects.");
+            return false;
+        }
+    }
+
     public void SpawnParticle(string effectName, Vector origin, float duration = 2f)
         => SpawnParticle(origin, effectName, duration);
 
