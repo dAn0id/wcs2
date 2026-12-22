@@ -1,0 +1,74 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:vpcf54:version{326b1595-45e8-4004-aa5a-3e08655ff51f} -->
+{
+    _class = "CParticleSystemDefinition"
+    m_nBehaviorVersion = 12
+    m_nMaxParticles = 7
+    m_flMaxDrawDistance = 4000.0
+    m_Emitters = [
+        {
+            _class = "C_OP_ContinuousEmitter"
+            m_flStartTime = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 0.010 }
+            m_flEmissionDuration = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 0.06 }
+            m_flEmitRate = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 116.667 }
+        },
+    ]
+    m_Initializers = [
+        {
+            _class = "C_INIT_RingWave"
+            m_flInitialRadius = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 3.0 }
+            m_flInitialSpeedMin = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 20.16 }
+            m_flInitialSpeedMax = { m_nType = "PF_TYPE_LITERAL" m_flLiteralValue = 28.0 }
+        },
+        {
+            _class = "C_INIT_VelocityRandom"
+            m_LocalCoordinateSystemSpeedMin = [ 0.0, 0.0, -18.0 ]
+            m_LocalCoordinateSystemSpeedMax = [ 0.0, 0.0, 24.0 ]
+        },
+        {
+            _class = "C_INIT_InitFloat"
+            m_nOutputField = 1
+            m_InputValue = {
+                m_nType = "PF_TYPE_RANDOM_UNIFORM"
+                m_flRandomMin = 0.099
+                m_flRandomMax = 0.18
+                m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+            }
+        },
+        {
+            _class = "C_INIT_InitFloat"
+            m_nOutputField = 3
+            m_InputValue = {
+                m_nType = "PF_TYPE_RANDOM_UNIFORM"
+                m_flRandomMin = 1.38
+                m_flRandomMax = 3.0
+                m_nRandomMode = "PF_RANDOM_MODE_CONSTANT"
+            }
+        },
+        {
+            _class = "C_INIT_RandomColor"
+            m_ColorMin = [ 171, 98, 255, 255 ]
+            m_ColorMax = [ 226, 153, 255, 255 ]
+        },
+    ]
+    m_Operators = [
+        {
+            _class = "C_OP_BasicMovement"
+            m_Gravity = [ 0.0, 0.0, 0.0 ]
+        },
+        {
+            _class = "C_OP_FadeAndKill"
+            m_flEndFadeInTime = 0.055
+            m_flStartFadeOutTime = 0.40
+        },
+        { _class = "C_OP_Decay" },
+    ]
+    m_Renderers = [
+        {
+            _class = "C_OP_RenderSprites"
+            m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ADD"
+            m_vecTexturesInput = [
+                { m_hTexture = resource:"materials/particle/glow_simple_01.vtex" },
+            ]
+        },
+    ]
+}

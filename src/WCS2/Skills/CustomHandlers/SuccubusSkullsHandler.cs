@@ -278,6 +278,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         {
             Color crimson = Color.FromArgb(245, 220, 25, 55);
             Color ember = Color.FromArgb(235, 255, 120, 55);
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Wings, origin, owner);
             ctx.Services.Effects.DrawPillar(origin, radius: 44f, height: 135f, color: crimson, duration: 1.15f, rays: 4, width: 3.4f);
             ctx.Services.Effects.DrawHelix(origin, radius: 54f, height: 105f, color: crimson, secondaryColor: ember, duration: 1.25f, width: 2.6f, doubleHelix: true, turns: 1.5f);
         }

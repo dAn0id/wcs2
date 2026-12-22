@@ -66,6 +66,8 @@ public sealed class PlayerSession : IPlayerSession
     public bool UltimateSounds { get; set; } = true;
     public bool SkillSounds { get; set; } = true;
     public int? SkillSoundVolume { get; set; }
+    public bool ShowRaceArrival { get; set; }
+    public int EffectQuality { get; set; } = 3;
     public bool KillRecapEnabled { get; set; } = true;
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
@@ -391,6 +393,7 @@ public sealed class PlayerSession : IPlayerSession
             UltimateSounds = UltimateSounds,
             SkillSounds = SkillSounds,
             SkillSoundVolume = SkillSoundVolume,
+            EffectQuality = EffectQuality,
             KillRecapEnabled = KillRecapEnabled,
             KillRecapSeconds = KillRecapSeconds,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,

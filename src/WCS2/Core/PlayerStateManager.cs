@@ -1649,6 +1649,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         SetGodMode(player, false);
         SetNoBlock(player, false);
+        if (player.PawnIsAlive && player.PlayerPawn.Value?.AbsOrigin is { } exit)
+            _effects.PlaySkillFx(SkillFx.Spirit, exit, player);
     }
 
     public void AddTemporaryHealth(CCSPlayerController player, int bonusHp, float durationSeconds, string tag)
@@ -2366,6 +2368,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                         pawn.Teleport(null, null, _scratchVelocity);
 
                         state.AirDashJumpedOff = false;
+                        if (pawn.AbsOrigin is { } dash) _effects.PlaySkillFx(SkillFx.Dash, dash, player);
                         state.AirDashNextReadyAt = now + airDashCfg.Cooldown;
 
                         if (!string.IsNullOrWhiteSpace(airDashCfg.Sound))

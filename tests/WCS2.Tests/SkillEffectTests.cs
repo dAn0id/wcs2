@@ -6,6 +6,42 @@ namespace WCS2.Tests;
 
 public class SkillEffectTests
 {
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(200, .75f)]
+    [InlineData(400, .5f)]
+    [InlineData(799, .00125f)]
+    [InlineData(800, 0)]
+    [InlineData(801, 0)]
+    [InlineData(float.NaN, 0)]
+    public void WorldCuesFadeAtEightHundredUnits(float distance, float expected)
+    {
+        Assert.Equal(expected, EffectsService.Attenuation(distance), 5);
+        Assert.Equal(.348f * .6f * expected, EffectsService.ListenerVolume(.348f, .6f, false, false, distance), 5);
+        Assert.Equal(0f, EffectsService.ListenerVolume(.348f, .6f, false, true, distance));
+        Assert.Equal(.348f, EffectsService.ListenerVolume(.348f, 1, true, true, distance));
+        Assert.Equal(0f, EffectsService.ListenerVolume(1f, 0, true, false, distance));
+    }
+
+    [Fact]
+    public void VisibilityOptionsFilterOnlyWorldEffects()
+    {
+        Assert.Equal(0, EffectsService.VisualRange(0));
+        Assert.Equal(450, EffectsService.VisualRange(1));
+        Assert.Equal(1000, EffectsService.VisualRange(2));
+        Assert.Equal(int.MaxValue, EffectsService.VisualRange(3));
+    }
+
+    [Fact]
+    public void SkillTilePulsesOnUpgradeAndUltimateReadyOnly()
+    {
+        Assert.True(WCS2.Hud.SkillHud.ShouldFlash(3, 2, false, 0, 0));
+        Assert.True(WCS2.Hud.SkillHud.ShouldFlash(3, 3, true, 0, 1));
+        Assert.False(WCS2.Hud.SkillHud.ShouldFlash(3, 3, true, 0, 0));
+        Assert.False(WCS2.Hud.SkillHud.ShouldFlash(3, 3, false, 0, 1));
+        Assert.False(WCS2.Hud.SkillHud.ShouldFlash(0, 3, true, 0, 1));
+    }
+
     [Fact]
     public void EveryWorkshopParticleIsInTheManifest()
     {
@@ -13,7 +49,7 @@ public class SkillEffectTests
         while (root != null && !File.Exists(Path.Combine(root.FullName, "src/WCS2.sln"))) root = root.Parent;
         Assert.NotNull(root);
         var paths = SkillEffects.Resources.Concat(HumanRift.Resources).ToArray();
-        Assert.Equal(20, paths.Distinct().Count());
+        Assert.Equal(59, paths.Distinct().Count());
         var hud = Path.Combine(root.FullName, "hud");
         Assert.Equal(Directory.GetFiles(Path.Combine(hud, "particles/wcs2"), "*.vpcf")
             .Select(f => Path.GetRelativePath(hud, f).Replace('\\', '/')).Order(), paths.Order());
@@ -53,13 +89,13 @@ public class SkillEffectTests
         Assert.Equal(expected, SkillEffects.FreezeStyle(key));
 
     [Fact]
-    public void OnlyTheThreeRequestedCuesAreQuieter()
+    public void PreserveMixForHealingFrostAndLightning()
     {
         foreach (var fx in Enum.GetValues<SkillFx>())
         {
             float expected = fx switch
             {
-                SkillFx.Heal => 0.168f,
+                SkillFx.Heal or SkillFx.Dressing => 0.168f,
                 SkillFx.Strike or SkillFx.Frost => 0.348f,
                 _ => 0.58f
             };

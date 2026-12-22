@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Added 39 Workshop particle systems, world effects for all 20 standard races and new `!rifttest` choices.
+- Nearby listeners hear spatial skill cues with a linear fade to zero at 800 units. Personal skill volume and mute preferences still apply.
+- Added per-player effect visibility in `!settings`, stored in SQLite schema 12. High is the default.
+- Added skill upgrade and ultimate ready highlights, maximum rank borders, animated XP progress, gold critical damage and green healing numbers.
+- Spirit Walk marks entry and exit without drawing a trail during stealth.
+
 ## [3.1.0] - 2026-12-22
 
 ### Added

@@ -33,17 +33,24 @@ public sealed partial class EffectsService : IEffectsService
         _plugin = plugin;
         _config = config;
         // Reset beam count on every map change since STOP_ON_MAPCHANGE timers do not invoke decrement callbacks
-        _plugin.RegisterListener<Listeners.OnMapStart>(_ => { _activeBeamCount = 0; _activeParticleCount = 0; });
+        _plugin.RegisterListener<Listeners.OnMapStart>(_ => OnMapStart());
     }
 
     public void UpdateConfig(WcsConfig config) => _config = config;
-    public void OnMapStart() { _activeBeamCount = 0; _activeParticleCount = 0; }
+    public void OnMapStart()
+    {
+        _visuals.Clear();
+        _lastCue.Clear();
+        _lastImpact.Clear();
+        _activeBeamCount = 0;
+        _activeParticleCount = 0;
+    }
 
     internal static bool IsParticleBudgetExhausted(int activeParticles) => activeParticles >= MaxConcurrentParticles;
 
     // --- Beam Rendering (Budget-Capped) ---
 
-    private static CBeam? CreateBeamEntity(Vector start, float endX, float endY, float endZ, Color color, float width)
+    private CBeam? CreateBeamEntity(Vector start, float endX, float endY, float endZ, Color color, float width)
     {
         var beam = Utilities.CreateEntityByName<CBeam>("beam");
         if (beam == null || !beam.IsValid) return null;
@@ -55,6 +62,7 @@ public sealed partial class EffectsService : IEffectsService
         beam.EndPos.Y = endY;
         beam.EndPos.Z = endZ;
         beam.DispatchSpawn();
+        _visuals.Add(beam);
         return beam;
     }
 
@@ -73,6 +81,7 @@ public sealed partial class EffectsService : IEffectsService
                 try
                 {
                     var beam = beams[i];
+                    _visuals.Remove(beam);
                     if (beam.IsValid) beam.Remove();
                 }
                 catch { /* already removed */ }
@@ -94,6 +103,7 @@ public sealed partial class EffectsService : IEffectsService
             _activeBeamCount = Math.Max(0, _activeBeamCount - 1);
             try
             {
+                _visuals.Remove(beam);
                 if (beam.IsValid) beam.Remove();
             }
             catch { /* already removed */ }
@@ -596,7 +606,7 @@ public sealed partial class EffectsService : IEffectsService
         return true;
     }
 
-    internal bool TrySpawnBurst(Vector position, string resource, out string status, float lifetime = 1.5f)
+    internal bool TrySpawnBurst(Vector position, string resource, out string status, float lifetime = 1.5f, Action<CBaseEntity>? onSpawn = null)
     {
         status = "budget exhausted";
         if (IsParticleBudgetExhausted(_activeParticleCount)) return false;
@@ -624,6 +634,7 @@ public sealed partial class EffectsService : IEffectsService
 
             ScheduleParticleCleanup(particle, lifetime);
             scheduled = true;
+            onSpawn?.Invoke(particle);
             return true;
         }
         catch (Exception ex)
@@ -662,9 +673,11 @@ public sealed partial class EffectsService : IEffectsService
 
     private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
     {
+        _visuals.Add(particle);
         _plugin.AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
         {
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
+            _visuals.Remove(particle);
             try
             {
                 if (particle.IsValid)
@@ -738,6 +751,13 @@ public sealed partial class EffectsService : IEffectsService
 
     private float ListenerGain(CCSPlayerController listener) => SkillGain(_config, ResolveSession?.Invoke(listener));
 
+    internal Action<CCSPlayerController, int>? OnHealed { get; set; }
+    public void ShowHealing(CCSPlayerController player, int amount) => OnHealed?.Invoke(player, amount);
+
+    internal Action<int, int>? OnCritical { get; set; }
+    public void MarkCritical(CCSPlayerController attacker, CCSPlayerController victim) =>
+        OnCritical?.Invoke(attacker.Slot, victim.Slot);
+
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
         if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
@@ -787,12 +807,7 @@ public sealed partial class EffectsService : IEffectsService
         {
             float clampedVol = Math.Clamp(volume, 0.05f, 1.0f);
             CBaseEntity emitter = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
-            foreach (var listener in Utilities.GetPlayers())
-            {
-                if (!listener.IsValid || listener.IsBot || listener.Connected != PlayerConnectedState.Connected) continue;
-                float gain = ListenerGain(listener);
-                if (gain > 0) emitter.EmitSound(soundEvent, new RecipientFilter(listener), volume: clampedVol * gain);
-            }
+            if (emitter.AbsOrigin is { } pos) PlayWorld(player, pos, soundEvent, clampedVol, emitter);
         }
         catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
     }

@@ -247,6 +247,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_sounds INTEGER NOT NULL DEFAULT 1,
                 skill_sounds INTEGER NOT NULL DEFAULT 1,
                 skill_sound_volume INTEGER NULL,
+                effect_quality INTEGER NOT NULL DEFAULT 3,
                 kill_recap_enabled INTEGER NOT NULL DEFAULT 1,
                 kill_recap_seconds INTEGER NOT NULL DEFAULT 7,
                 shop_auto_buy INTEGER NOT NULL DEFAULT 0,
@@ -317,6 +318,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
         if (!existingCols.Contains("skill_sounds"))
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sounds INTEGER NOT NULL DEFAULT 1;");
+        if (!existingCols.Contains("effect_quality"))
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effect_quality INTEGER NOT NULL DEFAULT 3;");
         if (!existingCols.Contains("skill_sound_volume"))
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sound_volume INTEGER NULL;");
         if (!existingCols.Contains("ultimate_sounds"))
@@ -402,7 +405,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '11') ON CONFLICT(setting) DO UPDATE SET value = '11';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '12') ON CONFLICT(setting) DO UPDATE SET value = '12';");
 
         // A failed integrity check must not hard-block startup: reads may still be
         // partially possible, and the admin needs the log line plus a restore hint.
@@ -479,6 +482,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    ultimate_sounds AS UltimateSounds,
                    skill_sounds AS SkillSounds,
                    skill_sound_volume AS SkillSoundVolume,
+                   effect_quality AS EffectQuality,
                    kill_recap_enabled AS KillRecapEnabled,
                    kill_recap_seconds AS KillRecapSeconds,
                    shop_auto_buy AS ShopAutoBuyEnabled,
@@ -543,6 +547,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             UltimateSounds = player.UltimateSounds,
             SkillSounds = player.SkillSounds,
             SkillSoundVolume = player.SkillSoundVolume,
+            EffectQuality = player.EffectQuality,
             KillRecapEnabled = player.KillRecapEnabled,
             KillRecapSeconds = player.KillRecapSeconds,
             ShopAutoBuyEnabled = player.ShopAutoBuyEnabled,
@@ -728,8 +733,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, skill_sounds, skill_sound_volume, kill_recap_enabled, kill_recap_seconds, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, total_level)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @SkillSounds, @SkillSoundVolume, @KillRecapEnabled, @KillRecapSeconds, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @TotalLevel)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, skill_sounds, skill_sound_volume, effect_quality, kill_recap_enabled, kill_recap_seconds, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @SkillSounds, @SkillSoundVolume, @EffectQuality, @KillRecapEnabled, @KillRecapSeconds, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -743,6 +748,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_sounds = excluded.ultimate_sounds,
                 skill_sounds = excluded.skill_sounds,
                 skill_sound_volume = excluded.skill_sound_volume,
+                effect_quality = excluded.effect_quality,
                 kill_recap_enabled = excluded.kill_recap_enabled,
                 kill_recap_seconds = excluded.kill_recap_seconds,
                 shop_auto_buy = excluded.shop_auto_buy,
@@ -768,6 +774,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 UltimateSounds = player.UltimateSounds ? 1 : 0,
                 SkillSounds = player.SkillSounds ? 1 : 0,
                 SkillSoundVolume = player.SkillSoundVolume,
+                EffectQuality = player.EffectQuality,
                 KillRecapEnabled = player.KillRecapEnabled ? 1 : 0,
                 KillRecapSeconds = player.KillRecapSeconds,
                 ShopAutoBuyEnabled = player.ShopAutoBuyEnabled ? 1 : 0,

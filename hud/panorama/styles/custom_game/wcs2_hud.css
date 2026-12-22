@@ -293,3 +293,17 @@
 .WcsToast .ToastTitle { font-size: 19px; font-weight: bold; color: #ff9949; }
 .WcsToast.Notice .ToastTitle { color: #8fd4ff; }
 .WcsToast .ToastBody { margin-top: 3px; font-size: 18px; color: #fffaf5; max-height: 108px; text-overflow: shrink; }
+
+/* Existing class changes also work on earlier Workshop layouts. */
+.Progress {
+    transition-property: width;
+    transition-duration: 0.38s;
+    transition-timing-function: ease-out;
+    background-color: gradient(linear, 0% 0%, 100% 0%, from(#e17728), color-stop(0.90, #ff9a49), to(#ffebb0));
+}
+.Tile {
+    transition-property: brightness, border-color, box-shadow;
+    transition-duration: 0.19s;
+}
+.WcsBar .Tile.mastered { border-color: #ffce63; box-shadow: inset #fda83255 0px 0px 8px 0px; }
+.WcsBar .Tile.pulse { brightness: 2.0; border-color: #fff3c2; box-shadow: inset #ffcb65bb 0px 0px 14px 0px; }

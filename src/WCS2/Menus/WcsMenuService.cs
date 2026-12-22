@@ -828,6 +828,7 @@ public sealed class WcsMenuService
                 {
                     _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
                     _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
+                    _effects.PlaySkillFx(SkillFx.Prestige, origin, p);
                     _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.2f);
                     _effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.8f);
                 }
@@ -1773,6 +1774,7 @@ public sealed class WcsMenuService
                 if (_config.LevelUpEffect && target.PawnIsAlive && target.PlayerPawn.Value?.AbsOrigin is { } origin)
                 {
                     _effects.DrawHelix(origin, 52f, 92f, System.Drawing.Color.Gold, System.Drawing.Color.Cyan, 1.4f, 2.8f, doubleHelix: true);
+                    _effects.PlaySkillFx(SkillFx.Level, origin, target);
                     _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 1.8f);
                 }
             }
@@ -1905,7 +1907,7 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, notifOpt, "Choose where ready messages appear. Sound is controlled separately.");
 
-        void SaveAudio(CCSPlayerController p, Action<PlayerSession> change)
+        void SavePreference(CCSPlayerController p, Action<PlayerSession> change)
         {
             if (_progression.GetTypedSession(p) is not { IsLoaded: true } current) return;
             change(current);
@@ -1916,15 +1918,20 @@ public sealed class WcsMenuService
 
         static string Status(bool server, bool personal) => !server ? "Disabled by Server" : personal ? "On" : "Off";
         var ready = menu.AddItem($"Ultimate Ready Sound: {Status(_config.UltimateReadySound, session.UltimateSounds)}",
-            (p, _) => SaveAudio(p, s => s.UltimateSounds = !s.UltimateSounds), _config.UltimateReadySound ? DisableOption.None : DisableOption.DisableShowNumber);
+            (p, _) => SavePreference(p, s => s.UltimateSounds = !s.UltimateSounds), _config.UltimateReadySound ? DisableOption.None : DisableOption.DisableShowNumber);
         SetOptionDescription(menu, ready, "Play a chime when your ultimate is ready, even with text alerts off.");
         var skills = menu.AddItem($"Skill Sounds: {Status(_config.SkillSounds, session.SkillSounds)}",
-            (p, _) => SaveAudio(p, s => s.SkillSounds = !s.SkillSounds), _config.SkillSounds ? DisableOption.None : DisableOption.DisableShowNumber);
+            (p, _) => SavePreference(p, s => s.SkillSounds = !s.SkillSounds), _config.SkillSounds ? DisableOption.None : DisableOption.DisableShowNumber);
         SetOptionDescription(menu, skills, "Hear skill effects and ability feedback. The ultimate ready chime is separate.");
         string volumeLabel = session.SkillSoundVolume is int percent ? $"{percent}%" : $"Server Default ({_config.SkillSoundVolume}%)";
         var volume = menu.AddItem($"Skill Sound Volume: {volumeLabel}", (p, _) =>
-            OpenSkillVolumeMenu(p, menu, false, (listener, level) => SaveAudio(listener, s => s.SkillSoundVolume = level)));
+            OpenSkillVolumeMenu(p, menu, false, (listener, level) => SavePreference(listener, s => s.SkillSoundVolume = level)));
         SetOptionDescription(menu, volume, "Choose a personal volume or follow the server default.");
+
+        string quality = session.EffectQuality switch { 0 => "Off", 1 => "Low", 2 => "Medium", _ => "High" };
+        var effectsOption = menu.AddItem($"Skill Effect Quality: {quality}", (p, _) =>
+            SavePreference(p, s => s.EffectQuality = (s.EffectQuality + 1) % 4));
+        SetOptionDescription(menu, effectsOption, "Cycle WCS particles and beams through Off, Low (450 units), Medium (1000) and High (full range).");
 
         if (_config.DamageNumbersEnabled)
         {

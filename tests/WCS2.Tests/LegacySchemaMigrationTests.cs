@@ -163,7 +163,7 @@ public sealed class LegacySchemaMigrationTests : IDisposable
             "SELECT total_level FROM players WHERE steamid = 76561198000000002;"));
 
         // Tables added by the current schema and the version stamp exist.
-        Assert.Equal("11", Scalar(dbPath,
+        Assert.Equal("12", Scalar(dbPath,
             "SELECT value FROM settings WHERE setting = 'schema_version';"));
         Assert.Contains("quest_date", playerCols);
         Assert.Contains("quest_progress", playerCols);

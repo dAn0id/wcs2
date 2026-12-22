@@ -12,6 +12,9 @@ internal sealed class SkillHud : IDisposable
         count <= Capacity ? 0 : (int)(time / 6) % ((count + Capacity - 1) / Capacity) * Capacity;
     private CCSCustomHudLayout? _entity;
     private readonly Dictionary<int, Dictionary<string, string>> _cache = new();
+    private readonly Dictionary<(int Slot, string Id), float> _pulses = new();
+    internal static bool ShouldFlash(int rank, int previousRank, bool ultimate, int seconds, int previousSeconds)
+        => rank > previousRank || (ultimate && rank > 0 && seconds == 0 && previousSeconds > 0);
     private readonly HashSet<ulong> _centered = new();
     public bool Centered(ulong id) => _centered.Contains(id);
     public void ToggleAnchor(ulong id)
@@ -35,10 +38,11 @@ internal sealed class SkillHud : IDisposable
         if (Ready) _entity!.Remove();
         Reset();
     }
-    public void Reset() { _cache.Clear(); _entity = null; }
+    public void Reset() { _pulses.Clear(); _cache.Clear(); _entity = null; }
     public void Forget(int slot)
     {
         _cache.Remove(slot);
+        for (int i = 0; i < Capacity; i++) _pulses.Remove((slot, $"wcsSlot{i}"));
         _toasts.Remove((slot, true));
         _toasts.Remove((slot, false));
     }
@@ -125,6 +129,17 @@ internal sealed class SkillHud : IDisposable
             Flag($"wcsSlot{i}", "Ability", skill.Ability);
             int rank = skill.Level;
             int seconds = skill.SecondsLeft;
+            string tile = $"wcsSlot{i}";
+            var key = (player.Slot, tile);
+            string identity = bar.RaceName + "/" + skill.Key;
+            if (values.GetValueOrDefault(tile) != identity) _pulses.Remove(key);
+            else if (!bar.Disabled && int.TryParse(values.GetValueOrDefault($"wcsRank{i}"), out int oldRank)
+                && int.TryParse(values.GetValueOrDefault($"wcsTime{i}"), out int oldTime)
+                && ShouldFlash(rank, oldRank, skill.Ultimate, seconds, oldTime))
+                _pulses[key] = Server.CurrentTime + .48f;
+            values[tile] = identity;
+            Flag(tile, "mastered", rank > 0 && rank >= skill.MaxLevel && skill.MaxLevel > 0);
+            Flag(tile, "pulse", _pulses.GetValueOrDefault(key) > Server.CurrentTime);
             Flag($"wcsSlot{i}", "locked", rank <= 0);
             Flag($"wcsSlot{i}", "cooling", seconds > 0 && rank > 0);
             Text($"wcsRank{i}", rank.ToString());

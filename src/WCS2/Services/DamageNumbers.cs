@@ -30,29 +30,48 @@ internal sealed class DamageNumbers
         _ => Color.White
     };
 
+    private readonly Dictionary<(int, int), int> _critical = new();
+    internal void MarkCritical(int attacker, int victim) => _critical[(attacker, victim)] = Server.TickCount;
+
+    internal void Healing(CCSPlayerController player, int amount, float size, ILogger logger)
+    {
+        if (amount <= 0 || !player.IsValid || player.IsBot || !Visible(player.SteamID) ||
+            player.PlayerPawn.Value is not { AbsOrigin: { } pos } pawn) return;
+        // Put private healing feedback ahead of the first-person camera.
+        float yaw = pawn.EyeAngles.Y * MathF.PI / 180;
+        Draw(player, new Vector(pos.X + 115*MathF.Cos(yaw), pos.Y + 115*MathF.Sin(yaw), pos.Z - 44),
+            $"+{amount}", Color.LightGreen, size * .72f, logger);
+    }
+
     internal void Show(EventPlayerHurt ev, float fontSize, ILogger logger)
+    {
+        var attacker = ev.Attacker;
+        var victim = ev.Userid;
+        int damage = ev.DmgHealth;
+        if (damage <= 0 || attacker is not { IsValid: true, IsBot: false } ||
+            victim is not { IsValid: true } || attacker.Slot == victim.Slot ||
+            !Visible(attacker.SteamID) || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
+        bool critical = _critical.Remove((attacker.Slot, victim.Slot), out var tick) && tick == Server.TickCount;
+        Draw(attacker, origin, $"-{damage}", critical ? Color.Gold : DamageColor(damage),
+            critical ? fontSize * 1.25f : fontSize, logger);
+    }
+
+    private void Draw(CCSPlayerController attacker, Vector origin, string label, Color color, float fontSize, ILogger logger)
     {
         if (_active.Count >= 64) return;
         CPointWorldText? text = null;
         try
         {
-            var attacker = ev.Attacker;
-            var victim = ev.Userid;
-            int damage = ev.DmgHealth;
-            if (damage <= 0 || attacker is not { IsValid: true, IsBot: false } ||
-                victim is not { IsValid: true } || attacker.Slot == victim.Slot ||
-                !Visible(attacker.SteamID) || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
-
             var pos = new Vector(origin.X + Random.Shared.NextSingle() * 20 - 10,
                 origin.Y + Random.Shared.NextSingle() * 20 - 10, origin.Z + 76);
             text = Utilities.CreateEntityByName<CPointWorldText>("point_worldtext");
             if (text is not { IsValid: true }) return;
-            text.MessageText = $"-{damage}";
+            text.MessageText = label;
             text.Enabled = true;
             text.Fullbright = true;
             text.FontSize = fontSize;
             text.WorldUnitsPerPx = 0.25f;
-            text.Color = DamageColor(damage);
+            text.Color = color;
             text.JustifyHorizontal = PointWorldTextJustifyHorizontal_t.POINT_WORLD_TEXT_JUSTIFY_HORIZONTAL_CENTER;
             text.JustifyVertical = PointWorldTextJustifyVertical_t.POINT_WORLD_TEXT_JUSTIFY_VERTICAL_CENTER;
             text.ReorientMode = PointWorldTextReorientMode_t.POINT_WORLD_TEXT_REORIENT_AROUND_UP;
@@ -100,6 +119,7 @@ internal sealed class DamageNumbers
 
     internal void Clear(int? slot = null)
     {
+        if (!slot.HasValue) _critical.Clear();
         for (int i = _active.Count - 1; i >= 0; i--)
         {
             if (slot.HasValue && _active[i].Owner != slot.Value) continue;

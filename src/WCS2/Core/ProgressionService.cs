@@ -579,6 +579,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.UltimateSounds = data.Player.UltimateSounds;
                         cur.SkillSounds = data.Player.SkillSounds;
                         cur.SkillSoundVolume = data.Player.SkillSoundVolume;
+                        cur.EffectQuality = data.Player.EffectQuality;
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.KillRecapSeconds = data.Player.KillRecapSeconds;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
@@ -1089,6 +1090,7 @@ public sealed class ProgressionService : ISessionProvider
             if (!suppressVfx)
             {
                 _effects.DrawHelix(origin, 48f, 88f, System.Drawing.Color.Gold, System.Drawing.Color.FromArgb(255, 255, 250, 200), 1.3f, 2.8f, doubleHelix: true);
+                _effects.PlaySkillFx(SkillFx.Level, origin, player);
                 _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 1.8f);
             }
             _effects.PlayNotificationSound(player, "UI.XP.LevelUp");
@@ -1655,6 +1657,7 @@ public sealed class ProgressionService : ISessionProvider
     public void ApplyRaceChangeNow(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace, bool fireEvent = true)
     {
         session.PendingRaceKey = null;
+        session.ShowRaceArrival = !session.CurrentRaceKey.Equals(targetRace.Key, StringComparison.OrdinalIgnoreCase);
         session.CurrentRaceKey = targetRace.Key;
         session.RecordRecentRace(targetRace.Key);
         session.GetOrCreateRaceProgress(targetRace.Key);

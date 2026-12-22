@@ -47,6 +47,7 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageFlying, true);
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageBonusHp, bonusHp);
             ctx.Services.State.SetJetpack(owner, true, thrust: 320f, duration: 0f);
+            SkillHelpers.FollowFx(ctx.Services, owner, SkillFx.Lift, 0);
 
             int newHp = pawn.Health + bonusHp;
             // Do not permanently inflate MaxHealth on toggle ON (otherwise repeated toggles + regen allow unbounded HP)
@@ -70,6 +71,7 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageFlying, false);
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageBonusHp, 0);
             ctx.Services.State.SetJetpack(owner, false);
+            ctx.Services.State.CancelPlayerTimers(owner, "visual_Lift");
 
             int newHp = Math.Max(1, pawn.Health - storedBonus);
             ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: false);

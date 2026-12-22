@@ -142,6 +142,12 @@ public sealed class SpeedPrimitive : ISkillPrimitive
             ctx.Services.State.SetSpeed(target!, value, additive: additive, duration: duration, source: source);
         }
 
+        if (ctx.Skill?.Key is "temporal_haste" or "frenzy" or "chilling_bullets" or "chrono_bullets")
+        {
+            var style = ctx.Skill.Key switch { "temporal_haste" => SkillFx.Haste, "frenzy" => SkillFx.Frenzy, _ => SkillFx.Slow };
+            SkillHelpers.FollowFx(ctx.Services, target!, style, duration);
+        }
+
         // Optional stack guard: prevent re-applying the same timed speed buff/debuff while active
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
@@ -364,6 +370,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         float baseChance = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
         ctx.Services.State.SetVictimEvasionChance(target, Math.Max(baseChance, chance));
         ctx.Services.State.SetVoodooActive(target, true);
+        if (ctx.Skill?.Key == "big_bad_voodoo") SkillHelpers.FollowFx(ctx.Services, target, SkillFx.Voodoo, duration);
 
         string durStr = duration.ToString("0.#");
         string actMsg = action.GetString("message");
@@ -604,6 +611,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
             tag = $"regen_{ctx.Skill?.Key ?? "item"}";
 
         bool healingFx = ctx.Skill?.Key is "field_dressing" or "healing_wave";
+        var healStyle = ctx.Skill?.Key == "field_dressing" ? SkillFx.Dressing : SkillFx.Heal;
         int capturedRound = _roundTracker.CurrentRoundId;
         int targetSlot = target.Slot;
         ulong targetSteamId = target.SteamID;
@@ -633,7 +641,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
             {
                 if (healingFx && healAmt > 0 && SkillHelpers.GetAlivePawn(liveTarget) is { } recipient &&
                     recipient.Health < selfMaxCap && SkillHelpers.CloneOrigin(liveTarget) is { } pos)
-                    services.Effects.PlaySkillFx(SkillFx.Heal, pos, liveTarget);
+                    services.Effects.PlaySkillFx(healStyle, pos, liveTarget);
                 services.Combat.HealPlayer(liveTarget, healAmt, selfMaxCap);
                 return;
             }
@@ -659,7 +667,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
 
             if (healedAny)
             {
-                if (healingFx) services.Effects.PlaySkillFx(SkillFx.Heal, origin, liveTarget);
+                if (healingFx) services.Effects.PlaySkillFx(healStyle, origin, liveTarget);
                 float endRadius = MathF.Max(35f, MathF.Min(radius, 180f));
                 services.Effects.DrawShockwave(origin, 28f, endRadius, Color.FromArgb(200, 80, 255, 140), waves: 2, waveInterval: 0.14f, ringLife: 0.35f, width: 2.0f, zOffset: 16f);
             }
@@ -985,6 +993,8 @@ public sealed class AuraPrimitive : ISkillPrimitive
             if (origin == null)
                 return;
 
+            if (effect == "slow" && ctx.Skill?.Key == "permafrost_aura")
+                services.Effects.PlaySkillFx(SkillFx.Permafrost, origin, liveCaster, timing: new(interval));
             var targets = ResolveAuraTargets(services, liveCaster, origin, radius, targetMode, includeSelf);
 
             if (effect == "slow")
@@ -1320,12 +1330,12 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            if (fury)
+            if (fury || ctx.Skill?.Key == "archon_form")
             {
                 bool useFamily = sound == "UIPanorama.equip_musicKit";
-                effects.PlaySkillFx(SkillFx.Fury, origin, useFamily ? owner : null, timing: new(duration));
+                effects.PlaySkillFx(fury ? SkillFx.Fury : SkillFx.Archon, origin, useFamily ? owner : null, timing: new(duration));
                 if (useFamily) sound = "";
-                effects.SendShake(owner, 2f, 9f, 0.3f);
+                if (fury) effects.SendShake(owner, 2f, 9f, 0.3f);
             }
             effects.DrawPillar(origin, radius: 50f, height: 160f, color: glowColor, duration: 1.3f, rays: 6, width: 3.8f);
             effects.DrawShockwave(origin, 35f, MathF.Max(45f, MathF.Min(blastRadius, 240f)), glowColor, waves: 3, waveInterval: 0.11f, ringLife: 0.38f, width: 3.4f, zOffset: 24f);
@@ -1386,7 +1396,7 @@ public sealed class ArchonPrimitive : ISkillPrimitive
             if (liveOrigin != null)
             {
                 var timing = new SkillFxTiming(duration, fxElapsed);
-                if (fury) effects.PlaySkillFx(SkillFx.Fury, liveOrigin, timing: timing);
+                if (fury || ctx.Skill?.Key == "archon_form") effects.PlaySkillFx(fury ? SkillFx.Fury : SkillFx.Archon, liveOrigin, timing: timing);
                 effects.DrawBeamRing(liveOrigin, 65f, glowColor, 2.5f, timing.Limit(0.7f), 12, 30f);
             }
         }, repeat: true, tag: "archon_fx");

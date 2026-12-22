@@ -956,6 +956,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 _services.State.IncrementVoodooEvadedCount(victimSlot);
             }
 
+            if (SkillHelpers.CloneOrigin(victim) is { } dodge)
+                _services.Effects.PlaySkillFx(SkillFx.Dodge, dodge, victim);
             _services.Effects.PrintCenter(victim, "Evaded attack!");
             return true;
         }
@@ -967,6 +969,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (absorb > 0f)
         {
             ctx.DamageMultiplier *= Math.Clamp(1.0f - absorb, 0.05f, 1.0f);
+            if (SkillHelpers.CloneOrigin(victim) is { } shell)
+            {
+                var style = _services.Sessions.GetSession(victim)?.CurrentRaceKey == "cryomancer"
+                    ? SkillFx.IceArmor : SkillFx.Shield;
+                _services.Effects.PlaySkillFx(style, shell, victim);
+            }
         }
 
         // 3. Spiked Carapace passive mirror damage (3..7 damage back to attacker).
@@ -1011,6 +1019,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                         if (_services.Combat.DealDamage(liveAttacker, liveVictim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true))
                         {
+                            if (SkillHelpers.CloneOrigin(liveVictim) is { } from)
+                                _services.Effects.PlaySkillFx(SkillFx.Reflect, from, liveVictim, SkillHelpers.CloneOrigin(liveAttacker));
                             _services.Effects.PrintCenter(liveAttacker, $"{label} reflected {mirrorDmg} damage!");
                         }
                     }

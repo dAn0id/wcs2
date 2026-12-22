@@ -319,8 +319,10 @@ public sealed class CombatService : ICombatService
         if (amount <= 0 || !PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         int cap = ResolveHealCap(pawn.MaxHealth, maxHealthCap);
         if (pawn.Health >= cap) return;
+        int previous = pawn.Health;
         pawn.Health = Math.Min(cap, pawn.Health + amount);
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+        _effects.ShowHealing(player, pawn.Health - previous);
     }
 
     // --- Knockback & Spatial Queries ---

@@ -82,6 +82,8 @@ public sealed class SpawnTextSettingTests : IDisposable
             // Player explicitly opts out in !settings
             Assert.True(loaded.Player.SkillSounds);
             Assert.Null(loaded.Player.SkillSoundVolume);
+            Assert.Equal(3, loaded.Player.EffectQuality);
+            loaded.Player.EffectQuality = 1;
             loaded.Player.SkillSounds = false;
             loaded.Player.SkillSoundVolume = 40;
             loaded.Player.UltimateSounds = false;
@@ -97,6 +99,7 @@ public sealed class SpawnTextSettingTests : IDisposable
             var reloaded = await repo2.LoadPlayerAsync(76561198000000017UL);
             Assert.NotNull(reloaded.Player);
             Assert.False(reloaded.Player!.SkillSounds);
+            Assert.Equal(1, reloaded.Player.EffectQuality);
             Assert.Equal(40, reloaded.Player.SkillSoundVolume);
             Assert.False(reloaded.Player.UltimateSounds);
             Assert.False(reloaded.Player!.SpawnTextEnabled);

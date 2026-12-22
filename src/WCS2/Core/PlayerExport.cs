@@ -66,6 +66,7 @@ public static class PlayerExport
                 ["ultimate_sounds"] = player.UltimateSounds,
                 ["skill_sounds"] = player.SkillSounds,
                 ["skill_sound_volume"] = player.SkillSoundVolume,
+                ["effect_quality"] = player.EffectQuality,
                 ["kill_recap_enabled"] = player.KillRecapEnabled,
                 ["kill_recap_seconds"] = player.KillRecapSeconds,
                 ["shop_auto_buy_enabled"] = player.ShopAutoBuyEnabled,

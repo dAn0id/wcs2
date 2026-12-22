@@ -176,7 +176,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         };
 
         _activeWards.Add(ward);
-        DrawWardVisuals(ward);
+        DrawWardVisuals(ward, owner);
 
         ward.Timer = ctx.Services.AddTimer(0.25f, () => TickWard(ward), TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
         ctx.Services.Effects.PrintChat(owner, $"Serpent Ward placed! ({remaining} remaining this round)");
@@ -222,7 +222,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
         if (isDamageTick)
         {
-            DrawWardVisuals(ward);
+            if (ward.RemainingTicks > 0) DrawWardVisuals(ward);
         }
 
         var wardTop = new Vector(ward.Origin.X, ward.Origin.Y, ward.Origin.Z + 80f);
@@ -248,13 +248,14 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         }
     }
 
-    private static void DrawWardVisuals(ActiveWard ward)
+    private static void DrawWardVisuals(ActiveWard ward, CCSPlayerController? owner = null)
     {
+        ward.Services.Effects.PlaySkillFx(SkillFx.Ward, ward.Origin, owner, timing: new(ward.RemainingTicks * .25f));
+        // Keep a team-colored marker and the damage radius even on older Workshop clients.
         Color pillarColor = ward.OwnerTeam == CsTeam.Terrorist
             ? Color.FromArgb(255, 255, 60, 40)
             : Color.FromArgb(255, 60, 140, 255);
-
-        ward.Services.Effects.DrawPillar(ward.Origin, radius: 18f, height: 120f, color: pillarColor, duration: 1.05f, rays: 4, width: 3.2f);
+        ward.Services.Effects.DrawBeamRing(ward.Origin, 16, pillarColor, 3f, 1.05f, 8, 7f);
         ward.Services.Effects.DrawBeamRing(ward.Origin, ward.Radius, Color.FromArgb(220, 255, 150, 70), 2.5f, 1.05f, 16, 12f);
     }
 

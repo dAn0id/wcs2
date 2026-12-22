@@ -47,6 +47,7 @@ public sealed class WardenRestorationHandler : ISkillHandler
 
         int gained = Math.Max(0, newHp - hp);
         ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+        ctx.Services.Effects.ShowHealing(owner, gained);
 
         ctx.Services.Effects.PrintChat(owner, hp < 10 && newHp >= 100
             ? "Restoration restored you to 100 HP!"

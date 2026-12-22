@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.1.0";
+    public override string ModuleVersion => "3.2.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -209,6 +209,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _progression = new ProgressionService(this, _config, _registry, _repo, _effects, _log);
         _effects.ResolveSession = _progression.GetTypedSession;
         _combat = new CombatService(_state, _effects, _progression);
+        _effects.OnCritical = _damageNumbers.MarkCritical;
+        _effects.OnHealed = (p, amount) =>
+        {
+            if (_config.DamageNumbersEnabled) _damageNumbers.Healing(p, amount, _config.DamageNumbersSize, Logger);
+        };
         var gamedata = GamedataConfig.Load(configDir, _log);
         _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
         _teleport = new TeleportService(_weapons, _tracer, _rng);
@@ -295,12 +300,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     origin.Y + 128 * sin + left * cos, origin.Z + up);
                 if (key.Equals("teleport", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (_effects.TryHumanRift(Spot(60), Spot(-60))) _effects.PlaySound(p, HumanRift.Sound);
+                    if (_effects.TryHumanRift(Spot(60), Spot(-60))) _effects.EmitSound(p, HumanRift.Sound);
                     return;
                 }
                 if (!SkillEffects.TrySelect(key, out var fx))
                 {
-                    info.ReplyToCommand("[WCS2] !rifttest teleport | " + string.Join(" | ", Enum.GetNames<SkillFx>()).ToLowerInvariant());
+                    foreach (var group in Enum.GetNames<SkillFx>().Prepend("Teleport").Chunk(9))
+                        info.ReplyToCommand("[WCS2] !rifttest " + string.Join(" | ", group).ToLowerInvariant());
                     return;
                 }
                 if (!_effects.SkillFxPrecached)
@@ -320,6 +326,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             return;
                         }
                         _effects.PreviewVortex(Spot(0), p, seconds);
+                        break;
+                    case SkillFx.Locust:
+                    case SkillFx.Mana:
+                    case SkillFx.Bolt:
+                    case SkillFx.Reflect:
+                        _effects.PlaySkillFx(fx, Spot(70), p, Spot(-70));
                         break;
                     case SkillFx.Soul:
                     case SkillFx.Blood:
@@ -724,6 +736,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 else
                 {
                     _progression.TryApplyPendingRaceOnSpawn(p!, session);
+                    if (session.ShowRaceArrival)
+                    {
+                        session.ShowRaceArrival = false;
+                        if (p!.PlayerPawn.Value?.AbsOrigin is { } arrival)
+                            _effects.PlaySkillFx(SkillFx.Arrival, arrival, p);
+                    }
                     if (session.PendingSkillReset)
                     {
                         _progression.ApplySkillResetNow(p!, session, fireEvent: false);
@@ -1449,6 +1467,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             var center = new Vector(ev.X, ev.Y, ev.Z);
             var cfg = pending.Config;
+            _effects.PlaySkillFx(SkillFx.Cloud, center, timing: new(cfg.MaxCloudDuration));
             float expiresAt = Server.CurrentTime + cfg.MaxCloudDuration;
 
             var toxicColor = Color.FromArgb(
@@ -1604,6 +1623,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
 
         var cfg = pending.Config;
+        _effects.PlaySkillFx(SkillFx.Cloud, center, timing: new(expiresAt - Server.CurrentTime));
         var attacker = ResolvePlayerByIdentity(pending.OwnerSlot, pending.OwnerSteamId, pending.OwnerIsBot);
         bool allowFriendlyFire = cfg.HitAllies || _config.FfaEnabled;
 
@@ -1750,6 +1770,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             duration: 0.65f,
             segments: 6,
             jitter: 24f);
+        _effects.PlaySkillFx(SkillFx.Decoy, startSnapshot, player);
         _effects.DrawHelix(dest, 42f, 82f, beamColor, Color.White, duration: 1.0f, width: 2.5f, doubleHelix: true);
         _effects.SpawnParticle(dest, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
 
@@ -2140,6 +2161,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private void OnCheckTransmit(CCheckTransmitInfoList infoList)
     {
         _damageNumbers.Filter(infoList);
+        _effects.FilterVisuals(infoList);
         if (!_state.HasAnyCheckTransmitFilters()) return;
 
         // Pre-collect hidden players' (Slot, Team, entity indices) ONCE per tick before the viewer loop

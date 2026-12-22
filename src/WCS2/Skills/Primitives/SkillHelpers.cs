@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Text.Json;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
@@ -202,6 +203,44 @@ internal static class SkillHelpers
     {
         if (max <= min) return min;
         return rng.Next(min, max + 1);
+    }
+
+    // Refresh on the same player lifetime as the buff, including early cancellation.
+    internal static void FollowFx(ISkillServices services, CCSPlayerController player, SkillFx style, float duration)
+    {
+        int slot = player.Slot;
+        ulong steam = player.SteamID;
+        bool bot = player.IsBot;
+        float start = Server.CurrentTime;
+        string tag = "visual_" + style;
+        float interval = style == SkillFx.Haste ? .32f : .65f;
+        Vector? last = null;
+        services.State.CancelPlayerTimers(player, tag);
+        void Pulse()
+        {
+            var live = Utilities.GetPlayerFromSlot(slot);
+            float age = Server.CurrentTime - start;
+            if (!IsAlive(live) || live!.IsBot != bot || (!bot && live.SteamID != steam) ||
+                (duration > 0 && age >= duration) || age < 0 ||
+                (style == SkillFx.Lift && !services.State.GetCustomData<bool>(live, SkillStateKeys.ArchmageFlying)))
+            {
+                services.State.CancelPlayerTimersBySlot(slot, tag);
+                return;
+            }
+            if (style == SkillFx.Guard && !services.State.IsGodMode(live)) return;
+            if (CloneOrigin(live) is not { } pos || live.PlayerPawn.Value?.Render.A < 100) return;
+            if (style == SkillFx.Haste && last != null && SwapPositionPrimitive.DistSq(last, pos) < 225) return;
+            last = pos;
+            services.Effects.PlaySkillFx(style, pos, age < interval ? live : null, timing: new(duration, age, interval));
+        }
+        services.State.SchedulePlayerTimer(player, interval, Pulse, repeat: true, tag: tag);
+        Pulse();
+    }
+
+    internal static void ImmunityFeedback(ISkillServices services, CCSPlayerController target, string message)
+    {
+        services.Effects.PrintChat(target, message);
+        if (CloneOrigin(target) is { } point) services.Effects.PlaySkillFx(SkillFx.Immune, point, target);
     }
 
     public static bool IsUltimateImmune(ISkillServices services, CCSPlayerController target)

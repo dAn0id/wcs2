@@ -20,7 +20,7 @@ internal static class SkillEffects
     internal static float Volume(SkillFx fx) => fx switch
     {
         SkillFx.Strike or SkillFx.Frost => 0.58f * 0.60f,
-        SkillFx.Heal => 0.28f * 0.60f,
+        SkillFx.Heal or SkillFx.Dressing => 0.28f * 0.60f,
         _ => 0.58f
     };
 
@@ -38,6 +38,14 @@ internal static class SkillEffects
 
     internal static string? Sound(SkillFx fx) => fx switch
     {
+        SkillFx.Inferno or SkillFx.Solar or SkillFx.Grenade => "Inferno.Fire.Ignite",
+        SkillFx.Quake or SkillFx.Impale or SkillFx.Thorns => "Wood_Plank.Break",
+        SkillFx.Bolt or SkillFx.Archon or SkillFx.Reflect => "Weapon_Taser.ChargeReady_Zap",
+        SkillFx.IceArmor or SkillFx.Immune or SkillFx.Decoy => "Glass.Break",
+        SkillFx.Palm or SkillFx.Plague or SkillFx.Bash or SkillFx.Frenzy => "weapon.bass.impact",
+        SkillFx.Spirit or SkillFx.Banish or SkillFx.Wings or SkillFx.Locust => "Player.BecomeGhost",
+        SkillFx.Dressing => "Healthshot.Success",
+        SkillFx.Lift or SkillFx.Ward or SkillFx.Voodoo or SkillFx.Knives or SkillFx.Flash => "Gloves.Swish",
         SkillFx.Fire => "Inferno.Fire.Ignite",
         SkillFx.Frost => "Glass.Break",
         SkillFx.Strike => "Weapon_Taser.Hit",
@@ -72,30 +80,31 @@ internal static class SkillEffects
 public sealed partial class EffectsService
 {
     private readonly Dictionary<(int, SkillFx), float> _lastCue = new();
+    private readonly Dictionary<(int, SkillFx), float> _lastImpact = new();
     internal bool SkillFxPrecached { get; set; }
 
-    private void Cue(CCSPlayerController player, SkillFx fx)
+    private void Cue(CCSPlayerController player, SkillFx fx, Vector origin, CBaseEntity? emitter = null)
     {
-        if (!player.IsValid || player.IsBot || SkillEffects.Sound(fx) is not { } sound) return;
+        if (!player.IsValid || SkillEffects.Sound(fx) is not { } sound) return;
         var key = (player.Slot, fx);
         float now = Server.CurrentTime;
-        if (_lastCue.TryGetValue(key, out float last) && now >= last && now - last < (fx == SkillFx.Heal ? 6f : 0.6f)) return;
+        if (_lastCue.TryGetValue(key, out float last) && now >= last && now - last < (fx is SkillFx.Heal or SkillFx.Dressing ? 6f : 0.6f)) return;
         _lastCue[key] = now;
         if (fx != SkillFx.Rewind)
         {
-            EmitLocal(player, sound, SkillEffects.Volume(fx));
+            PlayWorld(player, origin, sound, SkillEffects.Volume(fx), emitter);
             return;
         }
 
         // A short swell ending on a click, using stock events only.
         int slot = player.Slot;
         ulong steamId = player.SteamID;
-        EmitLocal(player, "Gloves.Swish", 0.18f);
+        PlayWorld(player, origin, "Gloves.Swish", 0.18f, emitter);
         void Echo(float delay, string cue, float gain) => _plugin.AddTimer(delay, () =>
         {
             var current = Utilities.GetPlayerFromSlot(slot);
-            if (current is { IsValid: true, IsBot: false } && current.SteamID == steamId)
-                EmitLocal(current, cue, gain);
+            if (current is { IsValid: true } && current.SteamID == steamId && current.Handle == player.Handle)
+                PlayWorld(current, origin, cue, gain, emitter);
         }, TimerFlags.STOP_ON_MAPCHANGE);
         Echo(0.10f, sound, 0.4f);
         Echo(0.24f, "Weapon_Taser.ChargeReady_Zap", 0.55f);
@@ -108,13 +117,33 @@ public sealed partial class EffectsService
         {
             if (!float.IsFinite(timing.Duration) || !float.IsFinite(timing.Elapsed) ||
                 (timing.Duration > 0 && timing.Remaining <= 0.001f)) return;
-            if (listener != null) Cue(listener, effect);
+            if (listener != null && (!listener.IsValid || (IsConcealed(listener) && effect != SkillFx.Spirit)))
+            {
+                if (listener.IsValid && !listener.IsBot && SkillEffects.Sound(effect) is { } own)
+                    EmitLocal(listener, own, SkillEffects.Volume(effect));
+                return;
+            }
+            // Limit cosmetic bursts on automatic weapons without changing hit resolution.
+            if (listener != null && effect is (SkillFx.Shield or SkillFx.IceArmor or SkillFx.Thorns or SkillFx.Reflect or SkillFx.Dodge))
+            {
+                var key = (listener.Slot, effect);
+                float now = Server.CurrentTime;
+                if (_lastImpact.TryGetValue(key, out float last) && now >= last && now - last < .28f) return;
+                _lastImpact[key] = now;
+            }
+            if (listener != null && (!SkillFxPrecached || IsParticleBudgetExhausted(_activeParticleCount)))
+                Cue(listener, effect, origin);
             if (!SkillFxPrecached || IsParticleBudgetExhausted(_activeParticleCount)) return;
             var path = effect == SkillFx.Hex && timing.Elapsed > 0
                 ? "particles/wcs2/feathers.vpcf" : SkillEffects.Particle(effect);
             Vector At(float x, float y, float z) => new(origin.X + x, origin.Y + y, origin.Z + z);
             float height = effect switch
             {
+                SkillFx.Bash => 80,
+                SkillFx.Cloud or SkillFx.Permafrost or SkillFx.Slow => 6,
+                SkillFx.Archon or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Mana or SkillFx.Dodge or
+                SkillFx.Wings or SkillFx.Flash or SkillFx.Solar or SkillFx.Immune or SkillFx.Poison or
+                SkillFx.Locust or SkillFx.Dressing or SkillFx.Banish or SkillFx.Reflect or SkillFx.Bolt => 36,
                 SkillFx.Shadow or SkillFx.Hex or SkillFx.Critical => 34,
                 SkillFx.Swap or SkillFx.Heal => 18,
                 SkillFx.Strike or SkillFx.Blood or SkillFx.Soul => 0,
@@ -122,19 +151,34 @@ public sealed partial class EffectsService
                 _ => 5
             };
             // Short trails release their slots quickly under sustained weapon fire.
-            float lifetime = effect is SkillFx.Blood or SkillFx.Soul or SkillFx.Strike or SkillFx.Critical or SkillFx.Rewind ? 0.6f : 1.5f;
+            float lifetime = effect switch
+            {
+                SkillFx.Blood or SkillFx.Soul or SkillFx.Strike or SkillFx.Critical or SkillFx.Rewind or
+                SkillFx.Haste or SkillFx.Dodge or SkillFx.Reflect or SkillFx.Shield or SkillFx.IceArmor or
+                SkillFx.Bolt or SkillFx.Mana or SkillFx.Locust or SkillFx.Dash or SkillFx.Poison => .6f,
+                _ => 1.5f
+            };
             lifetime = timing.Limit(lifetime);
             if (effect == SkillFx.Vortex)
             {
                 if (timing.Duration <= 0) timing = new SkillFxTiming(0.6f);
                 // The authored emitter runs for 0.48s. Refresh at the first
                 // gameplay pulse crossing each half-second, without replaying audio.
-                if (SkillEffects.RefreshVortex(timing))
-                    TrySpawnBurst(At(0, 0, height), path, out _, timing.Limit(1.35f));
+                if (SkillEffects.RefreshVortex(timing) &&
+                    !TrySpawnBurst(At(0, 0, height), path, out _, timing.Limit(1.35f),
+                        source => { if (listener != null) Cue(listener, effect, origin, source); }) && listener != null)
+                    Cue(listener, effect, origin);
                 DrawVortexSlice(origin, timing);
                 return;
             }
-            if (!TrySpawnBurst(At(0, 0, height), path, out _, lifetime)) return;
+            bool spawned = TrySpawnBurst(At(0, 0, height), path, out _, lifetime,
+                source => { if (listener != null) Cue(listener, effect, origin, source); });
+            if (!spawned)
+            {
+                if (listener != null) Cue(listener, effect, origin);
+                return;
+            }
+            DrawSignature(effect, origin, timing);
             if (effect == SkillFx.Roots)
             {
                 Vector Root(int i, int j)
@@ -161,14 +205,20 @@ public sealed partial class EffectsService
                     TrySpawnBurst(new Vector(p.X, p.Y, p.Z + height), path, out _, lifetime);
                 });
             }
-            else if (effect is SkillFx.Blood or SkillFx.Soul && destination != null)
+            else if (effect is SkillFx.Blood or SkillFx.Soul or SkillFx.Locust or SkillFx.Mana or SkillFx.Bolt or SkillFx.Reflect && destination != null)
             {
                 float dx = destination.X - origin.X, dy = destination.Y - origin.Y, dz = destination.Z - origin.Z;
-                int steps = effect == SkillFx.Blood ? 4 : 6;
+                int steps = effect == SkillFx.Blood ? 4 : effect == SkillFx.Locust ? 10 : 6;
                 Animate(steps, 0.055f, j =>
                 {
-                    float t = (float)j / steps;
-                    TrySpawnBurst(At(dx * t, dy * t, dz * t + 60 * t * (1 - t)), path, out _, lifetime);
+                    if (effect == SkillFx.Locust && j <= 4)
+                    {
+                        float angle = MathF.Tau * j / 4;
+                        TrySpawnBurst(At(25*MathF.Cos(angle), 25*MathF.Sin(angle), 28+5*j), path, out _, .42f);
+                        return;
+                    }
+                    float t = effect == SkillFx.Locust ? (j-4) / 6f : (float)j / steps;
+                    TrySpawnBurst(At(dx * t, dy * t, height + dz * t + 60 * t * (1 - t)), path, out _, lifetime);
                 });
             }
         }

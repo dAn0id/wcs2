@@ -26,7 +26,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         bool ignoreArmor = action.GetBool("ignore_armor", false);
         string weaponHint = action.GetString("weapon_hint", string.IsNullOrEmpty(ctx.WeaponName) ? "world" : ctx.WeaponName);
 
-        var critical = ctx.Skill?.Key == "critical_strike" ? SkillHelpers.CloneOrigin(victim) : null;
+        var critical = ctx.Skill?.Key is "critical_strike" or "critical_grenade" or "arcane_bolts" ? SkillHelpers.CloneOrigin(victim) : null;
         bool applied = true;
         // If inside OnPlayerTakeDamagePre with DamageInfo, fold directly into BonusDamage if not ignoring armor,
         // otherwise apply clean skill damage so kill attribution and damage numbers work reliably.
@@ -40,7 +40,15 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         }
 
         if (applied && critical != null)
-            ctx.Services.Effects.PlaySkillFx(SkillFx.Critical, critical);
+        {
+            if (ctx.Skill?.Key == "arcane_bolts" && SkillHelpers.CloneOrigin(ctx.Owner) is { } caster)
+                ctx.Services.Effects.PlaySkillFx(SkillFx.Bolt, caster, ctx.Owner, critical);
+            else
+            {
+                ctx.Services.Effects.PlaySkillFx(ctx.Skill?.Key == "critical_grenade" ? SkillFx.Grenade : SkillFx.Critical, critical, ctx.Owner);
+                ctx.Services.Effects.MarkCritical(ctx.Owner, victim!);
+            }
+        }
 
         string dmgText = ((int)Math.Round(damage)).ToString();
         string centerMsg = action.GetString("center_message");
@@ -131,6 +139,8 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
                     if (!services.Combat.DealDamage(liveAttacker, liveOwner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true))
                         return;
 
+                    if (SkillHelpers.CloneOrigin(liveOwner) is { } thorn)
+                        services.Effects.PlaySkillFx(SkillFx.Thorns, thorn, liveOwner);
                     if (!string.IsNullOrEmpty(formattedCenter) && SkillHelpers.IsValidPlayer(liveOwner))
                         services.Effects.PrintCenter(liveOwner, formattedCenter);
 
@@ -145,7 +155,9 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
             return;
         }
 
-        ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true);
+        if (ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true)
+            && SkillHelpers.CloneOrigin(ctx.Owner) is { } thornOrigin)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Thorns, thornOrigin, ctx.Owner);
 
         if (!string.IsNullOrEmpty(formattedCenter))
             ctx.Services.Effects.PrintCenter(ctx.Owner, formattedCenter);
@@ -213,6 +225,7 @@ public sealed class VampiricPrimitive : ISkillPrimitive
                 destination: new Vector(sink.X, sink.Y, sink.Z + 38));
 
         ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > pawn.MaxHealth);
+        ctx.Services.Effects.ShowHealing(owner, actualHeal);
 
         string centerMsg = action.GetString("center_message");
         if (!string.IsNullOrEmpty(centerMsg))
@@ -303,7 +316,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
             {
                 immuneCount++;
-                ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
+                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
                 continue;
             }
 
@@ -346,8 +359,13 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             return;
         }
 
-        if (ctx.Skill?.Key == "burning_inferno")
-            ctx.Services.Effects.PlaySkillFx(SkillFx.Fire, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner);
+        SkillFx? burst = ctx.Skill?.Key switch
+        {
+            "burning_inferno" => SkillFx.Inferno, "fan_of_knives" => SkillFx.Knives,
+            "exploding_palm" => SkillFx.Palm, "suicide_bomber" => SkillFx.Plague, _ => null
+        };
+        if (burst.HasValue)
+            ctx.Services.Effects.PlaySkillFx(burst.Value, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner);
 
         if (drawRings)
         {
@@ -463,9 +481,10 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         // Visual beam from attacker to victim
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
-        bool showFire = ctx.Skill?.Key is "flame_strike" or "ignite_enemies";
+        bool showFire = ctx.Skill?.Key is "flame_strike" or "ignite_enemies" or "warden_shadow_strike";
+        SkillFx dotFx = ctx.Skill?.Key == "warden_shadow_strike" ? SkillFx.Poison : SkillFx.Fire;
         if (end != null && showFire)
-            services.Effects.PlaySkillFx(SkillFx.Fire, end, ctx.Owner, timing: new(duration));
+            services.Effects.PlaySkillFx(dotFx, end, ctx.Owner, timing: new(duration));
         if (start != null && end != null)
         {
             services.Effects.DrawBeamPoints(
@@ -512,7 +531,7 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             {
                 int tick = totalTicks - ticksRemaining;
                 if (showFire && ticksRemaining > 0 && tick % fireStride == 0)
-                    services.Effects.PlaySkillFx(SkillFx.Fire, pos, timing: new(duration, tick * interval));
+                    services.Effects.PlaySkillFx(dotFx, pos, timing: new(duration, tick * interval));
                 services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
             }
 
@@ -552,6 +571,8 @@ public sealed class StealCashPrimitive : ISkillPrimitive
 
         ctx.Services.State.SetCash(victim!, -stolen, add: true);
         ctx.Services.State.SetCash(ctx.Owner, stolen, add: true);
+        if (SkillHelpers.CloneOrigin(victim) is { } purse && SkillHelpers.CloneOrigin(ctx.Owner) is { } receiver)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Mana, purse, ctx.Owner, receiver);
 
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
@@ -618,6 +639,7 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
             ctx.Services.State.SetCash(owner, -cost, add: true);
         int newHp = pawn.Health + healAmount;
         ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+        ctx.Services.Effects.ShowHealing(owner, healAmount);
 
         ctx.Services.Effects.PrintCenter(owner, $"Curing Ritual healed you for +{healAmount} HP!");
         var origin = SkillHelpers.CloneOrigin(owner);
@@ -669,7 +691,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         if (SkillHelpers.IsUltimateImmune(ctx.Services, target))
         {
             // Keep ctx.Activated = true so cooldown applies and caster cannot spam until rolling a non-immune target
-            ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Locust Swarm!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Locust Swarm!");
             ctx.Services.Effects.PrintChat(owner, $"{target.PlayerName} is immune to ultimates!");
             return;
         }
@@ -691,6 +713,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         if (newHp > oldHp)
         {
             ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+            ctx.Services.Effects.ShowHealing(owner, newHp - oldHp);
             ctx.Services.Effects.PrintChat(owner, newHp >= healthCap
                 ? $"Locust Swarm reached health cap ({healthCap} HP)."
                 : $"Locust Swarm drained +{newHp - oldHp} HP!");
@@ -706,6 +729,8 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
                 : $"Locust Swarm granted +{newArmor - currentArmor} armor!");
         }
 
+        if (SkillHelpers.CloneOrigin(target) is { } swarm && SkillHelpers.CloneOrigin(owner) is { } locustOwner)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Locust, swarm, owner, locustOwner);
         ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm hit {target.PlayerName} for {(int)damage} damage!");
         ctx.Services.Effects.PrintCenter(target, $"You were struck by {owner.PlayerName}'s Locust Swarm!");
 
@@ -792,6 +817,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         if (invulnDuration > 0f)
         {
             ctx.Services.State.SetGodMode(owner, true, invulnDuration);
+            SkillHelpers.FollowFx(ctx.Services, owner, SkillFx.Guard, invulnDuration);
         }
 
         ctx.Services.State.IncrementRoundProcCount(owner.Slot, "cheat_death");
@@ -1023,7 +1049,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
                 continue;
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
             {
-                ctx.Services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
+                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
                 continue;
             }
 
@@ -1054,7 +1080,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         if (ctx.Skill?.Key == "pyro_detonation")
         {
             bool useFamily = sound == DefaultSound;
-            ctx.Services.Effects.PlaySkillFx(SkillFx.Fire, targetOrigin, useFamily ? owner : null);
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Solar, targetOrigin, useFamily ? owner : null);
             if (useFamily) sound = "";
         }
         if (!string.IsNullOrWhiteSpace(sound))
@@ -1138,7 +1164,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
 
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, ctx.Victim))
             {
-                ctx.Services.Effects.PrintChat(ctx.Victim, "Your Ultimate Immunity blocked Chain Lightning!");
+                SkillHelpers.ImmunityFeedback(ctx.Services, ctx.Victim, "Your Ultimate Immunity blocked Chain Lightning!");
                 if (isActiveTrigger)
                     ctx.Services.Effects.PrintChat(owner, $"{ctx.Victim.PlayerName} is immune to ultimates!");
                 ctx.Activated = false;
@@ -1292,7 +1318,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
                 if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
                 {
                     visitedSlots.Add(cand.Slot);
-                    ctx.Services.Effects.PrintChat(cand, "Your Ultimate Immunity blocked Chain Lightning!");
+                    SkillHelpers.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Chain Lightning!");
                     continue;
                 }
 
@@ -1423,7 +1449,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
             {
                 immuneCount++;
-                ctx.Services.Effects.PrintChat(cand, "Your Ultimate Immunity blocked Soul Harvest!");
+                SkillHelpers.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Soul Harvest!");
                 continue;
             }
 

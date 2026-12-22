@@ -17,7 +17,13 @@ public readonly record struct SkillFxTiming(float Duration, float Elapsed = 0, f
 
 public enum SkillFx
 {
-    Fire, Frost, Strike, Roots, Shadow, Heal, Revive, Fury, Rewind, Swap, Hex, Soul, Vortex, Blood, Critical
+    Fire, Frost, Strike, Roots, Shadow, Heal, Revive, Fury, Rewind, Swap, Hex, Soul, Vortex, Blood, Critical,
+    Quake, Lift, Bolt, Shield, Archon, Frenzy, Banish,
+    Mana, Haste, IceArmor, Permafrost, Impale, Locust, Palm,
+    Dash, Flash, Dressing, Inferno, Bash, Thorns, Dodge,
+    Grenade, Solar, Ward, Voodoo, Wings, Decoy, Plague,
+    Knives, Poison, Cloud, Spirit, Slow, Immune, Reflect,
+    Level, Prestige, Arrival, Guard
 }
 
 // --- Core Skill Triggers, Sessions & Execution Context ---
@@ -465,6 +471,8 @@ public interface IEffectsService
     void DrawPillar(Vector origin, float radius, float height, Color color, float duration = 1.0f, int rays = 4, float width = 3.5f);
     void DrawPlayerTrail(CCSPlayerController player, Color color, float duration, float interval = 0.10f, float segmentLife = 0.45f, float width = 3.0f, float zOffset = 36f);
     bool TryHumanRift(Vector from, Vector to) => false;
+    void ShowHealing(CCSPlayerController player, int amount) { }
+    void MarkCritical(CCSPlayerController attacker, CCSPlayerController victim) { }
     void PlaySkillFx(SkillFx effect, Vector origin, CCSPlayerController? listener = null,
         Vector? destination = null, IReadOnlyList<Vector>? history = null, SkillFxTiming timing = default) { }
     void SpawnParticle(string effectName, Vector origin, float duration = 2f);

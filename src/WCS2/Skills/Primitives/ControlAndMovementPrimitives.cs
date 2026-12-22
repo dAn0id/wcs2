@@ -29,7 +29,7 @@ public sealed class FreezePrimitive : ISkillPrimitive
         {
             ctx.Activated = false;
             string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Freeze");
-            ctx.Services.Effects.PrintChat(victim, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, victim, $"Your Ultimate Immunity blocked {immunityLabel}!");
             return;
         }
 
@@ -55,6 +55,8 @@ public sealed class FreezePrimitive : ISkillPrimitive
         services.State.CancelPlayerTimersBySlot(victimSlot, "guard_is_frozen");
         services.State.SetCustomData(victim, SkillStateKeys.IsFrozen, true);
         services.State.SetFreeze(victim, true, duration);
+        if (SkillHelpers.CloneOrigin(victim) is { } frozen)
+            services.Effects.PlaySkillFx(ctx.Skill?.Key == "bash" ? SkillFx.Bash : SkillFx.IceArmor, frozen, ctx.Owner, timing: new(duration));
 
         services.State.SchedulePlayerTimer(victim, duration, () =>
         {
@@ -160,7 +162,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
             {
                 immuneCount++;
-                ctx.Services.Effects.PrintChat(enemy, $"Your Ultimate Immunity blocked {immunityLabel}!");
+                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, $"Your Ultimate Immunity blocked {immunityLabel}!");
                 continue;
             }
 
@@ -193,6 +195,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                     services.State.CancelPlayerTimersBySlot(enemySlot, "guard_is_frozen");
                     services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(enemy, true, duration);
+                    if (style == SkillFx.Frost) SkillHelpers.FollowFx(services, enemy, SkillFx.Slow, duration);
 
                     services.State.SchedulePlayerTimer(enemy, duration, () =>
                     {
@@ -279,7 +282,7 @@ public sealed class PushPrimitive : ISkillPrimitive
         {
             ctx.Activated = false;
             string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Knockback");
-            ctx.Services.Effects.PrintChat(target, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, target, $"Your Ultimate Immunity blocked {immunityLabel}!");
             return;
         }
 
@@ -289,6 +292,8 @@ public sealed class PushPrimitive : ISkillPrimitive
         bool additive = action.GetBool("additive", true);
 
         ctx.Services.Combat.PushPlayer(target!, new Vector(vx, vy, vz), additive: additive);
+        if (ctx.Skill?.Key == "impale" && SkillHelpers.CloneOrigin(target) is { } point)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Impale, point, ctx.Owner);
 
         var pos = SkillHelpers.CloneOrigin(target);
         if (pos != null)
@@ -364,7 +369,7 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         }
 
         if (!string.IsNullOrEmpty(sound))
-            ctx.Services.Effects.PlaySound(owner, sound);
+            ctx.Services.Effects.EmitSound(owner, sound);
 
         var landed = SkillHelpers.CloneOrigin(owner);
         if (landed != null)
@@ -764,6 +769,8 @@ public sealed class ShakePrimitive : ISkillPrimitive
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 3.0f);
 
         ctx.Services.Effects.SendShake(target!, amplitude, frequency, duration);
+        if (ctx.Skill?.Key == "earthquake" && SkillHelpers.CloneOrigin(target) is { } point)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Quake, point, ctx.Owner, timing: new(duration));
 
         string attackerMsg = action.GetString("attacker_message");
         if (!string.IsNullOrEmpty(attackerMsg) && SkillHelpers.IsValidPlayer(ctx.Owner))
@@ -792,6 +799,8 @@ public sealed class FadePrimitive : ISkillPrimitive
         int holdMs = (int)Math.Round(duration * holdRatio * 1000f);
         int fadeMs = (int)Math.Round(duration * (1f - holdRatio) * 1000f);
         ctx.Services.Effects.SendFade(target!, color, fadeMs, holdMs);
+        if (ctx.Skill?.Key is "banish" or "blinding_flash" && SkillHelpers.CloneOrigin(target) is { } point)
+            ctx.Services.Effects.PlaySkillFx(ctx.Skill.Key == "banish" ? SkillFx.Banish : SkillFx.Flash, point, ctx.Owner);
 
         float shakeAmp = action.GetLevelFloat("shake_amplitude", ctx.SkillLevel, 0f);
         if (shakeAmp > 0f)
@@ -1185,7 +1194,7 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         {
             ctx.Activated = false;
             ctx.Services.Effects.PrintCenter(owner, $"{bestTarget.PlayerName} is immune to ultimates!");
-            ctx.Services.Effects.PrintChat(bestTarget, "Your Ultimate Immunity blocked Shadow Step!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, bestTarget, "Your Ultimate Immunity blocked Shadow Step!");
             return;
         }
 
@@ -1369,7 +1378,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             ctx.Activated = false;
             if (isActiveTrigger)
                 ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
-            ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Position Swap!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Position Swap!");
             return;
         }
 
@@ -1639,7 +1648,7 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
             ctx.Activated = false;
             if (isActiveTrigger)
                 ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
-            ctx.Services.Effects.PrintChat(target, "Your Ultimate Immunity blocked Hex!");
+            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Hex!");
             return;
         }
 
@@ -1732,10 +1741,9 @@ public sealed class SpiritWalkPrimitive : ISkillPrimitive
 
         ctx.Services.State.SetSpiritWalk(owner, duration, speedMult, alpha, breakOnAttack, tintColor);
         ctx.Services.Effects.SendFade(owner, Color.FromArgb(40, tintColor.R, tintColor.G, tintColor.B), 300, (int)MathF.Round(duration * 1000f));
-        ctx.Services.Effects.DrawPlayerTrail(owner, tintColor, duration, interval: 0.12f, segmentLife: 0.50f, width: 2.8f, zOffset: 36f);
-        var spiritOrigin = SkillHelpers.CloneOrigin(owner);
-        if (spiritOrigin != null)
-            ctx.Services.Effects.SpawnParticle(spiritOrigin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.5f);
+        // Only mark the transition, never trace a phased player's route.
+        if (SkillHelpers.CloneOrigin(owner) is { } spiritOrigin)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Spirit, spiritOrigin, owner);
 
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);
