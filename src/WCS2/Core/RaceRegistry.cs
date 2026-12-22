@@ -345,6 +345,40 @@ public sealed class RaceRegistry
         }
     }
 
+    // Run in the newly loaded plugin, so even upgrades from older updaters use the new defaults.
+    internal void PatchConfigOnVersionChange(string moduleDir, string version)
+    {
+        string stamp = Path.Combine(moduleDir, "configs", ".wcs-config-version");
+        try
+        {
+            if (File.Exists(stamp) && File.ReadAllText(stamp) == version)
+                return;
+
+            if (!PatchWcsJsonWithMissingDefaults(moduleDir, $"WCS2 v{version} automatic update",
+                    out _, out var error))
+            {
+                _logger.LogWarning("[WCS2] Automatic wcs.json patch failed: {Error}. Will retry on plugin load.", error);
+                return;
+            }
+
+            // Only record successful checks. A failed check must remain retryable.
+            string temp = stamp + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, version);
+                File.Move(temp, stamp, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Cannot track wcs.json version. Will retry on plugin load.");
+        }
+    }
+
     private bool TryBackupExistingConfig(string path, UnixFileMode? originalMode)
     {
         if (!File.Exists(path))
@@ -423,7 +457,15 @@ public sealed class RaceRegistry
             }
 
             string tmpPath = livePath + ".tmp";
-            File.WriteAllText(tmpPath, result.PatchedText);
+            var original = File.ReadAllBytes(livePath + ".bak");
+            bool bom = original.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble);
+            var encoding = new System.Text.UTF8Encoding(bom, throwOnInvalidBytes: true);
+            if (encoding.GetString(original, bom ? 3 : 0, original.Length - (bom ? 3 : 0)) != liveText)
+            {
+                error = "wcs.json changed during backup. Patch cancelled.";
+                return false;
+            }
+            File.WriteAllText(tmpPath, result.PatchedText, encoding);
             TryApplyUnixMode(tmpPath, originalMode);
             File.Move(tmpPath, livePath, overwrite: true);
 
@@ -466,7 +508,10 @@ public sealed class RaceRegistry
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true
             };
-            using var doc = JsonDocument.Parse(utf8Bytes, docOpts);
+            var json = utf8Bytes.AsMemory();
+            if (json.Span.StartsWith(System.Text.Encoding.UTF8.Preamble))
+                json = json[System.Text.Encoding.UTF8.Preamble.Length..];
+            using var doc = JsonDocument.Parse(json, docOpts);
             return doc.RootElement.ValueKind == JsonValueKind.Object;
         }
         catch (JsonException)

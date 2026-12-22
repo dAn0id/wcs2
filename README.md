@@ -125,6 +125,12 @@ Back up the plugin and SQLite before updating. See the [upgrade and rollback ins
    ```
 3. Ensure all files are owned by the Linux user running your CS2 server (e.g. `chown -R <server-user>:<server-user> plugins/WCS2`).
 
+### Automatic configuration updates (3.0.4+)
+
+On the first plugin load after a version change, WCS2 automatically adds missing top-level keys from the bundled defaults to `configs/wcs.json`. Existing values and comments stay intact. No admin confirmation is required.
+
+WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails, the file is left unchanged and the check runs again on the next plugin load. Use `wcs_sync_defaults patch` for a manual check at any time. This does not merge shop items or race files.
+
 > **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins (and server console / RCON) can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`[Root] Sync Default Configs`** or `wcs_sync_defaults [list|patch|all|<file>]`.
 
 ### 3. Configure Admins

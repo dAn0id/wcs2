@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.3";
+    public override string ModuleVersion => "3.0.4";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -192,6 +192,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _log = new FilteringLogger(Logger, LogLevel.Information);
         _registry = new RaceRegistry(_log);
         _registry.EnsureConfigsSeeded(ModuleDirectory);
+        _registry.PatchConfigOnVersionChange(ModuleDirectory, ModuleVersion);
         _config = _registry.LoadConfig(configDir);
         _log.SetMinimumLevel(_config.LogLevel);
         _registry.LoadAll(configDir);
