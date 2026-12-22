@@ -35,6 +35,7 @@ public sealed class ConfigUpgradeTests : IDisposable
         Assert.Contains("// server XP", result);
         Assert.Contains("\"kill_xp\": 43", result);
         Assert.Contains("\"damage_numbers_enabled\": true", result);
+        Assert.Contains("\"damage_numbers_size\": 100", result);
         Assert.Equal("[{\"cost\":1234}]", File.ReadAllText(items));
     }
 

@@ -30,7 +30,7 @@ internal sealed class DamageNumbers
         _ => Color.White
     };
 
-    internal void Show(EventPlayerHurt ev, ILogger logger)
+    internal void Show(EventPlayerHurt ev, float fontSize, ILogger logger)
     {
         if (_active.Count >= 64) return;
         CPointWorldText? text = null;
@@ -50,7 +50,7 @@ internal sealed class DamageNumbers
             text.MessageText = $"-{damage}";
             text.Enabled = true;
             text.Fullbright = true;
-            text.FontSize = 28;
+            text.FontSize = fontSize;
             text.WorldUnitsPerPx = 0.25f;
             text.Color = DamageColor(damage);
             text.JustifyHorizontal = PointWorldTextJustifyHorizontal_t.POINT_WORLD_TEXT_JUSTIFY_HORIZONTAL_CENTER;

@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.5] - 2026-12-22
+
+### Changed
+
+The default damage number size increases from 28 to 100. Choose **!wcsadmin > Admin Settings > Damage Number Size** to apply a preset to future hits, including 28 for the previous appearance. The choice is saved server-wide.
+
+For a custom size, set `damage_numbers_size` in `configs/wcs.json` to a number from 1 to 250 and run `wcs_reload`. Missing settings are added automatically on upgrade. Existing valid values are preserved.
+
 ## [3.0.4] - 2026-12-22
 
 ### Changed

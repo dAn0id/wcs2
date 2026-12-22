@@ -64,6 +64,7 @@
   "allow_inspect_ultimate_bind": true,
   "ultimate_notifications": "infobox",
   "damage_numbers_enabled": true,
+  "damage_numbers_size": 100,
   "kill_recap_enabled": true,
   "use_native_trace": true,
   "bot_random_race": true,

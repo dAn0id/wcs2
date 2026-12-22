@@ -2367,6 +2367,10 @@ public sealed class WcsMenuService
         damageOpt.PostSelectAction = PostSelectAction.Nothing;
         SetOptionDescription(menu, damageOpt, "Enable floating damage numbers for the server. Only attackers see their hits.");
 
+        var sizeOpt = menu.AddItem($"Damage Number Size: {_config.DamageNumbersSize}",
+            (a, _) => OpenDamageSizeMenu(a, menu, prev));
+        SetOptionDescription(menu, sizeOpt, "Choose the server-wide font size for future hits.");
+
         var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Cycle)", (a, opt) =>
         {
             if (!IsWcsAdmin(a))
@@ -2394,6 +2398,40 @@ public sealed class WcsMenuService
         });
         notifOpt.PostSelectAction = PostSelectAction.Nothing;
 
+        DisplayAdminMenu(menu, admin);
+    }
+
+    private void OpenDamageSizeMenu(CCSPlayerController admin, IMenu parent, IMenu? previous)
+    {
+        if (!IsWcsAdmin(admin)) return;
+        var menu = CreateMenu(admin, $"Damage Number Size (Current: {_config.DamageNumbersSize})", parent);
+        foreach (int size in new[] { 28, 50, 75, 100, 125, 150, 200, 250 })
+        {
+            string label = size switch { 28 => "28 (Legacy)", 100 => "100 (Default)", _ => size.ToString() };
+            var option = menu.AddItem(label, (a, opt) =>
+            {
+                if (!IsWcsAdmin(a))
+                {
+                    opt.PostSelectAction = PostSelectAction.Close;
+                    return;
+                }
+                float old = _config.DamageNumbersSize;
+                if (old != size)
+                {
+                    _config.DamageNumbersSize = size;
+                    if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config))
+                    {
+                        _config.DamageNumbersSize = old;
+                        _effects.PrintChat(a, "Could not save wcs.json. Damage number size unchanged.");
+                        return;
+                    }
+                    AuditAdminAction(a, "admin_setting", 0UL, $"damage_numbers_size={size}");
+                    _effects.PrintChat(a, $"Damage number size set to {size} for all players.");
+                }
+                OpenAdminSettingsMenu(a, previous);
+            });
+            option.PostSelectAction = PostSelectAction.Nothing;
+        }
         DisplayAdminMenu(menu, admin);
     }
 

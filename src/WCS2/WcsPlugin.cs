@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.4";
+    public override string ModuleVersion => "3.0.5";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -452,7 +452,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
         RegisterEventHandler<EventPlayerHurt>((ev, _) =>
         {
-            if (_config.DamageNumbersEnabled) _damageNumbers.Show(ev, Logger);
+            if (_config.DamageNumbersEnabled) _damageNumbers.Show(ev, _config.DamageNumbersSize, Logger);
             return HookResult.Continue;
         });
 
