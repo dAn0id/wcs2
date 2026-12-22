@@ -321,7 +321,7 @@ public sealed class RaceRegistry
     // Persists wcs.json atomically via temp file + rename to avoid corruption on mid-write crashes.
     // Before overwriting an existing parseable wcs.json, atomically saves a previous-version snapshot
     // to wcs.json.bak preserving Unix file permissions (best-effort: backup failures never block save).
-    public bool SaveConfig(string configDir, WcsConfig config)
+    public bool SaveConfig(string configDir, WcsConfig config, string? setting = null)
     {
         try
         {
@@ -329,11 +329,25 @@ public sealed class RaceRegistry
             string path = Path.Combine(configDir, "wcs.json");
             UnixFileMode? originalMode = TryGetUnixMode(path);
 
-            TryBackupExistingConfig(path, originalMode);
-
+            bool backedUp = TryBackupExistingConfig(path, originalMode);
             string tmpPath = path + ".tmp";
-            string json = JsonSerializer.Serialize(config, JsonWriteOpts);
-            File.WriteAllText(tmpPath, json + Environment.NewLine);
+            string json;
+            bool bom = false;
+            if (setting != null && File.Exists(path))
+            {
+                if (!backedUp) return false;
+                byte[] original = File.ReadAllBytes(path + ".bak");
+                bom = original.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble);
+                string text = File.ReadAllText(path + ".bak");
+                var value = JsonSerializer.SerializeToElement(config).GetProperty(setting);
+                json = ConfigText.SetScalar(text, setting, value);
+                var parsed = JsonSerializer.Deserialize<WcsConfig>(json, JsonOpts);
+                if (parsed == null || !JsonElement.DeepEquals(value, JsonSerializer.SerializeToElement(parsed).GetProperty(setting)))
+                    return false;
+                if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(original)) return false;
+            }
+            else json = JsonSerializer.Serialize(config, JsonWriteOpts) + Environment.NewLine;
+            File.WriteAllText(tmpPath, json, new System.Text.UTF8Encoding(bom));
             TryApplyUnixMode(tmpPath, originalMode);
             File.Move(tmpPath, path, overwrite: true);
             return true;
@@ -446,7 +460,7 @@ public sealed class RaceRegistry
                 error = result.Error;
                 return false;
             }
-            if (result.AddedKeys.Count == 0)
+            if (result.PatchedText == liveText)
                 return true;
 
             UnixFileMode? originalMode = TryGetUnixMode(livePath);
@@ -473,7 +487,7 @@ public sealed class RaceRegistry
             // the written file does not parse or lost a key.
             string written = File.ReadAllText(livePath);
             var verify = WcsJsonPatcher.TryAddMissingKeys(written, defaultText, marker);
-            if (!verify.Success || verify.AddedKeys.Count != 0)
+            if (!verify.Success || verify.PatchedText != written || written != result.PatchedText)
             {
                 string bakPath = livePath + ".bak";
                 File.Copy(bakPath, tmpPath, overwrite: true);

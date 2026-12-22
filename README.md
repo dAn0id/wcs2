@@ -126,6 +126,12 @@ Back up the plugin and SQLite before updating. See the [upgrade and rollback ins
    ```
 3. Ensure all files are owned by the Linux user running your CS2 server (e.g. `chown -R <server-user>:<server-user> plugins/WCS2`).
 
+### Inline configuration help (3.0.6+)
+
+The bundled `wcs.json` now includes short English comments for every setting. WCS2 adds missing descriptions on upgrade and with `wcs_sync_defaults patch`. Existing inline notes take priority. Compact lines with several settings are left intact when a comment would hide another value.
+
+WCS Admin edits only the selected setting and preserves comments and custom keys. The template now documents the optional `telemetry.bind_ip` setting. Leave it empty for automatic routing.
+
 ### Automatic configuration updates (3.0.4+)
 
 On the first plugin load after a version change, WCS2 automatically adds missing top-level keys from the bundled defaults to `configs/wcs.json`. Existing values and comments stay intact. No admin confirmation is required.

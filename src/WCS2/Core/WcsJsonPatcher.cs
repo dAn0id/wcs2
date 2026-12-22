@@ -70,14 +70,18 @@ public static class WcsJsonPatcher
             }
 
             if (missing.Count == 0)
-                return new PatchResult(true, Array.Empty<string>(), liveText, null);
+            {
+                string annotated = ConfigText.AddHelp(liveText, defaultText);
+                string? error = ValidatePatched(annotated, liveDoc.RootElement, defaultDoc.RootElement);
+                return error == null ? new PatchResult(true, Array.Empty<string>(), annotated, null) : Fail(error);
+            }
 
             int closeBrace = FindRootCloseBrace(liveText);
             if (closeBrace < 0)
                 return Fail("could not locate the root object's closing brace in live wcs.json; nothing was changed.");
 
             string insertion = BuildInsertion(liveText, closeBrace, missing, marker);
-            string patched = liveText[..closeBrace] + insertion + liveText[closeBrace..];
+            string patched = ConfigText.AddHelp(liveText[..closeBrace] + insertion + liveText[closeBrace..], defaultText);
 
             string? validationError = ValidatePatched(patched, liveDoc.RootElement, defaultDoc.RootElement);
             if (validationError != null)

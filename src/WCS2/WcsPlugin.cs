@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.5";
+    public override string ModuleVersion => "3.0.6";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -3569,7 +3569,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
             if (addedKeys.Count == 0)
             {
-                Reply("wcs.json already contains all default keys; nothing to patch.");
+                Reply("All default keys are present. Checked inline help for missing comments.");
                 return;
             }
             ReloadWcs(p);

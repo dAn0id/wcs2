@@ -2353,7 +2353,7 @@ public sealed class WcsMenuService
             }
             bool next = !_config.DamageNumbersEnabled;
             _config.DamageNumbersEnabled = next;
-            if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config))
+            if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config, "damage_numbers_enabled"))
             {
                 _config.DamageNumbersEnabled = !next;
                 _effects.PrintChat(a, "Could not save wcs.json. Damage Numbers setting unchanged.");
@@ -2388,7 +2388,7 @@ public sealed class WcsMenuService
             string newLabel = MenuPreference.Label(_config.UltimateNotifications);
 
             string configDir = Path.Combine(_plugin.ModuleDirectory, "configs");
-            bool saved = _registry.SaveConfig(configDir, _config);
+            bool saved = _registry.SaveConfig(configDir, _config, "ultimate_notifications");
             AuditAdminAction(a, "admin_setting", 0UL, $"ultimate_notifications={_config.UltimateNotifications}");
             _effects.PrintChat(a, saved
                 ? $"Ultimate Notifications set to {ChatColors.Green}{newLabel}{ChatColors.Default} (saved to wcs.json)."
@@ -2419,7 +2419,7 @@ public sealed class WcsMenuService
                 if (old != size)
                 {
                     _config.DamageNumbersSize = size;
-                    if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config))
+                    if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config, "damage_numbers_size"))
                     {
                         _config.DamageNumbersSize = old;
                         _effects.PrintChat(a, "Could not save wcs.json. Damage number size unchanged.");
