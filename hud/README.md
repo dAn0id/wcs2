@@ -1,4 +1,4 @@
-﻿# WCS2 Panorama HUD and skill allocation (3.0.0)
+# WCS2 Panorama HUD and skill allocation (3.0.0)
 
 Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Preserve existing IDs in a comma-separated list. Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons` and `wcs_hud_status`.
 
@@ -9,6 +9,8 @@ Open the Panorama main menu with `!wcs`. The HUD position button switches betwee
 If the server detects a menu layout, rendering or input capture failure, WCS2 falls back to classic menus for that player until reconnect or map change. If the click listener cannot register, classic menus are used until plugin reload. Inactivity never switches the interface. Missing or broken client assets can go undetected when the server layout and cursor remain valid.
 
 Use `!spendskills` or `!spend` for the interactive skill menu. Each +1 button spends one real point. Spend evenly distributes available points. Refund opens the skill refund menu. Close with the top-right button or `!wcsclose`. Escape opens the native CS2 menu. Player menus release the mouse after 30 seconds of inactivity. Restart CS2 after Workshop updates.
+
+The shared skill bar and notifications use `wcs2_hud.xml` and `wcs2_hud.css` from 3.0.1 onward. Keep the two compiled legacy resources from the 3.0.0 Workshop package when publishing updates for older servers.
 
 Build the Panorama resources with `./hud/build.ps1 -Cs2 '<CS2 installation folder>'` on Windows with Workshop Tools. Package only the compiled panorama subtree under game/csgo_addons/wcs2_preview into the Workshop VPK. Restart the client after asset updates.
 

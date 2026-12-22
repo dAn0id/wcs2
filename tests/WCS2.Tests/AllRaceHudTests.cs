@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using WCS2.Config;
 using WCS2.Core;
@@ -75,7 +75,9 @@ public class AllRaceHudTests
         while (root != null && !File.Exists(Path.Combine(root.FullName, "src/WCS2/WcsPlugin.cs"))) root = root.Parent;
         Assert.NotNull(root);
         var hud = Path.Combine(root.FullName, "hud/panorama");
-        var barCss = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_orc.css"));
+        var layout = File.ReadAllText(Path.Combine(root.FullName, "hud", SkillHud.Layout));
+        Assert.Contains("panorama/styles/custom_game/wcs2_hud.vcss_c", layout);
+        var barCss = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_hud.css"));
         var menuCss = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_spend.css"));
         var builder = File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/races/wcs2-race-builder.html"));
         foreach (var svg in Directory.GetFiles(Path.Combine(hud, "images/custom_game/wcs2"), "*.svg"))

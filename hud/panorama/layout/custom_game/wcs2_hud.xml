@@ -1,5 +1,5 @@
 <root>
-  <styles><include src="s2r://panorama/styles/custom_game/wcs2_orc.vcss_c" /></styles>
+  <styles><include src="s2r://panorama/styles/custom_game/wcs2_hud.vcss_c" /></styles>
   <Panel class="WcsScreen" hittest="false">
     <Panel id="wcsRecap" class="WcsToast Recap" hittest="false">
       <Label id="wcsRecapTitle" class="ToastTitle" text="{s:text}" hittest="false" />

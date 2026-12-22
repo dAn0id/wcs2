@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-22
+
+### Changed
+
+- Renamed the shared Panorama layout and stylesheet to `wcs2_hud.xml` and `wcs2_hud.css` for all races. Workshop item 3861001356 retains the previous assets for servers running 3.0.0.
+- Refresh the Workshop add-on before updating the plugin. No configuration or database changes are required.
+
 ## [3.0.0] - 2026-12-22
 
 ### Upgrade

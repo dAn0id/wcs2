@@ -6,7 +6,7 @@ namespace WCS2.Hud;
 
 internal sealed class SkillHud : IDisposable
 {
-    internal const string Layout = "panorama/layout/custom_game/wcs2_orc.xml";
+    internal const string Layout = "panorama/layout/custom_game/wcs2_hud.xml";
     internal const int Capacity = 6;
     internal static int PageStart(int count, float time) =>
         count <= Capacity ? 0 : (int)(time / 6) % ((count + Capacity - 1) / Capacity) * Capacity;
