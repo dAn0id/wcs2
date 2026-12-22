@@ -161,8 +161,8 @@ public sealed class ConfigMutationTests : IDisposable
             list.Add(("unknown_primitive_broken_params", InjectBrokenAction(original, isArrayRoot)));
         }
 
-        // Deterministic seeded character-level corruptions (5 per file)
-        var rng = new Random(HashCode.Combine(Seed, fileLabel));
+        // Deterministic seeded character-level corruptions (5 per file) using process-stable FNV-1a seed derivation
+        var rng = new Random(DeriveDeterministicSeed(Seed, fileLabel));
         for (int i = 0; i < 5; i++)
         {
             int pos = rng.Next(0, Math.Max(1, original.Length));
@@ -179,8 +179,41 @@ public sealed class ConfigMutationTests : IDisposable
         return list;
     }
 
+    [Fact]
+    public void DeriveDeterministicSeed_IsProcessStableAndReproducible()
+    {
+        int s1 = DeriveDeterministicSeed(Seed, "wcs.json");
+        int s2 = DeriveDeterministicSeed(Seed, "wcs.json");
+        int sItems = DeriveDeterministicSeed(Seed, "items.json");
+
+        Assert.Equal(s1, s2);
+        Assert.NotEqual(s1, sItems);
+
+        // Verify identical RNG sequence from derived seed
+        var rngA = new Random(s1);
+        var rngB = new Random(s2);
+        for (int i = 0; i < 5; i++)
+            Assert.Equal(rngA.Next(0, 10000), rngB.Next(0, 10000));
+    }
+
+    internal static int DeriveDeterministicSeed(int baseSeed, string fileLabel)
+    {
+        unchecked
+        {
+            uint hash = 2166136261u ^ (uint)baseSeed;
+            foreach (char ch in fileLabel)
+            {
+                hash ^= ch;
+                hash *= 16777619u;
+            }
+            return (int)hash;
+        }
+    }
+
+    private static readonly Regex NumericValueRegex = new(@"(:\s*)(-?\d+(?:\.\d+)?)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
     private static string ReplaceFirstNumericValue(string json, string replacement)
-        => Regex.Replace(json, @"(:\s*)(-?\d+(?:\.\d+)?)", m => m.Groups[1].Value + replacement, RegexOptions.None, TimeSpan.FromSeconds(1));
+        => NumericValueRegex.Replace(json, m => m.Groups[1].Value + replacement, count: 1);
 
     private static string ReplaceFirstArrayWithNull(string json)
     {
