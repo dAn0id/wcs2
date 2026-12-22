@@ -4,8 +4,7 @@ using Xunit;
 namespace WCS2.Tests;
 
 /// <summary>
-/// WCS-28: Unit tests for Extended Magazine (+50% clip scaling per weapon), reserve ammo
-/// deduction (no free bullets), and per-handle reload vs. weapon-switch-back gating.
+/// WCS-28: Unit tests for Extended Magazine (+50% clip scaling per weapon), full reloads, and per-handle reload vs. weapon-switch-back gating.
 /// </summary>
 public sealed class ExtendedMagazineTests
 {
@@ -26,26 +25,30 @@ public sealed class ExtendedMagazineTests
     }
 
     [Theory]
-    [InlineData(30, 90, 30, 1.5f, 45, 75)] // Full boost drawn from reserve (total 120 preserved)
-    [InlineData(30, 89, 30, 1.5f, 45, 74)] // Tactical reload 29->30 then +15 from reserve
-    [InlineData(30, 6, 30, 1.5f, 36, 0)]   // Low reserve caps boost; zero free bullets created
-    [InlineData(30, 0, 30, 1.5f, 30, 0)]   // Empty reserve -> no boost
-    [InlineData(45, 75, 30, 1.5f, 45, 75)] // Already boosted -> unchanged
-    [InlineData(30, 90, 30, 1.0f, 30, 90)] // 1.0x -> unchanged
-    public void ComputeClipExtensionFromReserve_DrawsExtraAmmoFromReserveOnly(
-        int currentClip,
-        int reserveAmmo,
-        int baseMax,
-        float multiplier,
-        int expectedClip,
-        int expectedReserve)
+    [InlineData(30, 45)]
+    [InlineData(45, 45)]
+    [InlineData(29, 29)]
+    [InlineData(0, 0)]
+    public void ExtendFullClip_OnlyBoostsFullBaseMagazine(int clip, int expected)
     {
-        var (newClip, newReserve) = WeaponService.ComputeClipExtensionFromReserve(currentClip, reserveAmmo, baseMax, multiplier);
-        Assert.Equal(expectedClip, newClip);
-        Assert.Equal(expectedReserve, newReserve);
+        Assert.Equal(expected, WeaponService.ExtendFullClip(clip, 30, 1.5f));
+    }
+
+    [Fact]
+    public void ExtendedMagazine_EveryReloadIncludingLastReceivesBonus()
+    {
+        int clip = WeaponService.ExtendFullClip(30, 30, 1.5f);
+        Assert.Equal(45, clip);
+        foreach (int previous in new[] { 12, 0, 29 })
+        {
+            Assert.True(WeaponService.ShouldBoostActiveWeapon(true, previous, 30, 30, 1.5f));
+            clip = WeaponService.ExtendFullClip(30, 30, 1.5f);
+            Assert.Equal(45, clip);
+        }
     }
 
     [Theory]
+    [InlineData(1, 2, 8, 1.5f, false)] // Shell-by-shell reload still in progress
     [InlineData(0, 30, 30, 1.5f, true)]   // Empty reload finished -> boost
     [InlineData(12, 30, 30, 1.5f, true)]  // Tactical reload finished -> boost
     [InlineData(45, 44, 30, 1.5f, false)] // Firing shot -> do not boost

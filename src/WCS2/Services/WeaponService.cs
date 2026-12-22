@@ -400,30 +400,16 @@ public sealed class WeaponService : IWeaponService
     }
 
     /// <summary>
-    /// Computes the extended clip and remaining reserve ammo after topping up a magazine from reserve.
-    /// Extra rounds are always drawn from <paramref name="reserveAmmo"/> and capped by available reserve
-    /// so reloading or equipping Extended Magazine never creates free ammunition.
+    /// CS2 manages spare magazines separately. Only extend a full clip, even on the last reload.
     /// </summary>
-    public static (int NewClip, int NewReserve) ComputeClipExtensionFromReserve(
-        int currentClip,
-        int reserveAmmo,
-        int baseMaxClip,
-        float multiplier)
-    {
-        int safeClip = Math.Max(0, currentClip);
-        int safeReserve = Math.Max(0, reserveAmmo);
-        int targetClip = ResolveExtendedClip(baseMaxClip, multiplier);
-        if (targetClip <= safeClip || safeReserve <= 0)
-            return (safeClip, safeReserve);
-
-        int extraNeeded = targetClip - safeClip;
-        int taken = Math.Min(extraNeeded, safeReserve);
-        return (safeClip + taken, safeReserve - taken);
-    }
+    public static int ExtendFullClip(int currentClip, int baseMaxClip, float multiplier)
+        => currentClip == baseMaxClip
+            ? Math.Max(currentClip, ResolveExtendedClip(baseMaxClip, multiplier))
+            : currentClip;
 
     /// <summary>
     /// Pure gate detecting when a reload just finished on a weapon whose magazine should be boosted
-    /// (clip jumped upward from <paramref name="previousClip"/> to &lt;= <paramref name="baseMaxClip"/>).
+    /// (clip jumped upward from <paramref name="previousClip"/> to <paramref name="baseMaxClip"/>).
     /// </summary>
     public static bool ShouldApplyReloadClipBoost(int previousClip, int currentClip, int baseMaxClip, float multiplier)
         => float.IsFinite(multiplier)
@@ -431,7 +417,7 @@ public sealed class WeaponService : IWeaponService
            && baseMaxClip > 0
            && previousClip >= 0
            && currentClip > previousClip
-           && currentClip <= baseMaxClip;
+           && currentClip == baseMaxClip;
 
     /// <summary>
     /// Pure per-handle tick gate: boosts an unseen weapon handle once if it starts at full base capacity,
@@ -512,17 +498,11 @@ public sealed class WeaponService : IWeaponService
         if (baseMax <= 0) return;
 
         int curClip = weapon.Clip1;
-        int curReserve = weapon.ReserveAmmo[0];
-        var (newClip, newReserve) = ComputeClipExtensionFromReserve(curClip, curReserve, baseMax, multiplier);
+        int newClip = ExtendFullClip(curClip, baseMax, multiplier);
         if (newClip > curClip)
         {
             weapon.Clip1 = newClip;
             Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
-            if (newReserve != curReserve)
-            {
-                weapon.ReserveAmmo[0] = newReserve;
-                Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_pReserveAmmo");
-            }
         }
     }
 
