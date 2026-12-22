@@ -32,9 +32,9 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.1.0-preview.4": (
-        GH + "dAn0id/wcs2/releases/download/v3.1.0-preview.4/WCS2-v3.1.0-preview.4-linux-x64.zip",
-        "c57a8f5d718ef9af0ae0f1ea8ec17a3cabc06cdf459a590d3ea0fa4b2d7928aa", CSS + "plugins/"),
+    "WCS2 3.1.0-preview.5": (
+        GH + "dAn0id/wcs2/releases/download/v3.1.0-preview.5/WCS2-v3.1.0-preview.5-linux-x64.zip",
+        "0b22e21f1aa7b11a81b959bab61336d73f6a06ed7abb7069e79b98534dfbda2e", CSS + "plugins/"),
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles on server and clients (mm_extra_addons) " + ITEM]
 
