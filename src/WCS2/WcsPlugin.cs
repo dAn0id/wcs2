@@ -2339,7 +2339,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
 
         // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
-        AddCommand("wcs_sync_defaults", "List or install default configs from defaults/configs/ (console/root-admin only)", HandleSyncDefaultsCommand);
+        AddCommand("wcs_sync_defaults", "List/install default configs or patch missing wcs.json keys (console/root-admin only)", HandleSyncDefaultsCommand);
 
         // Root-Admin / console / RCON commands for WCS2 server statistics telemetry
         AddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
@@ -3333,7 +3333,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
 
-    // Handles 'wcs_sync_defaults [list|all|<name>]' for root admins and server console/RCON
+    // Handles 'wcs_sync_defaults [list|patch|all|<name>]' for root admins and server console/RCON
     private void HandleSyncDefaultsCommand(CCSPlayerController? p, CommandInfo info)
     {
         void Reply(string message, bool isWarning = false)
@@ -3382,7 +3382,28 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         : $"{relNorm} ({diff.DisplayName})";
                 Reply($"  {tag} {label}");
             }
-            Reply("Use 'wcs_sync_defaults all' or 'wcs_sync_defaults <name>' to install and reload.");
+            Reply("Use 'wcs_sync_defaults patch' to add missing wcs.json keys, or 'wcs_sync_defaults all' / '<name>' to install races/items and reload.");
+            return;
+        }
+
+        if (arg.Equals("patch", StringComparison.OrdinalIgnoreCase))
+        {
+            // WCS-90: only wcs.json is patched (missing top-level keys from the
+            // bundled default); races/items keep the install/sync behavior.
+            bool patchOk = _registry.PatchWcsJsonWithMissingDefaults(
+                ModuleDirectory, $"WCS2 v{ModuleVersion}", out var addedKeys, out string? patchError);
+            if (!patchOk)
+            {
+                Reply($"Patching wcs.json failed: {patchError}", isWarning: true);
+                return;
+            }
+            if (addedKeys.Count == 0)
+            {
+                Reply("wcs.json already contains all default keys; nothing to patch.");
+                return;
+            }
+            ReloadWcs(p);
+            Reply($"Patched wcs.json with {addedKeys.Count} missing default key(s) ({string.Join(", ", addedKeys)}), backup in wcs.json.bak, and reloaded WCS2.");
             return;
         }
 
