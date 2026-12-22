@@ -1,4 +1,5 @@
-﻿using WCS2.Hud;
+﻿using CounterStrikeSharp.API;
+using WCS2.Hud;
 using WCS2.Menus;
 using Xunit;
 
@@ -6,6 +7,14 @@ namespace WCS2.Tests;
 
 public class PanoramaListTests
 {
+    [Fact]
+    public void CancelOnlyMatchesTheCancelButton()
+    {
+        Assert.False(PanoramaMenus.CancelPressed(0));
+        Assert.False(PanoramaMenus.CancelPressed(PlayerButtons.Inspect | PlayerButtons.Use));
+        Assert.True(PanoramaMenus.CancelPressed(PlayerButtons.Cancel | PlayerButtons.Forward));
+    }
+
     [Fact]
     public void AnchorPreviewExpiresAndRestartsOnlyInMainMenu()
     {

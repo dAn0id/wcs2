@@ -1755,6 +1755,12 @@ public sealed class ProgressionService : ISessionProvider
         return true;
     }
 
+    internal static string KillXpReason(IEnumerable<string> parts, int levelBonus)
+    {
+        string reason = string.Join(" + ", parts);
+        return levelBonus > 0 ? $"{reason} (level bonus: +{levelBonus} base XP)" : reason;
+    }
+
     // Computes base kill/bot XP plus knife, headshot, and level-difference underdog bonuses
     public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
     {
@@ -1766,7 +1772,8 @@ public sealed class ProgressionService : ISessionProvider
         if (attSession == null) return;
 
         int xp = victim.IsBot ? _config.KillBotXp : _config.KillXp;
-        var parts = new List<string> { "kill" };
+        var parts = new List<string> { "a kill" };
+        int levelBonus = 0;
 
         if (weapon.Contains("knife", StringComparison.OrdinalIgnoreCase) || weapon.Contains("bayonet", StringComparison.OrdinalIgnoreCase))
         {
@@ -1785,7 +1792,7 @@ public sealed class ProgressionService : ISessionProvider
             if (bonus > 0)
             {
                 xp += bonus;
-                parts.Add($"+{bonus} level diff");
+                levelBonus = bonus;
             }
         }
 
@@ -1841,7 +1848,7 @@ public sealed class ProgressionService : ISessionProvider
             }
         }
 
-        GiveXp(attacker, xp, string.Join(" + ", parts));
+        GiveXp(attacker, xp, KillXpReason(parts, levelBonus));
     }
 
     // Only claims XP that GiveXp actually awarded; awardedXp <= 0 (bounty_xp disabled,

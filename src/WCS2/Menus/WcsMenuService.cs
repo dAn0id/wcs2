@@ -2116,7 +2116,7 @@ public sealed class WcsMenuService
     /// </summary>
     public static readonly IReadOnlyList<string> HelpLines =
     [
-        "Chat (Core): !wcs, !settings, !changerace (!cr), !spendskills (!spend / !spend all / !spend classic), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
+        "Chat (Core): !wcs, !wcsclose, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
         "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !gift, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcstop [race], !wcsrank (!rank), !wcssession, !predict (!twin / !ctwin), !quest",
         "HUD: !skillpreview [race_key], !orcpreview (15 second demo)",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"

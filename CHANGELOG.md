@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.20]
+
+### Changed
+
+- Clarify the level bonus in kill XP messages without changing rewards.
+- Close an open Panorama menu if CS2 forwards Cancel or cancelselect. ESC may stay client-side. Use !wcsclose for explicit dismissal. wcs_hud_status reports both cancellation counters.
+
 ## [3.0.0-preview.19]
 
 ### Changed
