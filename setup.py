@@ -534,7 +534,7 @@ def assume_owner(game):
         os.umask(0o022)
         tempfile.tempdir = None
     if (os.getuid() != owner.pw_uid or os.geteuid() != owner.pw_uid or root.resolve() != root or
-            not root.stat().samestat(target) or not os.access(game, os.W_OK)):
+            not os.path.samestat(root.stat(), target) or not os.access(game, os.W_OK)):
         raise ValueError("Check the server owner's access to the game directory.")
     os.chdir(game)
 
