@@ -2512,7 +2512,14 @@ public sealed class WcsMenuService
         });
         checkOpt.PostSelectAction = PostSelectAction.Nothing;
 
-        menu.AddItem("Download & Install Update + Reload", (a, opt) =>
+        bool preview = _updater.IsPreview;
+        menu.AddItem(preview ? "Switch to Stable + Reload" : "Switch to Preview + Reload", (a, opt) =>
+        {
+            opt.PostSelectAction = PostSelectAction.Close;
+            OpenUpdateConfirmMenu(a, menu, !preview);
+        });
+
+        menu.AddItem(preview ? "Update Preview + Reload" : "Update Stable + Reload", (a, opt) =>
         {
             if (!_updater.IsRootAdmin(a))
             {
@@ -2535,7 +2542,7 @@ public sealed class WcsMenuService
         DisplayAdminMenu(menu, admin);
     }
 
-    private void OpenUpdateConfirmMenu(CCSPlayerController admin, IMenu? prev = null)
+    private void OpenUpdateConfirmMenu(CCSPlayerController admin, IMenu? prev = null, bool? preview = null)
     {
         if (!_updater.IsRootAdmin(admin))
         {
@@ -2550,7 +2557,7 @@ public sealed class WcsMenuService
         }
 
         var cached = _updater.CachedResult;
-        string targetDesc = cached is { Success: true, UpdateAvailable: true, LatestVersion: not null }
+        string targetDesc = preview.HasValue ? (preview.Value ? "Preview" : "Stable / possible downgrade") : cached is { Success: true, UpdateAvailable: true, LatestVersion: not null }
             ? $"v{cached.LatestVersion}"
             : "Latest GitHub Release";
 
@@ -2558,7 +2565,7 @@ public sealed class WcsMenuService
         menu.AddItem($"YES — Download, Verify & Reload ({targetDesc})", (a, _) =>
         {
             if (!_updater.IsRootAdmin(a)) return;
-            _updater.TriggerInstallUpdate(a);
+            _updater.TriggerInstallUpdate(a, preview);
         });
         menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev?.PrevMenu));
 

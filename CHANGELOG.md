@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-22 ? Stable and Preview updates
+
+### Added
+
+- Switch channels in the root admin update menu or with `wcs_update preview` and `wcs_update stable`. Explicitly switching back to Stable permits a downgrade. Regular checks and updates follow the installed channel.
+- Preview tags publish as GitHub pre-releases and leave the latest stable release in place.
+
 ## [2.1.0] - 2026-12-22 — Race Mastery, Daily Quests, Shop Gifting, Opt-In Match Events, Safe Config Patching & Expanded Diagnostics
 
 ### Added

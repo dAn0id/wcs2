@@ -162,8 +162,9 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
   - `wcs_export_race <race_key>` — Exports the loaded race definition (active or `[DISABLED]`, incl. skills/actions after seed/sync/reload) as JSON between BEGIN/END markers to the console (read-only; WCS Admin / Root Admin / server console / RCON). Output over the 64k-char cap is reported as an error instead of being truncated.
   - `wcs_dump_player <name|steamid64>` — Dumps an online player's live session as JSON (current race, level/XP/prestige, invested skills with full definitions, active shop items with full item definitions) for troubleshooting a race + item combination (read-only; WCS Admin / Root Admin / server console / RCON; offline players: `wcs_export_player`).
   - `wcs_admin_log [n]` — Displays the latest `n` entries from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_update preview` / `wcs_update stable` ? Switch channels, including a downgrade to the latest stable release. Root admins can also confirm the switch in **!wcsadmin ? WCS2 Updates**. Without an argument the installed version determines the channel. Back up your plugin folder before testing previews.
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
-  - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest `WCS2` release (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest release on the installed channel (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_sync_defaults [list|patch|all|<file>]` — Lists pending `[NEW]`/`[UPDATED]` default configs (`list` / no args), adds top-level keys missing from your `wcs.json` compared to the bundled default (`patch` — existing values and comments are kept, a `wcs.json.bak` backup is written first, safe after skipping versions), installs all (`all`), or installs a specific default race / `items.json` (e.g. `barbarian`, `barbarian.json`, `races/barbarian.json`, `items.json`) from `defaults/configs/` and live-reloads `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
 - **Pseudonymous Server Statistics (Stable Server Key) / Opt-Out:**
   - By default, `WCS2` sends a periodic pseudonymous server heartbeat (identified by a stable per-server key) to help track active `WCS2` servers and version adoption.
@@ -174,7 +175,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (2.1.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (2.1.1)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`

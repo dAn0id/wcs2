@@ -127,8 +127,12 @@ jobs:
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" "${ZIP_PATH}" "${TAR_PATH}" "${SUMS_PATH}" --clobber
           else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-preview.* ]]; then
+              flags=(--prerelease --latest=false)
+            fi
             gh release create "${RELEASE_TAG}" \
               "${ZIP_PATH}" "${TAR_PATH}" "${SUMS_PATH}" \
               --title "WCS2 ${RELEASE_TAG} (Linux x64)" \
-              --notes "${NOTES}"
+              --notes "${NOTES}" "${flags[@]}"
           fi
