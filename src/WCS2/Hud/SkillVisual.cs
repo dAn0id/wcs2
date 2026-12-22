@@ -91,7 +91,24 @@ internal readonly record struct SkillVisual(string Caption, string Icon)
         ["soul_harvest"] = new("Souls", "skull"),
     };
 
+    private static readonly HashSet<string> Icons = new(StringComparer.Ordinal)
+    {
+        "armor", "arrow", "aura", "axe", "blitz", "bullet", "burst",
+        "claws", "clock", "crit", "cross", "crystal", "dash", "drop",
+        "eye", "fang", "flame", "guard", "hammer", "heart", "mask",
+        "moon", "nade", "portal", "quake", "reinc", "rewind", "roots",
+        "skull", "snow", "spark", "star", "swap", "target", "venom",
+        "wind", "wing",
+    };
+
     internal static SkillVisual Resolve(SkillDefinition skill)
+    {
+        var visual = Automatic(skill);
+        string? icon = skill.Icon?.Trim().ToLowerInvariant();
+        return icon != null && Icons.Contains(icon) ? visual with { Icon = icon } : visual;
+    }
+
+    private static SkillVisual Automatic(SkillDefinition skill)
     {
         if (Known.TryGetValue(skill.Key, out var visual)) return visual;
         // Server-defined skills use their actual effect, then their trigger. No client asset names from JSON.

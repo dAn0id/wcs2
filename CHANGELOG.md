@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.19]
+
+### Changed
+
+- Block WCS shop purchases, gifts, rebuys and automatic purchases during warmup. The catalog remains available.
+- Select from 37 packaged icons in the offline race builder or keep automatic artwork. The skill bar and skill allocation menu share the selection.
+- Include ability countdowns in skill bar previews.
+
 ## [3.0.0-preview.18]
 
 ### Fixed

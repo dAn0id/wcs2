@@ -311,6 +311,10 @@ public sealed class SkillDefinition
     [JsonPropertyName("description")]
     public string Description { get; set; } = string.Empty;
 
+    [JsonPropertyName("icon")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; set; }
+
     [JsonPropertyName("trigger")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SkillTrigger Trigger { get; set; } = SkillTrigger.PlayerSpawn;

@@ -262,12 +262,14 @@ public sealed class PlayerSession : IPlayerSession
 
     // --- Skill Cooldowns ---
 
+    internal Func<float> CooldownClock { get; init; } = static () => Server.CurrentTime;
+
     // Checks remaining cooldown against Server.CurrentTime and lazily prunes expired entries
     public bool IsOnCooldown(string skillKey, out float remainingSeconds)
     {
         if (_cooldownExpiresAt.TryGetValue(skillKey, out var expiresAt))
         {
-            float rem = expiresAt - Server.CurrentTime;
+            float rem = expiresAt - CooldownClock();
             if (rem > 0.01f)
             {
                 remainingSeconds = rem;
@@ -286,7 +288,7 @@ public sealed class PlayerSession : IPlayerSession
             _cooldownExpiresAt.Remove(skillKey);
             return;
         }
-        _cooldownExpiresAt[skillKey] = Server.CurrentTime + seconds;
+        _cooldownExpiresAt[skillKey] = CooldownClock() + seconds;
     }
 
     public void ResetCooldown(string skillKey) => _cooldownExpiresAt.Remove(skillKey);

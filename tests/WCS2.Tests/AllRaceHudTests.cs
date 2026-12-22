@@ -31,6 +31,44 @@ public class AllRaceHudTests
     }
 
     [Fact]
+    public void FiveSlotsKeepAbilityAndUltimateTimersSeparate()
+    {
+        float now = 100;
+        var race = new RaceDefinition { Key = "five", Skills = [
+            new() { Key = "one" }, new() { Key = "two" }, new() { Key = "three" },
+            new() { Key = "four", Trigger = SkillTrigger.PlayerAbility },
+            new() { Key = "five", Trigger = SkillTrigger.PlayerUltimate }
+        ] };
+        var session = new PlayerSession { CurrentRaceKey = race.Key, CooldownClock = () => now };
+        session.SetSkillLevel("four", 1);
+        session.SetSkillLevel("five", 1);
+        session.SetCooldown("four", 3.2f);
+        session.SetCooldown("five", 10);
+        var slots = SkillBarState.Capture(session, race, 80)!.Slots;
+        Assert.Equal(5, slots.Count);
+        Assert.True(slots[3].Ability);
+        Assert.False(slots[3].Ultimate);
+        Assert.Equal(4, slots[3].SecondsLeft);
+        Assert.Equal(10, slots[4].SecondsLeft);
+        now += 4;
+        slots = SkillBarState.Capture(session, race, 80)!.Slots;
+        Assert.Equal(0, slots[3].SecondsLeft);
+        Assert.Equal(6, slots[4].SecondsLeft);
+    }
+
+    [Theory]
+    [InlineData("flame", "flame")]
+    [InlineData(" ARMOR ", "armor")]
+    [InlineData("../bad", "spark")]
+    [InlineData(null, "spark")]
+    public void IconsUsePackagedArtworkOrAutomaticFallback(string? choice, string expected)
+    {
+        var skill = new SkillDefinition { Key = "custom", Name = "Example", Trigger = SkillTrigger.PlayerAbility, Icon = choice };
+        Assert.Equal(expected, SkillSlot.Create(skill, 1, 0).Icon);
+        Assert.Equal(expected, PanoramaMenus.Icon(skill));
+    }
+
+    [Fact]
     public void AllBundledSkillsResolveToPackagedArtworkInBothViews()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -39,6 +77,15 @@ public class AllRaceHudTests
         var hud = Path.Combine(root.FullName, "hud/panorama");
         var barCss = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_orc.css"));
         var menuCss = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_spend.css"));
+        var builder = File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/races/wcs2-race-builder.html"));
+        foreach (var svg in Directory.GetFiles(Path.Combine(hud, "images/custom_game/wcs2"), "*.svg"))
+        {
+            string key = Path.GetFileNameWithoutExtension(svg);
+            Assert.Contains("\"" + key + "\": \"" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(svg).ReplaceLineEndings("\n"))) + "\"", builder);
+            Assert.Equal(key, SkillVisual.Resolve(new SkillDefinition { Key = "test", Icon = key }).Icon);
+            Assert.Contains(".Art." + key + " ", barCss);
+            Assert.Contains(".Glyph." + key + " ", menuCss);
+        }
         var options = new JsonSerializerOptions { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
         options.Converters.Add(new JsonStringEnumConverter());
         var files = Directory.GetFiles(Path.Combine(root.FullName, "src/WCS2/configs/races"), "*.json");
@@ -50,6 +97,7 @@ public class AllRaceHudTests
             Assert.Equal(race.Skills.Select(s => s.Key), sample.Slots.Select(s => s.Key));
             foreach (var slot in sample.Slots)
             {
+                if (slot.Ability) Assert.Equal(9, slot.SecondsLeft);
                 Assert.False(string.IsNullOrWhiteSpace(slot.Name));
                 Assert.True(File.Exists(Path.Combine(hud, "images/custom_game/wcs2", slot.Icon + ".svg")), slot.Key);
                 Assert.Contains(".Art." + slot.Icon + " ", barCss);

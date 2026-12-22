@@ -33,6 +33,11 @@ public sealed class ShopService
 
     public void BindEngine(ISkillExecutionEngine engine) => _engine = engine;
 
+    internal const string WarmupMessage = "Shop purchases are disabled during warmup.";
+    internal static bool PurchasesBlocked() =>
+        Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+            .FirstOrDefault()?.GameRules?.WarmupPeriod == true;
+
     public bool TryBuyItem(CCSPlayerController player, string itemKey, out string feedback, bool isRebuy = false)
     {
         if (player == null || !player.IsValid)
@@ -40,6 +45,8 @@ public sealed class ShopService
             feedback = "Invalid player.";
             return false;
         }
+
+        if (PurchasesBlocked()) { feedback = WarmupMessage; return false; }
 
         if (player.Team is CsTeam.Spectator or CsTeam.None)
         {
@@ -266,6 +273,12 @@ public sealed class ShopService
     {
         if (player == null || !player.IsValid)
             return false;
+
+        if (PurchasesBlocked())
+        {
+            if (!isAutoBuy) _effects.PrintChat(player, WarmupMessage);
+            return false;
+        }
 
         if (player.Team is CsTeam.Spectator or CsTeam.None)
         {
@@ -544,6 +557,8 @@ public sealed class ShopService
             error = "Player is no longer available.";
             return false;
         }
+
+        if (PurchasesBlocked()) { error = WarmupMessage; return false; }
 
         var recSession = _progression.GetTypedSession(recipient);
         int payerCash = payer.InGameMoneyServices?.Account ?? 0;

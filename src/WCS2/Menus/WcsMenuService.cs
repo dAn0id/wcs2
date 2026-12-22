@@ -1308,7 +1308,7 @@ public sealed class WcsMenuService
         int money = player.InGameMoneyServices?.Account ?? 0;
         var session = _progression.GetTypedSession(player);
 
-        var menu = CreateMenu(player, $"WCS Shop (${money})", prev);
+        var menu = CreateMenu(player, ShopService.PurchasesBlocked() ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${money})", prev);
         var shopOptions = new List<(ItemDefinition Item, ItemOption Option)>(_registry.Items.Count);
 
         static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)

@@ -40,7 +40,7 @@ internal sealed record SkillBarState(string RaceName, int Level, int Prestige, i
     {
         var slots = race.Skills.Select((skill, i) => SkillSlot.Create(skill,
             Math.Min(skill.MaxLevel, i switch { 0 => 5, 1 => 3, 2 when race.Skills.Count > 3 => 0, _ => 4 }),
-            skill.Trigger == SkillTrigger.PlayerUltimate ? seconds : 0)).ToArray();
+            skill.Trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility ? seconds : 0)).ToArray();
         return new(race.Name, 19, 0, 975, 1520, false, slots);
     }
 

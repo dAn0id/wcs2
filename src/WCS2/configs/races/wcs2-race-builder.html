@@ -821,6 +821,13 @@
   }
   .dropdown-item:hover { background: var(--bg-hover); }
   .dropdown-item small { display: block; color: var(--text-muted); font-size: 11px; margin-top: 2px; }
+  .skill-icons { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #ffffff25; border-radius: 8px; }
+  .skill-icons summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  .skill-icons strong { margin-left: 8px; text-transform: capitalize; color: #ffb677; }
+  .icon-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); gap: 5px; margin-top: 12px; }
+  .icon-grid button { display: grid; justify-items: center; gap: 5px; padding: 7px 2px; color: #ffeede; background: #251e1c; border: 1px solid #695345; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .icon-grid img,.icon-grid span { width: 30px; height: 30px; font-size: 26px; }
+  .icon-grid button:hover,.icon-grid button[aria-pressed="true"] { border-color: #ff9a49; background: #633312; }
 </style>
 </head>
 <body>
@@ -974,6 +981,51 @@
   // =========================================================================
   // State
   // =========================================================================
+  // Inline Workshop artwork keeps the builder usable offline.
+  const SKILL_ICONS = {
+  "armor": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik00IDE4TDIxIDZMMjggMTdINDRMNTEgNkw2OCAxOEw2MyAzM0w1NSAyOEw1MiA2NEgyMEwxNyAyOEw5IDMzWiBNMjQgMjhMMzYgNDFMNDggMjhMMzYgMzNaIi8+PC9zdmc+",
+  "arrow": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiA0TDY1IDMzSDQ3VjY2SDI1VjMzSDdaIi8+PC9zdmc+",
+  "aura": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiA2TDQ4IDIwTDM2IDM0TDI0IDIwWiBNMTUgMTNMMjEgMjBMMTMgMzRMMjIgNDlMMzIgNTBMMzYgNjdMMTQgNTVMNCAzNFogTTU3IDEzTDUxIDIwTDU5IDM0TDUwIDQ5TDQwIDUwTDM2IDY3TDU4IDU1TDY4IDM0WiIvPjwvc3ZnPg==",
+  "axe": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik03IDlMMzAgMTZMNTIgNUw2NiAzMUw0NSAzOUwzNyAyOEwxNiA2N0w3IDYxTDI5IDI0TDE1IDMwWiIvPjwvc3ZnPg==",
+  "blitz": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjYjllM2ZmIiBkPSJNNDEgM0g1NEwzOSAyOUg2MUwyMSA3MEwzMSA0MUgxMloiLz48L3N2Zz4K",
+  "bullet": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMSA0NUw0NCAxMkw2NiA2TDYwIDI4TDI3IDYxWiBNNCA1M0w5IDQ4TDI0IDYzTDE5IDY4WiIvPjwvc3ZnPg==",
+  "burst": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNSAyTDQzIDIxTDYxIDEwTDU0IDI5TDcwIDM2TDUzIDQzTDYxIDYyTDQzIDUzTDM1IDcwTDI4IDUzTDEwIDYyTDE4IDQzTDIgMzZMMTggMjlMMTAgMTBMMjggMjFaIE0zNiAyNEwyNSAzNkwzNiA0OEw0NyAzNloiLz48L3N2Zz4=",
+  "claws": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik00IDEzTDIzIDVMMTIgMzlMMTIgNjFMNSA0OFogTTI1IDEzTDQ0IDVMMzEgNDNMMzEgNjhMMjMgNDlaIE00NyAxMkw2NiA0TDUxIDM5TDUwIDU5TDQzIDQ0WiIvPjwvc3ZnPg==",
+  "clock": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik04IDZINjRWMTRINTdWMjNMNDMgMzZMNTcgNDlWNThINjRWNjZIOFY1OEgxNVY0OUwyOSAzNkwxNSAyM1YxNEg4WiBNMjIgMTRWMjFMMzYgMzRMNTAgMjFWMTRaIE0yMiA1OEwzNiA1MEw1MCA1OFY1MUwzNiAzOEwyMiA1MVoiLz48L3N2Zz4=",
+  "crit": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBkPSJNNjYgNEw2NSAyMSAzMiA1MSAzOSA1OCAzNCA2MyAyMyA1NCAxMSA2N1E1IDcwIDQgNjNMMTcgNTAgOCA0MCAxMyAzNCAyMSA0MiA1MSA5WiIvPjwvc3ZnPgo=",
+  "cross": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yNSA2SDQ3VjI1SDY2VjQ3SDQ3VjY2SDI1VjQ3SDZWMjVIMjVaIi8+PC9zdmc+",
+  "crystal": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiAzTDYwIDIwTDU0IDUwTDM2IDY5TDE4IDUwTDEyIDIwWiBNMzYgMTJMMjYgMjhMMzYgNTdMNDYgMjhaIi8+PC9zdmc+",
+  "dash": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik01IDEwSDI2TDQ4IDM2TDI2IDYySDVMMjcgMzZaIE0zNCAxMEg0N0w2OSAzNkw0NyA2MkgzNEw1NiAzNloiLz48L3N2Zz4=",
+  "drop": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiAzTDU3IDM0TDYwIDQ2TDU1IDU5TDQ1IDY2SDI3TDE3IDU5TDEyIDQ2TDE1IDM0WiBNMjIgNDBMMjAgNTBMMjYgNThMMzYgNjBMMjggNTNaIi8+PC9zdmc+",
+  "eye": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zIDM2TDE3IDE5TDM2IDEyTDU1IDE5TDY5IDM2TDU1IDUzTDM2IDYwTDE3IDUzWiBNMTMgMzZMMjQgNDVMMzMgNDlMMjYgNDJWMzBMMzMgMjNMMjQgMjdaIE01OSAzNkw0OCAyN0wzOSAyM0w0NiAzMFY0MkwzOSA0OUw0OCA0NVoiLz48L3N2Zz4=",
+  "fang": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik01IDhMMzYgMTRMNjcgOEw2MCAzOUw0NiA2NUw0NyAyN0gyNUwyNiA2NUwxMiAzOVoiLz48L3N2Zz4=",
+  "flame": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zMSAzTDQ4IDE5TDUwIDM0TDU5IDI0TDY1IDQzTDYwIDU3TDQ4IDY2TDQxIDY3TDQ2IDU1TDM2IDM4TDI3IDU0TDMwIDY3TDE4IDYyTDggNDhMMTAgMzRMMjEgMTlMMjEgMzRMMzEgMjNaIi8+PC9zdmc+",
+  "guard": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiA0IEw2NCAxNCBMNjQgMzIgTDYwIDQ0IEw1MiA1NSBMMzYgNjggTDIwIDU1IEwxMiA0NCBMOCAzMiBMOCAxNCBaIE0zNiAxNCBMMzYgNTYgTDQ3IDQ2IEw1NCAzMSBMNTQgMjEgWiIvPjwvc3ZnPgo=",
+  "hammer": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik03IDE3TDIyIDNMNTMgMjhMNDAgNDRMMjkgMzVMMTIgNjVMNCA1OEwyMyAzMFogTTQ4IDdMNjQgMjBMNTkgMjdMNDMgMTRaIi8+PC9zdmc+",
+  "heart": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiA2NUw3IDM1TDUgMjJMMTIgMTJMMjUgOUwzNiAxOEw0NyA5TDYwIDEyTDY3IDIyTDY1IDM1WiIvPjwvc3ZnPg==",
+  "mask": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik00IDEwTDI3IDIwTDM2IDdMNDUgMjBMNjggMTBMNjAgNDdMMzYgNjdMMTIgNDdaIE0xNSAyOEwyMSA0MUwzMSA0MkwzMCAzNFogTTU3IDI4TDUxIDQxTDQxIDQyTDQyIDM0WiIvPjwvc3ZnPg==",
+  "moon": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik00NCA0TDMwIDE4TDI3IDM0TDM3IDQ4TDUyIDUyTDY2IDQ2TDU2IDYwTDM4IDY4TDE4IDYxTDYgNDNMOSAyNEwyMyA5WiIvPjwvc3ZnPg==",
+  "nade": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBkPSJNMjggMjAgTDI4IDkgTDUyIDkgTDYxIDEzIEw2NSAyNCBMNjAgMjYgTDU2IDE3IEw1MSAxNSBMNDQgMTUgTDQ0IDIwIEw1MiAyNCBMNTkgMzMgTDYxIDQzIEw1OCA1NCBMNTEgNjIgTDQyIDY2IEwzMCA2NiBMMjAgNjEgTDEzIDUyIEwxMSA0MiBMMTQgMzIgTDIwIDI0IFoiLz48L3N2Zz4K",
+  "portal": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiAzTDU1IDExTDY0IDMxTDYxIDUyTDQ2IDY3TDM5IDU1TDUwIDQ2TDUxIDI4TDQ0IDE4TDMwIDE4TDIxIDMxTDIzIDQ2TDMzIDU1TDI2IDY3TDExIDUyTDggMzFMMTcgMTFaIE0zNiAyNEw0NCAzNkwzNiA0OEwyOCAzNloiLz48L3N2Zz4=",
+  "quake": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik02IDlIMzVMMjMgMjlIMzdMMTIgNjNINUwxNSAzOEg1WiBNNDcgOUg2N0w1NSAzMUg2NUwzNiA2Nkw0NyA0MEgzNVoiLz48L3N2Zz4=",
+  "reinc": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBkPSJNMzQgNDIgTDIzIDM5IEwxNCAzMiBMOCAyMiBMNSA5IEwxNiAxMCBMMjYgMTQgTDMzIDIxIEwzNiAyOSBMNDAgMjAgTDQ4IDEzIEw1OCAxMCBMNjcgOSBMNjQgMjEgTDU4IDMyIEw1MCAzOCBMMzkgNDIgTDM3IDY0IEwzNCA2NCBaIi8+PC9zdmc+Cg==",
+  "rewind": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zIDM2TDMzIDExVjYxWiBNMzUgMzZMNjUgMTFWNjFaIi8+PC9zdmc+",
+  "roots": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zMyA0SDQwVjI1TDU0IDE3TDY1IDdMNjEgMjVMNDIgMzZMNDEgNDVMNjAgNTBMNjkgNjVMNTIgNTZMNDEgNTVMMzYgNjlMMzAgNTVMMTcgNTdMNCA2NkwxMiA1MEwzMCA0NUwyOSAzNkwxMCAyNEw2IDdMMTkgMTlMMzMgMjVaIi8+PC9zdmc+",
+  "skull": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik05IDE4TDIyIDZINTBMNjMgMThWNDJMNTIgNDhWNjNINDRWNTRINDBWNjNIMzJWNTRIMjhWNjNIMjBWNDhMOSA0MlogTTE3IDI1TDE5IDM4TDI5IDM5TDMyIDMxWiBNNTUgMjVMNTMgMzhMNDMgMzlMNDAgMzFaIi8+PC9zdmc+",
+  "snow": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zMiAzSDQwVjE2TDQ5IDhMNTQgMTNMNDAgMjZWMzBMNTYgMjFMNjAgMTBMNjYgMTNMNjMgMjRMNzAgMjhMNjcgMzRMNTUgMzFMNDUgMzZMNTUgNDFMNjcgMzhMNzAgNDRMNjMgNDhMNjYgNTlMNjAgNjJMNTYgNTFMNDAgNDJWNDZMNTQgNTlMNDkgNjRMNDAgNTZWNjlIMzJWNTZMMjMgNjRMMTggNTlMMzIgNDZWNDJMMTYgNTFMMTIgNjJMNiA1OUw5IDQ4TDIgNDRMNSAzOEwxNyA0MUwyNyAzNkwxNyAzMUw1IDM0TDIgMjhMOSAyNEw2IDEzTDEyIDEwTDE2IDIxTDMyIDMwVjI2TDE4IDEzTDIzIDhMMzIgMTZaIi8+PC9zdmc+",
+  "spark": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiAyTDQ0IDI3TDY5IDM2TDQ0IDQ1TDM2IDcwTDI4IDQ1TDMgMzZMMjggMjdaIi8+PC9zdmc+",
+  "star": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zNiAzTDQ1IDI1TDY4IDI3TDUwIDQyTDU2IDY2TDM2IDUzTDE2IDY2TDIyIDQyTDQgMjdMMjcgMjVaIi8+PC9zdmc+Cg==",
+  "swap": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik00IDE2SDQ4VjVMNjkgMjJMNDggMzlWMjhINFogTTY4IDQ0SDI0VjMzTDMgNTBMMjQgNjdWNTZINjhaIi8+PC9zdmc+",
+  "target": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zMiAySDQwVjEyTDU0IDE4TDYwIDMySDcwVjQwSDYwTDU0IDU0TDQwIDYwVjcwSDMyVjYwTDE4IDU0TDEyIDQwSDJWMzJIMTJMMTggMThMMzIgMTJaIE0yMCAzNkwyNCA0OEwzNiA1Mkw0OCA0OEw1MiAzNkw0OCAyNEwzNiAyMEwyNCAyNFogTTMwIDMwSDQyVjQySDMwWiIvPjwvc3ZnPg==",
+  "venom": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMyA0SDQ5VjEySDQ0VjI4TDY1IDU4TDYxIDY2SDExTDcgNThMMjggMjhWMTJIMjNaIE0zNCAxMlYzMEwyNiA0Mkg0NkwzOCAzMFYxMloiLz48L3N2Zz4=",
+  "wind": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik02IDE1SDUwTDYyIDIyTDY1IDMzTDU3IDQ0SDMyTDQyIDM1SDUyTDU1IDI5TDUwIDI0SDE2WiBNMTAgMzBIMzZMMjYgNDBINVogTTE1IDQ5SDU2TDQ4IDU4SDM2TDI5IDY3TDIxIDU4SDdaIi8+PC9zdmc+",
+  "wing": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI3MiIgdmlld0JveD0iMCAwIDcyIDcyIj48cGF0aCBmaWxsPSIjZmZlNWQxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik02IDEwTDY0IDZMNTMgMThMMjkgMjRMNTUgMjNMNDUgMzRMMjUgMzlMNDQgMzlMMzMgNTFMMTkgNTVMOSA2OEwxNiAzMloiLz48L3N2Zz4="
+};
+  function skillIcon(value) {
+    const key = String(value || "").trim().toLowerCase();
+    return Object.hasOwn(SKILL_ICONS, key) ? key : "";
+  }
+
   let state = {
     activeTab: "skills",
     customRaceKey: false,
@@ -1737,6 +1789,7 @@
         key: String(s?.key || `skill_${idx + 1}`),
         name: String(s?.name || `Skill ${idx + 1}`),
         description: String(s?.description || ""),
+        icon: skillIcon(s?.icon),
         trigger: String(s?.trigger || "PlayerSpawn"),
         max_level: Math.max(1, Math.min(16, parseInt(s?.max_level ?? 8, 10) || 8)),
         required_level: Math.max(0, Math.min(10000, parseInt(s?.required_level ?? 0, 10) || 0)),
@@ -1804,6 +1857,7 @@
         max_level: Math.max(1, parseInt(s.max_level, 10) || 8),
         required_level: parseInt(s.required_level, 10) || 0,
       };
+      if (skillIcon(s.icon)) sk.icon = skillIcon(s.icon);
       if (s.cooldowns.length) sk.cooldowns = s.cooldowns.map(Number);
       if (s.chances.length) sk.chances = s.chances.map(Number);
       if (s.weapons.length) sk.weapons = s.weapons;
@@ -3004,6 +3058,16 @@
                 </div>
               </div>
 
+              <details class="skill-icons">
+                <summary>Skill Icon <strong data-icon-label>${s.icon || "Automatic"}</strong></summary>
+                <div class="icon-grid">
+                  ${["", ...Object.keys(SKILL_ICONS)].map(key => `<button type="button" data-icon-key="${key}" aria-pressed="${(s.icon || "") === key}">
+                    ${key ? `<img alt="" src="data:image/svg+xml;base64,${SKILL_ICONS[key]}">` : '<span aria-hidden="true">&#10022;</span>'}
+                    ${key ? key[0].toUpperCase()+key.slice(1) : "Automatic"}
+                  </button>`).join("")}
+                </div>
+              </details>
+
               <div class="field" style="margin-bottom:12px">
                 <label class="field-label"><span class="field-label-left">Description</span></label>
                 <input type="text" data-sk-desc value="${escHtml(s.description)}" placeholder="Displayed in !spendskills and !raceinfo">
@@ -3147,6 +3211,13 @@
         e.target.classList.toggle("invalid", !/^[a-z0-9_]+$/.test(s.key));
         updatePreview();
       });
+      const icons = card.querySelector(".skill-icons");
+      icons.querySelectorAll("[data-icon-key]").forEach(button => button.addEventListener("click", () => {
+        s.icon = button.dataset.iconKey;
+        icons.querySelector("[data-icon-label]").textContent = s.icon || "Automatic";
+        icons.querySelectorAll("[data-icon-key]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+        updatePreview();
+      }));
       card.querySelector("[data-sk-desc]").addEventListener("input", e => { s.description = e.target.value; updatePreview(); });
       card.querySelector("[data-sk-trigger]").addEventListener("change", e => {
         s.trigger = e.target.value;
