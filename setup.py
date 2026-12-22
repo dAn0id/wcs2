@@ -32,11 +32,11 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.0.7": (
-        GH + "dAn0id/wcs2/releases/download/v3.0.7/WCS2-v3.0.7-linux-x64.zip",
-        "eca0dce34a3c5fa56be42b37db55dcbfe51857eee50db05dbe44dc689ca7e667", CSS + "plugins/"),
+    "WCS2 3.1.0-preview.1": (
+        GH + "dAn0id/wcs2/releases/download/v3.1.0-preview.1/WCS2-v3.1.0-preview.1-linux-x64.zip",
+        "86cbace41373597f9de7d1984b02f786270938314ed1828f87433adda8a407c1", CSS + "plugins/"),
 }
-OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Enable Panorama Workshop item " + ITEM]
+OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles on server and clients (mm_extra_addons) " + ITEM]
 
 
 def ask(prompt):
@@ -90,7 +90,7 @@ def select(states):
     for name, state in states.items():
         print(f"  {state:<26} {name}")
     print("\nDetected means key files exist. Selected packages are verified against downloads.")
-    print("Recommended checks all packages and adds missing registrations.")
+    print("Recommended checks all packages and moves the WCS2 item from client-only to server and clients.")
     while True:
         mode = ask("[Enter/R] Recommended   [C] Custom   [Q] Quit:").lower()
         if mode in ("", "r"):
@@ -124,18 +124,27 @@ def newline(text):
 
 
 def workshop(text):
-    key = "mm_client_extra_addons"
-    lines = list(re.finditer(r"(?im)^[ \t]*" + key + r"\b[^\r\n]*", text))
-    if not lines:
-        return text + (newline(text) if text and not text.endswith("\n") else "") + key + ' "' + ITEM + '"' + newline(text)
-    match = re.fullmatch(r'([ \t]*\w+[ \t]+)("[\d, \t]*"|[\d,]+)([ \t]*(?://.*)?)', lines[0][0])
-    if len(lines) != 1 or not match:
-        raise ValueError("Ambiguous mm_client_extra_addons in " + CFG + ". Review it manually.")
-    ids = [v.strip() for v in match[2].strip('"').split(",") if v.strip()]
-    if ITEM in ids:
-        return text
-    return (text[:lines[0].start()] + match[1] + '"' + ",".join(ids + [ITEM]) +
-            '"' + match[3] + text[lines[0].end():])
+    """The preview serves both HUD and particle resources from the same item."""
+    target = "mm_extra_addons"
+    for key in ("mm_client_extra_addons", target):
+        lines = list(re.finditer(r'(?im)^[ \t]*"?' + key + r'\b[^\r\n]*', text))
+        if not lines:
+            if key == target:
+                nl = newline(text)
+                text += (nl if text and not text.endswith("\n") else "") + key + ' "' + ITEM + '"' + nl
+            continue
+        match = re.fullmatch(r'([ \t]*\w+[ \t]+)("[0-9, \t]*"|[0-9,]+)([ \t]*(?://.*)?)', lines[0][0])
+        if len(lines) != 1 or not match:
+            raise ValueError("Ambiguous " + key + " in " + CFG + ". Review it manually.")
+        ids = [v.strip() for v in match[2].strip('"').split(",") if v.strip()]
+        if ids.count(ITEM) == int(key == target):
+            continue
+        ids = [v for v in ids if v != ITEM]
+        if key == target:
+            ids.append(ITEM)
+        text = (text[:lines[0].start()] + match[1] + '"' + ",".join(ids) +
+                '"' + match[3] + text[lines[0].end():])
+    return text
 
 
 MM = tuple(Path("addons/metamod/bin/linuxsteamrt64") / file
@@ -192,7 +201,7 @@ def prepare(root, stage, name, states):
             if name == OPTIONS[1]:
                 print("Check meta list and css_plugins list. WCS2 needs CounterStrikeSharp 1.0.381+ with .NET 10.")
             if name == OPTIONS[4]:
-                print("Use wcs_update stable for existing WCS2 installations.")
+                print("Use wcs_update preview for existing WCS2 installations.")
             print("Setup will not mix builds. Verify compatibility before keeping this package.")
             if states[name] != "Detected":
                 print("Warning: key files are missing. Repair this component separately.")
@@ -374,7 +383,7 @@ def check_stopped(game):
 def main():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
-    print("\n=== WCS2 Setup | Linux x64 ===\nEnter q to quit. Stop the CS2 server before installing.")
+    print("\n=== WCS2 Preview Setup | Linux x64 ===\nEnter q to quit. Stop the CS2 server before installing.")
     game = choose_game()
     root = game / "csgo"
     print("Game directory:", game)
@@ -423,7 +432,7 @@ def main():
         if skipped:
             print("Skipped packages requiring manual verification:", ", ".join(skipped))
     print("Start CS2 and check the server console:")
-    print("  meta list\n  css_plugins list\n  wcs2_version\n  wcs_hud_status\n  wcs_reload validate")
+    print("  meta list\n  css_plugins list\n  wcs2_version\n  mm_extra_addons\n  wcs_hud_status\n  wcs_reload validate")
     print("Join the server and type !wcs to check Panorama.")
 
 

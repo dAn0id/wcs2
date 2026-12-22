@@ -57,6 +57,7 @@ public sealed class UpdateService : IDisposable
     };
 
     private readonly BasePlugin _plugin;
+    private readonly string _gameDirectory = Server.GameDirectory;
     private readonly ILogger _logger;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -644,7 +645,8 @@ public sealed class UpdateService : IDisposable
 
             // Atomically replace files in ModuleDirectory via POSIX rename() (never truncates live WCS2.dll!)
             // All non-WCS2.dll files are installed first, then WCS2.pdb, then WCS2.dll LAST.
-            int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory);
+            var workshop = WorkshopMigration.Stage(_gameDirectory, check.LatestVersion, tmpDir);
+            int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory, workshop);
             _logger.LogInformation("[WCS2] Atomically installed {Count} file(s) for v{Version}.",
                 installedCount, check.LatestVersion);
 
@@ -661,6 +663,8 @@ public sealed class UpdateService : IDisposable
 
             string installedVersion = check.LatestVersion;
             string doneMsg = $"Installed v{installedVersion}! Triggering CounterStrikeSharp hot-reload (restart server if PluginHotReloadEnabled is disabled in core.json).";
+            if (workshop != null)
+                doneMsg = $"Installed v{installedVersion}. Migrated multiaddonmanager.cfg. Restart CS2 and reconnect to apply Workshop changes.";
             NotifyRequester(requesterSlot, requesterSteamId, doneMsg);
         }
         catch (OperationCanceledException)
@@ -962,7 +966,8 @@ public sealed class UpdateService : IDisposable
         return extracted;
     }
 
-    private int ApplyExtractedFilesAtomically(string extractDir, string moduleDir)
+    private int ApplyExtractedFilesAtomically(string extractDir, string moduleDir,
+        WorkshopMigration.Change? workshop)
     {
         string fullModuleRoot = Path.GetFullPath(moduleDir);
         if (!fullModuleRoot.EndsWith(Path.DirectorySeparatorChar))
@@ -991,7 +996,11 @@ public sealed class UpdateService : IDisposable
             installs.Add((srcFile, destPath));
         }
 
-        return ApplyFilesWithRollback(installs);
+        // The archive cannot select an external destination. Only our own staged
+        // config joins the rollback set, immediately before the live assembly.
+        if (workshop is { } change)
+            installs.Insert(installs.Count - 1, (change.SrcFile, change.DestPath));
+        return ApplyFilesWithRollback(installs, workshop);
     }
 
     /// <summary>
@@ -1002,7 +1011,8 @@ public sealed class UpdateService : IDisposable
     /// of old and new versions. Backups are deleted after a successful install.
     /// Internal for unit tests, which simulate a mid-install failure.
     /// </summary>
-    internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs)
+    internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs,
+        WorkshopMigration.Change? workshop = null)
     {
         var applied = new List<(string DestPath, string? BackupPath)>();
         try
@@ -1029,6 +1039,8 @@ public sealed class UpdateService : IDisposable
                             UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
                     }
 
+                    if (workshop != null && destPath == workshop.DestPath)
+                        workshop.CheckUnchanged();
                     if (File.Exists(destPath))
                     {
                         backupPath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.bak";

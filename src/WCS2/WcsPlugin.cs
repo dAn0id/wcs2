@@ -192,6 +192,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _log = new FilteringLogger(Logger, LogLevel.Information);
         _registry = new RaceRegistry(_log);
         _registry.EnsureConfigsSeeded(ModuleDirectory);
+        WorkshopMigration.OnLoad(Server.GameDirectory, ModuleDirectory, ModuleVersion, _log);
         _registry.PatchConfigOnVersionChange(ModuleDirectory, ModuleVersion);
         _config = _registry.LoadConfig(configDir);
         _log.SetMinimumLevel(_config.LogLevel);

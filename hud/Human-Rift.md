@@ -10,6 +10,19 @@ Run `wcs_hud_status` and look for `Human Rift precache requested=True`. This ind
 
 Return to stable with `wcs_update stable`. Stable servers can keep their existing client-only configuration.
 
+## Channel changes in the preview branch
+
+The published preview.1 plugin still needs manual configuration. The preview SSH installer already selects the server mount for that package. Recommended setup adds the item if missing. Custom setup can skip Workshop registration.
+
+The following behavior starts with the next plugin build from this branch:
+
+- WCS2 3.1.0 and its previews use `mm_extra_addons`. Earlier versions such as 3.0.7 use `mm_client_extra_addons`. The target version determines the mount, including after 3.1.0 becomes stable.
+- The in-game updater moves an existing WCS2 ID before replacing the plugin DLL. If installation fails, rollback restores the previous configuration. An older updater cannot do this, so the new plugin also checks on first load after a version change.
+- Missing files and unregistered items stay untouched. Changed files have a sibling `multiaddonmanager.cfg.wcs2-*.bak` backup. Ambiguous lists require manual review. A failed first-load migration logs a warning and retries on reload.
+- Restart CS2 after a mount change and reconnect players. If hot reload is disabled, check the log on first start. A migration during startup may require a second restart.
+
+Before releasing, update the installer archive and SHA-256, the stable SSH guide and the release notes. Verify both channel directions with a live server.
+
 ## Test with two players
 
 1. Equip Human Alliance, learn Teleport at level 8 or higher and use !ultimate while aiming at a safe surface. A blue ring should contract at the origin. A cyan ring should expand at the destination with rising gold sparks. Only the caster should hear Player.GhostKnifeSwish. Check with a second player. Try failed casts and cooldowns, which must not trigger the rift or its sound. The separate WCS2 cooldown and failure alerts are unchanged.

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - preview
   pull_request:
 
 jobs:
@@ -14,6 +15,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Test SSH installer on Linux
+        run: python3 test_setup.py
 
       - name: Setup .NET 10.0 SDK
         uses: actions/setup-dotnet@v4

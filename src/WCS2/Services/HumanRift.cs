@@ -24,7 +24,7 @@ internal static class HumanRift
     // A client-only mount cannot supply server precache resources. The operator
     // must verify the installed Workshop revision before switching to a full mount.
     internal static bool ServerMountRequested(string? ids) =>
-        ids?.Split(',', StringSplitOptions.TrimEntries).Contains("3861001356") == true;
+        ids?.Split(',', StringSplitOptions.TrimEntries).Contains(WorkshopMigration.Item) == true;
 
     internal static bool AssetsAvailable()
     {

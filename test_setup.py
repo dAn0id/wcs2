@@ -27,10 +27,32 @@ class SetupTests(unittest.TestCase):
     def test_workshop(self):
         text = 'mm_client_extra_addons "123,456" // maps\r\n'
         result = setup.workshop(text)
-        self.assertEqual(result, text.replace("456", "456," + setup.ITEM))
+        self.assertEqual(result, text + 'mm_extra_addons "' + setup.ITEM + '"\r\n')
         self.assertEqual(setup.workshop(result), result)
         with self.assertRaises(ValueError):
             setup.workshop(text * 2)
+
+    def test_workshop_migration(self):
+        item = setup.ITEM
+        before = (f'mm_client_extra_addons "1,{item},2" // keep\r\n'
+                  f'mm_extra_addons "{item},3,{item}"\r\n')
+        after = 'mm_client_extra_addons "1,2" // keep\r\nmm_extra_addons "3,' + item + '"\r\n'
+        self.assertEqual(setup.workshop(before), after)
+        self.assertEqual(setup.workshop(after), after)
+        self.assertEqual(setup.workshop(""), f'mm_extra_addons "{item}"\n')
+        for bad in ['mm_extra_addons "x"', 'mm_extra_addons ""\nmm_extra_addons ""']:
+            with self.assertRaises(ValueError):
+                setup.workshop(bad)
+
+    def test_workshop_plan(self):
+        path = self.root / setup.CFG
+        path.parent.mkdir(parents=True)
+        data = f'mm_client_extra_addons "{setup.ITEM}" // HUD\r\n'
+        path.write_bytes(data.encode("utf-8-sig"))
+        self.assertEqual(setup.plan(self.root, self.stage, []), [])
+        self.assertEqual(setup.plan(self.root, self.stage, [setup.OPTIONS[6]]), [Path(setup.CFG)])
+        self.assertEqual((self.stage / setup.CFG).read_bytes(), setup.workshop(data).encode("utf-8-sig"))
+        self.assertEqual(path.read_bytes(), data.encode("utf-8-sig"))
 
     def test_conflict(self):
         (self.root / "example.so").write_bytes(b"old")

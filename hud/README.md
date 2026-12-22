@@ -1,8 +1,8 @@
 # WCS2 Panorama HUD and skill allocation
 
-**Preview:** See [Human Rift](Human-Rift.md) for Workshop setup and particle testing. The Panorama-only setup below does not mount server particle assets.
+**Preview:** See [Human Rift](Human-Rift.md) for Workshop setup and particle testing. The server mount supplies both the HUD and particle assets.
 
-Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Preserve existing IDs in a comma-separated list. Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons` and `wcs_hud_status`.
+Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_extra_addons` and remove it from `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Preserve existing IDs in a comma-separated list. Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons`, `mm_extra_addons` and `wcs_hud_status`.
 
 All active races now use their configured skills in order. Up to six slots fit on one bar. Longer lists rotate every six seconds. Unknown skills use their configured name and an icon based on the action or trigger. No extra Workshop upload is needed for custom races. Use `!skillpreview [race_key]` for a 15-second sample without changing progression, or `!orcpreview` for Orcish Horde. The sample uses illustrative ranks and simulated ability and ultimate timers. Live play uses actual ranks and cooldowns.
 

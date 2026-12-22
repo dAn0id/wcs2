@@ -27,7 +27,7 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ## Preview: Human Rift
 
-See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. For this preview, move Workshop item 3861001356 from `mm_client_extra_addons` to `mm_extra_addons`. The SSH installer below targets stable.
+See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The preview installer mounts Workshop item 3861001356 on the server and clients. The in-game migration is in development and is not included in the published preview.1 binary.
 
 ## Damage Numbers
 
@@ -51,10 +51,10 @@ Stop CS2 and sign in as the Linux account that owns the server files. Use an int
 Run the WCS2 setup wizard from your SSH terminal.
 
 ```sh
-(setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py) && python3 -I -c "$setup")
+(setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/preview/setup.py) && python3 -I -c "$setup")
 ```
 
-The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/main/setup.py) from the main branch. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
+The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/preview/setup.py) from the preview branch. This installs the published preview.1 package. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
 
 ### Manual Setup
 
@@ -66,7 +66,7 @@ The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/ma
 - **[CS2MenuManager](https://github.com/schwarper/CS2MenuManager/releases)** `v1.0.43+` extracted to `game/csgo/addons/counterstrikesharp/shared/CS2MenuManager/` (including `config.toml`; `WCS2` loads it automatically on startup and `wcs_reload` so WASD navigation hints `W/S`, `F`, `Shift`, `Tab` display without needing the optional `CS2MenuManager_MenuManager` plugin)
   > **Tip (`CS2MenuManager/config.toml`):** `WCS2` defaults its `WasdMenu` confirm key to **`F`** (Inspect) instead of `E` so confirming menu items inside spawn buyzones does not trigger the CS2 buy menu. Because `CS2MenuManager` ships with `ForceConfigSettings = true` and `Select = "E"` by default, set **`Select = "F"`** under `[Buttons]` (or set `ForceConfigSettings = false`) in `shared/CS2MenuManager/config.toml`.
 
-- Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases). Add [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Append the ID to existing comma-separated entries. Apply the same value to the running server or restart. Players receive the add-on when joining a correctly configured server.
+- Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases). Add [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_extra_addons` and remove it from `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Append the ID to existing comma-separated entries. Apply the same value to the running server or restart. Players receive the add-on when joining a correctly configured server.
 
 Back up the plugin and SQLite before updating. See the [upgrade and rollback instructions](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0).
 
