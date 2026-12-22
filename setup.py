@@ -58,18 +58,55 @@ def choose_game():
             print("Cannot find csgo/gameinfo.gi. Check the directory and permissions.")
 
 
-def select():
-    for number, name in enumerate(OPTIONS, 1):
-        print(f"  {number}. {name}")
+def inspect(root):
+    states = {}
+    for name, markers in MARKERS.items():
+        missing = []
+        for pattern in markers:
+            candidates = root.glob(pattern) if "*" in pattern else [root / pattern]
+            if not any(safe(root, p.relative_to(root)).is_file() and p.stat().st_size
+                       for p in candidates):
+                missing.append(pattern)
+        if not missing:
+            states[name] = "Detected"
+        elif len(missing) == len(markers):
+            states[name] = "Not detected"
+        else:
+            states[name] = "Partial"
+            print(f"  Missing for {name}: {', '.join(missing)}")
+    for option, rel, transform in REGISTRATIONS:
+        try:
+            path = safe(root, rel)
+            text = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
+            states[option] = "Configured" if transform(text) == text else "Needs setup"
+        except (ValueError, OSError) as error:
+            print(f"  {rel}: {error}")
+            states[option] = "Review"
+    return states
+
+
+def select(states):
+    print("\nServer scan                   Target packages and settings")
+    for name, state in states.items():
+        print(f"  {state:<26} {name}")
+    print("\nDetected means key files exist. Selected packages are verified against downloads.")
+    print("Recommended checks all packages and adds missing registrations.")
     while True:
-        mode = ask("\n[1] Recommended (all)   [2] Custom   [q] Quit   [1]:")
-        if mode in ("", "1"):
-            return OPTIONS
-        if mode == "2":
-            ids = ask("Enter component numbers, e.g. 3,5:").replace(",", " ").split()
+        mode = ask("[Enter/R] Recommended   [C] Custom   [Q] Quit:").lower()
+        if mode in ("", "r"):
+            return [name for name in OPTIONS if states[name] != "Configured"]
+        if mode != "c":
+            print("Press Enter for Recommended or C to choose components.")
+            continue
+        for number, name in enumerate(OPTIONS, 1):
+            print(f"  {number}. {name} [{states[name]}]")
+        while True:
+            ids = ask("Component numbers (e.g. 3,5) or B to go back:").replace(",", " ").split()
+            if len(ids) == 1 and ids[0].lower() == "b":
+                break
             if ids and set(ids) <= set(map(str, range(1, len(OPTIONS) + 1))):
                 return [name for i, name in enumerate(OPTIONS, 1) if str(i) in ids]
-        print("Invalid selection. Please try again.")
+            print("Invalid component numbers. Please try again.")
 
 
 def register(text):
@@ -105,6 +142,74 @@ MM = tuple(Path("addons/metamod/bin/linuxsteamrt64") / file
            for file in ("libserver.so", "metamod.2.cs2.so"))
 
 
+MARKERS = {
+    OPTIONS[0]: tuple(map(str, MM)),
+    OPTIONS[1]: ("addons/metamod/counterstrikesharp.vdf",
+                 CSS + "bin/linuxsteamrt64/counterstrikesharp.so",
+                 CSS + "api/CounterStrikeSharp.API.dll",
+                 CSS + "dotnet/host/fxr/10.*/libhostfxr.so",
+                 CSS + "dotnet/shared/Microsoft.NETCore.App/10.*/libcoreclr.so"),
+    OPTIONS[2]: (CSS + "shared/CS2MenuManager/CS2MenuManager.dll",
+                 CSS + "shared/CS2MenuManager/config.toml"),
+    OPTIONS[3]: ("addons/metamod/multiaddonmanager.vdf",
+                 "addons/multiaddonmanager/bin/multiaddonmanager.so"),
+    OPTIONS[4]: (CSS + "plugins/WCS2/WCS2.dll", CSS + "plugins/WCS2/libe_sqlite3.so",
+                 CSS + "plugins/WCS2/defaults/configs/wcs.json"),
+}
+REGISTRATIONS = ((OPTIONS[5], "gameinfo.gi", register), (OPTIONS[6], CFG, workshop))
+
+
+def prepare(root, stage, name, states):
+    """Compare one whole package before admitting any files to the install plan."""
+    candidate = stage.parent / "candidate"
+    candidate.mkdir()
+    try:
+        unpack(name, candidate)
+        conflicts = []
+        missing = []
+        for src in sorted(candidate.rglob("*")):
+            if not src.is_file():
+                continue
+            rel = src.relative_to(candidate)
+            dest = safe(root, rel)
+            if not dest.exists():
+                missing.append(rel)
+            elif src.read_bytes() != dest.read_bytes() and (
+                    dest.suffix in (".dll", ".so", ".vdf") or
+                    dest.name.endswith((".deps.json", ".runtimeconfig.json"))):
+                conflicts.append(rel)
+        if name == OPTIONS[1]:
+            # Runtime version directories differ even when no filenames collide.
+            for pattern in MARKERS[name][-2:]:
+                for existing in root.glob(pattern.replace("10.*", "*")):
+                    rel = existing.relative_to(root)
+                    if not (candidate / rel).exists():
+                        conflicts.append(rel)
+        if conflicts and name != OPTIONS[0]:
+            print(f"\n{name}: {len(conflicts)} different binaries, runtimes or loaders.")
+            for rel in conflicts[:3]:
+                print("  ", rel)
+            if name == OPTIONS[1]:
+                print("Check meta list and css_plugins list. WCS2 needs CounterStrikeSharp 1.0.381+ with .NET 10.")
+            if name == OPTIONS[4]:
+                print("Use wcs_update stable for existing WCS2 installations.")
+            print("Setup will not mix builds. Verify compatibility before keeping this package.")
+            if states[name] != "Detected":
+                print("Warning: key files are missing. Repair this component separately.")
+            if ask("Type KEEP to skip the entire package or Enter to cancel:") != "KEEP":
+                raise EOFError
+            print("Skipped:", name)
+            return "skip"
+        if not missing and not conflicts:
+            print("No changes needed:", name)
+            return "unchanged"
+        print(f"  {len(missing)} missing files, {len(conflicts)} conflicting files.")
+        shutil.copytree(candidate, stage, dirs_exist_ok=True, copy_function=os.link)
+        return "stage"
+    finally:
+        shutil.rmtree(candidate)
+
+
 def unpack(name, stage):
     url, digest, prefix = PACKAGES[name]
     print("Downloading and verifying", name, flush=True)
@@ -119,6 +224,7 @@ def unpack(name, stage):
             source.close()
             return
         if prefix == CSS and not path.startswith("shared/CS2MenuManager/"):
+            source.close()
             return
         if path.startswith("/") or ".." in Path(path).parts:
             raise ValueError("Unsafe archive path")
@@ -151,7 +257,7 @@ def safe(root, rel):
 
 def plan(root, stage, selected):
     edits = {}
-    for option, rel, transform in [(OPTIONS[5], "gameinfo.gi", register), (OPTIONS[6], CFG, workshop)]:
+    for option, rel, transform in REGISTRATIONS:
         if option in selected:
             dest = safe(root, rel)
             source = stage / rel
@@ -255,6 +361,16 @@ def install(root, stage, changes):
         raise
 
 
+def check_stopped(game):
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            executable = os.readlink(proc / "exe").removesuffix(" (deleted)")
+        except OSError:
+            continue
+        if executable == str(game / "bin/linuxsteamrt64/cs2"):
+            raise ValueError(f"Stop CS2 (PID {proc.name}) before setup.")
+
+
 def main():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
@@ -266,11 +382,19 @@ def main():
         raise ValueError("Use the account that owns the csgo directory and a non-symlinked csgo path.")
     if not os.geteuid():
         print("Warning: running as root. A dedicated server account is recommended.")
-    selected = select()
+    check_stopped(game)
+    states = inspect(root)
+    selected = select(states)
+    for name in selected:
+        if states[name] == "Review":
+            raise ValueError(f"Review this setting first or exclude it in Custom: {name}")
+    for name, state in states.items():
+        if name not in selected and state not in ("Configured", "Detected"):
+            print(f"Warning: {name} [{state}] is outside your selection.")
     print("\nSelected for", game)
     for name in selected:
         print("  +", name)
-    if selected != OPTIONS:
+    if not set(PACKAGES).issubset(selected):
         print("You are responsible for any dependencies you skipped.")
     print("Existing configurations are preserved except for selected registration edits.")
     if ask("Server stopped and ready to download? [y/N]").lower() not in ("y", "yes"):
@@ -279,17 +403,25 @@ def main():
         lock = os.open(game, os.O_RDONLY)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stage = Path(tmp) / "files"
+        skipped = []
+        planned = []
         for name in selected:
-            if name in PACKAGES:
-                unpack(name, stage)
-        changes = plan(root, stage, selected)
+            action = prepare(root, stage, name, states) if name in PACKAGES else "stage"
+            if action == "skip":
+                skipped.append(name)
+            elif action == "stage":
+                planned.append(name)
+        changes = plan(root, stage, planned)
         if changes:
             if ask(f"Apply {len(changes)} file changes? Type INSTALL to confirm:") != "INSTALL":
                 raise EOFError
+            check_stopped(game)
             install(root, stage, changes)
             print("Installation complete.")
         else:
-            print("Already up to date. No files changed.")
+            print("No files changed.")
+        if skipped:
+            print("Skipped packages requiring manual verification:", ", ".join(skipped))
     print("Start CS2 and check the server console:")
     print("  meta list\n  css_plugins list\n  wcs2_version\n  wcs_hud_status\n  wcs_reload validate")
     print("Join the server and type !wcs to check Panorama.")
@@ -303,6 +435,8 @@ if __name__ == "__main__":
     try:
         signal.signal(signal.SIGHUP, interrupt)
         signal.signal(signal.SIGTERM, interrupt)
+        if sys.version_info < (3, 9):
+            raise ValueError("Python 3.9 or later is required.")
         with open("/dev/tty", "r") as sys.stdin:
             main()
     except (EOFError, KeyboardInterrupt):

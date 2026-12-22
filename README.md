@@ -41,7 +41,7 @@ Run the WCS2 setup wizard from your SSH terminal.
 (setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py) && python3 -I -c "$setup")
 ```
 
-The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/main/setup.py) from the main branch. Review it before running. Choose **Recommended** for the full SteamRT3 installation or **Custom** to select individual components. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
+The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/main/setup.py) from the main branch. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
 
 ### Manual Setup
 

@@ -64,6 +64,48 @@ class SetupTests(unittest.TestCase):
         with patch("setup.ask", return_value="y"):
             self.assertEqual(setup.plan(self.root, self.stage, [setup.OPTIONS[0]]), [])
 
+    def test_mode_and_component_numbers_are_separate(self):
+        states = setup.inspect(self.root)
+        with patch("setup.ask", side_effect=["1", "c", "99", "2,5"]):
+            self.assertEqual(setup.select(states), [setup.OPTIONS[1], setup.OPTIONS[4]])
+        with patch("setup.ask", return_value=""):
+            self.assertEqual(setup.select(states), setup.OPTIONS)
+
+    def test_detection_and_registration(self):
+        for rel in setup.MM:
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_bytes(b"test")
+        (self.root / "gameinfo.gi").write_text(setup.register("Game csgo"))
+        states = setup.inspect(self.root)
+        self.assertEqual(states[setup.OPTIONS[0]], "Detected")
+        with patch("setup.ask", return_value="r"):
+            self.assertNotIn(setup.OPTIONS[5], setup.select(states))
+        (self.root / setup.MM[0]).unlink()
+        self.assertEqual(setup.inspect(self.root)[setup.OPTIONS[0]], "Partial")
+
+    def test_css_repair_or_skip_whole_package(self):
+        name = setup.OPTIONS[1]
+        loader, binary = map(Path, setup.MARKERS[name][:2])
+
+        def unpack(_, folder):
+            for rel in (loader, binary):
+                (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder / rel).write_bytes(b"pinned")
+
+        (self.root / binary).parent.mkdir(parents=True)
+        (self.root / binary).write_bytes(b"other")
+        with patch("setup.unpack", unpack):
+            with patch("setup.ask", return_value=""):
+                with self.assertRaises(EOFError):
+                    setup.prepare(self.root, self.stage, name, setup.inspect(self.root))
+            with patch("setup.ask", return_value="KEEP"):
+                self.assertEqual(setup.prepare(self.root, self.stage, name, setup.inspect(self.root)), "skip")
+            self.assertFalse((self.stage / loader).exists())
+            self.assertEqual((self.root / binary).read_bytes(), b"other")
+            (self.root / binary).write_bytes(b"pinned")
+            self.assertEqual(setup.prepare(self.root, self.stage, name, setup.inspect(self.root)), "stage")
+            self.assertEqual(setup.plan(self.root, self.stage, [name]), [loader])
+
     @patch("setup.subprocess.run")
     def test_corrupt_download(self, download):
         (self.stage.parent / "download").write_bytes(b"bad")
