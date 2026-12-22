@@ -15,7 +15,7 @@ namespace WCS2.Services;
 /// Spawns and manages temporary visual, audio, screen, and physics effects for WCS2 skills
 /// (budget-capped beam lines/rings, particles, Fade/Shake user messages, sounds, and breakable props).
 /// </summary>
-public sealed class EffectsService : IEffectsService
+public sealed partial class EffectsService : IEffectsService
 {
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
@@ -587,14 +587,15 @@ public sealed class EffectsService : IEffectsService
     {
         if (!RiftPrecached || _activeParticleCount > MaxConcurrentParticles - 2) return false;
         // A ground-level burst disappears below the caster's view almost immediately.
-        if (!TrySpawnRift(new Vector(to.X, to.Y, to.Z + 48), HumanRift.Arrive, out _)) return false;
-        TrySpawnRift(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, out _);
-        // Keep both rings when only two slots remain. TrySpawnRift checks the cap per spawn.
-        TrySpawnRift(new Vector(from.X, from.Y, from.Z + 48), HumanRift.DepartureGlow, out _);
+        if (!TrySpawnBurst(new Vector(to.X, to.Y, to.Z + 48), HumanRift.Arrive, out _)) return false;
+        TrySpawnBurst(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, out _);
+        // Keep both rings when only two slots remain. TrySpawnBurst checks the cap per spawn.
+        TrySpawnBurst(new Vector(from.X, from.Y, from.Z + 48), HumanRift.DepartureGlow, out _);
+        TrySpawnBurst(new Vector(to.X, to.Y, to.Z + 30), "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", out _);
         return true;
     }
 
-    internal bool TrySpawnRift(Vector position, string resource, out string status)
+    internal bool TrySpawnBurst(Vector position, string resource, out string status, float lifetime = 1.5f)
     {
         status = "budget exhausted";
         if (IsParticleBudgetExhausted(_activeParticleCount)) return false;
@@ -620,14 +621,14 @@ public sealed class EffectsService : IEffectsService
             status = $"active={particle.Active} index={index:X}";
             if (!particle.Active || index == 0) return false;
 
-            ScheduleParticleCleanup(particle, 1.5f);
+            ScheduleParticleCleanup(particle, lifetime);
             scheduled = true;
             return true;
         }
         catch (Exception ex)
         {
             status = "spawn error (see server log)";
-            _plugin.Logger.LogWarning(ex, "Human Rift spawn failed for {Resource}", resource);
+            _plugin.Logger.LogWarning(ex, "Particle spawn failed for {Resource}", resource);
             return false;
         }
         finally

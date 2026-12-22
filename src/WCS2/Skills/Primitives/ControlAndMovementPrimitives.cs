@@ -116,6 +116,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         bool respectImmunity = action.GetBool("respect_immunity", true);
         bool drawCasterRing = action.GetBool("draw_caster_ring", true);
         string sound = action.GetString("sound");
+        var style = SkillEffects.FreezeStyle(ctx.Skill?.Key);
         string immunityLabel = action.GetString("immunity_label", "Entangling Roots");
         string noTargetsMsg = action.GetString("no_targets_message", "No enemies within range to entangle.");
         string victimMsgTemplate = action.GetString("victim_message");
@@ -220,6 +221,9 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                 if (cagesDrawn < 4)
                 {
                     ctx.Services.Effects.DrawCage(enemyPos, radius: 38f, height: 82f, color: ringColor, duration: Math.Clamp(duration, 0.5f, 3.0f), pillars: 6, width: 2.5f);
+                    if (style == SkillFx.Roots)
+                        ctx.Services.Effects.PlaySkillFx(SkillFx.Roots, enemyPos,
+                            cagesDrawn == 0 && !SkillHelpers.HasKey(action, "sound") ? ctx.Owner : null);
                     cagesDrawn++;
                 }
             }
@@ -236,6 +240,9 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             ctx.Activated = false;
             return;
         }
+
+        if (style is SkillFx.Frost or SkillFx.Rewind)
+            ctx.Services.Effects.PlaySkillFx(style.Value, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner);
 
         if (drawCasterRing)
         {
@@ -612,6 +619,7 @@ public sealed class RespawnPrimitive : ISkillPrimitive
                 var spawnOrigin = SkillHelpers.CloneOrigin(live) ?? deathOrigin;
                 if (spawnOrigin != null)
                 {
+                    services.Effects.PlaySkillFx(SkillFx.Revive, spawnOrigin, live);
                     services.Effects.DrawPillar(spawnOrigin, radius: 46f, height: 130f, color: ringColor, duration: 1.2f, rays: 4, width: 3.5f);
                     services.Effects.DrawHelix(spawnOrigin, radius: 50f, height: 100f, color: ringColor, secondaryColor: Color.FromArgb(230, 255, 220, 130), duration: 1.3f, width: 2.6f, doubleHelix: true, turns: 1.5f);
                     services.Effects.SpawnParticle(new Vector(spawnOrigin.X, spawnOrigin.Y, spawnOrigin.Z + 20f), "particles/ui/ui_electric_exp_glow.vpcf", 1.5f);
@@ -719,6 +727,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             var fxOrigin = SkillHelpers.CloneOrigin(mate) ?? casterOrigin;
             if (fxOrigin != null)
             {
+                services.Effects.PlaySkillFx(SkillFx.Revive, fxOrigin, mate);
                 Color revivePrimary = Color.FromArgb(230, 80, 255, 160);
                 Color reviveSecondary = Color.FromArgb(230, 180, 255, 210);
                 services.Effects.DrawPillar(fxOrigin, radius: 46f, height: 130f, color: revivePrimary, duration: 1.2f, rays: 4, width: 3.5f);
@@ -854,6 +863,18 @@ public sealed class RewindPrimitive : ISkillPrimitive
                 healedHp = Math.Max(0, targetHp - curHp);
                 ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: targetHp > pawn.MaxHealth);
             }
+        }
+
+        // Capture the route in reverse before clearing the history. Never replay gameplay.
+        if (fromOrigin != null)
+        {
+            var route = new List<Vector>(8);
+            for (int i = 1; i < 8; i++)
+                if (ctx.Services.State.TryGetRewindSnapshot(owner, seconds * i / 8f, out var sample))
+                    route.Add(sample.Origin);
+            route.Add(snap.Origin);
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Rewind, fromOrigin,
+                SkillHelpers.HasKey(action, "sound") ? null : owner, history: route);
         }
 
         // Wipe history after a successful rewind so consecutive casts cannot jump back to stale positions
@@ -1007,6 +1028,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
             return;
         }
 
+        services.Effects.PlaySkillFx(SkillFx.Vortex, center, SkillHelpers.HasKey(action, "sound") ? null : owner);
         services.Effects.DrawPillar(center, radius: 34f, height: 125f, color: ringColor, duration: Math.Clamp(duration > 0.01f ? duration : 1.0f, 0.8f, 3.0f), rays: 4, width: 3.2f);
 
         if (!string.IsNullOrWhiteSpace(particle))
@@ -1200,6 +1222,8 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
             return;
         }
 
+        ctx.Services.Effects.PlaySkillFx(SkillFx.Shadow, fromOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner);
+        ctx.Services.Effects.PlaySkillFx(SkillFx.Shadow, landed);
         if (SwapPositionPrimitive.DistSq(fromOrigin, landed) <= 1600f * 1600f)
         {
             ctx.Services.Effects.DrawJaggedLightning(
@@ -1407,6 +1431,8 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             return;
         }
 
+        ctx.Services.Effects.PlaySkillFx(SkillFx.Swap, ownerOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner);
+        ctx.Services.Effects.PlaySkillFx(SkillFx.Swap, targetOrigin, SkillHelpers.HasKey(action, "sound") ? null : target);
         if (DistSq(ownerOrigin, targetOrigin) <= 1600f * 1600f)
         {
             ctx.Services.Effects.DrawJaggedLightning(
@@ -1621,6 +1647,7 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         var targetOrigin = SkillHelpers.CloneOrigin(target);
         if (targetOrigin != null)
         {
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Hex, targetOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner);
             ctx.Services.Effects.DrawJaggedLightning(
                 ownerStart,
                 new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 32f),

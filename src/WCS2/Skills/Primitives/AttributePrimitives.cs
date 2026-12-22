@@ -603,6 +603,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
         if (string.IsNullOrEmpty(tag))
             tag = $"regen_{ctx.Skill?.Key ?? "item"}";
 
+        bool healingFx = ctx.Skill?.Key is "field_dressing" or "healing_wave";
         int capturedRound = _roundTracker.CurrentRoundId;
         int targetSlot = target.Slot;
         ulong targetSteamId = target.SteamID;
@@ -630,6 +631,9 @@ public sealed class RegenPrimitive : ISkillPrimitive
             int healAmt = SkillHelpers.RollInclusive(services.Rng, minHeal, maxHeal);
             if (radius <= 0f || services.Sessions.IsFriendlyFireAllowed())
             {
+                if (healingFx && healAmt > 0 && SkillHelpers.GetAlivePawn(liveTarget) is { } recipient &&
+                    recipient.Health < selfMaxCap && SkillHelpers.CloneOrigin(liveTarget) is { } pos)
+                    services.Effects.PlaySkillFx(SkillFx.Heal, pos, liveTarget);
                 services.Combat.HealPlayer(liveTarget, healAmt, selfMaxCap);
                 return;
             }
@@ -655,6 +659,7 @@ public sealed class RegenPrimitive : ISkillPrimitive
 
             if (healedAny)
             {
+                if (healingFx) services.Effects.PlaySkillFx(SkillFx.Heal, origin, liveTarget);
                 float endRadius = MathF.Max(35f, MathF.Min(radius, 180f));
                 services.Effects.DrawShockwave(origin, 28f, endRadius, Color.FromArgb(200, 80, 255, 140), waves: 2, waveInterval: 0.14f, ringLife: 0.35f, width: 2.0f, zOffset: 16f);
             }
@@ -1314,6 +1319,13 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
+            if (ctx.Skill?.Key == "ignore_pain")
+            {
+                bool useFamily = sound == "UIPanorama.equip_musicKit";
+                effects.PlaySkillFx(SkillFx.Fury, origin, useFamily ? owner : null);
+                if (useFamily) sound = "";
+                effects.SendShake(owner, 2f, 9f, 0.3f);
+            }
             effects.DrawPillar(origin, radius: 50f, height: 160f, color: glowColor, duration: 1.3f, rays: 6, width: 3.8f);
             effects.DrawShockwave(origin, 35f, MathF.Max(45f, MathF.Min(blastRadius, 240f)), glowColor, waves: 3, waveInterval: 0.11f, ringLife: 0.38f, width: 3.4f, zOffset: 24f);
             effects.DrawPlayerTrail(owner, glowColor, MathF.Min(duration, 8f), interval: 0.12f, segmentLife: 0.50f, width: 3.2f, zOffset: 38f);

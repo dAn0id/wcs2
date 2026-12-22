@@ -34,4 +34,4 @@ The command reports the active flag and resource index for each server entity. T
 
 ## Rebuild
 
-Run `hud/build-rift.ps1 -Cs2 '<CS2 installation folder>'` with Workshop Tools. Preserve all existing Panorama resources, including the legacy layout, and include the three compiled `particles/wcs2/rift*.vpcf_c` files from the addon tree. Keep plugin binaries out of the Workshop package.
+Run `hud/build-rift.ps1 -Cs2 '<CS2 installation folder>'` with Workshop Tools. Preserve all existing Panorama resources, including the legacy layout, and include all compiled `particles/wcs2/*.vpcf_c` files from the addon tree. Keep plugin binaries out of the Workshop package.

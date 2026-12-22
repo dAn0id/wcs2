@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.1.0-preview.2";
+    public override string ModuleVersion => "3.1.0-preview.3";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -287,8 +287,48 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var (sin, cos) = MathF.SinCos(yaw);
             Vector Offset(float left) => new(origin.X + 128 * cos - left * sin,
                 origin.Y + 128 * sin + left * cos, origin.Z + 48);
-            _effects.TrySpawnRift(Offset(56), HumanRift.DepartureGlow, out string stock);
-            _effects.TrySpawnRift(Offset(-56), HumanRift.Arrive, out string custom);
+            if (info.ArgCount > 1)
+            {
+                string key = info.GetArg(1);
+                Vector Spot(float left, float up = 0) => new(origin.X + 128 * cos - left * sin,
+                    origin.Y + 128 * sin + left * cos, origin.Z + up);
+                if (key.Equals("teleport", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_effects.TryHumanRift(Spot(60), Spot(-60))) _effects.PlaySound(p, HumanRift.Sound);
+                    return;
+                }
+                if (!SkillEffects.TrySelect(key, out var fx))
+                {
+                    info.ReplyToCommand("[WCS2] !rifttest teleport | " + string.Join(" | ", Enum.GetNames<SkillFx>()).ToLowerInvariant());
+                    return;
+                }
+                if (!_effects.SkillFxPrecached)
+                {
+                    info.ReplyToCommand("[WCS2] Skill effects were not precached. Restart CS2 and reconnect.");
+                    return;
+                }
+                switch (fx)
+                {
+                    case SkillFx.Soul:
+                    case SkillFx.Blood:
+                        _effects.PlaySkillFx(fx, Spot(70, 38), p, Spot(-70, 38));
+                        break;
+                    case SkillFx.Rewind:
+                        _effects.PlaySkillFx(fx, Spot(72), p, history: [Spot(48), Spot(24, 10), Spot(0, 15), Spot(-24, 10), Spot(-48), Spot(-72)]);
+                        break;
+                    case SkillFx.Swap:
+                        _effects.PlaySkillFx(fx, Spot(60), p);
+                        _effects.PlaySkillFx(fx, Spot(-60));
+                        break;
+                    default:
+                        _effects.PlaySkillFx(fx, Spot(0, fx == SkillFx.Strike ? 42 : 0), p);
+                        break;
+                }
+                info.ReplyToCommand($"[WCS2] Requested {fx} preview.");
+                return;
+            }
+            _effects.TrySpawnBurst(Offset(56), HumanRift.DepartureGlow, out string stock);
+            _effects.TrySpawnBurst(Offset(-56), HumanRift.Arrive, out string custom);
             info.ReplyToCommand($"[WCS2] Left (CS2): {stock} | Right (Human Rift): {custom}");
         });
         AddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
@@ -300,6 +340,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var demo = Hud.SkillBarState.Demo(selected, 12);
                 info.ReplyToCommand($"[WCS2] {demo.RaceName}: " + string.Join(", ", demo.Slots.Select(x => $"{x.Name} ({x.Icon})")));
             }
+            info.ReplyToCommand($"[WCS2] Skill effects precache requested={_effects.SkillFxPrecached}");
             info.ReplyToCommand($"[WCS2] Human Rift precache requested={_effects.RiftPrecached}");
             info.ReplyToCommand($"[WCS2] HUD races={_registry.Races.Count(r => r.Skills.Count > 0)} skills={_registry.Races.Sum(r => r.Skills.Count)}");
             _panorama.Start();
@@ -458,17 +499,20 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             manifest.AddResource("particles/explosions_fx/explosion_smokegrenade_distort.vpcf");
             manifest.AddResource("particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf");
             _effects.RiftPrecached = false;
+            _effects.SkillFxPrecached = false;
             try
             {
                 if (HumanRift.AssetsAvailable())
                 {
                     foreach (string path in HumanRift.Resources) manifest.AddResource(path);
                     _effects.RiftPrecached = true;
+                    foreach (string path in SkillEffects.Resources) manifest.AddResource(path);
+                    _effects.SkillFxPrecached = true;
                 }
             }
             catch (Exception ex)
             {
-                Logger.LogWarning(ex, "Human Rift precache failed. Using classic teleport effects.");
+                Logger.LogWarning(ex, "Workshop particle precache incomplete. Check wcs_hud_status.");
             }
         });
 
@@ -487,6 +531,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnMapEnd>(() =>
         {
             _effects.RiftPrecached = false;
+            _effects.SkillFxPrecached = false;
             _damageNumbers.Clear();
         });
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));

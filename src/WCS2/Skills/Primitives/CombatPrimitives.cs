@@ -26,6 +26,8 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         bool ignoreArmor = action.GetBool("ignore_armor", false);
         string weaponHint = action.GetString("weapon_hint", string.IsNullOrEmpty(ctx.WeaponName) ? "world" : ctx.WeaponName);
 
+        var critical = ctx.Skill?.Key == "critical_strike" ? SkillHelpers.CloneOrigin(victim) : null;
+        bool applied = true;
         // If inside OnPlayerTakeDamagePre with DamageInfo, fold directly into BonusDamage if not ignoring armor,
         // otherwise apply clean skill damage so kill attribution and damage numbers work reliably.
         if (ctx.DamageInfo != null && !ignoreArmor && victim!.Slot == ctx.Victim?.Slot)
@@ -34,8 +36,11 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         }
         else
         {
-            ctx.Services.Combat.DealDamage(victim!, ctx.Owner, damage, weaponHint, ignoreArmor: ignoreArmor, isSkillDamage: true);
+            applied = ctx.Services.Combat.DealDamage(victim!, ctx.Owner, damage, weaponHint, ignoreArmor: ignoreArmor, isSkillDamage: true);
         }
+
+        if (applied && critical != null)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Critical, critical);
 
         string dmgText = ((int)Math.Round(damage)).ToString();
         string centerMsg = action.GetString("center_message");
@@ -202,6 +207,11 @@ public sealed class VampiricPrimitive : ISkillPrimitive
         int actualHeal = targetHp - pawn.Health;
         if (actualHeal <= 0) return;
 
+        if (ctx.Victim != null && ctx.Victim.Slot != owner.Slot &&
+            SkillHelpers.CloneOrigin(ctx.Victim) is { } source && SkillHelpers.CloneOrigin(owner) is { } sink)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Blood, new Vector(source.X, source.Y, source.Z + 38),
+                destination: new Vector(sink.X, sink.Y, sink.Z + 38));
+
         ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > pawn.MaxHealth);
 
         string centerMsg = action.GetString("center_message");
@@ -336,6 +346,9 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             return;
         }
 
+        if (ctx.Skill?.Key == "burning_inferno")
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Fire, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner);
+
         if (drawRings)
         {
             float endRadius = MathF.Max(35f, MathF.Min(radius, 240f));
@@ -450,6 +463,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         // Visual beam from attacker to victim
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
+        if (end != null && ctx.Skill?.Key is "flame_strike" or "ignite_enemies")
+            services.Effects.PlaySkillFx(SkillFx.Fire, end, ctx.Owner);
         if (start != null && end != null)
         {
             services.Effects.DrawBeamPoints(
@@ -600,6 +615,7 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Heal, origin, owner);
             ctx.Services.Effects.DrawBeamRing(origin, 50f, Color.FromArgb(220, 255, 255, 220), 2.5f, 1.0f, 16, 25f);
             ctx.Services.Effects.DrawBeamRing(origin, 55f, Color.FromArgb(220, 255, 235, 140), 2.5f, 1.0f, 16, 35f);
         }
@@ -1027,6 +1043,12 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         ctx.Services.Effects.SpawnParticle(new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z), impact2, 3f);
 
         string sound = action.GetString("sound", DefaultSound);
+        if (ctx.Skill?.Key == "pyro_detonation")
+        {
+            bool useFamily = sound == DefaultSound;
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Fire, targetOrigin, useFamily ? owner : null);
+            if (useFamily) sound = "";
+        }
         if (!string.IsNullOrWhiteSpace(sound))
         {
             ctx.Services.Effects.EmitSound(owner, sound, 0.5f);
@@ -1231,6 +1253,8 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
                     var targetChest = new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 45f);
                     ctx.Services.Effects.DrawJaggedLightning(prevBeamPos, targetChest, beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
                     ctx.Services.Effects.SpawnParticle(targetOrigin, "particles/ui/ui_electric_exp_glow.vpcf", 1.2f);
+                    ctx.Services.Effects.PlaySkillFx(SkillFx.Strike, targetChest,
+                        hitCount == 1 && !SkillHelpers.HasKey(action, "sound") ? owner : null);
                     prevBeamPos = targetChest;
                 }
 
@@ -1439,6 +1463,9 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
             if (enemyOrigin != null)
             {
                 var enemyChest = new Vector(enemyOrigin.X, enemyOrigin.Y, enemyOrigin.Z + 40f);
+                if (stacks <= 5)
+                    ctx.Services.Effects.PlaySkillFx(SkillFx.Soul, enemyChest,
+                        stacks == 1 && !SkillHelpers.HasKey(action, "sound") ? owner : null, casterChest);
                 ctx.Services.Effects.DrawJaggedLightning(enemyChest, casterChest, fxColor, width: 2.8f, duration: 0.75f, segments: 5, jitter: 18f);
             }
 

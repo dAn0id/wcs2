@@ -25,7 +25,11 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ---
 
-## Preview: Human Rift
+## Preview: Skill effects
+
+Preview.3 includes [particle and audio previews](hud/Skill-Effects.md) for individual skills. Use `!rifttest list` as a root admin. Existing race files continue to work.
+
+### Human Rift
 
 See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The preview installer mounts Workshop item 3861001356 on the server and clients. Starting with preview.2, WCS2 migrates existing Workshop registrations automatically. Use `!rifttest` as a root admin to compare stock and Workshop particles.
 
