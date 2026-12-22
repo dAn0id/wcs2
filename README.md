@@ -25,6 +25,10 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ---
 
+## Preview: Human Rift
+
+See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. For this preview, move Workshop item 3861001356 from `mm_client_extra_addons` to `mm_extra_addons`. The SSH installer below targets stable.
+
 ## Damage Numbers
 
 WCS2 now includes floating damage numbers adapted from Tactical-Waiting's DmgNumbers 0.1.2. Only the attacker sees the health damage dealt. Numbers rise for one second in white (1-35), yellow (36-75) or red (76+).
