@@ -1,6 +1,39 @@
 <root>
   <styles><include src="s2r://panorama/styles/custom_game/wcs2_spend.vcss_c" /></styles>
   <Panel class="SpendScreen" hittest="false">
+    <Panel id="mainWindow" class="SpendWindow MainWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label class="Heading" text="Warcraft: Source" />
+      <Label id="mainRace" class="Subheading" text="{s:text}" />
+      <Button id="mainClose" class="Control Close"><Label text="?" hittest="false" /></Button>
+      <Button id="mainSpend" class="Hero Orange"><Panel class="Glyph crit" hittest="false" /><Label text="Spend skills" hittest="false" /><Label id="mainPoints" class="Detail" text="{s:text}" hittest="false" /></Button>
+      <Button id="mainRaceChange" class="Hero Blue"><Panel class="Glyph guard" hittest="false" /><Label text="Change race" hittest="false" /><Label class="Detail" text="Browse races" hittest="false" /></Button>
+      <Panel class="Group Column0">
+        <Label class="Section" text="RACE" />
+        <Button id="mainSkills" class="Nav"><Label text="Show my skills" hittest="false" /></Button>
+        <Button id="mainReset" class="Nav"><Label text="Reset skills" hittest="false" /></Button>
+        <Button id="mainPrestige" class="Nav"><Label id="titlePrestige" text="{s:text}" hittest="false" /></Button>
+        <Button id="mainRaceInfo" class="Nav"><Label text="Race info" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Group Column1">
+        <Label class="Section" text="PROGRESSION" />
+        <Button id="mainShop" class="Nav"><Label text="Item shop" hittest="false" /></Button>
+        <Button id="mainBank" class="Nav"><Label id="titleBank" text="{s:text}" hittest="false" /></Button>
+        <Button id="mainRank" class="Nav"><Label text="My rank &amp; XP" hittest="false" /></Button>
+        <Button id="mainTop" class="Nav"><Label text="Top 10" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Group Column2">
+        <Label class="Section" text="SERVER" />
+        <Button id="mainPlayers" class="Nav"><Label text="Player info" hittest="false" /></Button>
+        <Button id="mainSettings" class="Nav"><Label text="Settings" hittest="false" /></Button>
+        <Button id="mainHelp" class="Nav"><Label text="Help" hittest="false" /></Button>
+        <Button id="mainAdmin" class="Nav"><Label text="Administration" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="mainAnchor" class="Control Anchor"><Label id="anchorLabel" text="{s:text}" hittest="false" /></Button>
+        <Button id="mainClassic" class="Control Fallback"><Label text="Classic menu" hittest="false" /></Button>
+      </Panel>
+    </Panel>
     <Panel id="spWindow" class="SpendWindow" hittest="true">
       <Panel class="TopLine" />
       <Label class="Heading" text="Spend Skills" />
@@ -40,6 +73,7 @@
       <Panel class="Footer">
         <Button id="spAll" class="Control Even"><Label text="Spend evenly" hittest="false" /></Button>
         <Button id="spRefund" class="Control Refund"><Label text="Refund point" hittest="false" /></Button>
+        <Button id="spHome" class="Control Home"><Label text="Main menu" hittest="false" /></Button>
         <Button id="spClassic" class="Control Classic"><Label text="Classic menu" hittest="false" /></Button>
         <Panel id="spPages" class="Pages">
           <Button id="spPrev" class="Control Prev"><Label text="‹" hittest="false" /></Button>

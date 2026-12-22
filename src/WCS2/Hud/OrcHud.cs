@@ -10,6 +10,13 @@ internal sealed class OrcHud : IDisposable
     internal static readonly string[] Keys = ["critical_strike", "critical_grenade", "reincarnation", "chain_lightning"];
     private CCSCustomHudLayout? _entity;
     private readonly Dictionary<int, Dictionary<string, string>> _cache = new();
+    private readonly HashSet<ulong> _centered = new();
+    public bool Centered(ulong id) => _centered.Contains(id);
+    public void ToggleAnchor(ulong id)
+    {
+        if (!_centered.Remove(id)) _centered.Add(id);
+    }
+    public void Disconnect(ulong id) => _centered.Remove(id);
     public bool Ready => _entity is { IsValid: true };
     public void Start()
     {
@@ -51,6 +58,7 @@ internal sealed class OrcHud : IDisposable
             values[key] = on.ToString();
         }
         if (bar == null) { Flag("wcsBar", "shown", false); return; }
+        Flag("wcsBar", "centered", Centered(player.SteamID));
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Level {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
         string xp = "x" + Percent(bar.Xp, bar.RequiredXp);

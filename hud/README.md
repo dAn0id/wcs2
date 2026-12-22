@@ -1,8 +1,10 @@
-﻿# WCS2 Panorama HUD and skill allocation (3.0.0-preview.3)
+﻿# WCS2 Panorama HUD and skill allocation (3.0.0-preview.4)
 
 Install MultiAddonManager and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Preserve existing IDs in a comma-separated list. Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons` and `wcs_hud_status`.
 
 Use `!orcpreview` in chat for a 15-second player-only sample with a 12-second cooldown. Live mode shows the four stock Orcish Horde skills while alive. The demo does not grant skills or change progress. Other races have no live bar yet.
+
+Open the Panorama main menu with `!wcs`. The HUD position button switches between bottom right (default) and bottom center for your session. `!wcs classic` opens the previous main menu. The main and skill menus share cursor handling. Other sections still use the existing WCS menus.
 
 Use `!spendskills` or `!spend` for the interactive skill menu. Each +1 button spends one real point. Spend evenly distributes available points. Refund opens the existing refund menu. Close with the top-right button or repeat the command. The mouse is released after 30 seconds of inactivity. If the Workshop files are missing, use `!spendskills classic` to return to the original menu. Restart CS2 after Workshop updates.
 

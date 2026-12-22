@@ -10,7 +10,7 @@ using WCS2.Skills;
 
 namespace WCS2.Hud;
 
-internal sealed class SpendPanel(ProgressionService progression, RaceRegistry registry,
+internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, RaceRegistry registry,
     WcsMenuService menus, ILogger log) : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
@@ -20,6 +20,7 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
     {
         public readonly PlayerSession Session = session;
         public readonly RaceDefinition Race = race;
+        public bool Main;
         public int Page;
         public float Deadline = Server.CurrentTime + 30;
         public float NextClick;
@@ -73,19 +74,26 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
         _layout.DispatchSpawn();
     }
 
-    public bool Open(CCSPlayerController p)
+    public bool Open(CCSPlayerController p) => OpenScreen(p, false);
+    public bool OpenMain(CCSPlayerController p) => OpenScreen(p, true);
+
+    private bool OpenScreen(CCSPlayerController p, bool main)
     {
         if (!p.IsValid || p.IsBot) return false;
-        if (IsOpen(p.Slot)) { Close(p); return true; }
+        if (_views.TryGetValue(p.Slot, out var existing))
+        {
+            Close(p);
+            if (existing.Main == main) return true;
+        }
         if (progression.GetTypedSession(p) is not { IsLoaded: true } s ||
             registry.GetRace(s.CurrentRaceKey) is not { } race || race.Skills.Count == 0) return false;
         try
         {
             MenuManager.CloseActiveMenu(p);
             Start();
-            var view = _views[p.Slot] = new(s, race);
+            var view = _views[p.Slot] = new(s, race) { Main = main };
             Render(p, view);
-            _layout!.SetHasClassForPlayer(p, "spWindow", "shown", true);
+            _layout!.SetHasClassForPlayer(p, main ? "mainWindow" : "spWindow", "shown", true);
             _layout!.SetInputCaptureEnabled(p, true);
             return true;
         }
@@ -128,11 +136,13 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
             !_views.TryGetValue(p.Slot, out var v)) return;
         try
         {
-            if (!Current(p, v) || button == "spClose") { Close(p); return; }
+            if (!Current(p, v) || button == (v.Main ? "mainClose" : "spClose")) { Close(p); return; }
             if (Server.CurrentTime < v.NextClick) return;
             v.NextClick = Server.CurrentTime + 0.18f;
             v.Deadline = Server.CurrentTime + 30;
             Clicks++;
+            if (v.Main) { MainClick(p, v, button); return; }
+            if (button == "spHome") { OpenMain(p); return; }
             var s = v.Session;
             int count = v.Race.Skills.Count;
             switch (button)
@@ -167,6 +177,36 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
         catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Close(p); }
     }
 
+    private void MainClick(CCSPlayerController p, View view, string button)
+    {
+        if (button == "mainAnchor")
+        {
+            hud.ToggleAnchor(p.SteamID);
+            Render(p, view);
+            return;
+        }
+        if (!button.StartsWith("main", StringComparison.Ordinal)) return;
+        Close(p);
+        switch (button)
+        {
+            case "mainSpend": if (!Open(p)) menus.OpenSpendSkillsMenu(p); break;
+            case "mainRaceChange": menus.OpenChangeRaceCategories(p); break;
+            case "mainSkills": menus.PrintMySkills(p); break;
+            case "mainReset": progression.ResetSkills(p); break;
+            case "mainPrestige": menus.OpenPrestigeMenu(p); break;
+            case "mainRaceInfo": menus.OpenRaceInfoCategories(p); break;
+            case "mainShop": menus.OpenShopMenu(p); break;
+            case "mainBank": menus.OpenLevelBankMenu(p); break;
+            case "mainRank": menus.ShowMyRank(p); break;
+            case "mainTop": menus.ShowTopPlayers(p); break;
+            case "mainPlayers": menus.OpenPlayerInfoMenu(p); break;
+            case "mainSettings": menus.OpenSettingsMenu(p); break;
+            case "mainHelp": menus.PrintHelp(p); break;
+            case "mainAdmin" when menus.IsWcsAdmin(p): menus.OpenAdminMenu(p); break;
+            case "mainClassic": menus.OpenMainMenu(p); break;
+        }
+    }
+
     private void Render(CCSPlayerController p, View v)
     {
         void Text(string id, string value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value);
@@ -178,6 +218,17 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
         for (int i = 0; i < skills.Count; i++) v.Ranks[i] = s.GetSkillLevel(skills[i].Key);
         Text("spRace", $"{v.Race.Name}   /   Level {v.Level}");
         Text("spPoints", $"{v.Points} skill point{(v.Points == 1 ? "" : "s")}");
+        if (v.Main)
+        {
+            var badge = s.CurrentRacePrestige > 0 ? $" ?{s.CurrentRacePrestige}" : "";
+            Text("mainRace", $"{v.Race.Name}{badge}   /   Level {v.Level}");
+            Text("mainPoints", $"{v.Points} available");
+            Text("titleBank", $"Level bank ({s.BankLevel})");
+            Text("titlePrestige", progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _) ? "Prestige ready" : "Prestige race");
+            Text("anchorLabel", hud.Centered(p.SteamID) ? "HUD: bottom center" : "HUD: bottom right");
+            Flag("mainAdmin", "absent", !menus.IsWcsAdmin(p));
+            return;
+        }
         int pages = (skills.Count + Size - 1) / Size;
         Flag("spPages", "absent", pages == 1);
         Text("spPage", $"{v.Page + 1} / {pages}");
@@ -205,14 +256,14 @@ internal sealed class SpendPanel(ProgressionService progression, RaceRegistry re
 
     public void Close(CCSPlayerController p)
     {
-        if (!_views.Remove(p.Slot) || !Ready || !p.IsValid) return;
+        if (!_views.Remove(p.Slot, out var view) || !Ready || !p.IsValid) return;
         _layout!.SetInputCaptureEnabled(p, false);
-        _layout!.SetHasClassForPlayer(p, "spWindow", "shown", false);
+        _layout!.SetHasClassForPlayer(p, view.Main ? "mainWindow" : "spWindow", "shown", false);
     }
 
     public void Forget(int slot)
     {
-        if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
+        if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) { hud.Disconnect(p.SteamID); Close(p); }
         _views.Remove(slot);
     }
 

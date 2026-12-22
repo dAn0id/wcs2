@@ -1,9 +1,10 @@
 .WcsScreen { width: 100%; height: 100%; }
 .WcsBar {
-    horizontal-align: center; vertical-align: bottom; margin-bottom: 104px;
+    horizontal-align: right; vertical-align: bottom; margin-right: 214px; margin-bottom: 10px;
     width: 320px; height: 136px; border-radius: 6px; background-color: #120f0ddb;
     visibility: collapse;
 }
+.WcsBar.centered { horizontal-align: center; margin-right: 0px; margin-bottom: 104px; }
 .WcsBar.shown { visibility: visible; }
 .WcsBar.disabled { saturation: 0; opacity: 0.6; }
 .WcsBar Label { font-family: Stratum2; color: #fffaf5; text-shadow: 1px 1px 3px 2 #000000; }

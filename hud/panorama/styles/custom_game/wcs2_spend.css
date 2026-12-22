@@ -41,9 +41,30 @@
 .SpendWindow .blocked Label { color: #ada39b; font-size: 16px; }
 .Footer { margin-left: 22px; margin-bottom: 19px; vertical-align: bottom; width: 694px; height: 40px; }
 .Refund { margin-left: 154px; }
-.Classic { margin-left: 308px; }
+.Classic { margin-left: 308px; width: 116px; }
 .Pages { horizontal-align: right; width: 156px; height: 40px; }
 .Prev, .Next { width: 40px; }
 .Next { horizontal-align: right; }
 .Page { vertical-align: center; horizontal-align: center; font-size: 17px; }
 .SpendWindow .absent { visibility: collapse; }
+
+.MainWindow { height: 518px; }
+.Hero { margin-top: 89px; width: 340px; height: 87px; border-radius: 7px; }
+.Orange { margin-left: 22px; background-color: #532811; border: 1px solid #d87b39; }
+.Blue { margin-left: 376px; background-color: #102f46; border: 1px solid #4e97c7; }
+.Hero .Glyph { horizontal-align: left; margin-left: 14px; width: 52px; height: 52px; }
+.Hero Label { margin-left: 82px; margin-top: 14px; font-size: 24px; font-weight: bold; }
+.Hero .Detail { margin-top: 46px; font-size: 17px; font-weight: normal; color: #ffba82; }
+.Blue .Detail { color: #91d4ff; }
+.Hero:hover { brightness: 1.4; }
+.Group { margin-top: 198px; width: 224px; flow-children: down; }
+.Column0 { margin-left: 22px; }
+.Column1 { margin-left: 257px; }
+.Column2 { margin-left: 492px; }
+.Group .Section { font-size: 15px; font-weight: bold; color: #ffad68; margin-bottom: 10px; }
+.Nav { background-color: #302822; width: 100%; height: 45px; border-radius: 5px; margin-bottom: 7px; }
+.Nav Label { margin-left: 15px; vertical-align: center; font-size: 18px; }
+.Nav:hover { background-color: #67412a; }
+.Anchor { width: 220px; }
+.Fallback { horizontal-align: right; }
+.Home { width: 99px; margin-left: 433px; }
