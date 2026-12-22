@@ -27,7 +27,7 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ## Preview: Human Rift
 
-See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The preview installer mounts Workshop item 3861001356 on the server and clients. The in-game migration is in development and is not included in the published preview.1 binary.
+See [Human Rift setup and testing](hud/Human-Rift.md) before testing Human Alliance Teleport. The preview installer mounts Workshop item 3861001356 on the server and clients. Starting with preview.2, WCS2 migrates existing Workshop registrations automatically. Use `!rifttest` as a root admin to compare stock and Workshop particles.
 
 ## Damage Numbers
 
@@ -54,7 +54,7 @@ Run the WCS2 setup wizard from your SSH terminal.
 (setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/preview/setup.py) && python3 -I -c "$setup")
 ```
 
-The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/preview/setup.py) from the preview branch. This installs the published preview.1 package. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
+The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/preview/setup.py) from the preview branch. This installs the preview package pinned in the installer. Review it before running. Review the server scan. Press **Enter** for Recommended (SteamRT3) or **C** for Custom. Only Custom uses component numbers. The wizard checks selected packages against verified downloads before proposing changes. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
 
 ### Manual Setup
 
