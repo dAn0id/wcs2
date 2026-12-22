@@ -146,14 +146,28 @@ public sealed class WcsMenuService
     }
 
     internal Action<CCSPlayerController, PanoramaList> ShowList { get; set; } = null!;
-    internal bool UsesPanorama(CCSPlayerController player) =>
-        MenuPreference.UsesPanorama(_progression.GetTypedSession(player)?.MenuType);
+    internal Func<int, bool> PanoramaAvailable { get; set; } = _ => false;
+    internal bool UsesPanorama(CCSPlayerController player) => PanoramaAvailable(player.Slot);
+
+    internal void ShowClassicList(CCSPlayerController p, PanoramaList list)
+    {
+        if (list.Admin && !IsWcsAdmin(p)) return;
+        if (list.Settings) { OpenSettingsMenu(p); return; }
+        var menu = CreateMenu(p, list.Title, list.PrevMenu, classic: true);
+        foreach (var option in list.ItemOptions)
+        {
+            menu.ItemOptions.Add(option);
+            SetOptionDescription(menu, option, list.Details.GetValueOrDefault(option));
+        }
+        if (list.Admin) DisplayAdminMenu(menu, p, list.Page * PanoramaList.Rows);
+        else menu.Display(p, 30);
+    }
 
     private BaseMenu CreateMenu(CCSPlayerController player, string title, IMenu? prevMenu = null, bool classic = false, bool settings = false)
     {
         var session = _progression.GetTypedSession(player);
-        if (!classic && MenuPreference.UsesPanorama(session?.MenuType, settings))
-            return new PanoramaList(title, _plugin, ShowList) { PrevMenu = prevMenu };
+        if (!classic && UsesPanorama(player))
+            return new PanoramaList(title, _plugin, ShowList) { PrevMenu = prevMenu, Settings = settings };
         string pref = MenuPreference.Legacy(session?.MenuType ?? _config.DefaultMenuType);
 
         BaseMenu menu;
@@ -1813,21 +1827,19 @@ public sealed class WcsMenuService
         if (session == null) return;
 
         var menu = CreateMenu(player, "WCS Settings", settings: true);
-        void ChangeStyle(CCSPlayerController p, bool cycle)
+        if (menu is not PanoramaList)
         {
-            var current = _progression.GetTypedSession(p);
-            if (current is not { IsLoaded: true }) return;
-            current.MenuType = cycle ? MenuPreference.Cycle(current.MenuType) : MenuPreference.Toggle(current.MenuType);
-            current.IsDirty = true;
-            _progression.SaveSession(current);
-            OpenSettingsMenu(p);
+            var legacy = menu.AddItem($"Classic style: {MenuPreference.Legacy(session.MenuType).ToUpperInvariant()}", (p, _) =>
+            {
+                var current = _progression.GetTypedSession(p);
+                if (current is not { IsLoaded: true }) return;
+                current.MenuType = MenuPreference.Cycle(current.MenuType);
+                current.IsDirty = true;
+                _progression.SaveSession(current);
+                OpenSettingsMenu(p);
+            });
+            SetOptionDescription(menu, legacy, "Cycle WASD, HTML, chat and console for classic menus.");
         }
-        bool modern = MenuPreference.UsesPanorama(session.MenuType);
-        var styleOpt = menu.AddItem($"Menu interface: {(modern ? "Panorama" : "Classic")}", (p, _) => ChangeStyle(p, false));
-        SetOptionDescription(menu, styleOpt, modern ? "Switch to classic menus. Settings always open in Panorama."
-            : "Switch to Panorama menus with mouse controls.");
-        var legacy = menu.AddItem($"Classic style: {MenuPreference.Legacy(session.MenuType).ToUpperInvariant()}", (p, _) => ChangeStyle(p, true));
-        SetOptionDescription(menu, legacy, "Cycle WASD, HTML, chat and console for classic menus.");
         string selectKey = string.Equals(session.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
         var keyOpt = menu.AddItem($"Menu Confirm Key: {selectKey} (Toggle F/E)", (p, _) =>
         {

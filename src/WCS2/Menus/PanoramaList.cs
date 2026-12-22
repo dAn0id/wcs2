@@ -4,12 +4,9 @@ using CS2MenuManager.API.Menu;
 
 namespace WCS2.Menus;
 
-// Old values identify the preferred legacy renderer. Only an explicit opt-out disables Panorama.
+// Previously saved prefixes no longer select the renderer.
 internal static class MenuPreference
 {
-    internal static bool UsesPanorama(string? value, bool settings = false) =>
-        settings || value?.StartsWith("classic:", StringComparison.OrdinalIgnoreCase) != true;
-
     internal static string Legacy(string? value) => value?.Split(':').Last().Trim().ToLowerInvariant() switch
     {
         "html" or "centerhtml" => "html",
@@ -18,11 +15,7 @@ internal static class MenuPreference
         _ => "wasd"
     };
 
-    internal static string Toggle(string? value) =>
-        (UsesPanorama(value) ? "classic:" : "panorama:") + Legacy(value);
-
-    internal static string Cycle(string? value) =>
-        (UsesPanorama(value) ? "panorama:" : "classic:") + (Legacy(value) switch
+    internal static string Cycle(string? value) => (Legacy(value) switch
         {
             "wasd" => "html", "html" => "chat", "chat" => "console", _ => "wasd"
         });
@@ -36,6 +29,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal readonly Dictionary<string, string> Sent = new();
     internal int Page;
     internal bool Admin;
+    internal bool Settings;
     internal const int Rows = 6;
     public override void Display(CCSPlayerController player, int time) => show(player, this);
     public override void DisplayAt(CCSPlayerController player, int firstItem, int time)

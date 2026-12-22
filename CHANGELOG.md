@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.9]
+
+### Changed
+
+- Use Panorama by default for all players. Removed manual classic overrides. Only classic settings show the fallback style.
+- Automatically use classic menus on detected menu layout, rendering or input capture failure. Inactivity does not trigger fallback.
+
 ## [3.0.0-preview.8]
 
 ### Fixed

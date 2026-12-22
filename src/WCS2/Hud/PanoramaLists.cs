@@ -22,12 +22,14 @@ internal sealed partial class PanoramaMenus
     public void OpenList(CCSPlayerController player, PanoramaList list)
     {
         if (!player.IsValid || player.IsBot || (list.Admin && !menus.IsWcsAdmin(player))) return;
+        if (!menus.UsesPanorama(player)) { menus.ShowClassicList(player, list); return; }
         if (_views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
             previous.Title == list.Title && previous.Admin == list.Admin && list.Page == 0)
             list.Page = previous.Page;
         list.Sent.Clear();
-        if (!OpenScreen(player, false, list))
-            player.PrintToChat("[WCS2] Menu unavailable. Retry after your profile loads.");
+        if (OpenScreen(player, false, list)) return;
+        if (!menus.UsesPanorama(player)) menus.ShowClassicList(player, list);
+        else player.PrintToChat("[WCS2] Menu unavailable. Retry after your profile loads.");
     }
 
     private void Home(CCSPlayerController p)
@@ -101,7 +103,6 @@ internal sealed partial class PanoramaMenus
             string detail = list.Details.GetValueOrDefault(option) ?? "";
             Flag(row, "single", detail.Length == 0);
             Flag(row, "blocked", option.DisableOption != DisableOption.None);
-            Flag(row, "selected", list.Title == "WCS Settings" && index == 0);
             Text($"listName{i}", option.Text);
             Text($"listDetail{i}", detail);
         }

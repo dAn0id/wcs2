@@ -12,30 +12,35 @@ public class PanoramaListTests
     [InlineData("centerhtml", "html")]
     [InlineData("console", "console")]
     [InlineData(null, "wasd")]
-    public void ClassicOptOutKeepsSettingsModernAndRemembersStyle(string? original, string expected)
-    {
-        Assert.True(MenuPreference.UsesPanorama(original));
-        var stored = MenuPreference.Toggle(original);
-        Assert.False(MenuPreference.UsesPanorama(stored));
-        Assert.True(MenuPreference.UsesPanorama(stored, settings: true));
-        Assert.Equal(expected, MenuPreference.Legacy(stored));
-        var modern = MenuPreference.Toggle(stored);
-        Assert.True(MenuPreference.UsesPanorama(modern));
-        Assert.Equal(expected, MenuPreference.Legacy(modern));
-    }
+    [InlineData("classic:html", "html")]
+    [InlineData("panorama:chat", "chat")]
+    public void ExistingPreferencesOnlySupplyFallbackStyle(string? original, string expected)
+        => Assert.Equal(expected, MenuPreference.Legacy(original));
 
     [Theory]
-    [InlineData("classic:wasd", false)]
-    [InlineData("panorama:wasd", true)]
-    public void CycleChangesOnlyClassicStyle(string stored, bool modern)
+    [InlineData("classic:wasd")]
+    [InlineData("panorama:wasd")]
+    public void CycleChangesOnlyClassicStyle(string stored)
     {
         foreach (var style in new[] { "html", "chat", "console", "wasd" })
         {
             stored = MenuPreference.Cycle(stored);
-            Assert.Equal(modern, MenuPreference.UsesPanorama(stored));
-            Assert.Equal(style, MenuPreference.Legacy(stored));
-            Assert.True(MenuPreference.UsesPanorama(stored, settings: true));
+            Assert.Equal(style, stored);
         }
+    }
+
+    [Fact]
+    public void FailureIsIsolatedUntilDisconnectOrMapChange()
+    {
+        var health = new MenuHealth();
+        health.Fail(1);
+        Assert.False(health.Available(1));
+        Assert.True(health.Available(2));
+        health.Forget(1);
+        Assert.True(health.Available(1));
+        health.Fail(2);
+        health.Reset();
+        Assert.True(health.Available(2));
     }
 
     [Theory]

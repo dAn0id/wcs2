@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.8";
+    public override string ModuleVersion => "3.0.0-preview.9";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -206,9 +206,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
         _panorama = new(_skillHud, _progression, _registry, _menus, Logger);
+        _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
-        RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click);
+        try { RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click); }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Panorama input unavailable, using classic menus");
+            _menus.PanoramaAvailable = _ => false;
+        }
         RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
         RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
         AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
@@ -2214,12 +2220,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         void MainMenuCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null || !p.IsValid || p.IsBot) return;
-            if (info.ArgCount > 1 && info.GetArg(1).Equals("classic", StringComparison.OrdinalIgnoreCase))
-            {
-                _panorama.Close(p);
-                _menus.OpenMainMenu(p);
-                return;
-            }
             if (!_menus.UsesPanorama(p) || !_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
             DrawSkillHud();
         }
@@ -2243,12 +2243,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     _effects.PrintChat(p, $"Spent {ChatColors.Green}{spent} pts{ChatColors.Default}: {summary}");
                 else
                     _effects.PrintChat(p, string.IsNullOrWhiteSpace(summary) ? "No skill points could be spent." : summary);
-                return;
-            }
-            if (info.ArgCount > 1 && info.GetArg(1).Trim().Equals("classic", StringComparison.OrdinalIgnoreCase))
-            {
-                _panorama.Close(p);
-                _menus.OpenSpendSkillsMenu(p);
                 return;
             }
             if (!_menus.UsesPanorama(p) || !_panorama.Open(p)) _menus.OpenSpendSkillsMenu(p);

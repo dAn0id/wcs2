@@ -10,10 +10,37 @@ using WCS2.Skills;
 
 namespace WCS2.Hud;
 
+internal sealed class MenuHealth
+{
+    private readonly HashSet<int> _failed = new();
+    public bool Available(int slot) => !_failed.Contains(slot);
+    public void Fail(int slot) => _failed.Add(slot);
+    public void Forget(int slot) => _failed.Remove(slot);
+    public void Reset() => _failed.Clear();
+}
+
 internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService progression, RaceRegistry registry,
     WcsMenuService menus, ILogger log) : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
+    private readonly MenuHealth _health = new();
+    public bool Available(int slot) => _health.Available(slot);
+
+    private void Fail(CCSPlayerController p, string reason)
+    {
+        _health.Fail(p.Slot);
+        Close(p);
+        log.LogWarning("Classic menu fallback for slot {Slot}: {Reason}", p.Slot, reason);
+    }
+
+    private void Fallback(CCSPlayerController p, View view, string reason)
+    {
+        Fail(p, reason);
+        if (view.List != null) menus.ShowClassicList(p, view.List);
+        else if (view.Main) menus.OpenMainMenu(p);
+        else menus.OpenSpendSkillsMenu(p);
+    }
+
     private const int Size = 4;
     private readonly Dictionary<(int Slot, int Row), string> _icons = new();
     private sealed class View(PlayerSession session, RaceDefinition race)
@@ -67,10 +94,11 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
     private bool OpenScreen(CCSPlayerController p, bool main, PanoramaList? list = null)
     {
-        if (!p.IsValid || p.IsBot) return false;
+        if (!p.IsValid || p.IsBot || !menus.UsesPanorama(p)) return false;
         if (_views.TryGetValue(p.Slot, out var existing))
         {
             Close(p);
+            if (!Available(p.Slot)) return false;
             if (existing.List == null && list == null && existing.Main == main) return true;
         }
         if (progression.GetTypedSession(p) is not { IsLoaded: true } s ||
@@ -83,18 +111,19 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             Render(p, view);
             _layout!.SetHasClassForPlayer(p, view.Window, "shown", true);
             _layout!.SetInputCaptureEnabled(p, true);
+            if (!_layout!.IsInputCaptureEnabled(p)) throw new InvalidOperationException("Menu input capture failed");
             return true;
         }
         catch (Exception ex)
         {
             log.LogError(ex, "Unable to open Panorama skill menu");
-            Close(p);
+            Fail(p, "open failed");
             return false;
         }
     }
 
     private bool Current(CCSPlayerController p, View view)
-        => Ready && (view.List?.Admin != true || menus.IsWcsAdmin(p)) && Server.CurrentTime < view.Deadline && view.Session.IsLoaded &&
+        => (view.List?.Admin != true || menus.IsWcsAdmin(p)) && Server.CurrentTime < view.Deadline && view.Session.IsLoaded &&
            ReferenceEquals(progression.GetTypedSession(p), view.Session) &&
            ReferenceEquals(registry.GetRace(view.Session.CurrentRaceKey), view.Race) &&
            view.Ranks.Length == view.Race.Skills.Count && MenuManager.GetActiveMenu(p) == null;
@@ -110,12 +139,21 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             {
                 var v = _views[slot];
                 if (!Current(p, v)) { Close(p); continue; }
+                if (!Ready || !_layout!.IsInputCaptureEnabled(p))
+                {
+                    Fallback(p, v, Ready ? "input capture lost" : "layout lost");
+                    continue;
+                }
                 if (v.List != null) { RenderList(p, v.List); continue; }
                 if (v.Level != v.Session.RaceLevel || v.Points != v.Session.UnusedPoints ||
                     v.Race.Skills.Where((skill, i) => v.Ranks[i] != v.Session.GetSkillLevel(skill.Key)).Any())
                     Render(p, v);
             }
-            catch (Exception ex) { log.LogError(ex, "Skill menu refresh failed"); Close(p); }
+            catch (Exception ex)
+            {
+                log.LogError(ex, "Menu refresh failed");
+                if (_views.TryGetValue(slot, out var failed)) Fallback(p, failed, "refresh failed");
+            }
         }
     }
 
@@ -164,7 +202,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             }
             if (Current(p, v)) Render(p, v); else Close(p);
         }
-        catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Close(p); }
+        catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Fail(p, "click failed"); menus.OpenMainMenu(p); }
     }
 
     private void MainClick(CCSPlayerController p, View view, string button)
@@ -251,26 +289,35 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     public void Close(CCSPlayerController p)
     {
         if (!_views.Remove(p.Slot, out var view) || !Ready || !p.IsValid) return;
-        _layout!.SetInputCaptureEnabled(p, false);
-        _layout!.SetHasClassForPlayer(p, view.Window, "shown", false);
+        try { _layout!.SetInputCaptureEnabled(p, false); }
+        catch (Exception ex) { _health.Fail(p.Slot); log.LogError(ex, "Cannot release menu cursor"); }
+        try { _layout!.SetHasClassForPlayer(p, view.Window, "shown", false); }
+        catch (Exception ex) { _health.Fail(p.Slot); log.LogError(ex, "Cannot hide menu"); }
     }
 
     public void Forget(int slot)
     {
         if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) { hud.Disconnect(p.SteamID); Close(p); }
         _views.Remove(slot);
+        _health.Forget(slot);
     }
 
     // CS2 clears dialog-variable bindings on slot reuse. Recreate when no cursor is captured.
     public void ResetIfIdle()
     {
-        if (_views.Count == 0) Dispose();
+        if (_views.Count == 0) RemoveLayout();
     }
     public void Dispose()
     {
         foreach (int slot in _views.Keys.ToArray())
             if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
         _views.Clear();
+        _health.Reset();
+        RemoveLayout();
+    }
+
+    private void RemoveLayout()
+    {
         _icons.Clear();
         if (Ready) _layout!.Remove();
         _layout = null;
