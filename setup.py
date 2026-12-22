@@ -32,9 +32,9 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.0.5": (
-        GH + "dAn0id/wcs2/releases/download/v3.0.5/WCS2-v3.0.5-linux-x64.zip",
-        "f4065958172fb7cdfe60a126142e46555303df00b0699d080600b3fcc88061c5", CSS + "plugins/"),
+    "WCS2 3.0.6": (
+        GH + "dAn0id/wcs2/releases/download/v3.0.6/WCS2-v3.0.6-linux-x64.zip",
+        "849334a112e4b5294a2abfa569c035b4acd78dd129efd6a986fee52a1a04d086", CSS + "plugins/"),
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Enable Panorama Workshop item " + ITEM]
 
