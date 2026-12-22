@@ -175,6 +175,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool HasOwner { get; set; }
         public long Generation { get; set; }
         public float ClipMultiplier { get; set; } = 1.0f;
+        public Dictionary<uint, int> PendingShots { get; } = new();
         public Dictionary<uint, int> LastClipByWeaponHandle { get; } = new();
         public List<PlayerTimerEntry> Timers { get; } = new();
         public List<CBaseEntity> SpawnedEntities { get; } = new();
@@ -476,6 +477,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.HasLegacyVictimPassive = false;
             state.ClipMultiplier = 1.0f;
             state.LastClipByWeaponHandle.Clear();
+            state.PendingShots.Clear();
             state.CustomData.Clear();
             // Clear kill-recap damage history on alive resets (spawn/race-change/skill-reset) while
             // preserving it across death resets so OnPlayerDeath can read and clear it cleanly.
@@ -2119,6 +2121,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
         var activeWeapon = pawn.WeaponServices?.ActiveWeapon?.Value;
         if (activeWeapon == null || !activeWeapon.IsValid) return;
 
+        // weapon_fire can precede the engine's clip update. Reconcile on the next tick.
+        if (state.ClipMultiplier > 1.001f && pawn.WeaponServices?.ActiveWeapon is { } handle)
+        {
+            uint key = handle.Raw;
+            state.LastClipByWeaponHandle.TryAdd(key, activeWeapon.Clip1);
+            state.PendingShots[key] = state.PendingShots.GetValueOrDefault(key) + 1;
+        }
+
         if (state.NoRecoilEnabled)
         {
             var csWeapon = GetCachedWeaponBase(state, activeWeapon);
@@ -2234,12 +2244,21 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 if (activeWeapon != null && activeWeapon.IsValid)
                 {
                     uint handleRaw = activeHandle!.Raw;
+                    state.PendingShots.Remove(handleRaw, out int shots);
                     int curClip = activeWeapon.Clip1;
                     int baseMax = WCS2.Services.WeaponService.GetBaseMaxClip(activeWeapon);
                     if (baseMax > 0)
                     {
                         bool hasTracked = state.LastClipByWeaponHandle.TryGetValue(handleRaw, out int prevClip);
-                        if (WCS2.Services.WeaponService.ShouldBoostActiveWeapon(hasTracked, prevClip, curClip, baseMax, state.ClipMultiplier))
+                        if (shots > 0 && prevClip > baseMax)
+                        {
+                            int corrected = WCS2.Services.WeaponService.ReconcileExtendedClip(prevClip, curClip, baseMax, shots);
+                            if (corrected != curClip)
+                                activeWeapon.Clip1 = curClip = corrected;
+                            // Also refresh clients that predicted a clamp while the server counted correctly.
+                            Utilities.SetStateChanged(activeWeapon, "CBasePlayerWeapon", "m_iClip1");
+                        }
+                        else if (WCS2.Services.WeaponService.ShouldBoostActiveWeapon(hasTracked, prevClip, curClip, baseMax, state.ClipMultiplier))
                         {
                             WCS2.Services.WeaponService.BoostWeaponClip(activeWeapon, state.ClipMultiplier);
                             curClip = activeWeapon.Clip1;

@@ -66,6 +66,30 @@ public sealed class ExtendedMagazineTests
         Assert.Equal(expected, WeaponService.ShouldApplyReloadClipBoost(previousClip, currentClip, baseMax, multiplier));
     }
 
+    [Theory]
+    [InlineData(20, 13, 1, 19)]
+    [InlineData(20, 12, 1, 19)]
+    [InlineData(20, 19, 1, 19)]
+    [InlineData(20, 13, 2, 18)]
+    [InlineData(20, 13, 0, 13)]
+    [InlineData(14, 13, 1, 13)]
+    [InlineData(13, 12, 1, 12)]
+    [InlineData(20, 0, 1, 0)]
+    public void P2000_RepairsOnlyClampedShots(int previous, int observed, int shots, int expected)
+        => Assert.Equal(expected, WeaponService.ReconcileExtendedClip(previous, observed, 13, shots));
+
+    [Fact]
+    public void P2000_CountsDownAllTwentyShots()
+    {
+        int clip = WeaponService.ExtendFullClip(13, 13, 1.5f);
+        for (int remaining = 19; remaining >= 0; remaining--)
+        {
+            int observed = Math.Min(13, clip - 1);
+            clip = WeaponService.ReconcileExtendedClip(clip, observed, 13, 1);
+            Assert.Equal(remaining, clip);
+        }
+    }
+
     [Fact]
     public void ShouldBoostActiveWeapon_BlocksWeaponSwitchBackExploit()
     {

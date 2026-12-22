@@ -407,6 +407,17 @@ public sealed class WeaponService : IWeaponService
             ? Math.Max(currentClip, ResolveExtendedClip(baseMaxClip, multiplier))
             : currentClip;
 
+    // Only repair a jump to the native limit (or one below if clamped before firing).
+    // Never replenish a normally depleted clip or subtract a shot twice.
+    public static int ReconcileExtendedClip(int previous, int observed, int capacity, int shots)
+    {
+        if (shots <= 0 || capacity <= 0 || previous <= capacity ||
+            observed < capacity - 1 || observed > capacity)
+            return observed;
+
+        return Math.Max(observed, previous - shots);
+    }
+
     /// <summary>
     /// Pure gate detecting when a reload just finished on a weapon whose magazine should be boosted
     /// (clip jumped upward from <paramref name="previousClip"/> to <paramref name="baseMaxClip"/>).
