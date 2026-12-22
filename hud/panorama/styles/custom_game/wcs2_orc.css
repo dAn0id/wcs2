@@ -278,3 +278,18 @@
 .WcsBar.centered.size6 .Rank { width: 17px; height: 15px; font-size: 13px; }
 .WcsBar.centered.size6 .Time { font-size: 21px; margin-bottom: 6px; }
 .WcsBar.centered.size6 .Cell { height: 77px; }
+
+.WcsToast {
+    horizontal-align: center; vertical-align: top; flow-children: down;
+    width: 456px; padding: 10px 16px 12px 16px;
+    background-color: #120f0dec; border-radius: 6px; border-top: 3px solid #ff9949;
+    opacity: 0; transition-property: opacity; transition-duration: 0.35s;
+    transition-timing-function: ease-in-out;
+}
+.WcsToast.shown { opacity: 1; }
+.WcsToast.Recap { margin-top: 124px; }
+.WcsToast.Notice { margin-top: 292px; border-top: 3px solid #72c6ff; }
+.WcsToast Label { width: 100%; font-family: Stratum2; text-align: center; }
+.WcsToast .ToastTitle { font-size: 19px; font-weight: bold; color: #ff9949; }
+.WcsToast.Notice .ToastTitle { color: #8fd4ff; }
+.WcsToast .ToastBody { margin-top: 3px; font-size: 18px; color: #fffaf5; max-height: 108px; text-overflow: shrink; }

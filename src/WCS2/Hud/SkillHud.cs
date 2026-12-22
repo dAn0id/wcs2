@@ -36,12 +36,24 @@ internal sealed class SkillHud : IDisposable
         Reset();
     }
     public void Reset() { _cache.Clear(); _entity = null; }
-    public void Forget(int slot) => _cache.Remove(slot);
+    public void Forget(int slot)
+    {
+        _cache.Remove(slot);
+        _toasts.Remove((slot, true));
+        _toasts.Remove((slot, false));
+    }
+
+    private readonly Dictionary<(int Slot, bool Recap), ToastState> _toasts = new();
+    public void ClearToasts() => _toasts.Clear();
+    public void ShowToast(CCSPlayerController p, string title, string body, int seconds, bool recap)
+    {
+        _toasts[(p.Slot, recap)] = new(title, body, Server.CurrentTime + seconds);
+    }
 
     internal static int Percent(int xp, int required) =>
         required > 0 ? (int)Math.Clamp(100L * xp / required, 0, 100) : 0;
 
-    public void Draw(CCSPlayerController player, SkillBarState? bar)
+    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false)
     {
         if (!Ready) return;
         if (!_cache.TryGetValue(player.Slot, out var values))
@@ -59,6 +71,24 @@ internal sealed class SkillHud : IDisposable
             _entity!.SetHasClassForPlayer(player, id, name, on);
             values[key] = on.ToString();
         }
+        void Toast(bool recap, string id)
+        {
+            var key = (player.Slot, recap);
+            if (_toasts.TryGetValue(key, out var item))
+            {
+                if (item.Visible(Server.CurrentTime, recap, player.PawnIsAlive))
+                {
+                    Text(id + "Title", item.Title);
+                    Text(id + "Body", item.Body);
+                    Flag(id, "shown", !hideToasts);
+                    return;
+                }
+                _toasts.Remove(key);
+            }
+            Flag(id, "shown", false);
+        }
+        Toast(true, "wcsRecap");
+        Toast(false, "wcsNotice");
         if (bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return; }
         void Variant(string id, string next)
         {

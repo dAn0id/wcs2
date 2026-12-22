@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.10";
+    public override string ModuleVersion => "3.0.0-preview.11";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -56,6 +56,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         player.PrintToChat(_hudFailed ? "[WCS2] HUD error." : $"[WCS2] {race.Name} HUD preview started (15s).");
     }
 
+    private bool HasSkillHud(CCSPlayerController p) =>
+        !_hudFailed && _skillHud.Ready && _menus.UsesPanorama(p);
+
+    private bool ShowToast(CCSPlayerController p, string title, string body, int seconds, bool recap = false)
+    {
+        if (!HasSkillHud(p)) return false;
+        _skillHud.ShowToast(p, title, body, seconds, recap);
+        return true;
+    }
+
     private void DrawSkillHud()
     {
         if (_unloaded || _hudFailed) return;
@@ -67,7 +77,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _skillHud.Start();
                 if (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                 {
-                    _skillHud.Draw(p, null);
+                    _skillHud.Draw(p, null, hideToasts: true);
                     continue;
                 }
                 Hud.SkillBarState? bar = null;
@@ -80,7 +90,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 else if (p.PawnIsAlive && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
-                _skillHud.Draw(p, bar);
+                _skillHud.Draw(p, bar, hideToasts: !_menus.UsesPanorama(p));
             }
         }
         catch (Exception ex)
@@ -218,7 +228,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
         RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
         AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
-        _engine = new SkillExecutionEngine(this);
+        _engine = new SkillExecutionEngine(this) { HasSkillHud = HasSkillHud };
+        _effects.ShowNotice = (p, message) => ShowToast(p, "WCS2", message, 3);
         _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
         _shop.BindEngine(_engine);
         _bots.BindEngine(_engine);
@@ -231,7 +242,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterCommands();
         RegisterTimers();
         AddTimer(0.25f, DrawSkillHud, TimerFlags.REPEAT);
-        RegisterListener<Listeners.OnMapEnd>(() => { _skillHud.Reset(); _skillDemo.Clear(); _hudFailed = false; });
+        RegisterListener<Listeners.OnMapEnd>(() => { _skillHud.Reset(); _skillHud.ClearToasts(); _skillDemo.Clear(); _hudFailed = false; });
         RegisterListener<Listeners.OnClientDisconnect>(slot => { _skillHud.Forget(slot); _skillDemo.Remove(slot); });
         RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
@@ -835,7 +846,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         int vSlot = victim.Slot;
                         ulong vSteamId = victim.SteamID;
                         int capturedGen = _roundGeneration;
-                        AddTimer(6.0f, () =>
+                        AddTimer(Hud.ToastState.Duration(_progression.GetTypedSession(victim)?.KillRecapSeconds ?? 7) + 0.5f, () =>
                         {
                             if (_unloaded || capturedGen != _roundGeneration) return;
                             var live = Utilities.GetPlayerFromSlot(vSlot);
@@ -977,6 +988,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
             _roundGeneration++;
+            _skillHud.ClearToasts();
             _progression.OnRoundStart();
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
@@ -1025,7 +1037,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                         string? html = _progression.BuildRoundStartQuestToastHtml(p);
                         if (!string.IsNullOrEmpty(html))
-                            p.PrintToCenterHtml(html, 5);
+                        {
+                            var lines = Hud.ToastState.Plain(html).Split('\n', 2);
+                            if (lines.Length != 2 || !ShowToast(p, lines[0].Replace("DAILY QUEST", "Daily Quest"), lines[1], 5))
+                                p.PrintToCenterHtml(html, 5);
+                        }
                     }
                 }, TimerFlags.STOP_ON_MAPCHANGE);
             }
@@ -4608,8 +4624,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 victimPawnAlive: valid && p!.PawnIsAlive,
                 menuOpen: valid && (_panorama.IsOpen(p!.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null),
                 sameRound: _roundGeneration == expectedRound);
-            if (show)
-                p!.PrintToCenterHtml(html, 7);
+            if (show && _config.KillRecapEnabled && _progression.GetTypedSession(p!) is { KillRecapEnabled: true } session)
+            {
+                int duration = Hud.ToastState.Duration(session.KillRecapSeconds);
+                string body = Hud.ToastState.Plain(html.Replace("KILLED BY</b>", "Killed by</b>"));
+                if (!ShowToast(p!, "Kill Recap", body, duration, recap: true))
+                    p!.PrintToCenterHtml(html, duration);
+            }
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 

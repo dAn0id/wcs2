@@ -578,6 +578,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
                         cur.UltimateSounds = data.Player.UltimateSounds;
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
+                        cur.KillRecapSeconds = data.Player.KillRecapSeconds;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
                         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
                         cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;

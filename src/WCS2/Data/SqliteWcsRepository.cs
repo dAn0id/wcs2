@@ -246,6 +246,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_notifications TEXT NOT NULL DEFAULT '',
                 ultimate_sounds INTEGER NOT NULL DEFAULT 1,
                 kill_recap_enabled INTEGER NOT NULL DEFAULT 1,
+                kill_recap_seconds INTEGER NOT NULL DEFAULT 7,
                 shop_auto_buy INTEGER NOT NULL DEFAULT 0,
                 spawn_text_enabled INTEGER NOT NULL DEFAULT 1,
                 spectator_info_enabled INTEGER NOT NULL DEFAULT 1,
@@ -322,6 +323,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN menu_select_key TEXT NOT NULL DEFAULT 'F';");
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added menu_select_key column.");
         }
+        if (!existingCols.Contains("kill_recap_seconds"))
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_seconds INTEGER NOT NULL DEFAULT 7;");
         if (!existingCols.Contains("kill_recap_enabled"))
         {
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_enabled INTEGER NOT NULL DEFAULT 1;");
@@ -469,6 +472,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    ultimate_notifications AS UltimateNotifications,
                    ultimate_sounds AS UltimateSounds,
                    kill_recap_enabled AS KillRecapEnabled,
+                   kill_recap_seconds AS KillRecapSeconds,
                    shop_auto_buy AS ShopAutoBuyEnabled,
                    spawn_text_enabled AS SpawnTextEnabled,
                    spectator_info_enabled AS SpectatorInfoEnabled,
@@ -530,6 +534,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             UltimateNotifications = player.UltimateNotifications,
             UltimateSounds = player.UltimateSounds,
             KillRecapEnabled = player.KillRecapEnabled,
+            KillRecapSeconds = player.KillRecapSeconds,
             ShopAutoBuyEnabled = player.ShopAutoBuyEnabled,
             SpawnTextEnabled = player.SpawnTextEnabled,
             SpectatorInfoEnabled = player.SpectatorInfoEnabled,
@@ -713,8 +718,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, total_level)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @TotalLevel)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, kill_recap_enabled, kill_recap_seconds, shop_auto_buy, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @KillRecapEnabled, @KillRecapSeconds, @ShopAutoBuyEnabled, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -727,6 +732,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 ultimate_notifications = excluded.ultimate_notifications,
                 ultimate_sounds = excluded.ultimate_sounds,
                 kill_recap_enabled = excluded.kill_recap_enabled,
+                kill_recap_seconds = excluded.kill_recap_seconds,
                 shop_auto_buy = excluded.shop_auto_buy,
                 spawn_text_enabled = excluded.spawn_text_enabled,
                 spectator_info_enabled = excluded.spectator_info_enabled,
@@ -749,6 +755,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 UltimateNotifications = player.UltimateNotifications ?? string.Empty,
                 UltimateSounds = player.UltimateSounds ? 1 : 0,
                 KillRecapEnabled = player.KillRecapEnabled ? 1 : 0,
+                KillRecapSeconds = player.KillRecapSeconds,
                 ShopAutoBuyEnabled = player.ShopAutoBuyEnabled ? 1 : 0,
                 SpawnTextEnabled = player.SpawnTextEnabled ? 1 : 0,
                 SpectatorInfoEnabled = player.SpectatorInfoEnabled ? 1 : 0,

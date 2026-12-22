@@ -1924,6 +1924,16 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, recapOpt, "Show killer race, HP & WCS bonus damage on death.");
 
+        var duration = menu.AddItem($"Kill Recap Duration: {Hud.ToastState.Duration(session.KillRecapSeconds)} s", (p, _) =>
+        {
+            if (_progression.GetTypedSession(p) is not { IsLoaded: true } current) return;
+            current.KillRecapSeconds = Hud.ToastState.NextDuration(current.KillRecapSeconds);
+            current.IsDirty = true;
+            _progression.SaveSession(current);
+            OpenSettingsMenu(p, prev);
+        });
+        SetOptionDescription(menu, duration, "Choose 3, 5, 7, 10, or 15 seconds.");
+
         var autoBuyOpt = menu.AddItem($"Shop Auto-Buy: {(session.ShopAutoBuyEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);

@@ -1,6 +1,14 @@
 <root>
   <styles><include src="s2r://panorama/styles/custom_game/wcs2_orc.vcss_c" /></styles>
   <Panel class="WcsScreen" hittest="false">
+    <Panel id="wcsRecap" class="WcsToast Recap" hittest="false">
+      <Label id="wcsRecapTitle" class="ToastTitle" text="{s:text}" hittest="false" />
+      <Label id="wcsRecapBody" class="ToastBody" text="{s:text}" hittest="false" />
+    </Panel>
+    <Panel id="wcsNotice" class="WcsToast Notice" hittest="false">
+      <Label id="wcsNoticeTitle" class="ToastTitle" text="{s:text}" hittest="false" />
+      <Label id="wcsNoticeBody" class="ToastBody" text="{s:text}" hittest="false" />
+    </Panel>
     <Panel id="wcsBar" class="WcsBar" hittest="false">
       <Label id="wcsRace" class="Race" text="{s:text}" />
       <Label id="wcsLevel" class="Level" text="{s:text}" />

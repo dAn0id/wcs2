@@ -1,4 +1,4 @@
-﻿# WCS2 Panorama HUD and skill allocation (3.0.0-preview.10)
+﻿# WCS2 Panorama HUD and skill allocation (3.0.0-preview.11)
 
 Install MultiAddonManager and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Preserve existing IDs in a comma-separated list. Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons` and `wcs_hud_status`.
 
@@ -13,3 +13,5 @@ Use `!spendskills` or `!spend` for the interactive skill menu. Each +1 button sp
 Build the Panorama resources with `./hud/build.ps1 -Cs2 '<CS2 installation folder>'` on Windows with Workshop Tools. Package only the compiled panorama subtree under game/csgo_addons/wcs2_preview into the Workshop VPK. Restart the client after asset updates.
 
 Run `wcs_update stable` to return to Stable. To stop the Workshop download as well, remove only 3861001356 from the live and persistent client addon list.
+
+Panorama notifications fade out automatically. In `!settings`, toggle Kill Recap and select 3, 5, 7 (default), 10 or 15 seconds. The recap closes on respawn. Skills and daily quests use a separate notification panel. The live skill HUD replaces the passive ultimate-ready alert. Update Workshop item 3861001356 and restart CS2 to load the new panels.

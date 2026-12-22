@@ -400,6 +400,7 @@ public sealed class CoreAndConfigTests : IDisposable
             BankLevel = 12,
             RestedXp = 350,
             KillRecapEnabled = false,
+            KillRecapSeconds = 15,
             IsLoaded = true
         };
         session1.RecalculateTotalLevel(k => k.Equals(customRace.Key, StringComparison.OrdinalIgnoreCase) ? customRace.GetEffectiveMaxLevel() : 32);
@@ -459,6 +460,7 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.Equal(350, loaded1.Player.RestedXp);
         Assert.Equal(44, loaded1.Player.TotalLevel);
         Assert.False(loaded1.Player.KillRecapEnabled);
+        Assert.Equal(15, loaded1.Player.KillRecapSeconds);
 
         RaceRecord loadedRace1 = Assert.Single(loaded1.Races);
         Assert.Equal(customRace.Key, loadedRace1.RaceKey);

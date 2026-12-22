@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.11]
+
+### Added
+
+- Fading Panorama notifications for skills, daily quests and kill recaps. Players can set the recap duration in settings. Existing profiles default to seven seconds.
+- The skill HUD replaces passive ultimate-ready alerts. Classic notifications remain available on detected HUD failure.
+
 ## [3.0.0-preview.10]
 
 ### Changed

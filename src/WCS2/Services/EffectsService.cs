@@ -751,9 +751,11 @@ public sealed class EffectsService : IEffectsService
         player.PrintToChat($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}{message}");
     }
 
+    internal Func<CCSPlayerController, string, bool>? ShowNotice { get; set; }
+
     public void PrintCenter(CCSPlayerController player, string message)
     {
         if (player == null || !player.IsValid || player.IsBot) return;
-        player.PrintToCenter(message);
+        if (ShowNotice?.Invoke(player, message) != true) player.PrintToCenter(message);
     }
 }

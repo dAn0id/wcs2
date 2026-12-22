@@ -27,6 +27,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     public const string CooldownReadySoundEvent = "sounds/weapons/taser/taser_charge_ready.vsnd";
 
+    internal Func<CCSPlayerController, bool>? HasSkillHud { get; set; }
     private readonly ISkillServices _services;
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
@@ -727,6 +728,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 return;
             }
 
+            if (skill.Trigger == SkillTrigger.PlayerUltimate && HasSkillHud?.Invoke(live!) == true) return;
             if (decision.PlaySound)
                 _services.Effects.PlaySound(live!, CooldownReadySoundEvent);
             if (decision.SendInfobox)
