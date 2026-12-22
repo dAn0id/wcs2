@@ -33,6 +33,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
 {
     internal Dictionary<ItemOption, string> Details { get; } = new();
     internal readonly Dictionary<string, string> Sent = new();
+    internal Action? BeforeRender;
     internal int Page;
     internal bool Admin;
     internal bool Settings;

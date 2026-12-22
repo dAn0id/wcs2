@@ -115,6 +115,8 @@ public sealed class UpdateService : IDisposable
     }
 
     public string CurrentVersion => _plugin.ModuleVersion;
+    private int _manualChecks;
+    internal bool IsChecking => Volatile.Read(ref _manualChecks) > 0;
     public bool IsUpdating => Volatile.Read(ref _isUpdating) != 0;
 
     public UpdateCheckResult? CachedResult
@@ -221,6 +223,7 @@ public sealed class UpdateService : IDisposable
         int? slot = requester != null && requester.IsValid ? requester.Slot : null;
         ulong steamId = requester != null && requester.IsValid ? requester.SteamID : 0UL;
 
+        Interlocked.Increment(ref _manualChecks);
         _ = Task.Run(async () =>
         {
             try
@@ -258,6 +261,10 @@ public sealed class UpdateService : IDisposable
             {
                 _logger.LogWarning(ex, "[WCS2] Manual update check encountered an unexpected error.");
                 NotifyRequester(slot, steamId, $"Update check failed: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _manualChecks);
             }
         });
     }

@@ -82,6 +82,7 @@ internal sealed partial class PanoramaMenus
             _layout!.SetHasClassForPlayer(player, id, name, enabled);
             list.Sent[key] = enabled.ToString();
         }
+        list.BeforeRender?.Invoke();
         int count = list.ItemOptions.Count;
         int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
         list.Page = Math.Clamp(list.Page, 0, pages - 1);

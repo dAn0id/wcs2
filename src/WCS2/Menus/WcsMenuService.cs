@@ -2187,27 +2187,26 @@ public sealed class WcsMenuService
         // Root-only maintenance tools (GitHub updater and defaults/configs sync)
         if (_updater.IsRootAdmin(admin))
         {
-            var cached = _updater.CachedResult;
-            string updateLabel = cached is { Success: true, UpdateAvailable: true, LatestVersion: not null }
-                ? $"[Root] WCS2 Updates (v{cached.LatestVersion} Available!)"
-                : "[Root] WCS2 Updates";
-            menu.AddItem(updateLabel, (a, _) => OpenUpdatesMenu(a, menu));
+            string UpdateLabel() => UpdateMenuText.Label(_updater.IsChecking, _updater.CachedResult);
+            var updates = menu.AddItem(UpdateLabel(), (a, _) => OpenUpdatesMenu(a, menu));
+            if (menu is PanoramaList list)
+                list.BeforeRender = () => updates.Text = UpdateLabel();
 
             int diffCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
             string syncLabel = diffCount > 0
-                ? $"[Root] Sync Default Configs ({diffCount} Pending)"
-                : "[Root] Sync Default Configs (Up to Date)";
+                ? $"Compare Default Configs ({diffCount} Pending)"
+                : "Compare Default Configs (Up to Date)";
             menu.AddItem(syncLabel, (a, _) => OpenSyncDefaultConfigsMenu(a, menu));
 
             var (mult, rem) = _progression.XpMultiplier.GetStatus(DateTimeOffset.UtcNow);
             string xpEventLabel = MathF.Abs(mult - 1.0f) >= 0.0001f
                 ? (rem.HasValue
-                    ? $"[Root] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)}, {XpMultiplierState.FormatRemaining(rem.Value)} left)"
-                    : $"[Root] XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
-                : "[Root] XP Multiplier Event (1x)";
+                    ? $"XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)}, {XpMultiplierState.FormatRemaining(rem.Value)} left)"
+                    : $"XP Multiplier Event ({XpMultiplierState.FormatMultiplier(mult)})")
+                : "XP Multiplier Event (1x)";
             menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
 
-            var backupOpt = menu.AddItem("[Root] Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
+            var backupOpt = menu.AddItem("Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
             backupOpt.PostSelectAction = PostSelectAction.Nothing;
             SetOptionDescription(menu, backupOpt, "Online snapshot next to the database (same as wcs_db_backup).");
         }
@@ -2504,7 +2503,7 @@ public sealed class WcsMenuService
         }
 
         var diffs = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory);
-        var menu = CreateMenu(admin, $"Sync Default Configs ({diffs.Count} Pending)", prev);
+        var menu = CreateMenu(admin, $"Compare Default Configs ({diffs.Count} Pending)", prev);
 
         if (diffs.Count == 0)
         {
@@ -2522,25 +2521,50 @@ public sealed class WcsMenuService
             int itemIndex = menu.ItemOptions.Count;
             string tag = d.IsNew ? "[NEW]" : "[UPDATED]";
             var opt = menu.AddItem($"{tag} {d.DisplayName}", (a, _) =>
-            {
-                if (!_updater.IsRootAdmin(a)) return;
-                bool ok = _registry.InstallDefaultConfig(_plugin.ModuleDirectory, d);
-                _effects.PrintChat(a, ok
-                    ? $"Installed default {ChatColors.Green}{d.RelativePath}{ChatColors.Default} and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items)."
-                    : $"Failed installing {d.RelativePath}. Check server logs.");
-
-                int remainingCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
-                if (remainingCount > 0)
-                    OpenSyncDefaultConfigsMenu(a, prev, restoreIndex: Math.Min(itemIndex, remainingCount));
-                else
-                    OpenAdminMenu(a, prev?.PrevMenu);
-            });
+                OpenSingleConfigConfirmMenu(a, d, menu, itemIndex));
             SetOptionDescription(menu, opt, d.IsNew
                 ? "Not yet installed in configs/ — copy from defaults/."
                 : "Differs from defaults/ — overwrite configs/ with default.");
         }
 
         DisplayAdminMenu(menu, admin, restoreIndex);
+    }
+
+    private void OpenSingleConfigConfirmMenu(CCSPlayerController admin, RaceRegistry.DefaultConfigDiff diff,
+        IMenu comparison, int itemIndex)
+    {
+        if (!_updater.IsRootAdmin(admin)) return;
+
+        string action = diff.IsNew ? "Install" : "Overwrite";
+        var menu = CreateMenu(admin, $"{action} {diff.RelativePath}?", comparison);
+        menu.AddItem("Cancel", (a, _) =>
+            OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: itemIndex));
+        var confirm = menu.AddItem($"Yes - {action} & Reload", (a, _) =>
+        {
+            if (!_updater.IsRootAdmin(a)) return;
+            // A file listed as new may have been created while the prompt was open.
+            if (!_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Contains(diff))
+            {
+                _effects.PrintChat(a, "Config status changed. Review the list again.");
+                OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: itemIndex);
+                return;
+            }
+
+            bool ok = _registry.InstallDefaultConfig(_plugin.ModuleDirectory, diff);
+            _effects.PrintChat(a, ok
+                ? $"Installed default {ChatColors.Green}{diff.RelativePath}{ChatColors.Default} and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items)."
+                : $"Failed installing {diff.RelativePath}. Check server logs.");
+
+            int remaining = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
+            if (remaining > 0)
+                OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: Math.Min(itemIndex, remaining));
+            else
+                OpenAdminMenu(a, comparison.PrevMenu?.PrevMenu);
+        });
+        SetOptionDescription(menu, confirm, diff.IsNew
+            ? $"Create configs/{diff.RelativePath} from the bundled default."
+            : $"Replace configs/{diff.RelativePath} with the default. Local changes will be lost.");
+        DisplayAdminMenu(menu, admin);
     }
 
     private void OpenSyncAllConfirmMenu(CCSPlayerController admin, int count, IMenu? prev = null)
@@ -2579,19 +2603,8 @@ public sealed class WcsMenuService
             return;
         }
 
-        string FormatStatusLine()
-        {
-            var cached = _updater.CachedResult;
-            return _updater.IsUpdating
-                ? "Status: Update currently in progress..."
-                : cached == null
-                    ? "Status: Not checked yet"
-                    : cached.Success && cached.UpdateAvailable && !string.IsNullOrWhiteSpace(cached.LatestVersion)
-                        ? $"Latest: v{cached.LatestVersion} (UPDATE AVAILABLE)"
-                        : cached.Success && !string.IsNullOrWhiteSpace(cached.LatestVersion)
-                            ? $"Latest: v{cached.LatestVersion} (Up to Date)"
-                            : "Status: Check failed (select to view)";
-        }
+        string FormatStatusLine() => UpdateMenuText.Status(
+            _updater.IsUpdating, _updater.IsChecking, _updater.CachedResult);
 
         var menu = CreateMenu(admin, $"WCS2 Updates (Current v{_updater.CurrentVersion})", prev);
         var versionOpt = menu.AddItem($"Current Version: v{_updater.CurrentVersion}", (a, _) =>
@@ -2617,12 +2630,20 @@ public sealed class WcsMenuService
                 opt.PostSelectAction = PostSelectAction.Close;
                 return;
             }
-            if (statusOpt != null)
-                statusOpt.Text = FormatStatusLine();
+            if (_updater.IsChecking) return;
             _effects.PrintChat(a, "Checking GitHub for WCS2 updates...");
             _updater.TriggerManualCheck(a);
         });
         checkOpt.PostSelectAction = PostSelectAction.Nothing;
+        if (menu is PanoramaList list)
+        {
+            // Refresh only the visible list. A late GitHub response must never reopen a closed menu.
+            list.BeforeRender = () =>
+            {
+                statusOpt.Text = FormatStatusLine();
+                checkOpt.Text = _updater.IsChecking ? "Checking for Updates..." : "Check for Updates Now";
+            };
+        }
 
         bool preview = _updater.IsPreview;
         menu.AddItem(preview ? "Switch to Stable + Reload" : "Switch to Preview + Reload", (a, opt) =>
