@@ -25,6 +25,14 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 ---
 
+## Damage Numbers
+
+WCS2 now includes floating damage numbers adapted from Tactical-Waiting's DmgNumbers 0.1.2. Only the attacker sees the health damage dealt. Numbers rise for one second in white (1-35), yellow (36-75) or red (76+).
+
+- **Server:** Enabled by default, including existing installations. Use **!wcsadmin > Admin Settings > Damage Numbers** or set `damage_numbers_enabled` in `configs/wcs.json`. The admin switch persists across restarts.
+- **Player:** Use **!settings > Damage Numbers** while enabled on the server. Your choice lasts until the plugin reloads or the server restarts.
+- **Migration:** Disable the standalone DmgNumbers plugin before enabling the built-in display to avoid duplicate numbers. The effect uses CS2 world text and requires no additional plugin or Workshop update.
+
 ## Setup
 
 For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated server using a prebuilt GitHub Release.

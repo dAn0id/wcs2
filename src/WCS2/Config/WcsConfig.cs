@@ -257,6 +257,9 @@ public sealed class WcsConfig
     [JsonPropertyName("ultimate_notifications")]
     public string UltimateNotifications { get; set; } = "infobox";
 
+    [JsonPropertyName("damage_numbers_enabled")]
+    public bool DamageNumbersEnabled { get; set; } = true;
+
     // Enables post-death HTML kill recap toast (players can opt out individually via !settings)
     [JsonPropertyName("kill_recap_enabled")]
     public bool KillRecapEnabled { get; set; } = true;

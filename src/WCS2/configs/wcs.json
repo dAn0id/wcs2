@@ -63,6 +63,7 @@
   "default_menu_type": "wasd",
   "allow_inspect_ultimate_bind": true,
   "ultimate_notifications": "infobox",
+  "damage_numbers_enabled": true,
   "kill_recap_enabled": true,
   "use_native_trace": true,
   "bot_random_race": true,

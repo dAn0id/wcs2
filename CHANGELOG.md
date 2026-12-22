@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.3] - 2026-12-22
+
+### Added
+
+WCS2 now includes floating damage numbers adapted from Tactical-Waiting's DmgNumbers 0.1.2. Only the attacker sees the health damage dealt. Numbers rise for one second in white (1-35), yellow (36-75) or red (76+).
+
+- **Server:** Enabled by default, including existing installations. Use **!wcsadmin > Admin Settings > Damage Numbers** or set `damage_numbers_enabled` in `configs/wcs.json`. The admin switch persists across restarts.
+- **Player:** Use **!settings > Damage Numbers** while enabled on the server. Your choice lasts until the plugin reloads or the server restarts.
+- **Migration:** Disable the standalone DmgNumbers plugin before enabling the built-in display to avoid duplicate numbers. The effect uses CS2 world text and requires no additional plugin or Workshop update.
+
 ## [3.0.2] - 2026-12-22
 
 ### Changed

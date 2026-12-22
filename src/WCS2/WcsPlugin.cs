@@ -26,11 +26,12 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.2";
+    public override string ModuleVersion => "3.0.3";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
     private Hud.PanoramaMenus _panorama = null!;
+    private readonly DamageNumbers _damageNumbers = new();
     private readonly Hud.SkillHud _skillHud = new();
     private readonly Dictionary<int, (string Key, float End)> _skillDemo = new();
     private bool _hudFailed;
@@ -216,6 +217,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
+        _menus.Numbers = _damageNumbers;
         _panorama = new(_skillHud, _progression, _registry, _menus, Logger, () =>
         {
             DrawSkillHud();
@@ -312,6 +314,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
         _panorama?.Dispose();
+        _damageNumbers.Clear();
         _skillHud.Dispose();
         _progression?.MarkUnloaded();
         _teleport?.MarkUnloaded();
@@ -437,12 +440,20 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             _state.OnTick();
             CheckInspectUltimate();
+            _damageNumbers.Tick(_config.DamageNumbersEnabled);
             CheckSpectatorInfo();
         });
 
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
 
         RegisterListener<Listeners.CheckTransmit>(OnCheckTransmit);
+        RegisterListener<Listeners.OnMapEnd>(() => _damageNumbers.Clear());
+        RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
+        RegisterEventHandler<EventPlayerHurt>((ev, _) =>
+        {
+            if (_config.DamageNumbersEnabled) _damageNumbers.Show(ev, Logger);
+            return HookResult.Continue;
+        });
 
         HookUserMessage(118, OnPrestigeChat, HookMode.Pre);
         HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
@@ -996,6 +1007,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
+            _damageNumbers.Clear();
             _roundGeneration++;
             _skillHud.ClearToasts();
             _progression.OnRoundStart();
@@ -1059,6 +1071,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventRoundEnd>((ev, _) =>
         {
+            _damageNumbers.Clear();
             _roundGeneration++;
             _engine.OnRoundEnd();
             CsTeam winner = (CsTeam)ev.Winner;
@@ -2028,6 +2041,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     // Hot-path per-tick transmit filter: hides alpha==0 invisible players from enemies and hides disguise props from their wearer
     private void OnCheckTransmit(CCheckTransmitInfoList infoList)
     {
+        _damageNumbers.Filter(infoList);
         if (!_state.HasAnyCheckTransmitFilters()) return;
 
         // Pre-collect hidden players' (Slot, Team, entity indices) ONCE per tick before the viewer loop

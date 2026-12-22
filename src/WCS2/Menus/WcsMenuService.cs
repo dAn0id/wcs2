@@ -19,6 +19,7 @@ namespace WCS2.Menus;
 // delegating state mutations to progression, shop, registry, and updater services.
 public sealed class WcsMenuService
 {
+    internal DamageNumbers Numbers { get; set; } = new();
     private readonly BasePlugin _plugin;
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
@@ -1916,6 +1917,16 @@ public sealed class WcsMenuService
         });
         SetOptionDescription(menu, soundOpt, "Toggle cooldown sounds and ability-ready alerts.");
 
+        if (_config.DamageNumbersEnabled)
+        {
+            var numbers = menu.AddItem($"Damage Numbers: {(Numbers.Visible(player.SteamID) ? "On" : "Off")}", (p, _) =>
+            {
+                if (_config.DamageNumbersEnabled) Numbers.Toggle(p.SteamID, p.Slot);
+                OpenSettingsMenu(p, prev);
+            });
+            SetOptionDescription(menu, numbers, "Show your damage above targets until you turn it off. Resets on plugin restart.");
+        }
+
         var recapOpt = menu.AddItem($"Kill Recap Toast: {(session.KillRecapEnabled ? "On" : "Off")}", (p, _) =>
         {
             var s = _progression.GetTypedSession(p);
@@ -2333,6 +2344,29 @@ public sealed class WcsMenuService
         string currentLabel = MenuPreference.Label(currentMode);
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
+        var damageOpt = menu.AddItem($"Damage Numbers: {(_config.DamageNumbersEnabled ? "On" : "Off")}", (a, opt) =>
+        {
+            if (!IsWcsAdmin(a))
+            {
+                opt.PostSelectAction = PostSelectAction.Close;
+                return;
+            }
+            bool next = !_config.DamageNumbersEnabled;
+            _config.DamageNumbersEnabled = next;
+            if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config))
+            {
+                _config.DamageNumbersEnabled = !next;
+                _effects.PrintChat(a, "Could not save wcs.json. Damage Numbers setting unchanged.");
+                return;
+            }
+            if (!next) Numbers.Clear();
+            AuditAdminAction(a, "admin_setting", 0UL, $"damage_numbers_enabled={next}");
+            _effects.PrintChat(a, $"Damage Numbers: {(next ? "On" : "Off")} (server-wide).");
+            OpenAdminSettingsMenu(a, prev);
+        });
+        damageOpt.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, damageOpt, "Enable floating damage numbers for the server. Only attackers see their hits.");
+
         var notifOpt = menu.AddItem($"Ultimate Notifications: {currentLabel} (Cycle)", (a, opt) =>
         {
             if (!IsWcsAdmin(a))
