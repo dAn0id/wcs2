@@ -657,7 +657,7 @@ public sealed class ProgressionService : ISessionProvider
                                 if (_unloaded) return;
                                 if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
                                     return;
-                                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{cur.PlayerName} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
+                                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{PrestigeDisplay.Name(cur.PlayerName, cur.TotalPrestige)} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
                             });
                         }
                     }
@@ -849,28 +849,9 @@ public sealed class ProgressionService : ISessionProvider
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return;
 
-        int prestige = session.CurrentRacePrestige;
-        string raw = prestige > 0 ? $"★{prestige} {race.Name}" : race.Name;
-        string tag = TruncateClanTag(raw, maxChars: 12, maxUtf8Bytes: 15);
+        string tag = PrestigeDisplay.Scoreboard(race.Name, session.TotalPrestige);
         player.Clan = tag;
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_szClan");
-    }
-
-    private static string TruncateClanTag(string input, int maxChars, int maxUtf8Bytes)
-    {
-        int chars = 0;
-        int bytes = 0;
-        int endIndex = 0;
-        for (int i = 0; i < input.Length; i++)
-        {
-            int charBytes = Encoding.UTF8.GetByteCount(input.AsSpan(i, 1));
-            if (chars + 1 > maxChars || bytes + charBytes > maxUtf8Bytes)
-                break;
-            chars++;
-            bytes += charBytes;
-            endIndex = i + 1;
-        }
-        return input[..endIndex].TrimEnd();
     }
 
     public XpMultiplierState XpMultiplier => _xpMultiplier;

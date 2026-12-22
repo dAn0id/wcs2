@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.12";
+    public override string ModuleVersion => "3.0.0-preview.13";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -322,6 +322,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         // Release native hooks and background resources before restoring online players
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
+        try { UnhookUserMessage(118, OnPrestigeChat, HookMode.Pre); } catch { }
         try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
         _telemetry?.Dispose();
         StripChallengeTagsFromSvTags();
@@ -436,6 +437,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterListener<Listeners.CheckTransmit>(OnCheckTransmit);
 
+        HookUserMessage(118, OnPrestigeChat, HookMode.Pre);
         HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
 
         RegisterListener<Listeners.OnEntitySpawned>(OnEntitySpawned);
@@ -4656,6 +4658,25 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
             _shop.ReapplySpawnItems(player, session);
         }
+    }
+
+    // SayText2 carries the sender separately from the chat text and recipients.
+    private HookResult OnPrestigeChat(UserMessage message)
+    {
+        if (_unloaded || !PrestigeDisplay.IsPlayerChat(message.ReadString("messagename")))
+            return HookResult.Continue;
+
+        int index = message.ReadInt("entityindex");
+        if (index <= 0 || index > Server.MaxPlayers) return HookResult.Continue;
+        var player = Utilities.GetPlayerFromIndex(index);
+        if (player is not { IsValid: true, IsBot: false } ||
+            _progression.GetTypedSession(player) is not { IsLoaded: true } session ||
+            session.SteamId != player.SteamID) return HookResult.Continue;
+
+        string name = message.ReadString("param1");
+        string display = PrestigeDisplay.Name(name, session.TotalPrestige);
+        if (display != name) message.SetString("param1", display);
+        return HookResult.Continue;
     }
 
     // CS2 footstep and movement soundevent hashes (UserMessage 208) for silent_footsteps / Amulet of the Cat
