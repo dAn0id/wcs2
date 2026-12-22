@@ -345,10 +345,10 @@ public sealed class RaceRegistry
         }
     }
 
-    private void TryBackupExistingConfig(string path, UnixFileMode? originalMode)
+    private bool TryBackupExistingConfig(string path, UnixFileMode? originalMode)
     {
         if (!File.Exists(path))
-            return;
+            return false;
 
         string bakPath = path + ".bak";
         string bakTmpPath = path + ".bak.tmp";
@@ -358,18 +358,100 @@ public sealed class RaceRegistry
             if (!IsParseableJsonObject(existingBytes))
             {
                 _logger.LogWarning("[WCS2] Skipping wcs.json.bak update because existing wcs.json is not a valid JSON object.");
-                return;
+                return false;
             }
 
             File.WriteAllBytes(bakTmpPath, existingBytes);
             TryApplyUnixMode(bakTmpPath, originalMode);
             File.Move(bakTmpPath, bakPath, overwrite: true);
             _logger.LogInformation("[WCS2] Backed up previous wcs.json to wcs.json.bak.");
+            return true;
         }
         catch (Exception ex)
         {
             try { if (File.Exists(bakTmpPath)) File.Delete(bakTmpPath); } catch { /* best-effort */ }
             _logger.LogWarning(ex, "[WCS2] Failed to back up previous wcs.json to wcs.json.bak; continuing with save.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// WCS-90: adds top-level keys missing from the live wcs.json (compared
+    /// against the bundled defaults/configs/wcs.json, so skipped versions are
+    /// covered) without changing existing values or comments. Safety chain:
+    /// both files must parse, the wcs.json.bak backup must succeed, the patched
+    /// text is validated before writing, the write is atomic (tmp + rename,
+    /// permissions preserved), and the written file is re-validated with a
+    /// restore from the backup on failure. Reports key names only, never values.
+    /// </summary>
+    public bool PatchWcsJsonWithMissingDefaults(
+        string moduleDir, string marker, out IReadOnlyList<string> addedKeys, out string? error)
+    {
+        addedKeys = Array.Empty<string>();
+        error = null;
+        string defaultPath = Path.Combine(moduleDir, "defaults", "configs", "wcs.json");
+        string livePath = Path.Combine(moduleDir, "configs", "wcs.json");
+        try
+        {
+            if (!File.Exists(defaultPath))
+            {
+                error = "bundled default wcs.json not found under defaults/configs/.";
+                return false;
+            }
+            if (!File.Exists(livePath))
+            {
+                error = "live configs/wcs.json not found; nothing to patch.";
+                return false;
+            }
+
+            string liveText = File.ReadAllText(livePath);
+            string defaultText = File.ReadAllText(defaultPath);
+            var result = WcsJsonPatcher.TryAddMissingKeys(liveText, defaultText, marker);
+            if (!result.Success)
+            {
+                error = result.Error;
+                return false;
+            }
+            if (result.AddedKeys.Count == 0)
+                return true;
+
+            UnixFileMode? originalMode = TryGetUnixMode(livePath);
+            if (!TryBackupExistingConfig(livePath, originalMode))
+            {
+                error = "could not create wcs.json.bak backup; patch aborted, wcs.json unchanged.";
+                return false;
+            }
+
+            string tmpPath = livePath + ".tmp";
+            File.WriteAllText(tmpPath, result.PatchedText);
+            TryApplyUnixMode(tmpPath, originalMode);
+            File.Move(tmpPath, livePath, overwrite: true);
+
+            // Re-validate what actually landed on disk; restore the backup if
+            // the written file does not parse or lost a key.
+            string written = File.ReadAllText(livePath);
+            var verify = WcsJsonPatcher.TryAddMissingKeys(written, defaultText, marker);
+            if (!verify.Success || verify.AddedKeys.Count != 0)
+            {
+                string bakPath = livePath + ".bak";
+                File.Copy(bakPath, tmpPath, overwrite: true);
+                TryApplyUnixMode(tmpPath, originalMode);
+                File.Move(tmpPath, livePath, overwrite: true);
+                error = "patched wcs.json failed post-write validation; restored wcs.json.bak.";
+                return false;
+            }
+
+            addedKeys = result.AddedKeys;
+            _logger.LogInformation(
+                "[WCS2] Patched wcs.json with {Count} missing default key(s): {Keys}.",
+                addedKeys.Count, string.Join(", ", addedKeys));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WCS2] Failed patching wcs.json with missing default keys.");
+            error = $"patch failed ({ex.Message}); check server logs.";
+            return false;
         }
     }
 
