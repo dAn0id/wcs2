@@ -6,6 +6,19 @@ namespace WCS2.Tests;
 
 public class PanoramaListTests
 {
+    [Fact]
+    public void AnchorPreviewExpiresAndRestartsOnlyInMainMenu()
+    {
+        float deadline = 10 + PanoramaMenus.PreviewSeconds;
+        Assert.True(PanoramaMenus.PreviewVisible(true, deadline, 10));
+        Assert.False(PanoramaMenus.PreviewVisible(false, deadline, 10));
+        Assert.True(PanoramaMenus.PreviewVisible(true, deadline, 11.49f));
+        Assert.False(PanoramaMenus.PreviewVisible(true, deadline, 11.5f));
+        float newDeadline = 11 + PanoramaMenus.PreviewSeconds;
+        Assert.True(PanoramaMenus.PreviewVisible(true, newDeadline, deadline));
+        Assert.False(PanoramaMenus.PreviewVisible(true, newDeadline, 12.5f));
+    }
+
     [Theory]
     [InlineData("wasd", "wasd")]
     [InlineData("CHAT", "chat")]

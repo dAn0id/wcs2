@@ -1840,21 +1840,24 @@ public sealed class WcsMenuService
             });
             SetOptionDescription(menu, legacy, "Cycle WASD, HTML, chat and console for classic menus.");
         }
-        string selectKey = string.Equals(session.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
-        var keyOpt = menu.AddItem($"Menu Confirm Key: {selectKey} (Toggle F/E)", (p, _) =>
+        if (menu is WcsDescriptionWasdMenu)
         {
-            var s = _progression.GetTypedSession(p);
-            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
-            s.MenuSelectKey = string.Equals(s.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "F" : "E";
-            s.IsDirty = true;
-            _progression.SaveSession(s);
-            if (prev is WcsDescriptionWasdMenu prevWasd)
-                prevWasd.SetPlayerSelectKey(s.MenuSelectKey);
-            string keyDesc = s.MenuSelectKey == "F" ? "F (Inspect)" : "E (Use)";
-            _effects.PrintChat(p, $"Menu confirm key changed to {ChatColors.Green}{keyDesc}{ChatColors.Default}.");
-            OpenSettingsMenu(p, prev);
-        });
-        SetOptionDescription(menu, keyOpt, "Choose F (Inspect) or E (Use) to confirm WASD menus.");
+            string selectKey = string.Equals(session.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
+            var keyOpt = menu.AddItem($"Menu Confirm Key: {selectKey} (Toggle F/E)", (p, _) =>
+            {
+                var s = _progression.GetTypedSession(p);
+                if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+                s.MenuSelectKey = string.Equals(s.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "F" : "E";
+                s.IsDirty = true;
+                _progression.SaveSession(s);
+                if (prev is WcsDescriptionWasdMenu prevWasd)
+                    prevWasd.SetPlayerSelectKey(s.MenuSelectKey);
+                string keyDesc = s.MenuSelectKey == "F" ? "F (Inspect)" : "E (Use)";
+                _effects.PrintChat(p, $"Menu confirm key changed to {ChatColors.Green}{keyDesc}{ChatColors.Default}.");
+                OpenSettingsMenu(p, prev);
+            });
+            SetOptionDescription(menu, keyOpt, "Choose F (Inspect) or E (Use) to confirm WASD menus.");
+        }
 
         if (_config.AllowInspectUltimateBind)
         {
@@ -1899,7 +1902,7 @@ public sealed class WcsMenuService
             _effects.PrintChat(p, $"Ultimate notifications set to {ChatColors.Green}{display}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, notifOpt, "Choose Infobox, Chat, Off, or the server default.");
+        SetOptionDescription(menu, notifOpt, "Choose how skill feedback appears. Off silences passive alerts only.");
 
         var soundOpt = menu.AddItem($"Ultimate Sounds: {(session.UltimateSounds ? "On" : "Off")}", (p, _) =>
         {
@@ -1908,10 +1911,10 @@ public sealed class WcsMenuService
             s.UltimateSounds = !s.UltimateSounds;
             s.IsDirty = true;
             _progression.SaveSession(s);
-            _effects.PrintChat(p, $"Ultimate ready & cooldown sounds: {ChatColors.Green}{(s.UltimateSounds ? "On" : "Off")}{ChatColors.Default}.");
+            _effects.PrintChat(p, $"Skill feedback sounds: {ChatColors.Green}{(s.UltimateSounds ? "On" : "Off")}{ChatColors.Default}.");
             OpenSettingsMenu(p, prev);
         });
-        SetOptionDescription(menu, soundOpt, "Toggle Zeus ready chime & cooldown click sounds.");
+        SetOptionDescription(menu, soundOpt, "Toggle cooldown sounds and ability-ready alerts.");
 
         var recapOpt = menu.AddItem($"Kill Recap Toast: {(session.KillRecapEnabled ? "On" : "Off")}", (p, _) =>
         {

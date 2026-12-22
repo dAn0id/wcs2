@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.17]
+
+### Changed
+
+- Show the skill bar at its new position for 1.5 seconds while the main menu stays open. Each click restarts the preview.
+- Show the menu confirmation key only in classic WASD settings. Clarify which skill notifications and sounds still apply in Panorama.
+
 ## [3.0.0-preview.16]
 
 ### Fixed

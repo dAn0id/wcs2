@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.16";
+    public override string ModuleVersion => "3.0.0-preview.17";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -75,22 +75,23 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
                 _skillHud.Start();
-                if (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                bool preview = _panorama.Previewing(p.Slot);
+                if ((!preview && _panorama.IsOpen(p.Slot)) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                 {
                     _skillHud.Draw(p, null, hideToasts: true);
                     continue;
                 }
                 Hud.SkillBarState? bar = null;
-                if (_skillDemo.TryGetValue(p.Slot, out var demo) && demo.End > Server.CurrentTime
+                if (!preview && _skillDemo.TryGetValue(p.Slot, out var demo) && demo.End > Server.CurrentTime
                     && _registry.GetRace(demo.Key) is { } previewRace)
                 {
                     bar = Hud.SkillBarState.Demo(previewRace, Hud.SkillBarState.Countdown(demo.End - Server.CurrentTime - 3f));
                     _demoFrames++;
                 }
-                else if (p.PawnIsAlive && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
+                else if ((preview || p.PawnIsAlive) && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
-                _skillHud.Draw(p, bar, hideToasts: !_menus.UsesPanorama(p));
+                _skillHud.Draw(p, bar, hideToasts: preview || !_menus.UsesPanorama(p));
             }
         }
         catch (Exception ex)
@@ -215,7 +216,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
-        _panorama = new(_skillHud, _progression, _registry, _menus, Logger);
+        _panorama = new(_skillHud, _progression, _registry, _menus, Logger, () =>
+        {
+            DrawSkillHud();
+            // Re-evaluate the current view so an earlier click cannot hide a newer preview.
+            AddTimer(Hud.PanoramaMenus.PreviewSeconds, DrawSkillHud, TimerFlags.STOP_ON_MAPCHANGE);
+        });
         _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;

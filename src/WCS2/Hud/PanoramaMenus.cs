@@ -20,7 +20,7 @@ internal sealed class MenuHealth
 }
 
 internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService progression, RaceRegistry registry,
-    WcsMenuService menus, ILogger log) : IDisposable
+    WcsMenuService menus, ILogger log, Action refreshHud) : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
     private readonly MenuHealth _health = new();
@@ -48,6 +48,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         public readonly PlayerSession Session = session;
         public readonly RaceDefinition Race = race;
         public bool Main;
+        public float PreviewUntil;
         public PanoramaList? List;
         public string Window => List != null ? "listWindow" : Main ? "mainWindow" : "spWindow";
         public int Page;
@@ -61,6 +62,11 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private readonly Dictionary<int, View> _views = new();
     private CCSCustomHudLayout? _layout;
     public bool Ready => _layout is { IsValid: true };
+    internal const float PreviewSeconds = 1.5f;
+    internal static bool PreviewVisible(bool main, float deadline, float now) => main && now < deadline;
+    public bool Previewing(int slot) => _views.TryGetValue(slot, out var view) &&
+        PreviewVisible(view.Main, view.PreviewUntil, Server.CurrentTime);
+
     public bool IsOpen(int slot) => _views.ContainsKey(slot);
     public int OpenCount => _views.Count;
     public int Clicks { get; private set; }
@@ -210,6 +216,8 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         if (button == "mainAnchor")
         {
             hud.ToggleAnchor(p.SteamID);
+            view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
+            refreshHud();
             Render(p, view);
             return;
         }
