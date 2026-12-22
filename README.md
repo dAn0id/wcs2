@@ -29,6 +29,18 @@ A **CounterStrikeSharp** (`.NET 10.0`) port of **Warcraft:Source (WCS)** by [Tha
 
 For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated server using a prebuilt GitHub Release.
 
+### Interactive SSH Setup
+
+Stop CS2 and sign in as the Linux account that owns the server files. Use an interactive SSH terminal such as PuTTY with Python 3.9+, curl and working CA certificates. Run this command from the server root, its `game` directory or another directory to enter the path manually.
+
+```sh
+(f=$(mktemp) && trap 'rm -f "$f"' EXIT && curl -qfsSL --proto '=https' https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py -o "$f" && python3 -I "$f")
+```
+
+The command downloads and runs [setup.py](https://github.com/dAn0id/wcs2/blob/main/setup.py) from the main branch. Review it before running. Choose **Recommended** for the full SteamRT3 installation or **Custom** to select individual components. Check the target and type `INSTALL` to apply changes. See the [SSH setup guide](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) for backups, compatibility and verification.
+
+### Manual Setup
+
 ### 1. Prerequisites (Linux x64 CS2 Server)
 
 - **[Counter-Strike 2 Dedicated Server](https://developer.valvesoftware.com/wiki/Counter-Strike_2/Dedicated_Servers)** on **Linux x86_64**
