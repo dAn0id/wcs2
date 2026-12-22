@@ -5,7 +5,7 @@
       <Panel class="TopLine" />
       <Label class="Heading" text="Warcraft: Source" />
       <Label id="mainRace" class="Subheading" text="{s:text}" />
-      <Button id="mainClose" class="Control Close"><Label text="?" hittest="false" /></Button>
+      <Button id="mainClose" class="Control Close"><Label text="×" hittest="false" /></Button>
       <Button id="mainSpend" class="Hero Orange"><Panel class="Glyph crit" hittest="false" /><Label text="Spend skills" hittest="false" /><Label id="mainPoints" class="Detail" text="{s:text}" hittest="false" /></Button>
       <Button id="mainRaceChange" class="Hero Blue"><Panel class="Glyph guard" hittest="false" /><Label text="Change race" hittest="false" /><Label class="Detail" text="Browse races" hittest="false" /></Button>
       <Panel class="Group Column0">

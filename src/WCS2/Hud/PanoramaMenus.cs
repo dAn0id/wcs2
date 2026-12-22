@@ -220,7 +220,7 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
         Text("spPoints", $"{v.Points} skill point{(v.Points == 1 ? "" : "s")}");
         if (v.Main)
         {
-            var badge = s.CurrentRacePrestige > 0 ? $" ?{s.CurrentRacePrestige}" : "";
+            var badge = s.CurrentRacePrestige > 0 ? $" \u2605{s.CurrentRacePrestige}" : "";
             Text("mainRace", $"{v.Race.Name}{badge}   /   Level {v.Level}");
             Text("mainPoints", $"{v.Points} available");
             Text("titleBank", $"Level bank ({s.BankLevel})");
