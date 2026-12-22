@@ -40,7 +40,7 @@ public class PrestigeDisplayTests
     [InlineData(0, 0)]
     [InlineData(1, 1)]
     [InlineData(0, 3)]
-    public void LiveBarUsesTotalPrestigeButKeepsRaceLevel(int active, int other)
+    public void LiveBarKeepsRacePrestigeWhileScoreboardShowsTotal(int active, int other)
     {
         var player = new PlayerSession { CurrentRaceKey = "a" };
         var race = new RaceDefinition { Key = "a", Name = "Orcish Horde" };
@@ -49,12 +49,12 @@ public class PrestigeDisplayTests
         progress.Prestige = active;
         player.GetOrCreateRaceProgress("b").Prestige = other;
         var bar = SkillBarState.Capture(player, race, 100)!;
-        Assert.Equal(active + other, bar.Prestige);
+        Assert.Equal(active, bar.Prestige);
         Assert.Equal(9, bar.Level);
         Assert.Equal(race.Name, bar.RaceName);
         progress.Prestige++;
         var updated = SkillBarState.Capture(player, race, 100)!;
-        Assert.Equal(active + other + 1, updated.Prestige);
-        Assert.Equal($"[\u2605{updated.Prestige}]", PrestigeDisplay.Badge(player.TotalPrestige));
+        Assert.Equal(active + 1, updated.Prestige);
+        Assert.Equal($"[\u2605{active + other + 1}]", PrestigeDisplay.Badge(player.TotalPrestige));
     }
 }
