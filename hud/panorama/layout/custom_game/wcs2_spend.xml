@@ -1,6 +1,59 @@
 <root>
   <styles><include src="s2r://panorama/styles/custom_game/wcs2_spend.vcss_c" /></styles>
   <Panel class="SpendScreen" hittest="false">
+    <Panel id="listWindow" class="SpendWindow ListWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label id="listTitle" class="Heading ListTitle" text="{s:text}" />
+      <Label id="listContext" class="Subheading" text="{s:text}" />
+      <Button id="listClose" class="Control Close"><Label text="&#215;" hittest="false" /></Button>
+      <Panel class="Rows">
+        <Button id="listPick0" class="ListItem">
+          <Label class="Ordinal" text="01" hittest="false" />
+          <Label id="listName0" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail0" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick1" class="ListItem">
+          <Label class="Ordinal" text="02" hittest="false" />
+          <Label id="listName1" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail1" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick2" class="ListItem">
+          <Label class="Ordinal" text="03" hittest="false" />
+          <Label id="listName2" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail2" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick3" class="ListItem">
+          <Label class="Ordinal" text="04" hittest="false" />
+          <Label id="listName3" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail3" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick4" class="ListItem">
+          <Label class="Ordinal" text="05" hittest="false" />
+          <Label id="listName4" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail4" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick5" class="ListItem">
+          <Label class="Ordinal" text="06" hittest="false" />
+          <Label id="listName5" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail5" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="listBack" class="Control"><Label text="Back" hittest="false" /></Button>
+        <Button id="listHome" class="Control Refund"><Label text="Main menu" hittest="false" /></Button>
+        <Panel id="listPages" class="Pages">
+          <Button id="listPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
+          <Label id="listPage" class="Page" text="{s:text}" />
+          <Button id="listNext" class="Control Next"><Label text="&#8250;" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+    </Panel>
     <Panel id="mainWindow" class="SpendWindow MainWindow" hittest="true">
       <Panel class="TopLine" />
       <Label class="Heading" text="Warcraft: Source" />
@@ -31,7 +84,6 @@
       </Panel>
       <Panel class="Footer">
         <Button id="mainAnchor" class="Control Anchor"><Label id="anchorLabel" text="{s:text}" hittest="false" /></Button>
-        <Button id="mainClassic" class="Control Fallback"><Label text="Classic menu" hittest="false" /></Button>
       </Panel>
     </Panel>
     <Panel id="spWindow" class="SpendWindow" hittest="true">
@@ -74,7 +126,7 @@
         <Button id="spAll" class="Control Even"><Label text="Spend evenly" hittest="false" /></Button>
         <Button id="spRefund" class="Control Refund"><Label text="Refund point" hittest="false" /></Button>
         <Button id="spHome" class="Control Home"><Label text="Main menu" hittest="false" /></Button>
-        <Button id="spClassic" class="Control Classic"><Label text="Classic menu" hittest="false" /></Button>
+        <Button id="spClassic" class="Control Classic"><Label text="Settings" hittest="false" /></Button>
         <Panel id="spPages" class="Pages">
           <Button id="spPrev" class="Control Prev"><Label text="‹" hittest="false" /></Button>
           <Label id="spPage" class="Page" text="{s:text}" />

@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.4";
+    public override string ModuleVersion => "3.0.0-preview.5";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -204,6 +204,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
         _panorama = new(_orcHud, _progression, _registry, _menus, Logger);
+        _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
         RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click);
         RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
@@ -357,7 +358,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 continue;
             }
 
-            bool menuOpen = CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null;
+            bool menuOpen = _panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null;
             if (!ProgressionService.ShouldShowSpectatorInfo(session.SpectatorInfoEnabled, player.IsBot, target.IsBot, menuOpen))
                 continue;
 
@@ -999,7 +1000,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             continue;
                         if (p.Team != CsTeam.Terrorist && p.Team != CsTeam.CounterTerrorist)
                             continue;
-                        if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                        if (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                             continue;
 
                         string? html = _progression.BuildRoundStartQuestToastHtml(p);
@@ -2205,7 +2206,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _menus.OpenMainMenu(p);
                 return;
             }
-            if (!_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
+            if (!_menus.UsesPanorama(p) || !_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
             DrawOrcHud();
         }
         AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
@@ -2236,7 +2237,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _menus.OpenSpendSkillsMenu(p);
                 return;
             }
-            if (!_panorama.Open(p)) _menus.OpenSpendSkillsMenu(p);
+            if (!_menus.UsesPanorama(p) || !_panorama.Open(p)) _menus.OpenSpendSkillsMenu(p);
             DrawOrcHud();
         }
         AddCommand("css_spendskills", "Spend WCS skill points", SpendSkillsCmd);
@@ -2339,7 +2340,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (_config.AllowInspectUltimateBind && player != null && player.IsValid && player.PawnIsAlive)
             {
                 // Do not trigger ultimate while a WCS/CS2MenuManager menu is open (F is used to confirm menu items)
-                if (CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null)
+                if (_panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null)
                     return HookResult.Continue;
 
                 var s = _progression.GetTypedSession(player);
@@ -4597,7 +4598,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 victimStillValid: valid,
                 sameSteamId: valid && p!.SteamID == steamId,
                 victimPawnAlive: valid && p!.PawnIsAlive,
-                menuOpen: valid && CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p!) != null,
+                menuOpen: valid && (_panorama.IsOpen(p!.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null),
                 sameRound: _roundGeneration == expectedRound);
             if (show)
                 p!.PrintToCenterHtml(html, 7);

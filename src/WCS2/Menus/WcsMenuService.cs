@@ -145,11 +145,16 @@ public sealed class WcsMenuService
             || AdminManager.PlayerHasPermissions(player, "@wcs/admin");
     }
 
-    // Instantiates the player's preferred CS2MenuManager backend (defaulting to description-enabled WASD)
-    private BaseMenu CreateMenu(CCSPlayerController player, string title, IMenu? prevMenu = null)
+    internal Action<CCSPlayerController, PanoramaList> ShowList { get; set; } = null!;
+    internal bool UsesPanorama(CCSPlayerController player) =>
+        MenuPreference.UsesPanorama(_progression.GetTypedSession(player)?.MenuType);
+
+    private BaseMenu CreateMenu(CCSPlayerController player, string title, IMenu? prevMenu = null, bool classic = false, bool settings = false)
     {
         var session = _progression.GetTypedSession(player);
-        string pref = (session?.MenuType ?? _config.DefaultMenuType).Trim().ToLowerInvariant();
+        if (!classic && MenuPreference.UsesPanorama(session?.MenuType, settings))
+            return new PanoramaList(title, _plugin, ShowList) { PrevMenu = prevMenu };
+        string pref = MenuPreference.Legacy(session?.MenuType ?? _config.DefaultMenuType);
 
         BaseMenu menu;
         switch (pref)
@@ -180,6 +185,8 @@ public sealed class WcsMenuService
 
     private static void SetOptionDescription(BaseMenu menu, ItemOption option, string? description, string? detail = null)
     {
+        if (menu is PanoramaList list)
+            list.Details[option] = string.Join("  /  ", new[] { description, detail }.Where(x => !string.IsNullOrWhiteSpace(x)));
         if (menu is WcsDescriptionWasdMenu descMenu)
             descMenu.SetDescription(option, description, detail);
     }
@@ -720,11 +727,11 @@ public sealed class WcsMenuService
             ? $"WCS Menu | {race.Name}{prestigeBadge} (Lvl {session.RaceLevel})"
             : "WCS Main Menu";
 
-        var menu = CreateMenu(player, subtitle);
+        var menu = CreateMenu(player, subtitle, classic: true);
         menu.AddItem("Change Race", (p, _) => OpenChangeRaceCategories(p, menu));
         menu.AddItem($"Spend Skills ({session?.UnusedPoints ?? 0} pts)", (p, _) =>
         {
-            if (ShowSpendPanel?.Invoke(p) != true) OpenSpendSkillsMenu(p, menu);
+            OpenSpendSkillsMenu(p, menu);
         });
         menu.AddItem("Show My Skills", (p, _) => PrintMySkills(p));
         menu.AddItem("Reset Skills", (p, _) => _progression.ResetSkills(p));
@@ -823,7 +830,7 @@ public sealed class WcsMenuService
 
             menu.AddItem("Cancel", (p, _) =>
             {
-                if (prev != null)
+                if (prev != null && !UsesPanorama(p))
                     OpenMainMenu(p);
                 else
                     MenuManager.CloseActiveMenu(p);
@@ -1021,7 +1028,7 @@ public sealed class WcsMenuService
         }
 
         string openedRaceKey = race.Key;
-        var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev);
+        var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev, classic: true);
         var skillOptions = new List<(SkillDefinition Skill, ItemOption Option)>(race.Skills.Count);
 
         ItemOption? spendAllOpt = null;
@@ -1248,7 +1255,7 @@ public sealed class WcsMenuService
 
                 if (r2.Skills.Any(sDef => s2.GetSkillLevel(sDef.Key) > 0))
                     OpenRefundSkillMenu(p, prev);
-                else
+                else if (!UsesPanorama(p) || ShowSpendPanel?.Invoke(p) != true)
                     OpenSpendSkillsMenu(p, prev);
             });
             SetOptionDescription(menu, opt, $"Refund 1 point from {sk.Name} (currently {cur}/{sk.MaxLevel}).");
@@ -1805,25 +1812,22 @@ public sealed class WcsMenuService
         var session = _progression.GetTypedSession(player);
         if (session == null) return;
 
-        var menu = CreateMenu(player, "WCS Settings", prev);
-        var styleOpt = menu.AddItem($"Menu Style: {session.MenuType.ToUpperInvariant()} (Cycle)", (p, _) =>
+        var menu = CreateMenu(player, "WCS Settings", settings: true);
+        void ChangeStyle(CCSPlayerController p, bool cycle)
         {
-            var s = _progression.GetTypedSession(p);
-            if (s == null || (!s.IsBot && !s.IsLoaded)) return;
-            s.MenuType = s.MenuType.ToLowerInvariant() switch
-            {
-                "wasd" => "html",
-                "html" => "chat",
-                _ => "wasd"
-            };
-            s.IsDirty = true;
-            _progression.SaveSession(s);
-            _effects.PrintChat(p, $"Menu style changed to {ChatColors.Green}{s.MenuType.ToUpperInvariant()}{ChatColors.Default}.");
-            // Drop old-type prev chain so Back doesn't re-open a menu of the previous MenuType
-            OpenSettingsMenu(p, prev: null);
-        });
-        SetOptionDescription(menu, styleOpt, "Switch menu display style (WASD / HTML / CHAT).");
-
+            var current = _progression.GetTypedSession(p);
+            if (current is not { IsLoaded: true }) return;
+            current.MenuType = cycle ? MenuPreference.Cycle(current.MenuType) : MenuPreference.Toggle(current.MenuType);
+            current.IsDirty = true;
+            _progression.SaveSession(current);
+            OpenSettingsMenu(p);
+        }
+        bool modern = MenuPreference.UsesPanorama(session.MenuType);
+        var styleOpt = menu.AddItem($"Menu interface: {(modern ? "Panorama" : "Classic")}", (p, _) => ChangeStyle(p, false));
+        SetOptionDescription(menu, styleOpt, modern ? "Switch to classic menus. Settings always open in Panorama."
+            : "Switch to Panorama menus with mouse controls.");
+        var legacy = menu.AddItem($"Classic style: {MenuPreference.Legacy(session.MenuType).ToUpperInvariant()}", (p, _) => ChangeStyle(p, true));
+        SetOptionDescription(menu, legacy, "Cycle WASD, HTML, chat and console for classic menus.");
         string selectKey = string.Equals(session.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
         var keyOpt = menu.AddItem($"Menu Confirm Key: {selectKey} (Toggle F/E)", (p, _) =>
         {
@@ -2106,6 +2110,11 @@ public sealed class WcsMenuService
     // Displays an admin menu with no auto-close timeout and safely restores or clamps the WASD cursor on the next frame
     private static void DisplayAdminMenu(BaseMenu menu, CCSPlayerController admin, int? targetIndex = null)
     {
+        if (menu is PanoramaList list)
+        {
+            list.Admin = true;
+            list.Page = Math.Max(0, targetIndex ?? 0) / PanoramaList.Rows;
+        }
         menu.Display(admin, AdminMenuTime);
         if (menu is not WasdMenu) return;
 

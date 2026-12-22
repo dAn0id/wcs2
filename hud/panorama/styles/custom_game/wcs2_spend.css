@@ -68,3 +68,18 @@
 .Anchor { width: 220px; }
 .Fallback { horizontal-align: right; }
 .Home { width: 99px; margin-left: 433px; }
+
+.ListTitle { width: 610px; white-space: nowrap; text-overflow: shrink; }
+.ListItem { width: 694px; height: 66px; margin-bottom: 6px; background-color: #302722; border-radius: 6px; }
+.ListItem:hover { background-color: #64402b; }
+.ListItem .Ordinal { vertical-align: center; margin-left: 15px; color: #ffac68; font-size: 17px; font-weight: bold; }
+.ListItem .ListName { margin-left: 58px; width: 580px; height: 25px; margin-top: 6px; font-size: 20px; font-weight: bold; white-space: nowrap; text-overflow: shrink; }
+.ListItem.single .ListName { margin-top: 20px; }
+.ListItem .ListDetail { width: 580px; height: 31px; margin-left: 58px; margin-top: 31px; font-size: 15px; color: #ddcfc2; white-space: normal; text-overflow: shrink; }
+.ListItem .Arrow { horizontal-align: right; vertical-align: center; margin-right: 17px; font-size: 29px; color: #ffac68; }
+.ListItem.blocked { background-color: #262322; }
+.ListItem.blocked Label { color: #afa698; }
+.ListItem.blocked .Arrow { visibility: collapse; }
+.ListItem.selected { background-color: #16374c; }
+.ListItem.selected:hover { background-color: #205576; }
+.ListItem.selected .Ordinal { color: #8ed3ff; }

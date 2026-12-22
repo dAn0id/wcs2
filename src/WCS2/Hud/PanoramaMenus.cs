@@ -10,7 +10,7 @@ using WCS2.Skills;
 
 namespace WCS2.Hud;
 
-internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, RaceRegistry registry,
+internal sealed partial class PanoramaMenus(OrcHud hud, ProgressionService progression, RaceRegistry registry,
     WcsMenuService menus, ILogger log) : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_spend.xml";
@@ -21,6 +21,8 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
         public readonly PlayerSession Session = session;
         public readonly RaceDefinition Race = race;
         public bool Main;
+        public PanoramaList? List;
+        public string Window => List != null ? "listWindow" : Main ? "mainWindow" : "spWindow";
         public int Page;
         public float Deadline = Server.CurrentTime + 30;
         public float NextClick;
@@ -77,23 +79,23 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
     public bool Open(CCSPlayerController p) => OpenScreen(p, false);
     public bool OpenMain(CCSPlayerController p) => OpenScreen(p, true);
 
-    private bool OpenScreen(CCSPlayerController p, bool main)
+    private bool OpenScreen(CCSPlayerController p, bool main, PanoramaList? list = null)
     {
         if (!p.IsValid || p.IsBot) return false;
         if (_views.TryGetValue(p.Slot, out var existing))
         {
             Close(p);
-            if (existing.Main == main) return true;
+            if (existing.List == null && list == null && existing.Main == main) return true;
         }
         if (progression.GetTypedSession(p) is not { IsLoaded: true } s ||
-            registry.GetRace(s.CurrentRaceKey) is not { } race || race.Skills.Count == 0) return false;
+            registry.GetRace(s.CurrentRaceKey) is not { } race || (list == null && !main && race.Skills.Count == 0)) return false;
         try
         {
             MenuManager.CloseActiveMenu(p);
             Start();
-            var view = _views[p.Slot] = new(s, race) { Main = main };
+            var view = _views[p.Slot] = new(s, race) { Main = main, List = list, Deadline = list?.Admin == true ? float.PositiveInfinity : Server.CurrentTime + 30, NextClick = Server.CurrentTime + 0.18f };
             Render(p, view);
-            _layout!.SetHasClassForPlayer(p, main ? "mainWindow" : "spWindow", "shown", true);
+            _layout!.SetHasClassForPlayer(p, view.Window, "shown", true);
             _layout!.SetInputCaptureEnabled(p, true);
             return true;
         }
@@ -106,7 +108,7 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
     }
 
     private bool Current(CCSPlayerController p, View view)
-        => Ready && Server.CurrentTime < view.Deadline && view.Session.IsLoaded &&
+        => Ready && (view.List?.Admin != true || menus.IsWcsAdmin(p)) && Server.CurrentTime < view.Deadline && view.Session.IsLoaded &&
            ReferenceEquals(progression.GetTypedSession(p), view.Session) &&
            ReferenceEquals(registry.GetRace(view.Session.CurrentRaceKey), view.Race) &&
            view.Ranks.Length == view.Race.Skills.Count && MenuManager.GetActiveMenu(p) == null;
@@ -122,6 +124,7 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
             {
                 var v = _views[slot];
                 if (!Current(p, v)) { Close(p); continue; }
+                if (v.List != null) { RenderList(p, v.List); continue; }
                 if (v.Level != v.Session.RaceLevel || v.Points != v.Session.UnusedPoints ||
                     v.Race.Skills.Where((skill, i) => v.Ranks[i] != v.Session.GetSkillLevel(skill.Key)).Any())
                     Render(p, v);
@@ -136,18 +139,19 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
             !_views.TryGetValue(p.Slot, out var v)) return;
         try
         {
-            if (!Current(p, v) || button == (v.Main ? "mainClose" : "spClose")) { Close(p); return; }
+            if (!Current(p, v) || button == (v.List != null ? "listClose" : v.Main ? "mainClose" : "spClose")) { Close(p); return; }
             if (Server.CurrentTime < v.NextClick) return;
             v.NextClick = Server.CurrentTime + 0.18f;
-            v.Deadline = Server.CurrentTime + 30;
+            if (v.List?.Admin != true) v.Deadline = Server.CurrentTime + 30;
             Clicks++;
+            if (v.List != null) { ListClick(p, v.List, button); return; }
             if (v.Main) { MainClick(p, v, button); return; }
             if (button == "spHome") { OpenMain(p); return; }
             var s = v.Session;
             int count = v.Race.Skills.Count;
             switch (button)
             {
-                case "spClassic": Close(p); menus.OpenSpendSkillsMenu(p); return;
+                case "spClassic": Close(p); menus.OpenSettingsMenu(p); return;
                 case "spRefund":
                     if (v.Race.Skills.Any(sk => s.GetSkillLevel(sk.Key) > 0))
                     { Close(p); menus.OpenRefundSkillMenu(p); }
@@ -203,7 +207,6 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
             case "mainSettings": menus.OpenSettingsMenu(p); break;
             case "mainHelp": menus.PrintHelp(p); break;
             case "mainAdmin" when menus.IsWcsAdmin(p): menus.OpenAdminMenu(p); break;
-            case "mainClassic": menus.OpenMainMenu(p); break;
         }
     }
 
@@ -211,6 +214,7 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
     {
         void Text(string id, string value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value);
         void Flag(string id, string name, bool on) => _layout!.SetHasClassForPlayer(p, id, name, on);
+        if (v.List != null) { RenderList(p, v.List); return; }
         var s = v.Session;
         var skills = v.Race.Skills;
         v.Level = s.RaceLevel;
@@ -258,7 +262,7 @@ internal sealed class PanoramaMenus(OrcHud hud, ProgressionService progression, 
     {
         if (!_views.Remove(p.Slot, out var view) || !Ready || !p.IsValid) return;
         _layout!.SetInputCaptureEnabled(p, false);
-        _layout!.SetHasClassForPlayer(p, view.Main ? "mainWindow" : "spWindow", "shown", false);
+        _layout!.SetHasClassForPlayer(p, view.Window, "shown", false);
     }
 
     public void Forget(int slot)

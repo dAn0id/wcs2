@@ -1,0 +1,109 @@
+﻿using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Extensions;
+using CS2MenuManager.API.Class;
+using CS2MenuManager.API.Enum;
+using WCS2.Menus;
+
+namespace WCS2.Hud;
+
+internal sealed partial class PanoramaMenus
+{
+    internal static int ListIndex(string id, int page, int count)
+    {
+        if (count < 1 || page < 0 || page > (count - 1) / PanoramaList.Rows ||
+            id.Length != 9 || !id.StartsWith("listPick", StringComparison.Ordinal)) return -1;
+        int offset = id[8] - '0';
+        if (offset < 0 || offset >= PanoramaList.Rows) return -1;
+        int index = page * PanoramaList.Rows + offset;
+        return index < count ? index : -1;
+    }
+
+    public void OpenList(CCSPlayerController player, PanoramaList list)
+    {
+        if (!player.IsValid || player.IsBot || (list.Admin && !menus.IsWcsAdmin(player))) return;
+        if (_views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
+            previous.Title == list.Title && previous.Admin == list.Admin && list.Page == 0)
+            list.Page = previous.Page;
+        list.Sent.Clear();
+        if (!OpenScreen(player, false, list))
+            player.PrintToChat("[WCS2] Menu unavailable. Retry after your profile loads.");
+    }
+
+    private void Home(CCSPlayerController p)
+    {
+        Close(p);
+        if (!menus.UsesPanorama(p) || !OpenMain(p)) menus.OpenMainMenu(p);
+    }
+
+    private void ListClick(CCSPlayerController p, PanoramaList list, string id)
+    {
+        switch (id)
+        {
+            case "listClose": Close(p); return;
+            case "listHome": Home(p); return;
+            case "listBack":
+                if (list.PrevMenu is PanoramaList parent) OpenList(p, parent);
+                else Home(p);
+                return;
+            case "listPrev": list.Page--; RenderList(p, list); return;
+            case "listNext": list.Page++; RenderList(p, list); return;
+        }
+        int index = ListIndex(id, list.Page, list.ItemOptions.Count);
+        if (index < 0) return;
+        var option = list.ItemOptions[index];
+        if (option.DisableOption != DisableOption.None || (list.Admin && !menus.IsWcsAdmin(p))) return;
+        option.OnSelect?.Invoke(p, option);
+        // Handlers can replace the active view. Never close the replacement.
+        if (!_views.TryGetValue(p.Slot, out var active) || !ReferenceEquals(active.List, list)) return;
+        if (option.PostSelectAction == PostSelectAction.Close || MenuManager.GetActiveMenu(p) != null)
+        {
+            Close(p);
+            return;
+        }
+        if (option.PostSelectAction == PostSelectAction.Reset) list.Page = 0;
+        RenderList(p, list);
+    }
+
+    private void RenderList(CCSPlayerController player, PanoramaList list)
+    {
+        void Text(string id, string value)
+        {
+            if (list.Sent.GetValueOrDefault(id) == value) return;
+            _layout!.SetDialogVariableStringForPlayer(player, id, "text", value);
+            list.Sent[id] = value;
+        }
+        void Flag(string id, string name, bool enabled)
+        {
+            string key = id + "." + name;
+            if (list.Sent.GetValueOrDefault(key) == enabled.ToString()) return;
+            _layout!.SetHasClassForPlayer(player, id, name, enabled);
+            list.Sent[key] = enabled.ToString();
+        }
+        int count = list.ItemOptions.Count;
+        int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
+        list.Page = Math.Clamp(list.Page, 0, pages - 1);
+        Text("listTitle", list.Title);
+        Text("listContext", count == 0 ? "No entries available" :
+            list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} options");
+        Flag("listPages", "absent", pages == 1);
+        Flag("listPrev", "blocked", list.Page == 0);
+        Flag("listNext", "blocked", list.Page == pages - 1);
+        Text("listPage", $"{list.Page + 1} / {pages}");
+        Flag("listBack", "absent", list.PrevMenu is not PanoramaList);
+        for (int i = 0; i < PanoramaList.Rows; i++)
+        {
+            int index = list.Page * PanoramaList.Rows + i;
+            string row = $"listPick{i}";
+            Flag(row, "absent", index >= count);
+            if (index >= count) continue;
+            var option = list.ItemOptions[index];
+            string detail = list.Details.GetValueOrDefault(option) ?? "";
+            Flag(row, "single", detail.Length == 0);
+            Flag(row, "blocked", option.DisableOption != DisableOption.None);
+            Flag(row, "selected", list.Title == "WCS Settings" && index == 0);
+            Text($"listName{i}", option.Text);
+            Text($"listDetail{i}", detail);
+        }
+    }
+}

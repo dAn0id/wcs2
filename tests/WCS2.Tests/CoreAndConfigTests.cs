@@ -1042,6 +1042,28 @@ public sealed class CoreAndConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task MenuChoiceSurvivesReopeningSqlite()
+    {
+        string path = Path.Combine(CreateTempDir(), "menu.sqlite");
+        var logger = new CapturingLogger();
+        var session = new PlayerSession { SteamId = 76561198000000901UL, PlayerName = "Menu", IsLoaded = true };
+        foreach (var choice in new[] { "classic:chat", "panorama:chat" })
+        {
+            session.MenuType = choice;
+            using (var repo = new SqliteWcsRepository(path, logger))
+            {
+                await repo.InitializeAsync();
+                var (player, races, skills) = session.ToDbRecords();
+                Assert.True(repo.EnqueueSavePlayer(player, races, skills));
+                await repo.FlushAsync();
+            }
+            using var check = new SqliteWcsRepository(path, logger);
+            await check.InitializeAsync();
+            Assert.Equal(choice, (await check.LoadPlayerAsync(session.SteamId)).Player?.MenuType);
+        }
+    }
+
+    [Fact]
     public async Task SqliteWcsRepository_ShopAutoBuyEnabled_PersistsRoundTrip()
     {
         string dbPath = Path.Combine(CreateTempDir(), "wcs2-autobuy.sqlite");
