@@ -439,13 +439,21 @@ public sealed class WeaponService : IWeaponService
         int previousClipForHandle,
         int currentClip,
         int baseMaxClip,
-        float multiplier)
+        float multiplier,
+        int previousReserve = -1,
+        int currentReserve = -1,
+        bool reloading = false)
     {
-        if (!float.IsFinite(multiplier) || multiplier <= 1.001f || baseMaxClip <= 0)
+        if (reloading || !float.IsFinite(multiplier) || multiplier <= 1.001f || baseMaxClip <= 0)
             return false;
 
         if (!hasTrackedHandle)
             return currentClip == baseMaxClip;
+
+        // A tactical magazine swap can leave the same or fewer rounds than before.
+        // Reading the reserve distinguishes it from shooting down to base capacity.
+        if (currentClip == baseMaxClip && currentReserve >= 0 && currentReserve < previousReserve)
+            return true;
 
         return ShouldApplyReloadClipBoost(previousClipForHandle, currentClip, baseMaxClip, multiplier);
     }

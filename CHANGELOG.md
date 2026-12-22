@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-preview.12]
+
+### Fixed
+
+- Extended Magazine waits for reload completion and recognizes manual magazine swaps even when the new base clip holds the same or fewer rounds. CS2 retains control of spare magazines.
+
 ## [3.0.0-preview.11]
 
 ### Added

@@ -90,6 +90,26 @@ public sealed class ExtendedMagazineTests
         }
     }
 
+    [Theory]
+    [InlineData(19, 13, 3, 2, false, true)]  // Reload from above base
+    [InlineData(13, 13, 1, 0, false, true)]  // Same clip, final spare
+    [InlineData(5, 13, 3, 2, false, true)]
+    [InlineData(0, 13, 1, 0, false, true)]
+    [InlineData(5, 13, 3, 2, true, false)]   // Animation still running
+    [InlineData(19, 13, 3, 2, true, false)]
+    [InlineData(13, 13, 3, 3, false, false)] // Cancel or switch back
+    [InlineData(14, 13, 3, 3, false, false)] // Shot
+    [InlineData(19, 0, 3, 2, false, false)]  // No full magazine
+    [InlineData(20, 20, 3, 2, false, false)] // Already boosted
+    public void P2000_ReloadUsesCompletedMagazineSwap(int before, int clip, int oldReserve,
+        int reserve, bool reloading, bool expected)
+    {
+        bool boost = WeaponService.ShouldBoostActiveWeapon(true, before, clip, 13, 1.5f,
+            oldReserve, reserve, reloading);
+        Assert.Equal(expected, boost);
+        if (boost) Assert.Equal(20, WeaponService.ExtendFullClip(clip, 13, 1.5f));
+    }
+
     [Fact]
     public void ShouldBoostActiveWeapon_BlocksWeaponSwitchBackExploit()
     {
