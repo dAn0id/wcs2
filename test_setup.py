@@ -280,7 +280,7 @@ except EOFError:
         with subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave,
                               stderr=slave, env=env) as child:
             try:
-                for prompt, keys in [(b"Choose server", b"\x1bOB\r"), (b"Choose access", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
+                for prompt, keys in [(b"Choose server", b"\x1bOB\r"), (b"ADMIN ACCESS", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
                                      (b"COMPONENTS", b"q"), (b"cancelled safely", b"")]:
                     data = b""
                     while prompt not in data:
