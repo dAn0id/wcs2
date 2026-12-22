@@ -1861,17 +1861,17 @@ public sealed class WcsMenuService
 
         if (_config.AllowInspectUltimateBind)
         {
-            var inspectOpt = menu.AddItem($"Inspect Key (F) Triggers Ultimate: {(session.InspectUltimate ? "On" : "Off")}", (p, _) =>
+            var inspectOpt = menu.AddItem($"Inspect Key Triggers Ultimate: {(session.InspectUltimate ? "On" : "Off")}", (p, _) =>
             {
                 var s = _progression.GetTypedSession(p);
                 if (s == null || (!s.IsBot && !s.IsLoaded)) return;
                 s.InspectUltimate = !s.InspectUltimate;
                 s.IsDirty = true;
                 _progression.SaveSession(s);
-                _effects.PrintChat(p, $"Inspect-key (F) ultimate trigger: {(s.InspectUltimate ? "On" : "Off")}.");
+                _effects.PrintChat(p, $"Inspect key ultimate trigger: {(s.InspectUltimate ? "On" : "Off")}.");
                 OpenSettingsMenu(p, prev);
             });
-            SetOptionDescription(menu, inspectOpt, "Press F (Inspect) to trigger your Ultimate.");
+            SetOptionDescription(menu, inspectOpt, "Press your Inspect key (default F) to activate your ultimate.");
         }
 
         string serverDefault = MenuPreference.Label(SkillExecutionEngine.ResolveUltimateNotificationMode(

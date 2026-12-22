@@ -55,6 +55,13 @@ public sealed class PlayerSession : IPlayerSession
     public string MenuType { get; set; } = "wasd";
     public string MenuSelectKey { get; set; } = "F";
     public bool InspectUltimate { get; set; }
+    private bool _inspectHeld;
+    internal bool PressedInspect(bool down, bool menuOpen)
+    {
+        bool pressed = down && !_inspectHeld;
+        _inspectHeld = down;
+        return pressed && InspectUltimate && !menuOpen;
+    }
     public string UltimateNotifications { get; set; } = string.Empty;
     public bool UltimateSounds { get; set; } = true;
     public bool KillRecapEnabled { get; set; } = true;

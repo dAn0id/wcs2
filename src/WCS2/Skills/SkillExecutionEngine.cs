@@ -25,7 +25,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// Sound event played when an active ultimate or ability transitions from cooldown to ready.
     /// Must pass <see cref="WCS2.Services.EffectsService.IsValidSoundEvent"/>.
     /// </summary>
-    public const string CooldownReadySoundEvent = "sounds/weapons/taser/taser_charge_ready.vsnd";
+    public const string CooldownReadySoundEvent = "Weapon_Taser.ChargeReady";
 
     internal Func<CCSPlayerController, bool>? HasSkillHud { get; set; }
     private readonly ISkillServices _services;
@@ -743,19 +743,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (!SkillHelpers.IsAlive(player))
         {
             if (SkillHelpers.IsValidPlayer(player))
-                NotifyActiveSkill(player, session, $"You must be alive to use your {label}.", "sounds/common/talk.vsnd");
+                NotifyActiveSkill(player, session, $"You must be alive to use your {label}.", "HudChat.Message");
             return false;
         }
 
         if (session.SkillsDisabled)
         {
-            NotifyActiveSkill(player, session, "Your skills are currently disabled.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, "Your skills are currently disabled.", "HudChat.Message");
             return false;
         }
 
         if (trigger == SkillTrigger.PlayerUltimate && session.UltimateBlocked)
         {
-            NotifyActiveSkill(player, session, "Your ultimate is currently blocked.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, "Your ultimate is currently blocked.", "HudChat.Message");
             return false;
         }
 
@@ -766,20 +766,20 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         var skill = race.Skills.FirstOrDefault(s => s.Trigger == trigger);
         if (skill == null)
         {
-            NotifyActiveSkill(player, session, $"Your race ({race.Name}) does not have an {label}.", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"Your race ({race.Name}) does not have an {label}.", "HudChat.Message");
             return false;
         }
 
         int level = session.GetSkillLevel(skill.Key);
         if (level <= 0)
         {
-            NotifyActiveSkill(player, session, $"{skill.Name} is not leveled yet! (!spendskills)", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"{skill.Name} is not leveled yet! (!spendskills)", "HudChat.Message");
             return false;
         }
 
         if (session.IsOnCooldown(skill.Key, out float remaining))
         {
-            NotifyActiveSkill(player, session, $"{skill.Name} ready in {remaining:0.0}s", "sounds/common/talk.vsnd");
+            NotifyActiveSkill(player, session, $"{skill.Name} ready in {remaining:0.0}s", "HudChat.Message");
             return false;
         }
 
@@ -794,7 +794,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             float chance = skill.GetChance(level);
             if (chance < 100f && !SkillHelpers.RollChance(_services.Rng, chance))
             {
-                NotifyActiveSkill(player, session, $"{skill.Name} failed to activate.", "sounds/common/talk.vsnd");
+                NotifyActiveSkill(player, session, $"{skill.Name} failed to activate.", "HudChat.Message");
                 float failCooldown = skill.GetCooldown(level);
                 if (failCooldown > 0f)
                 {

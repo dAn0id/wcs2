@@ -1,4 +1,5 @@
 using System.Drawing;
+using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -659,24 +660,58 @@ public sealed class EffectsService : IEffectsService
            && soundEvent.Length <= MaxSoundEventLength
            && SafeSoundEventRegex.IsMatch(soundEvent);
 
-    // Plays a sound event locally on a single client via console command.
+    internal static bool IsSoundFile(string value) =>
+        value.Contains('/') || value.EndsWith(".vsnd", StringComparison.OrdinalIgnoreCase) ||
+        value.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
+        value.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsUiSound(string value) =>
+        value.StartsWith("UIPanorama.", StringComparison.OrdinalIgnoreCase) ||
+        value.StartsWith("UI.", StringComparison.OrdinalIgnoreCase) ||
+        value.StartsWith("HudChat.", StringComparison.OrdinalIgnoreCase);
+
+    // Named events must be emitted with a recipient filter. Only file paths use play.
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
         if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
-        player.ExecuteClientCommand($"play {soundEvent}");
+        if (IsSoundFile(soundEvent))
+        {
+            player.ExecuteClientCommand($"play {soundEvent}");
+            return;
+        }
+        EmitLocal(player, soundEvent, 1f);
+    }
+
+    private void EmitLocal(CCSPlayerController player, string soundEvent, float volume)
+    {
+        try
+        {
+            CBaseEntity source = !IsUiSound(soundEvent) && player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
+            source.EmitSound(soundEvent, new RecipientFilter(player), volume: volume);
+        }
+        catch (Exception ex)
+        {
+            _plugin.Logger.LogWarning(ex, "Unable to play local sound {SoundEvent}", soundEvent);
+        }
     }
 
     // Emits a spatialized world sound from the player's pawn (falling back to the controller).
     public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
     {
-        if (player == null || !player.IsValid || string.IsNullOrWhiteSpace(soundEvent)) return;
+        if (player == null || !player.IsValid || !IsValidSoundEvent(soundEvent)) return;
+        if (IsSoundFile(soundEvent)) { PlaySound(player, soundEvent); return; }
+        if (IsUiSound(soundEvent))
+        {
+            if (!player.IsBot) EmitLocal(player, soundEvent, Math.Clamp(volume, 0.05f, 1.0f));
+            return;
+        }
         try
         {
             float clampedVol = Math.Clamp(volume, 0.05f, 1.0f);
             CBaseEntity emitter = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
             emitter.EmitSound(soundEvent, volume: clampedVol);
         }
-        catch { /* ignore invalid sound event or entity */ }
+        catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
     }
 
     public void PlaySoundAll(string soundEvent)
@@ -685,7 +720,7 @@ public sealed class EffectsService : IEffectsService
         foreach (var p in Utilities.GetPlayers())
         {
             if (p != null && p.IsValid && !p.IsBot && p.Connected == PlayerConnectedState.Connected)
-                p.ExecuteClientCommand($"play {soundEvent}");
+                PlaySound(p, soundEvent);
         }
     }
 

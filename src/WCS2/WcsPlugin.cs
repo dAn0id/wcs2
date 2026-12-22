@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.0.0-preview.17";
+    public override string ModuleVersion => "3.0.0-preview.18";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -436,6 +436,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnTick>(() =>
         {
             _state.OnTick();
+            CheckInspectUltimate();
             CheckSpectatorInfo();
         });
 
@@ -1745,7 +1746,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (isHeadshot && info.Damage > 0f && _state.TryConsumeHeadshotBlock(victim))
         {
             info.Damage = 0f;
-            _effects.PlaySound(victim, "sounds/player/bhit_helmet-1.vsnd");
+            _effects.PlaySound(victim, "Player.DamageHeadShotArmor.Victim");
             _effects.PrintChat(victim, $"{ChatColors.Gold}Helm of Excellence{ChatColors.Default} blocked a headshot!");
             return HookResult.Handled;
         }
@@ -2238,6 +2239,25 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _menus.QuickBuyItem(player, query);
     }
 
+    private void CheckInspectUltimate()
+    {
+        if (!_config.AllowInspectUltimateBind || _unloaded) return;
+        int max = Server.MaxPlayers;
+        for (int slot = 0; slot < max; slot++)
+        {
+            if (_progression.GetSessionBySlot(slot) is not { IsLoaded: true, IsBot: false, InspectUltimate: true } session)
+                continue;
+            var p = Utilities.GetPlayerFromSlot(slot);
+            if (p is not { IsValid: true, PawnIsAlive: true } || p.SteamID != session.SteamId) continue;
+
+            // Consume the edge while menus are open so holding confirm cannot fire on close.
+            bool down = (p.Buttons & PlayerButtons.Inspect) != 0;
+            bool menuOpen = down && (_panorama.IsOpen(slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null);
+            if (!session.PressedInspect(down, menuOpen)) continue;
+            _engine.TryActivateUltimate(p, session);
+        }
+    }
+
     private void RegisterCommands()
     {
         // Menus & Information
@@ -2365,22 +2385,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_ultimate", "Activate WCS Ultimate", TriggerUlt);
         AddCommand("ability", "Activate WCS Ability", TriggerAbil);
         AddCommand("css_ability", "Activate WCS Ability", TriggerAbil);
-
-        // Optional Inspect-key (F / +lookatweapon) ultimate trigger for players who enable it in Settings
-        AddCommandListener("+lookatweapon", (player, _) =>
-        {
-            if (_config.AllowInspectUltimateBind && player != null && player.IsValid && player.PawnIsAlive)
-            {
-                // Do not trigger ultimate while a WCS/CS2MenuManager menu is open (F is used to confirm menu items)
-                if (_panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null)
-                    return HookResult.Continue;
-
-                var s = _progression.GetTypedSession(player);
-                if (s != null && s.InspectUltimate)
-                    _engine.TryActivateUltimate(player, s);
-            }
-            return HookResult.Continue;
-        }, HookMode.Pre);
 
         // Admin reload command (server console or WCS admin); 'validate' performs a side-effect-free dry-run
         AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>

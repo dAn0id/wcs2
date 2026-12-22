@@ -8,7 +8,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <AssemblyName>WCS2</AssemblyName>
     <RootNamespace>WCS2</RootNamespace>
-    <Version>3.0.0-preview.17</Version>
+    <Version>3.0.0-preview.18</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
 
