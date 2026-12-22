@@ -586,19 +586,51 @@ public sealed class EffectsService : IEffectsService
     public bool TryHumanRift(Vector from, Vector to)
     {
         if (!RiftPrecached || _activeParticleCount > MaxConcurrentParticles - 2) return false;
-        int previous = _activeParticleCount;
+        // A ground-level burst disappears below the caster's view almost immediately.
+        if (!TrySpawnRift(new Vector(to.X, to.Y, to.Z + 48), HumanRift.Arrive, out _)) return false;
+        TrySpawnRift(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, out _);
+        return true;
+    }
+
+    internal bool TrySpawnRift(Vector position, string resource, out string status)
+    {
+        status = "budget exhausted";
+        if (IsParticleBudgetExhausted(_activeParticleCount)) return false;
+        CParticleSystem? particle = null;
+        bool scheduled = false;
         try
         {
-            SpawnParticle(new Vector(to.X, to.Y, to.Z + 6), HumanRift.Arrive, 1.0f);
-            if (_activeParticleCount == previous) return false;
-            SpawnParticle(new Vector(from.X, from.Y, from.Z + 8), HumanRift.Depart, 0.6f);
+            status = "entity unavailable";
+            particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
+            if (particle == null || !particle.IsValid) return false;
+
+            // Supply the resource to Source 2 during spawn so it can resolve the
+            // networked effect index. Start once, after positioning the entity.
+            using var keys = new CEntityKeyValues();
+            keys.SetString("effect_name", resource);
+            keys.SetVector("origin", position);
+            keys.SetBool("start_active", false);
+            particle.DispatchSpawn(keys);
+            if (!particle.IsValid) return false;
+            particle.Teleport(position, QAngle.Zero, Vector.Zero);
+            particle.AcceptInput("Start");
+            var index = particle.EffectIndex.Value;
+            status = $"active={particle.Active} index={index:X}";
+            if (!particle.Active || index == 0) return false;
+
+            ScheduleParticleCleanup(particle, 1.5f);
+            scheduled = true;
             return true;
         }
         catch (Exception ex)
         {
-            RiftPrecached = false;
-            _plugin.Logger.LogWarning(ex, "Human Rift disabled until next map. Using classic teleport effects.");
+            status = "spawn error (see server log)";
+            _plugin.Logger.LogWarning(ex, "Human Rift spawn failed for {Resource}", resource);
             return false;
+        }
+        finally
+        {
+            if (!scheduled && particle is { IsValid: true }) particle.Remove();
         }
     }
 
@@ -612,8 +644,6 @@ public sealed class EffectsService : IEffectsService
         var particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
         if (particle == null || !particle.IsValid) return;
 
-        _activeParticleCount++;
-
         particle.EffectName = particlePath;
         particle.StartActive = true;
         particle.Teleport(origin, QAngle.Zero, Vector.Zero);
@@ -623,7 +653,11 @@ public sealed class EffectsService : IEffectsService
             particle.AcceptInput("SetParent", parent, particle, "!activator");
         }
         particle.AcceptInput("Start");
+        ScheduleParticleCleanup(particle, durationSeconds);
+    }
 
+    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
+    {
         _plugin.AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
         {
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
@@ -637,6 +671,7 @@ public sealed class EffectsService : IEffectsService
             }
             catch { /* already removed */ }
         }, TimerFlags.STOP_ON_MAPCHANGE);
+        _activeParticleCount++;
     }
 
     // --- Screen Effects (Fade & Shake) ---

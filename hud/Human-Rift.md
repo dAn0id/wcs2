@@ -23,6 +23,12 @@ The following behavior starts with the next plugin build from this branch:
 
 Before releasing, update the installer archive and SHA-256, the stable SSH guide and the release notes. Verify both channel directions with a live server.
 
+## Particle diagnostic (next preview build)
+
+As a root admin, stand in open space, look straight ahead and run `!rifttest`. This creates two short bursts without moving the player, spending resources or starting a cooldown. The left burst is a stock CS2 glow. The right burst is Human Rift. Other players can also see these effects.
+
+The command reports the active flag and resource index for each server entity. These values cannot confirm rendering on the client. If only the left burst appears, check the client console for `particles/wcs2/` errors. If both appear, compare with a real Teleport. If neither appears, record both status values and the CS2 console output.
+
 ## Test with two players
 
 1. Equip Human Alliance, learn Teleport at level 8 or higher and use !ultimate while aiming at a safe surface. A blue ring should contract at the origin. A cyan ring should expand at the destination with rising gold sparks. Only the caster should hear Player.GhostKnifeSwish. Check with a second player. Try failed casts and cooldowns, which must not trigger the rift or its sound. The separate WCS2 cooldown and failure alerts are unchanged.

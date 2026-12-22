@@ -25,6 +25,7 @@ public sealed class HelpCommandsConsistencyTests
         "css_wcssettings", // alias of !settings
         "css_levelbank",   // alias of !wcsbank / !bank
         "css_wcsadmin",    // admin-only menu
+        "css_rifttest",    // root-only Workshop particle diagnostic
         "css_ultimate",    // console bind alias covered by the Console Binds line
         "css_ability"      // console bind alias covered by the Console Binds line
     };

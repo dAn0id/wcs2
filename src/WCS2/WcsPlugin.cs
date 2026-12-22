@@ -270,6 +270,27 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var key = info.ArgCount > 1 ? info.GetArg(1) : _progression.GetSessionBySlot(p.Slot)?.CurrentRaceKey;
             if (!string.IsNullOrWhiteSpace(key)) StartSkillPreview(p, key);
         });
+        AddCommand("css_rifttest", "Compare stock and Workshop particles in front of you", (p, info) =>
+        {
+            if (p == null || !_updater.IsRootAdmin(p)) return;
+            if (!_effects.RiftPrecached)
+            {
+                info.ReplyToCommand("[WCS2] Human Rift not precached. Check mm_extra_addons and restart CS2.");
+                return;
+            }
+            if (!PlayerStateManager.TryGetAlivePawn(p, out var pawn) || pawn.AbsOrigin is not { } origin)
+            {
+                info.ReplyToCommand("[WCS2] Run this test while alive in an open area.");
+                return;
+            }
+            float yaw = pawn.EyeAngles.Y * (MathF.PI / 180f);
+            var (sin, cos) = MathF.SinCos(yaw);
+            Vector Offset(float left) => new(origin.X + 128 * cos - left * sin,
+                origin.Y + 128 * sin + left * cos, origin.Z + 48);
+            _effects.TrySpawnRift(Offset(56), "particles/ui/ui_electric_exp_glow.vpcf", out string stock);
+            _effects.TrySpawnRift(Offset(-56), HumanRift.Arrive, out string custom);
+            info.ReplyToCommand($"[WCS2] Left (CS2): {stock} | Right (Human Rift): {custom}");
+        });
         AddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p)) return;
