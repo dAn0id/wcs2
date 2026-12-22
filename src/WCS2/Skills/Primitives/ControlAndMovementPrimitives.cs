@@ -223,7 +223,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                     ctx.Services.Effects.DrawCage(enemyPos, radius: 38f, height: 82f, color: ringColor, duration: Math.Clamp(duration, 0.5f, 3.0f), pillars: 6, width: 2.5f);
                     if (style == SkillFx.Roots)
                         ctx.Services.Effects.PlaySkillFx(SkillFx.Roots, enemyPos,
-                            cagesDrawn == 0 && !SkillHelpers.HasKey(action, "sound") ? ctx.Owner : null);
+                            cagesDrawn == 0 && !SkillHelpers.HasKey(action, "sound") ? ctx.Owner : null, timing: new(duration));
                     cagesDrawn++;
                 }
             }
@@ -242,13 +242,13 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         }
 
         if (style is SkillFx.Frost or SkillFx.Rewind)
-            ctx.Services.Effects.PlaySkillFx(style.Value, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner);
+            ctx.Services.Effects.PlaySkillFx(style.Value, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner, timing: new(duration));
 
         if (drawCasterRing)
         {
             float endRadius = MathF.Max(40f, MathF.Min(radius, 250f));
             ctx.Services.Effects.DrawShockwave(origin, 35f, endRadius, ringColor, waves: 3, waveInterval: 0.10f, ringLife: 0.35f, width: 3.0f, zOffset: 20f);
-            ctx.Services.Effects.SpawnParticle(origin, "particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf", 1.8f);
+            ctx.Services.Effects.SpawnParticle(origin, "particles/explosions_fx/explosion_hegrenade_water_ripple.vpcf", MathF.Min(duration, 1.8f));
         }
 
         if (!string.IsNullOrEmpty(sound))
@@ -972,7 +972,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
 
         // Executes one pull + damage pulse; uses a 24-unit center deadzone to prevent target jitter
         // and deduplicates immunity chat warnings across ticks via notifiedImmuneSlots.
-        int PullPulse(CCSPlayerController liveOwner, Vector pullCenter)
+        int PullPulse(CCSPlayerController liveOwner, Vector pullCenter, float elapsed)
         {
             var enemies = services.Combat.GetPlayersInRadius(pullCenter, radius, teamFilter: enemyTeam, exclude: liveOwner, aliveOnly: true);
             int pulled = 0;
@@ -1014,13 +1014,23 @@ public sealed class VortexPrimitive : ISkillPrimitive
 
             if (pulled > 0 || duration > 0.01f)
             {
-                float startRadius = MathF.Max(40f, MathF.Min(radius, 240f));
-                services.Effects.DrawShockwave(pullCenter, startRadius, 30f, ringColor, waves: 2, waveInterval: 0.10f, ringLife: MathF.Max(0.30f, interval + 0.10f), width: 2.8f, zOffset: 22f);
+                // Only a validated pull can start another visual slice. The final
+                // damage tick at the deadline must not create another full burst.
+                var timing = duration > 0.01f ? new SkillFxTiming(duration, elapsed, interval) : new SkillFxTiming(0.6f);
+                if (timing.Remaining > 0.01f)
+                {
+                    services.Effects.PlaySkillFx(SkillFx.Vortex, pullCenter,
+                        elapsed == 0 && !SkillHelpers.HasKey(action, "sound") ? liveOwner : null, timing: timing);
+                    float startRadius = MathF.Max(40f, MathF.Min(radius, 240f));
+                    if (timing.Remaining >= 0.22f)
+                        services.Effects.DrawShockwave(pullCenter, startRadius, 30f, ringColor, waves: 2, waveInterval: 0.10f,
+                            ringLife: MathF.Min(timing.Remaining - 0.10f, MathF.Max(0.30f, interval + 0.10f)), width: 2.8f, zOffset: 22f);
+                }
             }
             return pulled;
         }
 
-        int initialPulled = PullPulse(owner, center);
+        int initialPulled = PullPulse(owner, center, 0f);
         if (duration <= 0.01f && initialPulled == 0)
         {
             ctx.Activated = false;
@@ -1028,11 +1038,11 @@ public sealed class VortexPrimitive : ISkillPrimitive
             return;
         }
 
-        services.Effects.PlaySkillFx(SkillFx.Vortex, center, SkillHelpers.HasKey(action, "sound") ? null : owner);
-        services.Effects.DrawPillar(center, radius: 34f, height: 125f, color: ringColor, duration: Math.Clamp(duration > 0.01f ? duration : 1.0f, 0.8f, 3.0f), rays: 4, width: 3.2f);
+        float visualDuration = duration > 0.01f ? duration : 0.6f;
+        services.Effects.DrawPillar(center, radius: 34f, height: 125f, color: ringColor, duration: visualDuration, rays: 4, width: 3.2f);
 
         if (!string.IsNullOrWhiteSpace(particle))
-            services.Effects.SpawnParticle(center, particle, MathF.Max(1.5f, duration));
+            services.Effects.SpawnParticle(center, particle, visualDuration);
         if (!string.IsNullOrEmpty(sound))
             services.Effects.PlaySound(owner, sound);
 
@@ -1074,7 +1084,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
                 }
 
                 Vector liveCenter = mode == "self" ? (SkillHelpers.CloneOrigin(liveOwner) ?? fixedCenter) : fixedCenter;
-                PullPulse(liveOwner!, liveCenter);
+                PullPulse(liveOwner!, liveCenter, elapsed);
 
                 if (elapsed >= duration)
                 {
@@ -1647,12 +1657,33 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         var targetOrigin = SkillHelpers.CloneOrigin(target);
         if (targetOrigin != null)
         {
-            ctx.Services.Effects.PlaySkillFx(SkillFx.Hex, targetOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner);
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Hex, targetOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner, timing: new(duration));
             ctx.Services.Effects.DrawJaggedLightning(
                 ownerStart,
                 new Vector(targetOrigin.X, targetOrigin.Y, targetOrigin.Z + 32f),
                 beamColor, width: 3.0f, duration: 0.65f, segments: 5, jitter: 22f);
-            ctx.Services.Effects.DrawCage(targetOrigin, radius: 36f, height: 70f, color: beamColor, duration: 0.9f, pillars: 6, width: 2.4f);
+            ctx.Services.Effects.DrawCage(targetOrigin, radius: 36f, height: 70f, color: beamColor, duration: MathF.Min(duration, 0.9f), pillars: 6, width: 2.4f);
+            // Keep feathers at the moving chicken, without repeating the initial smoke or sound.
+            var services = ctx.Services;
+            int slot = target.Slot;
+            services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
+            float started = Server.CurrentTime;
+            const float interval = 0.85f;
+            if (duration > interval)
+                services.State.SchedulePlayerTimer(target, interval, () =>
+                {
+                    var current = Utilities.GetPlayerFromSlot(slot);
+                    var timing = new SkillFxTiming(duration, Server.CurrentTime - started);
+                    if (timing.Remaining < 0.2f || !services.State.IsHexed(slot) || !SkillHelpers.IsAlive(current))
+                    {
+                        services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
+                        return;
+                    }
+                    if (SkillHelpers.CloneOrigin(current) is { } pos)
+                        services.Effects.PlaySkillFx(SkillFx.Hex, pos, timing: timing);
+                    if (timing.Remaining <= interval)
+                        services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
+                }, repeat: true, tag: "hex_feathers");
         }
 
         if (!string.IsNullOrEmpty(sound))

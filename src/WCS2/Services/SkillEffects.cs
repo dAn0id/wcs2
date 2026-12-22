@@ -17,6 +17,25 @@ internal static class SkillEffects
     internal static readonly string[] Resources = ["particles/wcs2/shards.vpcf", "particles/wcs2/feathers.vpcf",
         .. Enum.GetValues<SkillFx>().Select(Particle)];
 
+    internal static float Volume(SkillFx fx) => fx switch
+    {
+        SkillFx.Strike or SkillFx.Frost => 0.58f * 0.60f,
+        SkillFx.Heal => 0.28f * 0.60f,
+        _ => 0.58f
+    };
+
+    // Finish an integer number of turns across the cast. Adjacent gameplay
+    // pulses share a phase, even when the last pulse covers a partial interval.
+    internal static float VortexTurns(float duration) => Math.Clamp(MathF.Round(duration / 0.6f), 1f, 10000f);
+
+    internal static bool RefreshVortex(SkillFxTiming timing) =>
+        timing.Remaining > 0.01f && (timing.Elapsed == 0 ||
+            MathF.Floor(timing.Elapsed * 2) > MathF.Floor((timing.Elapsed - timing.Interval) * 2));
+
+    internal static float VortexPhase(SkillFxTiming timing, float localTime) =>
+        VortexTurns(timing.Duration) * Math.Clamp((timing.Elapsed + localTime) / timing.Duration, 0f, 1f);
+
+
     internal static string? Sound(SkillFx fx) => fx switch
     {
         SkillFx.Fire => "Inferno.Fire.Ignite",
@@ -64,7 +83,7 @@ public sealed partial class EffectsService
         _lastCue[key] = now;
         if (fx != SkillFx.Rewind)
         {
-            EmitLocal(player, sound, fx == SkillFx.Heal ? 0.28f : 0.58f);
+            EmitLocal(player, sound, SkillEffects.Volume(fx));
             return;
         }
 
@@ -83,13 +102,16 @@ public sealed partial class EffectsService
     }
 
     public void PlaySkillFx(SkillFx effect, Vector origin, CCSPlayerController? listener = null,
-        Vector? destination = null, IReadOnlyList<Vector>? history = null)
+        Vector? destination = null, IReadOnlyList<Vector>? history = null, SkillFxTiming timing = default)
     {
         try
         {
+            if (!float.IsFinite(timing.Duration) || !float.IsFinite(timing.Elapsed) ||
+                (timing.Duration > 0 && timing.Remaining <= 0.001f)) return;
             if (listener != null) Cue(listener, effect);
             if (!SkillFxPrecached || IsParticleBudgetExhausted(_activeParticleCount)) return;
-            var path = SkillEffects.Particle(effect);
+            var path = effect == SkillFx.Hex && timing.Elapsed > 0
+                ? "particles/wcs2/feathers.vpcf" : SkillEffects.Particle(effect);
             Vector At(float x, float y, float z) => new(origin.X + x, origin.Y + y, origin.Z + z);
             float height = effect switch
             {
@@ -101,6 +123,17 @@ public sealed partial class EffectsService
             };
             // Short trails release their slots quickly under sustained weapon fire.
             float lifetime = effect is SkillFx.Blood or SkillFx.Soul or SkillFx.Strike or SkillFx.Critical or SkillFx.Rewind ? 0.6f : 1.5f;
+            lifetime = timing.Limit(lifetime);
+            if (effect == SkillFx.Vortex)
+            {
+                if (timing.Duration <= 0) timing = new SkillFxTiming(0.6f);
+                // The authored emitter runs for 0.48s. Refresh at the first
+                // gameplay pulse crossing each half-second, without replaying audio.
+                if (SkillEffects.RefreshVortex(timing))
+                    TrySpawnBurst(At(0, 0, height), path, out _, timing.Limit(1.35f));
+                DrawVortexSlice(origin, timing);
+                return;
+            }
             if (!TrySpawnBurst(At(0, 0, height), path, out _, lifetime)) return;
             if (effect == SkillFx.Roots)
             {
@@ -109,23 +142,15 @@ public sealed partial class EffectsService
                     float angle = i * MathF.Tau / 4 + j * 0.42f;
                     return At((36 - 3 * j) * MathF.Cos(angle), (36 - 3 * j) * MathF.Sin(angle), 2 + j * 16);
                 }
-                Animate(4, 0.09f, j =>
+                float rootLife = timing.Duration > 0 ? timing.Remaining : 1.31f;
+                float growthStep = MathF.Min(0.09f, rootLife / 8f);
+                float start = Server.CurrentTime;
+                Animate(4, growthStep, j =>
                 {
+                    float remaining = rootLife - (Server.CurrentTime - start);
+                    if (remaining < 0.1f) return;
                     for (int i = 0; i < 4; i++)
-                        DrawBeamPoints(Root(i, j - 1), Root(i, j), Color.FromArgb(215, 94, 122 + j * 24, 49), 6 - j, 0.95f);
-                });
-            }
-            else if (effect == SkillFx.Vortex)
-            {
-                Vector Point(float t, int arm)
-                {
-                    var p = SkillEffects.Spiral(t, arm);
-                    return At(p.X, p.Y, p.Z);
-                }
-                Animate(12, 0.05f, j =>
-                {
-                    for (int arm = 0; arm < 3; arm++)
-                        DrawBeamPoints(Point((j - 1) / 12f, arm), Point(j / 12f, arm), Color.FromArgb(180, 95, 235, 230), 2.4f, 0.24f);
+                        DrawBeamPoints(Root(i, j - 1), Root(i, j), Color.FromArgb(215, 94, 122 + j * 24, 49), 6 - j, remaining);
                 });
             }
             else if (effect == SkillFx.Rewind && history is { Count: > 0 })
@@ -148,6 +173,46 @@ public sealed partial class EffectsService
             }
         }
         catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to display {Effect}", effect); }
+    }
+
+    internal void PreviewVortex(Vector center, CCSPlayerController player, float duration)
+    {
+        const float interval = 0.25f;
+        PlaySkillFx(SkillFx.Vortex, center, player, timing: new(duration, 0, interval));
+        int extra = (int)MathF.Ceiling(duration / interval) - 1;
+        if (extra > 0)
+            Animate(extra, interval, i => PlaySkillFx(SkillFx.Vortex, center, timing: new(duration, i * interval, interval)));
+    }
+
+    private void DrawVortexSlice(Vector center, SkillFxTiming timing)
+    {
+        float slice = timing.Slice;
+        if (slice <= 0.001f) return;
+        int frames = Math.Clamp((int)MathF.Round(slice / 0.05f), 1, 40);
+        float step = slice / frames;
+        float start = Server.CurrentTime;
+        Vector Point(float t, int arm)
+        {
+            var point = SkillEffects.Spiral(t, arm);
+            return new Vector(center.X + point.X, center.Y + point.Y, center.Z + point.Z);
+        }
+        void Frame(int j)
+        {
+            float age = Server.CurrentTime - start;
+            if (age >= slice || timing.Remaining - age < 0.05f) return;
+            float a = SkillEffects.VortexPhase(timing, j * step);
+            float b = SkillEffects.VortexPhase(timing, (j + 1) * step);
+            // Split a segment crossing a turn boundary instead of drawing a spoke.
+            for (int turn = (int)a; turn < b; turn++)
+            {
+                float t0 = MathF.Max(0, a - turn), t1 = MathF.Min(1, b - turn);
+                for (int arm = 0; arm < 3; arm++)
+                    DrawBeamPoints(Point(t0, arm), Point(t1, arm), Color.FromArgb(180, 95, 235, 230),
+                        2.4f, MathF.Min(0.24f, timing.Remaining - age));
+            }
+        }
+        Frame(0);
+        if (frames > 1) Animate(frames - 1, step, Frame);
     }
 
     private void Animate(int steps, float interval, Action<int> frame)

@@ -1315,22 +1315,23 @@ public sealed class ArchonPrimitive : ISkillPrimitive
                 state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
         }
 
+        bool fury = ctx.Skill?.Key == "ignore_pain";
         // Activation energy burst + optional AoE Archon blast
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {
-            if (ctx.Skill?.Key == "ignore_pain")
+            if (fury)
             {
                 bool useFamily = sound == "UIPanorama.equip_musicKit";
-                effects.PlaySkillFx(SkillFx.Fury, origin, useFamily ? owner : null);
+                effects.PlaySkillFx(SkillFx.Fury, origin, useFamily ? owner : null, timing: new(duration));
                 if (useFamily) sound = "";
                 effects.SendShake(owner, 2f, 9f, 0.3f);
             }
             effects.DrawPillar(origin, radius: 50f, height: 160f, color: glowColor, duration: 1.3f, rays: 6, width: 3.8f);
             effects.DrawShockwave(origin, 35f, MathF.Max(45f, MathF.Min(blastRadius, 240f)), glowColor, waves: 3, waveInterval: 0.11f, ringLife: 0.38f, width: 3.4f, zOffset: 24f);
             effects.DrawPlayerTrail(owner, glowColor, MathF.Min(duration, 8f), interval: 0.12f, segmentLife: 0.50f, width: 3.2f, zOffset: 38f);
-            effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.0f);
-            effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 2.0f);
+            effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", MathF.Min(duration, 2f));
+            effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", MathF.Min(duration, 2f));
 
             if (blastDamage > 0f)
             {
@@ -1383,7 +1384,11 @@ public sealed class ArchonPrimitive : ISkillPrimitive
 
             var liveOrigin = SkillHelpers.CloneOrigin(live);
             if (liveOrigin != null)
-                effects.DrawBeamRing(liveOrigin, 65f, glowColor, 2.5f, 0.7f, 12, 30f);
+            {
+                var timing = new SkillFxTiming(duration, fxElapsed);
+                if (fury) effects.PlaySkillFx(SkillFx.Fury, liveOrigin, timing: timing);
+                effects.DrawBeamRing(liveOrigin, 65f, glowColor, 2.5f, timing.Limit(0.7f), 12, 30f);
+            }
         }, repeat: true, tag: "archon_fx");
 
         // End of transformation cleanup & notification

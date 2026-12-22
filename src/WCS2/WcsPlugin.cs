@@ -26,7 +26,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.1.0-preview.3";
+    public override string ModuleVersion => "3.1.0-preview.4";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -309,6 +309,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
                 switch (fx)
                 {
+                    case SkillFx.Vortex:
+                        float seconds = 2f;
+                        if (info.ArgCount > 2 && (!float.TryParse(info.GetArg(2).Replace(',', '.'),
+                            System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture,
+                            out seconds) || !float.IsFinite(seconds) || seconds < 0.25f || seconds > 5f))
+                        {
+                            info.ReplyToCommand("[WCS2] !rifttest vortex [seconds, 0.25 to 5]");
+                            return;
+                        }
+                        _effects.PreviewVortex(Spot(0), p, seconds);
+                        break;
                     case SkillFx.Soul:
                     case SkillFx.Blood:
                         _effects.PlaySkillFx(fx, Spot(70, 38), p, Spot(-70, 38));

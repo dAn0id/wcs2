@@ -6,6 +6,15 @@ using WCS2.Config;
 
 namespace WCS2.Skills;
 
+// Durations are in seconds. A default window represents a single untimed impact.
+public readonly record struct SkillFxTiming(float Duration, float Elapsed = 0, float Interval = 0)
+{
+    public float Remaining => MathF.Max(0, Duration - Elapsed);
+    public float Slice => Interval > 0 ? MathF.Min(Interval, Remaining) : Remaining;
+    public float Limit(float lifetime) => Duration > 0 ? MathF.Min(lifetime, Remaining) : lifetime;
+}
+
+
 public enum SkillFx
 {
     Fire, Frost, Strike, Roots, Shadow, Heal, Revive, Fury, Rewind, Swap, Hex, Soul, Vortex, Blood, Critical
@@ -457,7 +466,7 @@ public interface IEffectsService
     void DrawPlayerTrail(CCSPlayerController player, Color color, float duration, float interval = 0.10f, float segmentLife = 0.45f, float width = 3.0f, float zOffset = 36f);
     bool TryHumanRift(Vector from, Vector to) => false;
     void PlaySkillFx(SkillFx effect, Vector origin, CCSPlayerController? listener = null,
-        Vector? destination = null, IReadOnlyList<Vector>? history = null) { }
+        Vector? destination = null, IReadOnlyList<Vector>? history = null, SkillFxTiming timing = default) { }
     void SpawnParticle(string effectName, Vector origin, float duration = 2f);
     void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null);
     void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001);

@@ -1,8 +1,15 @@
-# WCS2 skill effects · 3.1.0-preview.3
+# WCS2 skill effects · 3.1.0-preview.4
 
 Back up WCS2, run `wcs_update preview`, restart CS2 and reconnect. [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) must be in `mm_extra_addons`. See [channel migration](Human-Rift.md). Existing race files do not need replacement. Check `wcs_hud_status` for both precache requests. A server request does not verify rendering on the client.
 
 The new Workshop manifest is `2990900806838969419` (172,347 bytes across both VPKs). The earlier 133,152-byte package has Human Rift only. Steam may distribute an older version while publishing the update.
+
+## Timing and volume in preview.4
+
+Use `!rifttest vortex 0.5`, `!rifttest vortex 1.45` and `!rifttest vortex 2` to compare short, fractional and full Monk casts. The optional duration accepts 0.25 through 5 seconds and defaults to 2. Live casts use the configured duration and pulse interval. The rotating arms advance on each pull and the final damage tick does not start another animation.
+
+Roots persist for the freeze, Hex sheds feathers as the target moves, and fire and fury refresh on their gameplay timers. Impact effects stay brief. Strike, frost and heal use 60% of their previous gain in gameplay and the preview command. The new timing requires no Workshop update beyond preview.3.
+
 
 ## Try each effect
 

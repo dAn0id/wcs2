@@ -463,8 +463,9 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         // Visual beam from attacker to victim
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
-        if (end != null && ctx.Skill?.Key is "flame_strike" or "ignite_enemies")
-            services.Effects.PlaySkillFx(SkillFx.Fire, end, ctx.Owner);
+        bool showFire = ctx.Skill?.Key is "flame_strike" or "ignite_enemies";
+        if (end != null && showFire)
+            services.Effects.PlaySkillFx(SkillFx.Fire, end, ctx.Owner, timing: new(duration));
         if (start != null && end != null)
         {
             services.Effects.DrawBeamPoints(
@@ -476,6 +477,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         // Schedule repeating DoT ticks; cancel cleanly on round end, victim death, or slot reuse,
         // and re-validate attacker identity each tick for accurate kill attribution.
         int ticksRemaining = Math.Max(1, (int)Math.Round(duration / interval));
+        int totalTicks = ticksRemaining;
+        int fireStride = Math.Max(1, (int)MathF.Ceiling(0.5f / interval));
         int capturedRound = _roundTracker.CurrentRoundId;
         string dotTag = $"dot_{ctx.Skill?.Key ?? "burn"}";
 
@@ -506,7 +509,12 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
 
             var pos = SkillHelpers.CloneOrigin(liveVic);
             if (pos != null && SkillHelpers.IsAlive(liveVic))
+            {
+                int tick = totalTicks - ticksRemaining;
+                if (showFire && ticksRemaining > 0 && tick % fireStride == 0)
+                    services.Effects.PlaySkillFx(SkillFx.Fire, pos, timing: new(duration, tick * interval));
                 services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
+            }
 
             if (ticksRemaining <= 0 || !SkillHelpers.IsAlive(liveVic))
                 services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
