@@ -4,6 +4,49 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-22 — Race Mastery, Daily Quests, Shop Gifting, Opt-In Match Events, Safe Config Patching & Expanded Diagnostics
+
+### Added
+- **Per-Race Mastery Tiers (`MasteryTiers`, `SqliteWcsRepository`, `ProgressionService`, `WcsMenuService`):**
+  - Track persistent human-vs-human kills per race in SQLite (`schema_version = 9`: `races.mastery_kills`, `races.mastery_tier`) with configurable Bronze / Silver / Gold thresholds (`mastery_kill_thresholds`, default `[100, 500, 2000]`) and one-time Level Bank rewards (`mastery_bank_rewards`, default `[1, 3, 5]`).
+  - Displays mastery tier and kill progress in `!myraceinfo` / `!raceinfo` and includes mastery fields in `wcs_export_player`.
+- **Opt-In Daily Multi-Objective Quest (`DailyQuestState`, `SqliteWcsRepository`, `WcsPlugin`, `WcsConfig`):**
+  - New `daily_quest_xp` setting (default `0` = disabled, clamped `[0, 1000]`) with SQLite persistence (`schema_version = 10`: `players.quest_date`, `players.quest_progress`) tracking 4 daily objectives (5 headshot kills, 1 bomb plant/defuse, 5 assists, 1 knife kill).
+  - Adds `!quest` chat command and a 5-second round-start HTML progress toast showing remaining open objectives, paying out strictly once per UTC day without event-multiplier stacking.
+- **Opt-In Shop Item Gifting (`ShopGiftHelper`, `ShopGiftTracker`, `ShopService`, `WcsMenuService`, `WcsConfig`):**
+  - New `shop_gift_enabled` toggle (default `false`) enabling `!gift` (2-stage CS2MenuManager flow: pick teammate -> pick item) and optional `!gift <teammate> <item>` chat shortcut.
+  - Re-validates alive/dead state, affordability, level requirement, and recipient limits at confirmation with zero cash deduction on failure, capped at 1 gift per payer per round.
+- **Opt-In Weekly Featured Race (`FeaturedRaceHelper`, `ProgressionService`, `WcsMenuService`, `WcsConfig`):**
+  - Deterministically rotates a weekly featured race per ISO-8601 week (`featured_race_enabled` default `false`, `featured_race_xp_factor` default `1.25` clamped `[1.0, 2.0]`, `featured_race_max_required_level` default `60`), highlighted in `!changerace` and spawn summaries with a combined `3.0x` multiplier cap alongside runtime XP events.
+- **Opt-In Match & Team XP Events (`MostWantedTracker`, `MvpXpHelper`, `ReviveContractTracker`, `PredictionTracker`, `TeamDiversityBonusHelper`):**
+  - **Most-Wanted Bounty:** `bounty_streak_threshold` (default `0` = disabled) and `bounty_xp` (default `50`, clamped `[0, 1000]`) award a map kill-streak bounty on human enemies without event-multiplier stacking and only announce XP actually granted.
+  - **Dead/Spectator Round-Winner Predictions:** `prediction_xp` (default `0` = disabled, clamped `[0, 200]`) lets dead players and spectators lock one team prediction per round via `!predict [t|ct]`, `!twin`, or `!ctwin` (with a 6-second delayed hint when the Kill Recap toast is active).
+  - **Team Race-Diversity Bonus:** `team_diversity_bonus` (default `false`), `team_diversity_bonus_xp` (default `10`, clamped `[0, 200]`), and `team_diversity_min_races` (default `4`, clamped `[2, 10]`) reward teams fielding diverse races at round end using each player's first spawn race of the round.
+  - **Teammate Revive Support Contracts:** `revive_contract_xp` (default `0` = disabled, clamped `[0, 100]`) pays a once-per-round bonus to the reviver when a revived human teammate survives to round end on the same team.
+  - **Round MVP XP:** `mvp_xp` (default `0` = disabled, clamped `[0, 200]`) awards bonus XP to the round MVP with warmup guard.
+- **Player Info & Session Commands (`MapSessionStats`, `ShopInfoFormatter`, `WcsPlugin`):**
+  - **`!wcssession`:** Personal in-memory map-session summary showing human-vs-human kills, deaths, K/D ratio, actual XP awarded, and level-ups on the current map (resets on map change and disconnect).
+  - **`!shopinfo <query>`:** Inspect a single shop item's detailed description, cost, duration, buy mode, and limits directly in chat (calling `!shopinfo` without arguments preserves the full list).
+- **Safe Config Patching, Log Filtering & Security Hardening (`WcsJsonPatcher`, `FilteringLogger`, `RaceRegistry`, `ConfigTokenPermissions`):**
+  - **`wcs_sync_defaults patch`:** Textually appends missing top-level default keys from the bundled `wcs.json` into `configs/wcs.json` while preserving comments, formatting, and existing values across skipped versions, creating a mandatory `wcs.json.bak` backup with pre-/post-write validation and automatic rollback on failure.
+  - **Configurable `log_level`:** New `log_level` setting in `wcs.json` (`debug|info|warn|error`, default `"info"`) backed by a thread-safe `FilteringLogger` that updates live on `wcs_reload` while keeping explicit console command replies and startup/reload summaries visible.
+  - **Atomic `wcs.json.bak` Backup:** `RaceRegistry.SaveConfig` writes an atomic `wcs.json.bak` snapshot before overwriting a parseable `wcs.json`, preserving Unix file permissions (`0600`) without blocking saves on backup I/O errors.
+  - **`github_token` Permission Warning:** Startup and `wcs_reload` warn in the server console/log when `wcs.json` contains a `github_token` and is group- or world-readable (without logging the token value or modifying file permissions).
+- **Expanded RCON / Admin Commands (`AdminSetLevelCommand`, `AdminSetBankCommand`, `TopConsoleFormatter`, `ItemListFormatter`, `RaceExport`):**
+  - **`wcs_set_level <name|steamid64> <level>`:** Sets an online player's active race level exactly (clamped to race cap, zeroes XP, deterministically trims invested skills to preserve `Unused + sum(Skills) == Level`, triggers `OnSkillsReset` cleanup when trimmed, audited as `set_level`).
+  - **`wcs_set_bank <name|steamid64> <levels>`:** Sets an online player's Level Bank balance directly (`0..10000`, audited as `set_bank`).
+  - **`wcs_top [limit|race] [limit]`:** Prints the global or per-race leaderboard (`1..50`) to the console/RCON without exposing SteamID64s.
+  - **`wcs_list_items`:** Lists loaded shop items in the console alongside skipped invalid item counts.
+  - **`wcs_export_race <race_key>` & `wcs_dump_player <name|steamid64>`:** Read-only JSON diagnostics for inspecting loaded race definitions and an online player's live race, skills, and active shop items (with an explicit 64k-char cap error instead of silent truncation).
+- **Automated Resilience & Restore Tests (`tests/WCS2.Tests`, 549 tests total):**
+  - Added deterministic seeded config mutation tests (`ConfigMutationTests`) verifying malformed `wcs.json`, `items.json`, and `races/*.json` inputs never crash config loading or dry-run validation.
+  - Extended `DbBackupTests` with `PRAGMA quick_check`, `players`/`races`/`skills` restore verification, and snapshot immutability checks after post-backup writes.
+
+### Changed & Fixed
+- **Consistent `respect_immunity` Across Control Primitives (`SkillHelpers`, `FreezePrimitive`, `PushPrimitive`, `VortexPrimitive`, `AuraPrimitive`):** Standardized ultimate-immunity handling across `freeze`, `push`, `vortex`, and `aura` (defaulting to `true` for active `PlayerUltimate` / `PlayerAbility` triggers and `false` for passive spawns/procs; bundled standard races unchanged).
+- **Shop Item Action Failure Refund & Honest Reporting (`SkillExecutionEngine`, `ShopService`):** `ExecuteItemActions` now distinguishes `FullSuccess`, `PartialFailure`, and `TotalFailure`; `TryBuyItem` and `TryGiftItem` automatically refund/roll back on `TotalFailure` and clearly report partial application on `PartialFailure`.
+- **Database Backup Flush Guard (`SqliteWcsRepository`):** `FlushAsync` now reports whether queued writes were confirmed flushed (`Task<bool>`); `CreateBackupAsync` aborts without writing an incomplete snapshot or pruning older backups if a flush times out or the repository is disposed.
+
 ## [2.0.0] - 2026-12-20 — Milestone Release: Shop Expansion, Player QoL Shortcuts, RCON Admin Suite, Anti-Farm/Comeback XP & Automated Consistency Tests
 
 ### Added

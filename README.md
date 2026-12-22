@@ -174,7 +174,7 @@ For server administrators deploying `WCS2` on a **CS2 Linux x64** dedicated serv
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (2.0.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (2.1.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -196,6 +196,10 @@ Restart your CS2 server and verify in the server console / RCON:
 | `!raceinfo [name]`, `!ri [name]`, `!myraceinfo` | View race skill details |
 | `!shopmenu`, `!shop [item]`, `!shopinfo [item]` | Open shop menu (buyable items sorted first), quick-buy a matching item (`!shop boots`), or inspect all WCS shop items / one item's details (`!shopinfo boots`) |
 | `!rebuy` | Rebuy your last non-instant shop items |
+| `!gift [player] [item]` | Gift a shop item to a teammate (2-stage menu or quick shortcut, when `shop_gift_enabled` is `true`) |
+| `!quest` | Show today's Daily Multi-Objective Quest progress (when `daily_quest_xp > 0`) |
+| `!predict [t\|ct]`, `!twin`, `!ctwin` | Predict the round winner while dead or spectating for bonus XP (when `prediction_xp > 0`) |
+| `!wcssession` | Show your personal map-session stats (kills, deaths, K/D, XP earned, level-ups) |
 | `!playerinfo` | Inspect online players' races & levels |
 | `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
 | `!wcstop [race]` | Show WCS Top 10 leaderboard (with own-rank footer outside Top 10) or Top 10 for a specific race (`!wcstop undead`) |
@@ -223,6 +227,7 @@ bind c ability
 - `wcs_playerinfo <name|steamid64>` — Inspect an online or offline player's progression (WCS Admin / Root Admin / server console / RCON).
 - `wcs_top [limit|race] [limit]` — Print the global or per-race leaderboard to the console (WCS Admin / Root Admin / server console / RCON).
 - `wcs_list_races` — List all active and `[DISABLED]` races with exact keys, categories, required levels, and skill counts (WCS Admin / Root Admin / server console / RCON).
+- `wcs_list_items` — List all loaded shop items and any skipped invalid item counts (WCS Admin / Root Admin / server console / RCON).
 - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Grant XP or bank levels to an online player (WCS Admin / Root Admin / server console / RCON).
 - `wcs_set_race <name|steamid64> <race_key>` — Force-change an online player's active race (WCS Admin / Root Admin / server console / RCON).
 - `wcs_reset_skills <name|steamid64>` — Immediately reset an online player's skills (WCS Admin / Root Admin / server console / RCON).
