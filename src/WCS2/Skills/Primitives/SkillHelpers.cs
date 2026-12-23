@@ -314,6 +314,14 @@ internal static class SkillHelpers
         return false;
     }
 
+    public static void TrackDebuff(IPlayerStateManager state, CCSPlayerController player, string key)
+    {
+        const string id = "wcs2.cleanse_guards";
+        var keys = state.GetCustomData<HashSet<string>>(player, id) ?? new(StringComparer.OrdinalIgnoreCase);
+        keys.Add(key);
+        state.SetCustomData(player, id, keys);
+    }
+
     public static bool IsKnifeWeapon(string weaponName)
     {
         if (string.IsNullOrWhiteSpace(weaponName))

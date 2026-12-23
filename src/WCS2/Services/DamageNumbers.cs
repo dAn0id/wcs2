@@ -37,32 +37,47 @@ internal sealed class DamageNumbers
     {
         if (amount <= 0 || !player.IsValid || player.IsBot || !Visible(player.SteamID) ||
             player.PlayerPawn.Value is not { AbsOrigin: { } pos } pawn) return;
-        // Put private healing feedback ahead of the first-person camera.
-        float yaw = pawn.EyeAngles.Y * MathF.PI / 180;
-        Draw(player, new Vector(pos.X + 115*MathF.Cos(yaw), pos.Y + 115*MathF.Sin(yaw), pos.Z - 44),
-            $"+{amount}", Color.LightGreen, size * .72f, logger);
+        var angles = pawn.EyeAngles;
+        var (forward, up) = HealingOffset(angles.X);
+        float yaw = angles.Y * MathF.PI / 180;
+        float eye = pawn.ViewOffset.Z > 1 ? pawn.ViewOffset.Z : 64;
+        Draw(player, new Vector(pos.X + forward * MathF.Cos(yaw), pos.Y + forward * MathF.Sin(yaw), pos.Z + eye + up),
+            $"+{amount}", Color.LightGreen, size * .72f, logger, healing: true);
+    }
+
+    // Aim 18 degrees above the view axis (~28% from the top at 74 degrees vertical FOV).
+    internal static (float Forward, float Up) HealingOffset(float pitch)
+    {
+        float elevation = (18f - pitch) * MathF.PI / 180;
+        return (115f * MathF.Cos(elevation), 115f * MathF.Sin(elevation));
     }
 
     internal void Show(EventPlayerHurt ev, float fontSize, ILogger logger)
+        => ShowHit(ev.Attacker, ev.Userid, ev.DmgHealth, fontSize, logger, weaponHit: true);
+
+    internal void ShowHit(CCSPlayerController? attacker, CCSPlayerController? victim, int damage,
+        float fontSize, ILogger logger, bool weaponHit = false, bool shield = false)
     {
-        var attacker = ev.Attacker;
-        var victim = ev.Userid;
-        int damage = ev.DmgHealth;
         if (damage <= 0 || attacker is not { IsValid: true, IsBot: false } ||
             victim is not { IsValid: true } || attacker.Slot == victim.Slot ||
             !Visible(attacker.SteamID) || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
-        bool critical = _critical.Remove((attacker.Slot, victim.Slot), out var tick) && tick == Server.TickCount;
+        bool critical = weaponHit && _critical.Remove((attacker.Slot, victim.Slot), out var tick) && tick == Server.TickCount;
+        if (shield)
+        {
+            Draw(attacker, new Vector(origin.X, origin.Y, origin.Z + 24), $"-{damage}", Color.DeepSkyBlue, fontSize, logger);
+            return;
+        }
         Draw(attacker, origin, $"-{damage}", critical ? Color.Gold : DamageColor(damage),
             critical ? fontSize * 1.25f : fontSize, logger);
     }
 
-    private void Draw(CCSPlayerController attacker, Vector origin, string label, Color color, float fontSize, ILogger logger)
+    private void Draw(CCSPlayerController attacker, Vector origin, string label, Color color, float fontSize, ILogger logger, bool healing = false)
     {
         if (_active.Count >= 64) return;
         CPointWorldText? text = null;
         try
         {
-            var pos = new Vector(origin.X + Random.Shared.NextSingle() * 20 - 10,
+            var pos = healing ? origin : new Vector(origin.X + Random.Shared.NextSingle() * 20 - 10,
                 origin.Y + Random.Shared.NextSingle() * 20 - 10, origin.Z + 76);
             text = Utilities.CreateEntityByName<CPointWorldText>("point_worldtext");
             if (text is not { IsValid: true }) return;

@@ -37,6 +37,12 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal int Page;
     internal bool Admin;
     internal bool Settings;
+    internal string[]? ShopTabs;
+    internal ItemOption? AutoBuy, Rebuy;
+    internal int ShopTab;
+    internal int ShopPage;
+    internal Action<int>? SelectShopTab;
+    internal const int TabsPerPage = 8;
     internal const int Rows = 6;
     public override void Display(CCSPlayerController player, int time) => show(player, this);
     public override void DisplayAt(CCSPlayerController player, int firstItem, int time)

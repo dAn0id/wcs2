@@ -506,7 +506,9 @@ public sealed class ExplosiveMolotovPrimitive : ISkillPrimitive
             TrailParticle: string.IsNullOrWhiteSpace(trailParticle) ? defaults.TrailParticle : trailParticle,
             ImpactParticle1: string.IsNullOrWhiteSpace(impact1) ? defaults.ImpactParticle1 : impact1,
             ImpactParticle2: string.IsNullOrWhiteSpace(impact2) ? defaults.ImpactParticle2 : impact2,
-            FireballModel: string.IsNullOrWhiteSpace(fireballModel) ? defaults.FireballModel : fireballModel);
+            FireballModel: string.IsNullOrWhiteSpace(fireballModel) ? defaults.FireballModel : fireballModel,
+            IgnoreArmor: action.IgnoresArmor(),
+            DamageType: action.ResolveDamageType());
 
         ctx.Services.State.SetExplosiveMolotov(target!, cfg, duration);
 
@@ -545,7 +547,7 @@ public sealed class PoisonSmokePrimitive : ISkillPrimitive
         float interval = Math.Clamp(action.GetLevelFloat("interval", ctx.SkillLevel, 0.5f), 0.25f, 3.0f);
         float radius = Math.Clamp(action.GetLevelFloat("radius", ctx.SkillLevel, 150f), 50f, 400f);
         (int colorR, int colorG, int colorB) = ParseSmokeColor(action);
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         bool canKill = action.GetBool("can_kill", true);
         bool fade = action.GetBool("fade", true);
         float slowAmount = Math.Clamp(action.GetLevelFloat("slow_amount", ctx.SkillLevel, 0f), 0f, 0.75f);
@@ -567,7 +569,8 @@ public sealed class PoisonSmokePrimitive : ISkillPrimitive
             SlowAmount: slowAmount,
             AffectSelf: affectSelf,
             HitAllies: hitAllies,
-            MaxCloudDuration: maxCloudDuration);
+            MaxCloudDuration: maxCloudDuration,
+            DamageType: action.ResolveDamageType());
 
         ctx.Services.State.SetPoisonSmoke(target!, cfg, duration);
 

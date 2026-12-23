@@ -43,7 +43,7 @@
             "damage": [6, 8, 10, 12, 14, 16, 18, 20]
           },
           "params": {
-            "ignore_armor": false,
+            "damage_type": "physical",
             "center_message": "Arcane Bolt dealt +{value} damage!"
           }
         },
@@ -111,6 +111,7 @@
             "percent": [25, 29, 32, 36, 39, 43, 46, 50]
           },
           "params": {
+            "damage_type": "explosion",
             "radius": 180,
             "min_damage": 4,
             "max_damage": 35,
@@ -142,6 +143,7 @@
             "blast_damage": [15, 19, 23, 27, 30, 33, 37, 40]
           },
           "params": {
+            "damage_type": "explosion",
             "temporary_bonus_hp": true,
             "infinite_ammo_chance": 100,
             "scale": 1.12,

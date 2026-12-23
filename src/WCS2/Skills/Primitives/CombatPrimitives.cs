@@ -23,7 +23,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         float damage = ResolveDamage(ctx, action);
         if (damage <= 0f) return;
 
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         string weaponHint = action.GetString("weapon_hint", string.IsNullOrEmpty(ctx.WeaponName) ? "world" : ctx.WeaponName);
 
         var critical = ctx.Skill?.Key is "critical_strike" or "critical_grenade" or "arcane_bolts" ? SkillHelpers.CloneOrigin(victim) : null;
@@ -32,11 +32,13 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         // otherwise apply clean skill damage so kill attribution and damage numbers work reliably.
         if (ctx.DamageInfo != null && !ignoreArmor && victim!.Slot == ctx.Victim?.Slot)
         {
+            damage = ctx.Services.Combat.ReduceSkillDamage(victim, damage, action.ResolveDamageType());
+            if (damage <= 0f) return;
             ctx.BonusDamage += damage;
         }
         else
         {
-            applied = ctx.Services.Combat.DealDamage(victim!, ctx.Owner, damage, weaponHint, ignoreArmor: ignoreArmor, isSkillDamage: true);
+            applied = ctx.Services.Combat.DealDamage(victim!, ctx.Owner, damage, weaponHint, ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType());
         }
 
         if (applied && critical != null)
@@ -95,7 +97,7 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
         float damage = BonusDamagePrimitive.ResolveDamage(ctx, action);
         if (!float.IsFinite(damage) || damage <= 0f) return;
 
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         string dmgText = ((int)Math.Round(damage)).ToString();
         string centerMsg = action.GetString("center_message");
         string formattedCenter = !string.IsNullOrEmpty(centerMsg) ? SkillHelpers.FormatMessage(centerMsg, ctx, dmgText) : string.Empty;
@@ -136,7 +138,7 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
                     if (!SkillHelpers.IsEnemy(liveOwner, liveAttacker, services.Sessions.IsFriendlyFireAllowed()))
                         return;
 
-                    if (!services.Combat.DealDamage(liveAttacker, liveOwner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true))
+                    if (!services.Combat.DealDamage(liveAttacker, liveOwner, damage, "world", ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType()))
                         return;
 
                     if (SkillHelpers.CloneOrigin(liveOwner) is { } thorn)
@@ -155,7 +157,7 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
             return;
         }
 
-        if (ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true)
+        if (ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType())
             && SkillHelpers.CloneOrigin(ctx.Owner) is { } thornOrigin)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Thorns, thornOrigin, ctx.Owner);
 
@@ -324,7 +326,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             if (dmg <= 0f) continue;
 
             var enemyPos = SkillHelpers.CloneOrigin(enemy);
-            if (!ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: false, isSkillDamage: true))
+            if (!ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType()))
                 continue;
             hitCount++;
             totalDamageDealt += (int)Math.Round(dmg);
@@ -470,6 +472,7 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             string guardTag = $"guard_{preventKey}";
             services.State.CancelPlayerTimersBySlot(victimSlot, guardTag);
             services.State.SetCustomData(victim, preventKey, true);
+            SkillHelpers.TrackDebuff(services.State, victim, preventKey);
             services.State.SchedulePlayerTimer(victim, duration, () =>
             {
                 var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
@@ -524,7 +527,7 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             if (SkillHelpers.IsValidPlayer(candAtt) && candAtt!.IsBot == attackerIsBot && (attackerIsBot || candAtt.SteamID == attackerSteamId))
                 validAttacker = candAtt;
 
-            services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, weaponHint, ignoreArmor: false, isSkillDamage: true);
+            services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, weaponHint, ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
 
             var pos = SkillHelpers.CloneOrigin(liveVic);
             if (pos != null && SkillHelpers.IsAlive(liveVic))
@@ -702,7 +705,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         int armorBonus = action.GetLevelInt("armor", ctx.SkillLevel, 10);
         int armorCap = action.GetLevelInt("armor_cap", ctx.SkillLevel, 250);
 
-        if (!ctx.Services.Combat.DealDamage(target, owner, damage, "world", ignoreArmor: false, isSkillDamage: true))
+        if (!ctx.Services.Combat.DealDamage(target, owner, damage, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType()))
         {
             ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm was blocked by {target.PlayerName}!");
             return;
@@ -909,7 +912,7 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
             if (dmg <= 0f)
                 continue;
 
-            ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: false, isSkillDamage: true);
+            ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
             hitCount++;
         }
 
@@ -1064,7 +1067,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             float falloff = MathF.Max(0f, 1f - (dist / radius));
             float dmg = MathF.Max(minDamage, MathF.Floor(baseDamage * falloff));
 
-            if (ctx.Services.Combat.DealDamage(enemy, owner, dmg, "molotov", ignoreArmor: false, isSkillDamage: true))
+            if (ctx.Services.Combat.DealDamage(enemy, owner, dmg, "molotov", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType()))
                 hitCount++;
         }
 
@@ -1134,7 +1137,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         float jumpRadius = MathF.Max(50f, action.GetLevelFloat("jump_radius", ctx.SkillLevel, 350f));
         float damageDecay = Math.Clamp(action.GetLevelFloat("damage_decay", ctx.SkillLevel, 0.80f), 0.1f, 1.0f);
         float range = MathF.Max(100f, action.GetLevelFloat("range", ctx.SkillLevel, 1200f));
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         bool respectImmunity = action.GetBool("respect_immunity", true);
         string sound = action.GetString("sound");
         Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 80, 180, 255));
@@ -1276,7 +1279,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
                     currentDamage,
                     weaponHint: "chain_lightning",
                     ignoreArmor: ignoreArmor,
-                    isSkillDamage: true,
+                    damageType: action.ResolveDamageType(),
                     allowFriendlyFire: ffa))
             {
                 hitCount++;
@@ -1420,7 +1423,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
         int hpPerStack = Math.Clamp(action.GetLevelInt("hp_per_stack", ctx.SkillLevel, 15), 0, 50);
         float dmgBonusPerStack = Math.Clamp(action.GetLevelFloat("damage_bonus_per_stack", ctx.SkillLevel, 0.06f), 0f, 0.5f);
         float spdBonusPerStack = Math.Clamp(action.GetLevelFloat("speed_bonus_per_stack", ctx.SkillLevel, 0.05f), 0f, 0.3f);
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         bool respectImmunity = action.GetBool("respect_immunity", true);
         Color fxColor = ChainLightningPrimitive.ParseColorParam(action, "color", Color.FromArgb(255, 140, 255, 100));
         string sound = action.GetString("sound");
@@ -1487,7 +1490,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
                         damage,
                         weaponHint: "soul_harvest",
                         ignoreArmor: ignoreArmor,
-                        isSkillDamage: true,
+                        damageType: action.ResolveDamageType(),
                         allowFriendlyFire: ffa))
                     continue;
             }

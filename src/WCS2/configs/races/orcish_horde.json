@@ -54,6 +54,7 @@
             "max_damage": [8, 11, 14, 17, 20, 22, 23, 25]
           },
           "params": {
+            "damage_type": "critical",
             "center_message": "Critical strike did + {damage} damage!"
           }
         },
@@ -90,6 +91,7 @@
             "max_damage": [20, 25, 30, 35, 40, 45, 50, 55]
           },
           "params": {
+            "damage_type": "explosion",
             "weapon_hint": "hegrenade",
             "center_message": "Critical grenade dealt + {damage} damage!",
             "victim_message": "Critical grenade - You received {damage} additional damage!"
@@ -152,6 +154,7 @@
             "max_jumps": [2, 2, 2, 3, 3, 3, 4, 4]
           },
           "params": {
+            "damage_type": "lightning",
             "damage": 38,
             "damage_decay": 0.85,
             "respect_immunity": true,

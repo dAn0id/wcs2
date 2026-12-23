@@ -162,6 +162,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool VoodooActive { get; set; }
         public int VoodooEvadedCount { get; set; }
         public float VictimDamageAbsorb { get; set; }
+        public string VictimMirrorType { get; set; } = "reflection";
+        public bool VictimMirrorBypass { get; set; }
         public int VictimMirrorMin { get; set; }
         public int VictimMirrorMax { get; set; }
         public string VictimMirrorLabel { get; set; } = "Spiked Carapace";
@@ -473,6 +475,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.VoodooActive = false;
             state.VoodooEvadedCount = 0;
             state.VictimDamageAbsorb = 0f;
+            state.VictimMirrorType = "reflection";
+            state.VictimMirrorBypass = false;
             state.VictimMirrorMin = 0;
             state.VictimMirrorMax = 0;
             state.VictimMirrorLabel = "Spiked Carapace";
@@ -976,6 +980,34 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     // --- Movement, Freeze, GodMode & Immunities ---
+
+    public void Cleanse(CCSPlayerController player)
+    {
+        if (!TryGetAlivePawn(player, out var pawn) || !_states.TryGetValue(player.Slot, out var state)) return;
+        if (state.IsFrozen) SetFreeze(player, false);
+        foreach (var tag in state.Timers.Select(t => t.Tag).Where(t =>
+            t != null && (t.StartsWith("dot_") || t.StartsWith("burn_tick_"))).Distinct().ToArray())
+            CancelPlayerTimers(player, tag);
+        foreach (var key in state.SpeedMultipliers.Keys.Where(k =>
+            k.StartsWith("aura_slow_") || k == "poison_smoke" ||
+            (state.SpeedMultipliers[k] < 1 && state.Timers.Any(t => t.Tag == $"spd_mult_{k}"))).ToArray())
+            ClearSpeedMultiplier(player, key);
+        foreach (var (tag, effect) in state.TimedSpeedEffects.ToArray())
+        {
+            if (effect.Value >= (effect.Additive ? 0 : 1)) continue;
+            CancelPlayerTimers(player, tag);
+            state.TimedSpeedEffects.Remove(tag);
+        }
+        CancelPlayerTimers(player, "guard_is_frozen");
+        state.CustomData.Remove("is_frozen");
+        if (state.CustomData.Remove("wcs2.cleanse_guards", out var keys) && keys is HashSet<string> guards)
+            foreach (var key in guards)
+            {
+                CancelPlayerTimers(player, $"guard_{key}");
+                state.CustomData.Remove(key);
+            }
+        ApplySpeed(pawn, state);
+    }
 
     public void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f)
     {
@@ -2011,24 +2043,30 @@ public sealed class PlayerStateManager : IPlayerStateManager
         GetOrCreate(player.Slot).VictimDamageAbsorb = Math.Clamp(absorb, 0f, 0.95f);
     }
 
-    public void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label)
+    public void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label, out bool ignoreArmor, out string damageType)
     {
         if (_states.TryGetValue(slot, out var st))
         {
             minDamage = st.VictimMirrorMin;
             maxDamage = st.VictimMirrorMax;
             label = st.VictimMirrorLabel;
+            ignoreArmor = st.VictimMirrorBypass;
+            damageType = st.VictimMirrorType;
             return;
         }
         minDamage = 0;
         maxDamage = 0;
+        damageType = "reflection";
+        ignoreArmor = false;
         label = "Spiked Carapace";
     }
 
-    public void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label)
+    public void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label, bool ignoreArmor, string damageType)
     {
         if (!player.IsValid) return;
         var st = GetOrCreate(player.Slot);
+        st.VictimMirrorType = damageType;
+        st.VictimMirrorBypass = ignoreArmor;
         st.VictimMirrorMin = Math.Max(0, minDamage);
         st.VictimMirrorMax = Math.Max(0, maxDamage);
         st.VictimMirrorLabel = string.IsNullOrWhiteSpace(label) ? "Spiked Carapace" : label;

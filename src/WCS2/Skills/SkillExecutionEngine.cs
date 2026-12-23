@@ -57,6 +57,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new InvisibilityPrimitive());
         RegisterPrimitive(new EvasionPrimitive(_evasionHistory, _roundTracker));
         RegisterPrimitive(new DamageAbsorbPrimitive());
+        RegisterPrimitive(new DamageResistancePrimitive());
+        RegisterPrimitive(new EnergyShieldPrimitive());
+        RegisterPrimitive(new CleansePrimitive());
+        RegisterPrimitive(new ElementalWeaponPrimitive());
         RegisterPrimitive(new UltimateImmunityPrimitive());
         RegisterPrimitive(new BurnImmunityPrimitive());
         RegisterPrimitive(new FreezeImmunityPrimitive());
@@ -982,7 +986,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         // inside OnPlayerTakeDamagePre.
         if (!ctx.IsSkillDamage && ctx.Attacker != null && SkillHelpers.IsAlive(ctx.Attacker) && ctx.Attacker.Slot != victimSlot)
         {
-            _services.State.GetVictimMirror(victimSlot, out int mirrorMin, out int mirrorMax, out string reflectLabel);
+            _services.State.GetVictimMirror(victimSlot, out int mirrorMin, out int mirrorMax, out string reflectLabel, out bool mirrorBypass, out string mirrorType);
             if (mirrorMax > 0)
             {
                 int mirrorDmg = SkillHelpers.RollInclusive(_services.Rng, Math.Max(1, mirrorMin), mirrorMax);
@@ -1017,7 +1021,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                         if (!IsValidCombatPair(liveVictim, liveAttacker))
                             return;
 
-                        if (_services.Combat.DealDamage(liveAttacker, liveVictim, mirrorDmg, "world", ignoreArmor: false, isSkillDamage: true))
+                        if (_services.Combat.DealDamage(liveAttacker, liveVictim, mirrorDmg, "world", ignoreArmor: mirrorBypass, damageType: mirrorType))
                         {
                             if (SkillHelpers.CloneOrigin(liveVictim) is { } from)
                                 _services.Effects.PlaySkillFx(SkillFx.Reflect, from, liveVictim, SkillHelpers.CloneOrigin(liveAttacker));
@@ -1308,6 +1312,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 {
                     float ch = action.GetLevelFloat("chance", level, 0f);
                     if (ch > 0f) tags.Add($"{(int)MathF.Round(ch)}% Evasion");
+                    break;
+                }
+                case "damage_resistance":
+                {
+                    float fraction = Math.Clamp(action.GetLevelFloat("resistance", level, 0f), 0f, 1f);
+                    if (fraction > 0) tags.Add($"{MathF.Round(fraction * 100)}% {action.ResolveDamageType()} resistance");
                     break;
                 }
                 case "damage_absorb":

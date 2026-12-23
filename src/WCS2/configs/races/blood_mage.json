@@ -131,6 +131,7 @@
           "type": "burn_dot",
           "target": "victim",
           "params": {
+            "damage_type": "fire",
             "duration": 3.0,
             "damage_per_tick": 4,
             "interval": 0.5,

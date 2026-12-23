@@ -547,6 +547,39 @@ public sealed class SkillActionConfig
     [JsonPropertyName("params")]
     public Dictionary<string, JsonElement> Params { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public string ResolveDamageType()
+    {
+        string type = GetString("damage_type").Trim().ToLowerInvariant();
+        if (type is "" or "auto")
+        {
+            type = Type.Trim().ToLowerInvariant() switch
+            {
+                "aoe_freeze" => "ice",
+                "damage_absorb" or "reflect_damage" => "reflection",
+                "aoe_damage" or "splash_damage" or "archon" or "aim_explosion" or "explosive_molotov" => "explosion",
+                "poison_smoke" => "poison",
+                "burn_dot" or "elemental_weapon" => "fire",
+                "chain_lightning" => "lightning",
+                "random_enemy_drain" => "life_drain",
+                "soul_harvest" => "soul",
+                "aura" => GetString("effect", "burn").Trim().ToLowerInvariant() switch
+                {
+                    "burn" => "fire",
+                    "poison" => "poison",
+                    _ => "physical"
+                },
+                _ => "physical"
+            };
+        }
+        return type;
+    }
+
+    public bool IgnoresArmor()
+    {
+        string type = ResolveDamageType();
+        return GetBool("ignore_armor", type is "poison" or "fire" or "lightning" or "life_drain" or "soul" or "shadow");
+    }
+
     // --- Level-Scaled & Typed Parameter Accessors ---
 
     /// <summary>

@@ -6,6 +6,20 @@
       <Label id="listTitle" class="Heading ListTitle" text="{s:text}" />
       <Label id="listContext" class="Subheading" text="{s:text}" />
       <Button id="listClose" class="Control Close"><Label text="&#215;" hittest="false" /></Button>
+      <Panel class="ShopRail">
+        <Button id="shopTab0" class="ShopTab"><Label id="shopLabel0" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab1" class="ShopTab"><Label id="shopLabel1" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab2" class="ShopTab"><Label id="shopLabel2" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab3" class="ShopTab"><Label id="shopLabel3" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab4" class="ShopTab"><Label id="shopLabel4" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab5" class="ShopTab"><Label id="shopLabel5" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab6" class="ShopTab"><Label id="shopLabel6" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab7" class="ShopTab"><Label id="shopLabel7" text="{s:text}" hittest="false" /></Button>
+        <Panel class="ShopPager">
+          <Button id="shopPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
+          <Button id="shopNext" class="Control Next"><Label text="&#8250;" hittest="false" /></Button>
+        </Panel>
+      </Panel>
       <Panel class="Rows">
         <Button id="listPick0" class="ListItem">
           <Label class="Ordinal" text="01" hittest="false" />
@@ -47,6 +61,8 @@
       <Panel class="Footer">
         <Button id="listBack" class="Control"><Label text="Back" hittest="false" /></Button>
         <Button id="listHome" class="Control Refund"><Label text="Main Menu" hittest="false" /></Button>
+        <Button id="shopAuto" class="Control ShopAuto"><Label id="shopAutoText" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopRebuy" class="Control ShopRebuy"><Label text="Rebuy" hittest="false" /></Button>
         <Panel id="listPages" class="Pages">
           <Button id="listPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
           <Label id="listPage" class="Page" text="{s:text}" />

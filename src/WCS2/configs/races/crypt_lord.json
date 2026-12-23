@@ -72,6 +72,7 @@
             "absorb": [0.05, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20]
           },
           "params": {
+            "damage_type": "reflection",
             "mirror_min": 3,
             "mirror_max": 7,
             "message": "Spiked carapace - Reduces incoming damage by {pct}% and reflects 3-7 damage."
@@ -92,6 +93,7 @@
           "type": "bonus_damage",
           "target": "victim",
           "params": {
+            "damage_type": "shadow",
             "min_damage": 12,
             "max_damage": 17,
             "center_message": "Shadow strike dealt {damage} extra damage!"
@@ -115,6 +117,7 @@
             "armor": [5, 10, 15, 20, 25, 30, 35, 40]
           },
           "params": {
+            "damage_type": "life_drain",
             "damage": 35,
             "heal": 35,
             "health_cap": 225,

@@ -114,3 +114,19 @@
 .ListItem.selected { background-color: #16374c; }
 .ListItem.selected:hover { background-color: #205576; }
 .ListItem.selected .Ordinal { color: #8ed3ff; }
+
+/* Keep the six standard rows so older clients can still shop. */
+.ShopRail, .ShopAuto, .ShopRebuy { visibility: collapse; }
+.ListWindow.shopping { width: 970px; }
+.shopping .Rows { margin-left: 252px; }
+.shopping .Footer { width: 924px; }
+.shopping .ShopRail { visibility: visible; margin-left: 22px; margin-top: 86px; width: 212px; flow-children: down; }
+.ShopTab { width: 100%; height: 43px; margin-bottom: 5px; background-color: #302722; border-radius: 5px; }
+.ShopTab Label { margin-left: 14px; width: 184px; vertical-align: center; font-size: 18px; font-weight: bold; white-space: nowrap; text-overflow: shrink; }
+.ShopTab:hover { background-color: #64402b; }
+.ShopTab.selected { background-color: #193e53; border-left: 3px solid #6acbff; }
+.ShopTab.selected Label { color: #a7e1ff; }
+.ShopPager { width: 100%; height: 40px; }
+.shopping .ShopAuto { visibility: visible; margin-left: 326px; width: 168px; }
+.shopping .ShopRebuy { visibility: visible; margin-left: 504px; width: 112px; }
+.shopping .ShopAuto.absent, .shopping .ShopRebuy.absent { visibility: collapse; }

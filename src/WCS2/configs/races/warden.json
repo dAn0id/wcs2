@@ -25,6 +25,7 @@
           "type": "aoe_damage",
           "target": "nearby_enemies",
           "params": {
+            "damage_type": "physical",
             "radius": 225,
             "min_damage": 8,
             "max_damage": 19,
@@ -70,6 +71,7 @@
           "type": "burn_dot",
           "target": "victim",
           "params": {
+            "damage_type": "poison",
             "duration": 4.0,
             "damage_per_tick": 4,
             "interval": 1.0,

@@ -129,6 +129,7 @@
             "radius": [150, 155, 160, 165, 175]
           },
           "params": {
+            "damage_type": "physical",
             "charges": 3
           }
         }

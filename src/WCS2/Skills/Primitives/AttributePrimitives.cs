@@ -151,6 +151,7 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         // Optional stack guard: prevent re-applying the same timed speed buff/debuff while active
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
+            if (value < (additive ? 0 : 1)) SkillHelpers.TrackDebuff(ctx.Services.State, target!, preventKey);
             int targetSlot = target!.Slot;
             ulong targetSteamId = target.SteamID;
             bool targetIsBot = target.IsBot;
@@ -436,6 +437,27 @@ public sealed class EvasionPrimitive : ISkillPrimitive
     }
 }
 
+// Only applies to WCS skill damage. Duration zero lasts until transient state resets.
+public sealed class DamageResistancePrimitive : ISkillPrimitive
+{
+    public string Type => "damage_resistance";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (!SkillHelpers.IsAlive(target)) return;
+        var state = ctx.Services.State;
+        var grants = state.GetCustomData<DamageResistances>(target!, DamageResistances.StateKey);
+        if (grants == null)
+        {
+            grants = new DamageResistances();
+            state.SetCustomData(target!, DamageResistances.StateKey, grants);
+        }
+        grants.Add(action.ResolveDamageType(), action.GetLevelFloat("resistance", ctx.SkillLevel, 0f),
+            action.GetLevelFloat("duration", ctx.SkillLevel, 0f), Server.CurrentTime);
+    }
+}
+
 // Grants passive incoming damage absorption ("absorb", up to 0.95) and optional damage mirror
 // ("mirror_min", "mirror_max", "reflect_label"), merging by max so weaker sources never downgrade stronger ones.
 public sealed class DamageAbsorbPrimitive : ISkillPrimitive
@@ -456,7 +478,7 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
         if (absorb > existingAbsorb)
             ctx.Services.State.SetVictimDamageAbsorb(target, absorb);
 
-        ctx.Services.State.GetVictimMirror(target.Slot, out int existingMirrorMin, out int existingMirrorMax, out string existingLabel);
+        ctx.Services.State.GetVictimMirror(target.Slot, out int existingMirrorMin, out int existingMirrorMax, out string existingLabel, out bool existingBypass, out string existingType);
         int mergedMin = Math.Max(existingMirrorMin, mirrorMin);
         int mergedMax = Math.Max(existingMirrorMax, mirrorMax);
         if (mergedMax > 0)
@@ -464,7 +486,9 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
             string mergedLabel = mirrorMax >= existingMirrorMax && !string.IsNullOrWhiteSpace(reflectLabel)
                 ? reflectLabel
                 : existingLabel;
-            ctx.Services.State.SetVictimMirror(target, mergedMin, mergedMax, mergedLabel);
+            ctx.Services.State.SetVictimMirror(target, mergedMin, mergedMax, mergedLabel,
+                mirrorMax >= existingMirrorMax ? action.IgnoresArmor() : existingBypass,
+                mirrorMax >= existingMirrorMax ? action.ResolveDamageType() : existingType);
         }
 
         string msg = action.GetString("message");
@@ -1069,7 +1093,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     if (!SkillHelpers.RollChance(services.Rng, chance))
                         continue;
 
-                    ApplyAuraEffect(services, liveCaster, t, effect, value, overheal);
+                    ApplyAuraEffect(services, liveCaster, t, effect, value, overheal, action.IgnoresArmor(), action.ResolveDamageType());
                 }
             }
 
@@ -1176,14 +1200,16 @@ public sealed class AuraPrimitive : ISkillPrimitive
         CCSPlayerController target,
         string effect,
         float value,
-        bool overheal)
+        bool overheal,
+        bool ignoreArmor,
+        string damageType)
     {
         switch (effect)
         {
             case "burn":
                 if (value > 0f && !services.State.IsBurnImmune(target))
                 {
-                    if (services.Combat.DealDamage(target, caster, value, "inferno", ignoreArmor: false, isSkillDamage: true))
+                    if (services.Combat.DealDamage(target, caster, value, "inferno", ignoreArmor: ignoreArmor, damageType: damageType))
                         services.Effects.SendFade(target, Color.FromArgb(45, 255, 90, 0), 300, 0);
                 }
                 break;
@@ -1191,7 +1217,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
             case "poison":
                 if (value > 0f)
                 {
-                    services.Combat.DealDamage(target, caster, value, "poison", ignoreArmor: true, isSkillDamage: true);
+                    services.Combat.DealDamage(target, caster, value, "poison", ignoreArmor: ignoreArmor, damageType: damageType);
                     services.Effects.SendFade(target, Color.FromArgb(45, 40, 200, 60), 300, 0);
                 }
                 break;
@@ -1354,7 +1380,7 @@ public sealed class ArchonPrimitive : ISkillPrimitive
                     {
                         if (!SkillHelpers.IsAlive(enemy)) continue;
                         if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy)) continue;
-                        ctx.Services.Combat.DealDamage(enemy, owner, blastDamage, "world", ignoreArmor: false, isSkillDamage: true);
+                        ctx.Services.Combat.DealDamage(enemy, owner, blastDamage, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
                     }
                 }
             }

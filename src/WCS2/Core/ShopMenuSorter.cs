@@ -3,13 +3,29 @@ using WCS2.Config;
 namespace WCS2.Core;
 
 /// <summary>
-/// Pure flat-menu sorting helper for <c>!shopmenu</c> (WCS-59): places currently
+/// Category and sorting helper for <c>!shopmenu</c> (WCS-59): places currently
 /// buyable items (affordable, not already owned/maxed, not round-capped) at the top
 /// and unavailable items at the bottom while preserving relative config order inside
 /// each group.
 /// </summary>
 public static class ShopMenuSorter
 {
+    internal static string Category(ItemDefinition item)
+        => string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category.Trim();
+
+    internal static string[] Categories(IEnumerable<ItemDefinition> items)
+    {
+        string[] order = ["Offensive", "Defensive", "Health & Recovery", "Movement", "Stealth", "Experience", "Resistances"];
+        int Position(string category)
+        {
+            int index = Array.FindIndex(order, name => name.Equals(category, StringComparison.OrdinalIgnoreCase));
+            return index < 0 ? order.Length : index;
+        }
+        return items.Select(Category).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(Position)
+            .Prepend("All Items").ToArray();
+    }
+
     public static bool IsBuyableNow(
         ItemDefinition item,
         int ownedCount,

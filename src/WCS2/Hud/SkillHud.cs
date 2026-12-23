@@ -57,7 +57,7 @@ internal sealed class SkillHud : IDisposable
     internal static int Percent(int xp, int required) =>
         required > 0 ? (int)Math.Clamp(100L * xp / required, 0, 100) : 0;
 
-    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false)
+    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1)
     {
         if (!Ready) return;
         if (!_cache.TryGetValue(player.Slot, out var values))
@@ -111,6 +111,8 @@ internal sealed class SkillHud : IDisposable
         Flag("wcsBar", "centered", Centered(player.SteamID));
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Level {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
+        Flag("wcsShieldTrack", "charged", shield >= 0);
+        if (shield >= 0) Variant("wcsShield", $"x{shield}");
         string xp = "x" + Percent(bar.Xp, bar.RequiredXp);
         if (values.GetValueOrDefault("xp") != xp)
         {

@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-23
+
+- Added shop categories, a Panorama category sidebar and classic submenus. The default shop now has 25 items in seven categories.
+- Added Antidote, Fireproof Vest and Rubber Gloves. Each costs $1,500 and reduces its matching skill damage by 30%. Arcane Barrier, Holy Water, Flaming Bullets and Berserker's Ring complete the new lineup.
+- Added damage types, armor overrides and four Race Builder primitives: `damage_resistance`, `energy_shield`, `cleanse` and `elemental_weapon`.
+- Added skill damage numbers, blue shield feedback and a shield bar above XP. Personal healing numbers start higher in the player's view.
+- Added Preserve, Development and Production profiles to the MultiAddonManager installer and improved Workshop retry diagnostics.
+
+**Upgrading:** Keep Workshop item `3861001356` in `mm_extra_addons`. Existing shop and race files are preserved. Back up your customizations, then review `items.json` and the changed races under **!wcsadmin → Compare Default Configs**. Merge custom files manually to retain local edits.
+
 ## [3.2.0] - 2026-12-23
 
 - Added an SSH launcher with an optional Python installation, keyboard navigation and a scrollable file review.

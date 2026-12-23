@@ -423,6 +423,9 @@ public sealed class WcsMenuService
                         AddPart($"Invis {FmtNum(cInvis)}% → {FmtNum(nInvis)}%");
                         break;
                     }
+                    case "damage_resistance" when k == "resistance":
+                        AddPart($"{action.ResolveDamageType()} resistance {FmtNum(curVal * 100f)}% \u2192 {FmtNum(nextVal * 100f)}%");
+                        break;
                     case "damage_absorb" when k == "absorb":
                     {
                         AddPart($"Absorb {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
@@ -1305,15 +1308,33 @@ public sealed class WcsMenuService
     }
 
     public void OpenShopMenu(CCSPlayerController player, IMenu? prev = null)
+        => OpenShopPage(player, prev, 0, 0);
+
+    private void OpenShopPage(CCSPlayerController player, IMenu? prev, int tab, int page, bool inCategory = false)
     {
         if (!player.IsValid || player.IsBot) return;
         int money = player.InGameMoneyServices?.Account ?? 0;
         var session = _progression.GetTypedSession(player);
 
-        var menu = CreateMenu(player, ShopService.PurchasesBlocked() ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${money})", prev);
+        bool warmup = ShopService.PurchasesBlocked();
+        var menu = CreateMenu(player, warmup ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${money})", prev);
+        var tabs = ShopMenuSorter.Categories(_registry.Items);
+        if (tab < 0 || tab >= tabs.Length) tab = 0;
+        var panel = menu as PanoramaList;
+        if (panel != null)
+        {
+            panel.ShopTabs = tabs;
+            panel.ShopTab = tab;
+            panel.ShopPage = tab / PanoramaList.TabsPerPage;
+            panel.Page = page;
+            panel.SelectShopTab = index => OpenShopPage(player, prev, index, 0);
+        }
+        else if (inCategory) menu.Title += $" - {tabs[tab]}";
+
+        void Reopen(CCSPlayerController p) => OpenShopPage(p, prev, tab, panel?.Page ?? 0, inCategory);
         var shopOptions = new List<(ItemDefinition Item, ItemOption Option)>(_registry.Items.Count);
 
-        static (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
+        (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
         {
             int owned = s?.GetItemCount(it.Key) ?? 0;
             int roundCount = s?.GetRoundPurchaseCount(it.Key) ?? 0;
@@ -1330,18 +1351,20 @@ public sealed class WcsMenuService
                 : needAlive ? "[ALIVE]"
                 : needDead ? "[DEAD]"
                 : $"${it.Cost}";
-            var disable = buyable ? DisableOption.None : DisableOption.DisableShowNumber;
+            var disable = buyable && !warmup ? DisableOption.None : DisableOption.DisableShowNumber;
             return ($"{it.Name} ({tag})", disable);
         }
 
-        static void RefreshShopOptions(
+        void RefreshShopOptions(
             BaseMenu m,
             List<(ItemDefinition Item, ItemOption Option)> options,
             PlayerSession? s,
             int currentMoney,
             bool isAlive)
         {
-            m.Title = $"WCS Shop (${currentMoney})";
+            warmup = ShopService.PurchasesBlocked();
+            m.Title = warmup ? $"WCS Shop (${currentMoney}) - Warmup" : $"WCS Shop (${currentMoney})";
+            if (inCategory) m.Title += $" - {tabs[tab]}";
             foreach (var (itemDef, opt) in options)
             {
                 var (newLbl, newDis) = FormatShopOption(itemDef, s, currentMoney, isAlive);
@@ -1369,14 +1392,14 @@ public sealed class WcsMenuService
             }
             else if (menu is not WasdMenu)
             {
-                OpenShopMenu(p, prev);
+                Reopen(p);
             }
         });
         autoBuyOpt.PostSelectAction = PostSelectAction.Nothing;
         SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
         headerOffset++;
 
-        if (session != null && session.LastPurchasedItems.Count > 0)
+        if (session != null && (session.LastPurchasedItems.Count > 0 || (panel != null && tab != 0)))
         {
             var rebuyOpt = menu.AddItem(">> Rebuy Last Items", (p, _) =>
             {
@@ -1391,7 +1414,7 @@ public sealed class WcsMenuService
                 }
                 else if (menu is not WasdMenu)
                 {
-                    OpenShopMenu(p, prev);
+                    Reopen(p);
                 }
             });
             rebuyOpt.PostSelectAction = PostSelectAction.Nothing;
@@ -1399,12 +1422,44 @@ public sealed class WcsMenuService
             headerOffset++;
         }
 
-        // WCS-59: keep the shop menu flat (no submenus), placing currently buyable items first
-        // and owned/round-capped/level-locked/wrong-state/unaffordable items at the bottom in stable config order.
+        // Old Workshop layouts can still buy and rebuy from the plain All Items view.
+        if (panel != null && tab != 0)
+        {
+            panel.AutoBuy = autoBuyOpt;
+            if (headerOffset == 2) panel.Rebuy = menu.ItemOptions[1];
+            menu.ItemOptions.Clear();
+            headerOffset = 0;
+        }
+
+        if (panel == null && !inCategory)
+        {
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int index = i;
+                menu.AddItem(tabs[i], (p, _) => OpenShopPage(p, menu, index, 0, true));
+            }
+            menu.Display(player, 30);
+            return;
+        }
+
+        // Preserve the sorted order while this view is open so a refresh cannot retarget a click.
+        float refreshAfter = 0;
+        if (panel != null)
+            panel.BeforeRender = () =>
+            {
+                if (Server.CurrentTime < refreshAfter) return;
+                refreshAfter = Server.CurrentTime + 0.5f;
+                var current = _progression.GetTypedSession(player);
+                if (panel.Rebuy != null)
+                    panel.Rebuy.DisableOption = current?.LastPurchasedItems.Count > 0
+                        ? DisableOption.None : DisableOption.DisableShowNumber;
+                RefreshShopOptions(menu, shopOptions, current, player.InGameMoneyServices?.Account ?? 0, player.PawnIsAlive);
+            };
         bool playerAlive = player.PawnIsAlive;
         int playerTotalLevel = session?.TotalLevel ?? 0;
         var orderedItems = ShopMenuSorter.SortForPlayer(
-            _registry.Items,
+            tab == 0 ? _registry.Items : _registry.Items.Where(it =>
+                ShopMenuSorter.Category(it).Equals(tabs[tab], StringComparison.OrdinalIgnoreCase)).ToList(),
             key => session?.GetItemCount(key) ?? 0,
             key => session?.GetRoundPurchaseCount(key) ?? 0,
             money,
@@ -1424,6 +1479,12 @@ public sealed class WcsMenuService
 
                 int newMoney = p.InGameMoneyServices?.Account ?? 0;
                 var s2 = _progression.GetTypedSession(p);
+
+                if (panel != null)
+                {
+                    refreshAfter = 0;
+                    return;
+                }
 
                 // Keep WasdMenu open in-place so players can buy multiple items without reopening !shopmenu
                 if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
@@ -1448,7 +1509,7 @@ public sealed class WcsMenuService
                 }
                 else if (menu is not WasdMenu)
                 {
-                    OpenShopMenu(p, prev);
+                    Reopen(p);
                 }
             }, disable);
 

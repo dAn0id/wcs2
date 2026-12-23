@@ -17,6 +17,7 @@ using WCS2.Data;
 using WCS2.Menus;
 using WCS2.Services;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 
 namespace WCS2;
 
@@ -26,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.2.0";
+    public override string ModuleVersion => "3.3.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -92,7 +93,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 else if ((preview || p.PawnIsAlive) && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
-                _skillHud.Draw(p, bar, hideToasts: preview || !_menus.UsesPanorama(p));
+                var shield = _state.GetCustomData<EnergyShield>(p, EnergyShield.Key);
+                _skillHud.Draw(p, bar, hideToasts: preview || !_menus.UsesPanorama(p),
+                    shield: shield != null && shield.Active(Server.CurrentTime)
+                        ? Hud.SkillHud.Percent(shield.Value(Server.CurrentTime), shield.Capacity) : -1);
             }
         }
         catch (Exception ex)
@@ -209,6 +213,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _progression = new ProgressionService(this, _config, _registry, _repo, _effects, _log);
         _effects.ResolveSession = _progression.GetTypedSession;
         _combat = new CombatService(_state, _effects, _progression);
+        _combat.OnShieldHit = (attacker, victim, amount) =>
+        {
+            if (_config.DamageNumbersEnabled)
+                _damageNumbers.ShowHit(attacker, victim, amount, _config.DamageNumbersSize, Logger, shield: true);
+        };
+        _combat.OnSkillHit = (attacker, victim, damage) =>
+        {
+            if (_config.DamageNumbersEnabled)
+                _damageNumbers.ShowHit(attacker, victim, damage, _config.DamageNumbersSize, Logger);
+        };
         _effects.OnCritical = _damageNumbers.MarkCritical;
         _effects.OnHealed = (p, amount) =>
         {
@@ -561,7 +575,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
         RegisterEventHandler<EventPlayerHurt>((ev, _) =>
         {
-            if (_config.DamageNumbersEnabled) _damageNumbers.Show(ev, _config.DamageNumbersSize, Logger);
+            if (_config.DamageNumbersEnabled && !_combat.IsApplyingSkillDamage) _damageNumbers.Show(ev, _config.DamageNumbersSize, Logger);
             return HookResult.Continue;
         });
 
@@ -1430,7 +1444,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 float dmg = MathF.Max(cfg.MinDamage, MathF.Floor(cfg.BaseDamage * falloff));
                 if (dmg > 0f)
                 {
-                    _combat.DealDamage(enemy, player, dmg, "molotov", ignoreArmor: false, isSkillDamage: true);
+                    _combat.DealDamage(enemy, player, dmg, "molotov", ignoreArmor: cfg.IgnoreArmor, damageType: cfg.DamageType);
                 }
             }
 
@@ -1658,7 +1672,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     weaponHint: "smokegrenade",
                     ignoreArmor: cfg.IgnoreArmor,
                     isSkillDamage: true,
-                    allowFriendlyFire: allowFriendlyFire);
+                    allowFriendlyFire: allowFriendlyFire,
+                    damageType: cfg.DamageType);
             }
 
             if (!PlayerStateManager.TryGetAlivePawn(target, out _))
@@ -2012,6 +2027,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             info.Damage = MathF.Max(0f, info.Damage * incomingMult);
             if (info.Damage > before)
                 wcsBonusDamage += info.Damage - before;
+            modified = true;
+        }
+
+        // Consume the shield before checking lethal damage, without draining it on blocked hits.
+        int absorbed = _combat.AbsorbShield(victim, attacker, info.Damage);
+        if (absorbed > 0)
+        {
+            info.Damage = Math.Max(0, info.Damage - absorbed);
+            if (info.Damage <= 0) return HookResult.Handled;
+            wcsBonusDamage = Math.Min(wcsBonusDamage, info.Damage);
             modified = true;
         }
 

@@ -39,6 +39,8 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         public required Vector Origin;
         public float Radius;
         public float Damage;
+        public bool IgnoreArmor;
+        public string DamageType = "physical";
         public int RemainingTicks; // 0.25s ticks
         public int TickCounter;
         public int RoundId;
@@ -170,6 +172,8 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             Origin = origin,
             Radius = radius,
             Damage = damage,
+            IgnoreArmor = action?.IgnoresArmor() ?? false,
+            DamageType = action?.ResolveDamageType() ?? "physical",
             RemainingTicks = Math.Max(4, (int)Math.Round(duration / 0.25f)),
             TickCounter = 0,
             RoundId = _roundTracker.CurrentRoundId
@@ -235,7 +239,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
             if (isDamageTick)
             {
-                ward.Services.Combat.DealDamage(enemy, liveOwner, ward.Damage, "world", ignoreArmor: false, isSkillDamage: true);
+                ward.Services.Combat.DealDamage(enemy, liveOwner, ward.Damage, "world", ignoreArmor: ward.IgnoreArmor, damageType: ward.DamageType);
                 var enemyPos = SkillHelpers.CloneOrigin(enemy);
                 if (enemyPos != null)
                 {

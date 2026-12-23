@@ -111,10 +111,17 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         }
 
         int dmg = SkillHelpers.RollInclusive(ctx.Services.Rng, 9, 15);
-        if (ctx.DamageInfo != null)
+        var action = ctx.Skill?.Actions.FirstOrDefault();
+        bool ignoreArmor = action?.IgnoresArmor() ?? false;
+        string damageType = action?.ResolveDamageType() ?? "physical";
+        if (ctx.DamageInfo != null && !ignoreArmor)
+        {
+            dmg = (int)Math.Round(ctx.Services.Combat.ReduceSkillDamage(victim!, dmg, damageType));
+            if (dmg <= 0) return;
             ctx.BonusDamage += dmg;
+        }
         else
-            ctx.Services.Combat.DealDamage(victim!, owner, dmg, "world", ignoreArmor: false, isSkillDamage: true);
+            ctx.Services.Combat.DealDamage(victim!, owner, dmg, "world", ignoreArmor: ignoreArmor, damageType: damageType);
 
         ctx.Services.Effects.PrintCenter(owner, $"Head Hunter dealt +{dmg} bonus damage!");
 

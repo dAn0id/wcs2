@@ -34,6 +34,7 @@
             "radius": [140, 160, 180, 200, 220, 240, 260, 280]
           },
           "params": {
+            "damage_type": "explosion",
             "min_damage": 5,
             "speed": 1800,
             "duration": 0,
@@ -85,6 +86,7 @@
             "damage_per_tick": [2, 3, 4, 5, 6, 7, 8, 9]
           },
           "params": {
+            "damage_type": "fire",
             "interval": 0.75,
             "prevent_stack_key": "pyro_ignite",
             "color": [255, 90, 0],
@@ -111,6 +113,7 @@
             "radius": [160, 180, 200, 220, 240, 260, 280, 300]
           },
           "params": {
+            "damage_type": "explosion",
             "max_distance": 1500,
             "min_damage": 10,
             "aim_cone_degrees": 8.0,

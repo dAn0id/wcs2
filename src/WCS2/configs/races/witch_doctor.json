@@ -47,13 +47,13 @@
             ]
           },
           "params": {
+            "damage_type": "poison",
             "affect_self": false,
             "can_kill": true,
             "color": "40,220,60",
             "duration": 0,
             "fade": true,
             "hit_allies": false,
-            "ignore_armor": false,
             "interval": 0.5,
             "max_cloud_duration": 18,
             "message": "Toxic Cloud active ({damage} poison dmg/tick)."
@@ -273,9 +273,9 @@
             ]
           },
           "params": {
+            "damage_type": "soul",
             "color": "140,255,100",
             "duration": 5.0,
-            "ignore_armor": false,
             "message": "Soul Harvest: {count} soul(s), +{heal} HP for {duration}s!",
             "respect_immunity": true,
             "speed_bonus_per_stack": 0.03

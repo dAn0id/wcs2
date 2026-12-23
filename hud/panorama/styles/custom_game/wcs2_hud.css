@@ -12,6 +12,9 @@
 .Level { horizontal-align: right; margin-right: 14px; margin-top: 7px; font-size: 16px; }
 .Track { margin-left: 14px; margin-top: 30px; width: 293px; height: 6px; background-color: #ffffff40; }
 .Progress { height: 100%; width: 0%; background-color: #ff9a49; }
+.WcsBar .ShieldTrack { visibility: collapse; margin-top: 25px; height: 4px; background-color: #204360; }
+.WcsBar .ShieldTrack.charged { visibility: visible; }
+.ShieldTrack .Progress { background-color: #56ccff; }
 .Cell { margin-top: 42px; width: 64px; height: 91px; }
 .Slot0 { margin-left: 14px; }
 .Slot1 { margin-left: 89px; }

@@ -24,7 +24,7 @@ internal sealed partial class PanoramaMenus
         if (!player.IsValid || player.IsBot || (list.Admin && !menus.IsWcsAdmin(player))) return;
         if (!menus.UsesPanorama(player)) { menus.ShowClassicList(player, list); return; }
         if (_views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
-            previous.Title == list.Title && previous.Admin == list.Admin && list.Page == 0)
+            list.ShopTabs == null && previous.Title == list.Title && previous.Admin == list.Admin && list.Page == 0)
             list.Page = previous.Page;
         list.Sent.Clear();
         if (OpenScreen(player, false, list)) return;
@@ -40,6 +40,29 @@ internal sealed partial class PanoramaMenus
 
     private void ListClick(CCSPlayerController p, PanoramaList list, string id)
     {
+        if (list.ShopTabs is { } tabs && id.StartsWith("shop", StringComparison.Ordinal))
+        {
+            if (id is "shopAuto" or "shopRebuy")
+            {
+                var control = id == "shopAuto" ? list.AutoBuy : list.Rebuy;
+                if (control?.DisableOption == DisableOption.None) control.OnSelect?.Invoke(p, control);
+                return;
+            }
+            if (id is "shopPrev" or "shopNext")
+            {
+                list.ShopPage = Math.Clamp(list.ShopPage + (id == "shopNext" ? 1 : -1), 0,
+                    (tabs.Length - 1) / PanoramaList.TabsPerPage);
+                RenderList(p, list);
+            }
+            else if (id.Length == 8 && id.StartsWith("shopTab", StringComparison.Ordinal))
+            {
+                int offset = id[7] - '0';
+                int tabIndex = list.ShopPage * PanoramaList.TabsPerPage + offset;
+                if (offset >= 0 && offset < PanoramaList.TabsPerPage && tabIndex < tabs.Length)
+                    list.SelectShopTab?.Invoke(tabIndex);
+            }
+            return;
+        }
         switch (id)
         {
             case "listClose": Close(p); return;
@@ -87,7 +110,25 @@ internal sealed partial class PanoramaMenus
         int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
         list.Page = Math.Clamp(list.Page, 0, pages - 1);
         Text("listTitle", list.Title);
-        Text("listContext", count == 0 ? "No Entries Available" :
+        Flag("listWindow", "shopping", list.ShopTabs != null);
+        if (list.ShopTabs is { } tabs)
+        {
+            Flag("shopAuto", "absent", list.AutoBuy == null);
+            Flag("shopRebuy", "absent", list.Rebuy == null);
+            Flag("shopRebuy", "blocked", list.Rebuy?.DisableOption != DisableOption.None);
+            if (list.AutoBuy != null) Text("shopAutoText", list.AutoBuy.Text.Replace(" on Spawn", ""));
+            int start = list.ShopPage * PanoramaList.TabsPerPage;
+            for (int i = 0; i < PanoramaList.TabsPerPage; i++)
+            {
+                Flag($"shopTab{i}", "absent", start + i >= tabs.Length);
+                if (start + i >= tabs.Length) continue;
+                Flag($"shopTab{i}", "selected", start + i == list.ShopTab);
+                Text($"shopLabel{i}", tabs[start + i]);
+            }
+            Flag("shopPrev", "absent", start == 0);
+            Flag("shopNext", "absent", start + PanoramaList.TabsPerPage >= tabs.Length);
+        }
+        Text("listContext", list.ShopTabs != null ? $"WCS2   /   {list.ShopTabs[list.ShopTab]}" : count == 0 ? "No Entries Available" :
             list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} Options");
         Flag("listPages", "absent", pages == 1);
         Flag("listPrev", "blocked", list.Page == 0);

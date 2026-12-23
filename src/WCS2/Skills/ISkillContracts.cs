@@ -254,7 +254,9 @@ public sealed record ExplosiveMolotovConfig(
     string TrailParticle = "particles/inferno_fx/molotov_fire01.vpcf",
     string ImpactParticle1 = "particles/survival_fx/gas_cannister_impact.vpcf",
     string ImpactParticle2 = "particles/ui/ui_electric_exp_glow.vpcf",
-    string FireballModel = "models/weapons/w_muzzlefireshape.vmdl");
+    string FireballModel = "models/weapons/w_muzzlefireshape.vmdl",
+    bool IgnoreArmor = false,
+    string DamageType = "explosion");
 
 /// <summary>
 /// Parameters for toxic smoke grenades (custom cloud tint, periodic AoE poison damage, optional fade &amp; slow).
@@ -272,7 +274,8 @@ public readonly record struct PoisonSmokeConfig(
     float SlowAmount = 0f,
     bool AffectSelf = false,
     bool HitAllies = false,
-    float MaxCloudDuration = 22f);
+    float MaxCloudDuration = 22f,
+    string DamageType = "poison");
 
 /// <summary>
 /// Parameters for mid-air jump-triggered dash propulsion.
@@ -332,6 +335,7 @@ public interface IPlayerStateManager
     void ClearGlow(CCSPlayerController player);
     void ReapplyRenderState(CCSPlayerController player);
     // Crowd control, god-mode & immunities
+    void Cleanse(CCSPlayerController player);
     void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f);
     void SetGodMode(CCSPlayerController player, bool enabled, float duration = 0f);
     bool IsGodMode(CCSPlayerController player);
@@ -413,8 +417,8 @@ public interface IPlayerStateManager
     int IncrementVoodooEvadedCount(int slot);
     float GetVictimDamageAbsorb(int slot);
     void SetVictimDamageAbsorb(CCSPlayerController player, float absorb);
-    void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label);
-    void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label);
+    void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label, out bool ignoreArmor, out string damageType);
+    void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label, bool ignoreArmor, string damageType);
     bool IsUltimateImmune(int slot);
     void SetUltimateImmune(CCSPlayerController player, bool immune);
     bool IsPlayerHiddenFromEnemies(int slot);
@@ -426,7 +430,8 @@ public interface IPlayerStateManager
 /// </summary>
 public interface ICombatService
 {
-    bool DealDamage(CCSPlayerController victim, CCSPlayerController? attacker, float damage, string weaponHint = "world", bool ignoreArmor = false, bool isSkillDamage = true, bool allowFriendlyFire = false);
+    float ReduceSkillDamage(CCSPlayerController victim, float damage, string damageType);
+    bool DealDamage(CCSPlayerController victim, CCSPlayerController? attacker, float damage, string weaponHint = "world", bool ignoreArmor = false, bool isSkillDamage = true, bool allowFriendlyFire = false, string damageType = "physical");
     int DealAreaDamage(Vector origin, float radius, float damage, CCSPlayerController attacker, bool hitAllies = false, string weaponHint = "hegrenade", Action<CCSPlayerController>? onHit = null);
     void ApplyBurn(CCSPlayerController victim, CCSPlayerController attacker, float duration, float damagePerTick = 5f, float interval = 0.5f);
     void ApplyRegen(CCSPlayerController player, int healPerTick, float interval, int maxHealthCap = 0, float duration = 0f, string? tag = null);

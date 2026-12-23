@@ -113,7 +113,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         }
         float duration = Math.Max(0.25f, action.GetLevelFloat("duration", ctx.SkillLevel, 2.0f));
         float damage = Math.Max(0f, action.GetLevelFloat("damage", ctx.SkillLevel, 0f));
-        bool ignoreArmor = action.GetBool("ignore_armor", false);
+        bool ignoreArmor = action.IgnoresArmor();
         int maxTargets = action.GetLevelInt("max_targets", ctx.SkillLevel, 20);
         bool respectImmunity = action.GetBool("respect_immunity", true);
         bool drawCasterRing = action.GetBool("draw_caster_ring", true);
@@ -170,7 +170,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
             if (damage > 0f)
             {
-                if (ctx.Services.Combat.DealDamage(enemy, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, isSkillDamage: true))
+                if (ctx.Services.Combat.DealDamage(enemy, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType()))
                     didSomething = true;
             }
 
@@ -1016,7 +1016,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
 
                 if (damagePerPulse > 0f && SkillHelpers.IsAlive(liveOwner))
                 {
-                    services.Combat.DealDamage(enemy, liveOwner, damagePerPulse, "world", ignoreArmor: false, isSkillDamage: true);
+                    services.Combat.DealDamage(enemy, liveOwner, damagePerPulse, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
                 }
                 pulled++;
             }

@@ -3,6 +3,7 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
+using WCS2.Skills.Primitives;
 using WCS2.Skills;
 
 namespace WCS2.Services;
@@ -25,6 +26,7 @@ public sealed class CombatService : ICombatService
     private readonly ISessionProvider _sessions;
     private readonly Dictionary<int, PendingSkillKill> _pendingSkillKills = new();
     private int _skillDamageDepth;
+    internal Action<CCSPlayerController, CCSPlayerController, int>? OnSkillHit { get; set; }
 
     // Re-entrancy depth guard so nested lethal skill kills never clear the flag prematurely
     public bool IsApplyingSkillDamage => _skillDamageDepth > 0;
@@ -65,6 +67,25 @@ public sealed class CombatService : ICombatService
 
     // --- Direct & Area Damage Pipeline ---
 
+    internal Action<CCSPlayerController, CCSPlayerController, int>? OnShieldHit { get; set; }
+
+    internal int AbsorbShield(CCSPlayerController victim, CCSPlayerController? attacker, float damage)
+    {
+        var shield = _state.GetCustomData<EnergyShield>(victim, EnergyShield.Key);
+        if (shield == null) return 0;
+        float now = Server.CurrentTime;
+        int absorbed = shield.Absorb(damage, now);
+        if (absorbed == 0) return 0;
+        if (attacker is { IsValid: true }) OnShieldHit?.Invoke(attacker, victim, absorbed);
+        if (victim.PlayerPawn.Value?.AbsOrigin is { } pos)
+            _effects.PlaySkillFx(shield.Value(now) == 0 ? SkillFx.IceArmor : SkillFx.Shield, pos, victim);
+        return absorbed;
+    }
+
+    public float ReduceSkillDamage(CCSPlayerController victim, float damage, string damageType)
+        => _state.GetCustomData<DamageResistances>(victim, DamageResistances.StateKey)
+            ?.Reduce(damageType, damage, Server.CurrentTime) ?? damage;
+
     public bool DealDamage(
         CCSPlayerController victim,
         CCSPlayerController? attacker,
@@ -72,7 +93,8 @@ public sealed class CombatService : ICombatService
         string weaponHint = "world",
         bool ignoreArmor = false,
         bool isSkillDamage = true,
-        bool allowFriendlyFire = false)
+        bool allowFriendlyFire = false,
+        string damageType = "physical")
     {
         if (!float.IsFinite(damage) || damage <= 0f) return false;
         if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return false;
@@ -91,7 +113,18 @@ public sealed class CombatService : ICombatService
             return false;
         }
 
+        if (isSkillDamage)
+        {
+            damage = ReduceSkillDamage(victim, damage, damageType);
+            if (damage <= 0f) return false;
+        }
         int dmgInt = Math.Max(1, (int)Math.Round(damage));
+
+        if (isSkillDamage)
+        {
+            dmgInt -= AbsorbShield(victim, attacker, dmgInt);
+            if (dmgInt <= 0) return false;
+        }
 
         // Optional simple armor absorption when not ignoring armor
         if (!ignoreArmor && victimPawn.ArmorValue > 0)
@@ -110,11 +143,19 @@ public sealed class CombatService : ICombatService
         }
 
         // Non-lethal hits subtract health directly and replicate m_iHealth.
-        int remainingHp = victimPawn.Health - dmgInt;
+        int health = victimPawn.Health;
+        int remainingHp = health - dmgInt;
+        void ShowHit()
+        {
+            if (isSkillDamage && attacker is { IsValid: true } && attacker.Slot != victim.Slot)
+                OnSkillHit?.Invoke(attacker, victim, Math.Min(health, dmgInt));
+        }
+
         if (remainingHp > 0)
         {
             victimPawn.Health = remainingHp;
             Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
+            ShowHit();
             return true;
         }
 
@@ -125,6 +166,8 @@ public sealed class CombatService : ICombatService
         {
             return true;
         }
+
+        ShowHit();
 
         // Lethal skill damage: record pending attribution BEFORE CommitSuicide so HookMode.Pre
         // EventPlayerDeath rewrites attacker/weapon once instead of firing a duplicate EventPlayerDeath.
@@ -223,7 +266,7 @@ public sealed class CombatService : ICombatService
         bool attackerIsBot = attacker.IsValid && attacker.IsBot;
         int totalTicks = Math.Max(1, (int)Math.Ceiling(duration / interval));
         int tickCount = 0;
-        string tag = $"burn_{attackerSlot}";
+        string tag = $"burn_tick_{attackerSlot}";
 
         _state.CancelPlayerTimers(victim, tag);
         _state.SchedulePlayerTimer(victim, interval, () =>
@@ -246,7 +289,7 @@ public sealed class CombatService : ICombatService
                     att = cand;
             }
 
-            DealDamage(v, att, damagePerTick, "inferno", ignoreArmor: true, isSkillDamage: true);
+            DealDamage(v, att, damagePerTick, "inferno", ignoreArmor: true, isSkillDamage: true, damageType: "fire");
 
             if (PlayerStateManager.TryGetAlivePawn(v, out var postPawn))
             {

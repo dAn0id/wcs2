@@ -41,6 +41,7 @@
             "damage": [25, 30, 36, 42, 48, 54, 60, 65]
           },
           "params": {
+            "damage_type": "explosion",
             "center": "victim",
             "radius": 220,
             "max_targets": 10,
@@ -132,6 +133,7 @@
             "damage": [2, 2, 3, 3, 4, 4, 5, 5]
           },
           "params": {
+            "damage_type": "physical",
             "mode": "crosshair",
             "radius": 400,
             "max_distance": 1400,

@@ -12,6 +12,7 @@
     <Panel id="wcsBar" class="WcsBar" hittest="false">
       <Label id="wcsRace" class="Race" text="{s:text}" />
       <Label id="wcsLevel" class="Level" text="{s:text}" />
+      <Panel id="wcsShieldTrack" class="Track ShieldTrack"><Panel id="wcsShield" class="Progress" /></Panel>
       <Panel class="Track"><Panel id="wcsXp" class="Progress" /></Panel>
       <Panel id="wcsCell0" class="Cell Slot0">
         <Panel id="wcsSlot0" class="Tile">

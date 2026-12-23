@@ -105,6 +105,7 @@
             "damage": [10, 12, 14, 16, 18, 20, 22, 25]
           },
           "params": {
+            "damage_type": "ice",
             "beam_color": [100, 220, 255],
             "ring_color": [160, 120, 255],
             "respect_immunity": true,

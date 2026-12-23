@@ -68,6 +68,7 @@
             "max_damage": [8, 9, 10, 12, 13, 13, 14, 15]
           },
           "params": {
+            "damage_type": "reflection",
             "center_message": "Thorns did {damage} damage to {attacker}!",
             "attacker_message": "Took {damage} mirror damage from {victim}'s thorns!"
           }
@@ -105,6 +106,7 @@
             "max_damage": [8, 11, 14, 15, 16, 18, 20, 21]
           },
           "params": {
+            "damage_type": "critical",
             "center_message": "Trueshot aura did + {damage} damage!"
           }
         },
@@ -156,6 +158,7 @@
             "duration": [2.0, 2.2, 2.35, 2.5, 2.6, 2.75, 2.9, 3.0]
           },
           "params": {
+            "damage_type": "roots",
             "max_targets": 20,
             "respect_immunity": true,
             "beam_color": [0, 160, 0],

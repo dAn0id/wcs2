@@ -127,6 +127,7 @@
             "radius": [120, 120, 140, 160, 175, 200, 225, 250]
           },
           "params": {
+            "damage_type": "explosion",
             "max_targets": 20,
             "respect_immunity": true,
             "refund_if_none": false,
