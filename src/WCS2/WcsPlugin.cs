@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.3.0";
+    public override string ModuleVersion => "3.3.1";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -166,7 +166,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private readonly TeamStreakTracker _teamStreaks = new();
     private bool _traceVerifiedThisMap;
     private bool _traceVerifyScheduled;
-    private static readonly string[] TraceProbeSpawnClasses = ["info_player_counterterrorist", "info_player_terrorist"];
+    private int _traceGeneration;
 
     // ISkillServices implementation
     WcsConfig ISkillServices.Config => _config;
@@ -188,6 +188,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     public override void Load(bool hotReload)
     {
         _unloaded = false;
+        _traceGeneration++;
         _traceVerifiedThisMap = false;
         _traceVerifyScheduled = false;
 
@@ -392,6 +393,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // On hot reload, hydrate active player sessions immediately; on cold start, defer sv_tags until startup configs run
         if (hotReload)
         {
+            ScheduleTraceProbe();
             foreach (var p in Utilities.GetPlayers())
             {
                 if (p != null && p.IsValid && p.Connected == PlayerConnectedState.Connected)
@@ -587,6 +589,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
+            _traceGeneration++;
             _traceVerifiedThisMap = false;
             _traceVerifyScheduled = false;
             _processedFireballs.Clear();
@@ -718,6 +721,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (player.Team != CsTeam.Terrorist && player.Team != CsTeam.CounterTerrorist)
                 return HookResult.Continue;
 
+            ScheduleTraceProbe();
             _progression.EnsureSession(player);
             int slot = player.Slot;
 
@@ -1160,11 +1164,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerRoundStart, p, s, r);
             }
 
-            if (!_traceVerifiedThisMap && !_traceVerifyScheduled && _config.UseNativeTrace && _tracer.IsAvailable)
-            {
-                _traceVerifyScheduled = true;
-                AddTimer(0.5f, TryAutoVerifyTracerOnce, TimerFlags.STOP_ON_MAPCHANGE);
-            }
+            ScheduleTraceProbe();
 
             // WCS-95: show round-start HTML toast listing remaining Daily Quest objectives for human players
             if (_config.DailyQuestXp > 0)
@@ -1228,7 +1228,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (r != null)
                     _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerRoundEnd, p, s, r);
 
-                if (p.Team == winner && _config.RoundWinXp > 0)
+                if (TraceProbePolicy.EarnsWinXp(p.Team, winner) && !p.IsHLTV && _config.RoundWinXp > 0)
                     _progression.GiveXp(p, _config.RoundWinXp, "round win");
                 else if (p.PawnIsAlive && p.Team != winner && (p.Team == CsTeam.Terrorist || p.Team == CsTeam.CounterTerrorist) && _config.RoundSurvivalXp > 0)
                     _progression.GiveXp(p, _config.RoundSurvivalXp, "surviving the round");
@@ -2713,12 +2713,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _effects.PrintChat(p, "Only Root Admins (@css/root or admin_steam_ids) can run wcs_tracetest.");
                 return;
             }
-            var spawnOrigin = _teleport.GetRandomTeamSpawn(CsTeam.CounterTerrorist)
-                              ?? _teleport.GetRandomTeamSpawn(CsTeam.Terrorist)
-                              ?? new Vector(0f, 0f, 64f);
-            var origin3 = new System.Numerics.Vector3(spawnOrigin.X, spawnOrigin.Y, spawnOrigin.Z);
-            string report = _tracer.RunDiagnosticSelfTest(origin3);
-            string msg = $"[WCS2] wcs_tracetest @ ({origin3.X:F0},{origin3.Y:F0},{origin3.Z:F0}): {report}";
+            var (origin, pawn) = TraceCandidates().FirstOrDefault();
+            string msg = pawn == null
+                ? "[WCS2] wcs_tracetest needs a living T or CT player or bot."
+                : $"[WCS2] wcs_tracetest @ ({origin.X:F0},{origin.Y:F0},{origin.Z:F0}): {_tracer.RunDiagnosticSelfTest(origin, pawn)}";
             Logger.LogInformation("{Msg}", msg);
             if (p != null) _effects.PrintChat(p, msg);
             else Server.PrintToConsole(msg);
@@ -4469,8 +4467,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _engine.OnConfigReloaded();
         var gamedata = GamedataConfig.Load(configDir, _log);
         _tracer.Reload(_config.UseNativeTrace, gamedata);
+        _traceGeneration++;
         _traceVerifiedThisMap = false;
         _traceVerifyScheduled = false;
+        ScheduleTraceProbe();
         ReloadMenuManagerConfig();
         EnsureServerTag();
         RestartRestedXpTimer();
@@ -4512,54 +4512,57 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
-    // Runs a silent, once-per-map native tracer probe at first round start and falls back to Dash-Teleport on failure
-    private void TryAutoVerifyTracerOnce()
+    private void ScheduleTraceProbe(int attempt = 1, TraceProbePolicy? series = null)
     {
-        _traceVerifyScheduled = false;
-        if (_unloaded || _traceVerifiedThisMap || !_config.UseNativeTrace || !_tracer.IsAvailable)
+        if (_unloaded || _traceVerifiedThisMap || _traceVerifyScheduled || !_config.UseNativeTrace || !_tracer.IsAvailable)
             return;
 
-        if (!TrySelectTraceProbeOrigin(out var origin, out var ignorePawn))
-            return;
+        int generation = _traceGeneration;
+        _traceVerifyScheduled = true;
+        AddTimer(attempt == 1 ? 0.5f : 1f, () =>
+        {
+            if (_unloaded || generation != _traceGeneration) return;
+            _traceVerifyScheduled = false;
+            if (!_tracer.IsAvailable || _traceVerifiedThisMap) return;
 
-        _traceVerifiedThisMap = true;
-        _tracer.VerifyAtOrigin(origin, ignorePawn, out _);
+            series ??= new TraceProbePolicy();
+            string summary = "";
+            IEnumerable<(System.Numerics.Vector3 Position, ProbeResult Result)> ProbeCurrentPlayers()
+            {
+                foreach (var (position, pawn) in TraceCandidates())
+                    yield return (position, _tracer.VerifyAtOrigin(position, pawn, out summary));
+            }
+
+            switch (series.Evaluate(ProbeCurrentPlayers(), attempt))
+            {
+                case ProbeDecision.WaitForSpawn:
+                    return;
+                case ProbeDecision.Retry:
+                    ScheduleTraceProbe(attempt + 1, series);
+                    return;
+                case ProbeDecision.Fallback:
+                    _tracer.DisableAfterFailedProbes(summary);
+                    break;
+            }
+            _traceVerifiedThisMap = true;
+        }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
-    private static bool TrySelectTraceProbeOrigin(out System.Numerics.Vector3 origin, out CCSPlayerPawn? ignorePawn)
+    private static IEnumerable<(System.Numerics.Vector3 Position, CCSPlayerPawn Pawn)> TraceCandidates()
     {
-        static bool IsFiniteOrigin(Vector? v)
-            => v != null && float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
-
-        // Prefer an alive player/bot origin (ignoring their own pawn); fall back to standard CT/T spawn points
-        foreach (var p in Utilities.GetPlayers())
+        var seen = new HashSet<System.Numerics.Vector3>();
+        foreach (var player in Utilities.GetPlayers())
         {
-            if (PlayerStateManager.TryGetAlivePawn(p, out var pawn) && IsFiniteOrigin(pawn.AbsOrigin))
-            {
-                var pos = pawn.AbsOrigin!;
-                origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
-                ignorePawn = pawn;
-                return true;
-            }
-        }
+            if (player is not { IsValid: true } ||
+                !TraceProbePolicy.Eligible(player.Team, player.Connected == PlayerConnectedState.Connected,
+                    player.IsHLTV, player.PawnIsAlive) ||
+                !PlayerStateManager.TryGetAlivePawn(player, out var pawn) || pawn.Health <= 0 ||
+                pawn.AbsOrigin is not { } pos) continue;
 
-        foreach (string spawnClass in TraceProbeSpawnClasses)
-        {
-            foreach (var spawn in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(spawnClass))
-            {
-                if (spawn != null && spawn.IsValid && IsFiniteOrigin(spawn.AbsOrigin))
-                {
-                    var pos = spawn.AbsOrigin!;
-                    origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
-                    ignorePawn = null;
-                    return true;
-                }
-            }
+            var origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
+            if (TraceProbePolicy.ValidPosition(origin) && seen.Add(origin))
+                yield return (origin, pawn);
         }
-
-        origin = default;
-        ignorePawn = null;
-        return false;
     }
 
     private void ReloadMenuManagerConfig()
