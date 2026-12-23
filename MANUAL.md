@@ -10,7 +10,38 @@ For a guided installation, use the [recommended SSH installer](README.md#setup).
 - **[CS2MenuManager](https://github.com/schwarper/CS2MenuManager/releases)** `v1.0.43+` extracted to `game/csgo/addons/counterstrikesharp/shared/CS2MenuManager/` (including `config.toml`; `WCS2` loads it automatically on startup and `wcs_reload` so WASD navigation hints `W/S`, `F`, `Shift`, `Tab` display without needing the optional `CS2MenuManager_MenuManager` plugin)
   > **Tip (`CS2MenuManager/config.toml`):** `WCS2` defaults its `WasdMenu` confirm key to **`F`** (Inspect) instead of `E` so confirming menu items inside spawn buyzones does not trigger the CS2 buy menu. Because `CS2MenuManager` ships with `ForceConfigSettings = true` and `Select = "E"` by default, set **`Select = "F"`** under `[Buttons]` (or set `ForceConfigSettings = false`) in `shared/CS2MenuManager/config.toml`.
 
-- Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases). Add [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_extra_addons` and remove it from `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Append the ID to existing comma-separated entries. Apply the same value to the running server or restart. Players receive the add-on when joining a correctly configured server.
+#### Configure MultiAddonManager
+
+Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases). Open or create `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. Edit existing lines in place so each setting appears only once.
+
+**WCS2 is your only add-on**
+
+```cfg
+mm_extra_addons "3861001356"
+mm_client_extra_addons ""
+```
+
+This loads the [WCS2 Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on both the server and connecting clients for the HUD and particles. If the client-only line is absent, you can leave it out.
+
+**You already use other add-ons**
+
+Keep your existing IDs. The other numbers below are placeholders. Move only `3861001356` from the client-only list to the shared list, separating IDs with commas.
+
+Before
+
+```cfg
+mm_extra_addons "1111111111,2222222222"
+mm_client_extra_addons "3861001356,3333333333"
+```
+
+After
+
+```cfg
+mm_extra_addons "1111111111,2222222222,3861001356"
+mm_client_extra_addons "3333333333"
+```
+
+After installation, restart CS2 and reconnect. Run `mm_extra_addons` and `mm_client_extra_addons` in the server console. Verify that `3861001356` appears exactly once in the first list and is absent from the second.
 
 Back up the plugin and SQLite before updating. See the [upgrade and rollback instructions](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0).
 
