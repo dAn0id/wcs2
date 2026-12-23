@@ -6,7 +6,7 @@
 
 Fat Guy unlocks at total level 100. Learn Belly Stomp at race level 8. Cast on solid ground to jump and trigger the impact on landing. Check the expanding amber ring, dust and debris with a second player. Damage falls to 25% at the edge. A miss still consumes the cooldown. An airborne cast does not.
 
-In the Race Builder, choose Ground Slam under Ultimate. In the advanced editor, use `ground_slam` with `radius`, `damage`, `force` and `shake_duration`. As root, use `!rifttest slam` to preview the particle independently of the jump.
+In the Race Builder, choose Ground Slam under Ultimate. In the advanced editor, use `ground_slam` with `radius`, `damage`, `force` and `shake_duration`. As root, use `!rifttest slam` to preview the particle independently of the jump. Run `!rifttest shake` while alive to feel the maximum-rank shake for 0.9 seconds on your own client without another player or Workshop assets.
 
 ## WCS2 3.2.0
 

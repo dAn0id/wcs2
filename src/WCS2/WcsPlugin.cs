@@ -294,6 +294,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_rifttest", "Compare stock and Workshop particles in front of you", (p, info) =>
         {
             if (p == null || !_updater.IsRootAdmin(p)) return;
+            if (info.ArgCount > 1 && info.GetArg(1).Equals("shake", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!p.PawnIsAlive) info.ReplyToCommand("[WCS2] Run the shake test while alive.");
+                else info.ReplyToCommand(_effects.TrySendShake(p, 10, 14, .9f)
+                    ? "[WCS2] Sent a 0.9s Belly Stomp shake to you only."
+                    : "[WCS2] Shake failed. Check the server log.");
+                return;
+            }
             if (!_effects.RiftPrecached)
             {
                 info.ReplyToCommand("[WCS2] Human Rift not precached. Check mm_extra_addons and restart CS2.");
@@ -320,7 +328,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
                 if (!SkillEffects.TrySelect(key, out var fx))
                 {
-                    foreach (var group in Enum.GetNames<SkillFx>().Prepend("Teleport").Chunk(9))
+                    foreach (var group in Enum.GetNames<SkillFx>().Prepend("Teleport").Prepend("Shake").Chunk(9))
                         info.ReplyToCommand("[WCS2] !rifttest " + string.Join(" | ", group).ToLowerInvariant());
                     return;
                 }

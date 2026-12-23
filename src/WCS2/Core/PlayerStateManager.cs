@@ -2155,7 +2155,36 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return typed;
     }
 
-    // Applies no-recoil accuracy reset and compresses NextPrimaryAttackTick for active attack-speed boosts
+    // weapon_fire can run before the engine applies the kick. Reconcile again on tick.
+    // Leave damage flinch (unpredictable punch), fire gating and global cvars alone.
+    private static void SuppressRecoil(CCSPlayerPawn pawn, CCSWeaponBase weapon)
+    {
+        if (weapon.AccuracyPenalty != 0)
+        {
+            weapon.AccuracyPenalty = 0;
+            Utilities.SetStateChanged(weapon, "CCSWeaponBase", "m_fAccuracyPenalty");
+        }
+        if (weapon.IRecoilIndex != 0 || weapon.FlRecoilIndex != 0)
+        {
+            weapon.IRecoilIndex = 0;
+            weapon.FlRecoilIndex = 0;
+            if (Schema.IsSchemaFieldNetworked("CCSWeaponBase", "m_flRecoilIndex"))
+                Utilities.SetStateChanged(weapon, "CCSWeaponBase", "m_flRecoilIndex");
+            if (Schema.IsSchemaFieldNetworked("CCSWeaponBase", "m_iRecoilIndex"))
+                Utilities.SetStateChanged(weapon, "CCSWeaponBase", "m_iRecoilIndex");
+        }
+        if (pawn.AimPunchServices is not { } punch) return;
+        var angle = punch.PredictableBaseAngle;
+        var velocity = punch.PredictableBaseAngleVel;
+        if (angle.X == 0 && angle.Y == 0 && angle.Z == 0 &&
+            velocity.X == 0 && velocity.Y == 0 && velocity.Z == 0) return;
+        angle.X = angle.Y = angle.Z = 0;
+        velocity.X = velocity.Y = velocity.Z = 0;
+        if (Schema.IsSchemaFieldNetworked("CCSPlayerPawn", "m_pAimPunchServices"))
+            Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_pAimPunchServices");
+    }
+
+    // Applies no-recoil and compresses NextPrimaryAttackTick for active attack-speed boosts
     public void OnWeaponFire(CCSPlayerController player)
     {
         if (!TryGetAlivePawn(player, out var pawn)) return;
@@ -2174,9 +2203,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (state.NoRecoilEnabled)
         {
-            var csWeapon = GetCachedWeaponBase(state, activeWeapon);
-            csWeapon.AccuracyPenalty = 0f;
-            Utilities.SetStateChanged(csWeapon, "CCSWeaponBase", "m_fAccuracyPenalty");
+            SuppressRecoil(pawn, GetCachedWeaponBase(state, activeWeapon));
         }
 
         if (state.AttackSpeedMultiplier > 1.01f)
@@ -2352,8 +2379,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
             if (state.NoRecoilEnabled && pawn.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } rw)
             {
-                var csWeapon = GetCachedWeaponBase(state, rw);
-                csWeapon.AccuracyPenalty = 0f;
+                SuppressRecoil(pawn, GetCachedWeaponBase(state, rw));
             }
 
             // Passive midair double-jump directional dash (air_dash)

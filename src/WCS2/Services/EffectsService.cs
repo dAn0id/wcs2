@@ -711,19 +711,28 @@ public sealed partial class EffectsService : IEffectsService
     }
 
     public void SendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
+        => TrySendShake(player, amplitude, frequency, duration);
+
+    internal bool TrySendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
     {
-        if (player == null || !player.IsValid || player.IsBot) return;
+        if (player == null || !player.IsValid || player.IsBot) return false;
         try
         {
-            var msg = UserMessage.FromPartialName("Shake");
-            if (msg == null) return;
-            msg.SetInt("command", 0);
-            msg.SetFloat("local_amplitude", Math.Clamp(amplitude, 1f, 30f));
+            // UM_Shake, distinct from ShakeDir and WaterShake.
+            var msg = UserMessage.FromId(120);
+            if (msg == null) return false;
+            msg.SetUInt("command", 0);
+            msg.SetFloat("amplitude", Math.Clamp(amplitude, 1f, 30f));
             msg.SetFloat("frequency", Math.Clamp(frequency, 1f, 250f));
             msg.SetFloat("duration", Math.Clamp(duration, 0.1f, 5f));
             msg.Send(player);
+            return true;
         }
-        catch { /* ignore if message unavailable */ }
+        catch (Exception ex)
+        {
+            _plugin.Logger.LogWarning(ex, "Unable to send screen shake");
+            return false;
+        }
     }
 
     // --- Audio Playback ---
