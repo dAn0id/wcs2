@@ -6,7 +6,7 @@ Choose a race, earn XP and build your skills across matches. WCS2 brings 20 play
 
 WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) by [ThaPwned](https://github.com/ThaPwned). That work inspired the progression system at the heart of WCS2. Today, WCS2 is developed independently on CounterStrikeSharp, with its own skill engine, race builder and Workshop effects.
 
-[Latest release](https://github.com/dAn0id/wcs2/releases/latest) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/dAn0id/wcs2/wiki) · [Race guide](https://github.com/dAn0id/wcs2/wiki/Races)
+[Screenshots](SCREENSHOTS.md) · [Latest release](https://github.com/dAn0id/wcs2/releases/latest) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/dAn0id/wcs2/wiki) · [Race guide](https://github.com/dAn0id/wcs2/wiki/Races)
 
 ## Setup
 
@@ -34,6 +34,14 @@ The wizard registers [Workshop item 3861001356](https://steamcommunity.com/share
 Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before switching channels or upgrading from 2.x.
 
 ## In the game
+
+<p align="center">
+  <a href="SCREENSHOTS.md#gameplay"><img src="assets/screenshots/previews/teleport.webp" width="32%" alt="Teleport particles on Dust II"></a>
+  <a href="SCREENSHOTS.md#player-menus"><img src="assets/screenshots/previews/spend-skills.webp" width="32%" alt="Human Alliance skill upgrades"></a>
+  <a href="SCREENSHOTS.md#gameplay"><img src="assets/screenshots/previews/spiked-carapace.webp" width="32%" alt="Spiked Carapace reflecting damage"></a>
+</p>
+
+[View all 13 screenshots](SCREENSHOTS.md)
 
 | Command | What it opens |
 | --- | --- |

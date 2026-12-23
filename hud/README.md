@@ -1,5 +1,7 @@
 # WCS2 Panorama HUD and skill allocation
 
+[See the Panorama menus](../SCREENSHOTS.md#player-menus)
+
 **Skill effects** See [Human Rift](Human-Rift.md) for Workshop setup and particle testing. The server mount supplies both the HUD and particle assets.
 
 Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and add the [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) to `mm_extra_addons` and remove it from `mm_client_extra_addons` in `game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg`. See [configuration examples for new and existing servers](../MANUAL.md#configure-multiaddonmanager). Apply the same setting to the running server and reconnect. Verify with `meta list`, `mm_client_extra_addons`, `mm_extra_addons` and `wcs_hud_status`.
