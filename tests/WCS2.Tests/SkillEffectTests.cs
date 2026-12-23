@@ -1,4 +1,5 @@
 using WCS2.Services;
+using WCS2.Skills.Primitives;
 using WCS2.Skills;
 using Xunit;
 
@@ -43,13 +44,35 @@ public class SkillEffectTests
     }
 
     [Fact]
+    public void GroundSlam_WaitsForLandingAndCancelsBlockedOrTimedOutJumps()
+    {
+        bool airborne = false;
+        Assert.Equal(GroundSlamPrimitive.Landing.Waiting, GroundSlamPrimitive.CheckLanding(true, 1, ref airborne));
+        Assert.Equal(GroundSlamPrimitive.Landing.Cancel, GroundSlamPrimitive.CheckLanding(true, 4, ref airborne));
+        Assert.Equal(GroundSlamPrimitive.Landing.Waiting, GroundSlamPrimitive.CheckLanding(false, 1, ref airborne));
+        Assert.Equal(GroundSlamPrimitive.Landing.Waiting, GroundSlamPrimitive.CheckLanding(false, 12, ref airborne));
+        Assert.Equal(GroundSlamPrimitive.Landing.Impact, GroundSlamPrimitive.CheckLanding(true, 13, ref airborne));
+        Assert.Equal(GroundSlamPrimitive.Landing.Cancel, GroundSlamPrimitive.CheckLanding(true, 81, ref airborne));
+    }
+
+    [Theory]
+    [InlineData(0, 400, 60)]
+    [InlineData(200, 400, 37.5f)]
+    [InlineData(400, 400, 15)]
+    [InlineData(401, 400, 0)]
+    [InlineData(0, 0, 0)]
+    [InlineData(float.NaN, 400, 0)]
+    public void GroundSlam_FallsOffToQuarterDamageAtEdge(float distance, float radius, float expected)
+        => Assert.Equal(expected, GroundSlamPrimitive.DamageAt(60, distance, radius));
+
+    [Fact]
     public void EveryWorkshopParticleIsInTheManifest()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "src/WCS2.sln"))) root = root.Parent;
         Assert.NotNull(root);
         var paths = SkillEffects.Resources.Concat(HumanRift.Resources).ToArray();
-        Assert.Equal(59, paths.Distinct().Count());
+        Assert.Equal(61, paths.Distinct().Count());
         var hud = Path.Combine(root.FullName, "hud");
         Assert.Equal(Directory.GetFiles(Path.Combine(hud, "particles/wcs2"), "*.vpcf")
             .Select(f => Path.GetRelativePath(hud, f).Replace('\\', '/')).Order(), paths.Order());

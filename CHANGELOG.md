@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-23
+
+- Added Fat Guy, a 40-level tank unlocked at total level 100. Trade speed and jump height for health, armor, regeneration, reactive knockback and fall immunity. Spend $300 on Midnight Snack or use Belly Stomp to scatter nearby enemies.
+- Added the reusable `ground_slam` primitive with landing detection, distance-based damage, knockback, camera shake, dust, debris and a spatial impact sound. Update Workshop item 3861001356 and reconnect for the new particles.
+- Added a four-step offline Race Builder wizard with validated presets, optional fifth skills and a handoff to the advanced editor. Both editors support Ground Slam.
+
 ## [3.3.2] - 2026-12-23
 
 - Added a server-wide chat message when teleport switches from native tracing to Dash-Teleport after failed checks or a configuration reload. Individual retries and empty servers stay silent.

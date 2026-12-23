@@ -14,7 +14,7 @@ internal static class SkillEffects
         Enum.TryParse(key, true, out fx) && key.Equals(Enum.GetName(fx), StringComparison.OrdinalIgnoreCase);
 
     internal static string Particle(SkillFx fx) => $"particles/wcs2/{fx.ToString().ToLowerInvariant()}.vpcf";
-    internal static readonly string[] Resources = ["particles/wcs2/shards.vpcf", "particles/wcs2/feathers.vpcf",
+    internal static readonly string[] Resources = ["particles/wcs2/rubble.vpcf", "particles/wcs2/shards.vpcf", "particles/wcs2/feathers.vpcf",
         .. Enum.GetValues<SkillFx>().Select(Particle)];
 
     internal static float Volume(SkillFx fx) => fx switch
@@ -42,7 +42,7 @@ internal static class SkillEffects
         SkillFx.Quake or SkillFx.Impale or SkillFx.Thorns => "Wood_Plank.Break",
         SkillFx.Bolt or SkillFx.Archon or SkillFx.Reflect => "Weapon_Taser.ChargeReady_Zap",
         SkillFx.IceArmor or SkillFx.Immune or SkillFx.Decoy => "Glass.Break",
-        SkillFx.Palm or SkillFx.Plague or SkillFx.Bash or SkillFx.Frenzy => "weapon.bass.impact",
+        SkillFx.Slam or SkillFx.Palm or SkillFx.Plague or SkillFx.Bash or SkillFx.Frenzy => "weapon.bass.impact",
         SkillFx.Spirit or SkillFx.Banish or SkillFx.Wings or SkillFx.Locust => "Player.BecomeGhost",
         SkillFx.Dressing => "Healthshot.Success",
         SkillFx.Lift or SkillFx.Ward or SkillFx.Voodoo or SkillFx.Knives or SkillFx.Flash => "Gloves.Swish",
@@ -140,7 +140,7 @@ public sealed partial class EffectsService
             float height = effect switch
             {
                 SkillFx.Bash => 80,
-                SkillFx.Cloud or SkillFx.Permafrost or SkillFx.Slow => 6,
+                SkillFx.Slam or SkillFx.Cloud or SkillFx.Permafrost or SkillFx.Slow => 6,
                 SkillFx.Archon or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Mana or SkillFx.Dodge or
                 SkillFx.Wings or SkillFx.Flash or SkillFx.Solar or SkillFx.Immune or SkillFx.Poison or
                 SkillFx.Locust or SkillFx.Dressing or SkillFx.Banish or SkillFx.Reflect or SkillFx.Bolt => 36,

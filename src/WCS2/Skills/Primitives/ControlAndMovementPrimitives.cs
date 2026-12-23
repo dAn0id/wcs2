@@ -291,7 +291,11 @@ public sealed class PushPrimitive : ISkillPrimitive
         float vz = action.GetLevelFloat("vz", ctx.SkillLevel, 520f);
         bool additive = action.GetBool("additive", true);
 
-        ctx.Services.Combat.PushPlayer(target!, new Vector(vx, vy, vz), additive: additive);
+        float outward = action.GetLevelFloat("outward", ctx.SkillLevel, 0);
+        if (outward > 0 && SkillHelpers.CloneOrigin(ctx.Owner) is { } source)
+            ctx.Services.Combat.PushDirection(target!, source, outward, vz);
+        else
+            ctx.Services.Combat.PushPlayer(target!, new Vector(vx, vy, vz), additive: additive);
         if (ctx.Skill?.Key == "impale" && SkillHelpers.CloneOrigin(target) is { } point)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Impale, point, ctx.Owner);
 

@@ -1,0 +1,306 @@
+{
+  "key": "fat_guy",
+  "name": "Fat Guy",
+  "author": "dAn!EL",
+  "description": "Fat Guy slow. Fat Guy cozy. +40 HP, 15% larger, 15% slower, 25% more gravity and no fall damage.",
+  "required_level": 100,
+  "max_level": 0,
+  "team_limit": 0,
+  "restrict_team": 0,
+  "categories": [
+    "Standard races",
+    "All races"
+  ],
+  "spawn_actions": [
+    {
+      "type": "health",
+      "target": "self",
+      "params": {
+        "amount": 40,
+        "max_cap": 140,
+        "mode": "add",
+        "update_max_health": true
+      }
+    },
+    {
+      "type": "speed",
+      "target": "self",
+      "params": {
+        "value": 0.85,
+        "mode": "multiply",
+        "source": "fat_guy"
+      }
+    },
+    {
+      "type": "gravity",
+      "target": "self",
+      "params": {
+        "value": 1.25,
+        "mode": "multiply",
+        "source": "fat_guy"
+      }
+    },
+    {
+      "type": "player_scale",
+      "target": "self",
+      "params": {
+        "scale": 1.15
+      }
+    },
+    {
+      "type": "fall_dmg_immunity",
+      "target": "self"
+    },
+    {
+      "type": "message",
+      "target": "self",
+      "params": {
+        "text": "Fat Guy ready. Fat Guy hungry.",
+        "spawn_chat": true
+      }
+    }
+  ],
+  "skills": [
+    {
+      "key": "thick_skin",
+      "name": "Thick Skin",
+      "icon": "armor",
+      "description": "Spawn with a helmet and 25-100 extra armor, up to 200.",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "armor",
+          "target": "self",
+          "level_values": {
+            "amount": [
+              25,
+              35,
+              45,
+              55,
+              65,
+              75,
+              85,
+              100
+            ]
+          },
+          "params": {
+            "mode": "add",
+            "max_cap": 200,
+            "helmet": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "comfort_food",
+      "name": "Comfort Food",
+      "icon": "heart",
+      "description": "Regenerate 2-8 HP every 3 seconds, up to 140 HP.",
+      "trigger": "PlayerSpawn",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "regen",
+          "target": "self",
+          "level_values": {
+            "amount": [
+              2,
+              3,
+              4,
+              5,
+              5,
+              6,
+              7,
+              8
+            ],
+            "max_heal": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              6,
+              7,
+              8
+            ]
+          },
+          "params": {
+            "interval": 3,
+            "max_cap": 140,
+            "tag": "comfort_food"
+          }
+        }
+      ]
+    },
+    {
+      "key": "belly_bounce",
+      "name": "Belly Bounce",
+      "icon": "burst",
+      "description": "10-30% chance to bounce your attacker away and reflect 5-20 damage.",
+      "trigger": "PlayerVictim",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "reflect_damage",
+          "target": "attacker",
+          "level_values": {
+            "damage": [
+              5,
+              7,
+              9,
+              11,
+              13,
+              15,
+              17,
+              20
+            ]
+          }
+        },
+        {
+          "type": "push",
+          "target": "attacker",
+          "params": {
+            "outward": 240,
+            "vz": 135
+          }
+        },
+        {
+          "type": "message",
+          "target": "self",
+          "params": {
+            "text": "Boing!"
+          }
+        }
+      ],
+      "chances": [
+        10,
+        13,
+        16,
+        19,
+        21,
+        24,
+        27,
+        30
+      ]
+    },
+    {
+      "key": "midnight_snack",
+      "name": "Midnight Snack",
+      "icon": "cross",
+      "description": "Spend $300 to recover 20-60 HP, up to your maximum health.",
+      "trigger": "PlayerAbility",
+      "max_level": 8,
+      "required_level": 0,
+      "actions": [
+        {
+          "type": "cash_to_health",
+          "target": "self",
+          "level_values": {
+            "amount": [
+              20,
+              25,
+              30,
+              35,
+              40,
+              45,
+              50,
+              60
+            ]
+          },
+          "params": {
+            "cost": 300,
+            "cap_at_max_health": true,
+            "broke_message": "Fat Guy broke. Fat Guy sad.",
+            "heal_message": "Nom nom nom. +{amount} HP"
+          }
+        }
+      ],
+      "cooldowns": [
+        25,
+        24,
+        22,
+        21,
+        19,
+        18,
+        16,
+        15
+      ]
+    },
+    {
+      "key": "belly_stomp",
+      "name": "Belly Stomp",
+      "icon": "quake",
+      "description": "Fat Guy jumps. Everyone else flies. Deal up to 25-65 damage within 250-450 units on landing. Damage falls with distance.",
+      "trigger": "PlayerUltimate",
+      "max_level": 8,
+      "required_level": 8,
+      "actions": [
+        {
+          "type": "ground_slam",
+          "target": "nearby_enemies",
+          "level_values": {
+            "radius": [
+              250,
+              280,
+              310,
+              340,
+              360,
+              390,
+              420,
+              450
+            ],
+            "damage": [
+              25,
+              30,
+              35,
+              40,
+              45,
+              50,
+              55,
+              65
+            ],
+            "force": [
+              250,
+              290,
+              335,
+              380,
+              420,
+              465,
+              510,
+              550
+            ],
+            "shake_duration": [
+              0.4,
+              0.47,
+              0.54,
+              0.61,
+              0.69,
+              0.76,
+              0.83,
+              0.9
+            ]
+          },
+          "params": {
+            "cast_message": "FAT GUY SMASH!",
+            "miss_message": "Fat Guy jumped for nothing.",
+            "respect_immunity": true
+          }
+        }
+      ],
+      "cooldowns": [
+        30,
+        28,
+        26,
+        25,
+        23,
+        22,
+        20,
+        18
+      ]
+    }
+  ]
+}

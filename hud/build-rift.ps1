@@ -5,7 +5,7 @@ $source = Join-Path $Cs2 "content\$addon"
 $compiled = Join-Path $Cs2 "game\$addon"
 New-Item -ItemType Directory -Force $source | Out-Null
 # Compile referenced child systems before their parents.
-$children = @('rift_sparks','shards','feathers')
+$children = @('rift_sparks','shards','feathers','rubble')
 $others = Get-ChildItem "$PSScriptRoot\particles\wcs2" -Filter '*.vpcf' |
     Select-Object -ExpandProperty BaseName | Where-Object { $_ -notin $children }
 foreach ($name in $children + $others) {

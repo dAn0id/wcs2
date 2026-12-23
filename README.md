@@ -4,7 +4,7 @@
 
 # WCS2 for Counter-Strike 2
 
-Choose a race, earn XP and build your skills across matches. WCS2 brings 20 playable races, a shop, prestige ranks and custom abilities to **Linux x64 CS2 dedicated servers**. Players spend skill points in Panorama and track cooldowns on a live skill bar.
+Choose a race, earn XP and build your skills across matches. WCS2 brings 21 playable races, a shop, prestige ranks and custom abilities to **Linux x64 CS2 dedicated servers**. Players spend skill points in Panorama and track cooldowns on a live skill bar.
 
 WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) by [ThaPwned](https://github.com/ThaPwned). That work inspired the progression system at the heart of WCS2. Today, WCS2 is developed independently on CounterStrikeSharp, with its own skill engine, race builder and Workshop effects.
 

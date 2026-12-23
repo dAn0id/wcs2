@@ -64,6 +64,31 @@ public sealed class StrictConfigValidationTests : IDisposable
             $"Strict validation failed with {errors.Count} error(s):{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
     }
 
+    [Fact]
+    public void FatGuy_UnlocksAt100WithSeparateAbilityAndUltimate()
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "fat_guy.json");
+        var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(path), JsonOpts)!;
+        Assert.Equal(100, race.RequiredLevel);
+        Assert.Equal(40, race.GetEffectiveMaxLevel());
+        Assert.Equal(5, race.Skills.Count);
+        Assert.All(race.Skills, skill => Assert.Equal(8, skill.MaxLevel));
+        var snack = Assert.Single(race.Skills, s => s.Trigger == SkillTrigger.PlayerAbility);
+        Assert.Equal(300, snack.Actions.Single().GetLevelInt("cost", 1));
+        Assert.True(snack.Actions.Single().GetBool("cap_at_max_health"));
+        var stomp = Assert.Single(race.Skills, s => s.Trigger == SkillTrigger.PlayerUltimate);
+        Assert.Equal(8, stomp.RequiredLevel);
+        var impact = Assert.Single(stomp.Actions);
+        Assert.Equal("ground_slam", impact.Type);
+        Assert.False(impact.IgnoresArmor());
+        Assert.Equal(8, stomp.Cooldowns.Count);
+        Assert.Equal(30f, stomp.Cooldowns.First());
+        Assert.Equal(18f, stomp.Cooldowns.Last());
+        Assert.Equal(250f, impact.GetLevelFloat("radius", 1));
+        Assert.Equal(450f, impact.GetLevelFloat("radius", 8));
+        Assert.Equal(65f, impact.GetLevelFloat("damage", 8));
+    }
+
     // --- 2. Race Builder Parity & Recommended Presets ---
 
     [Fact]

@@ -23,7 +23,7 @@ public enum SkillFx
     Dash, Flash, Dressing, Inferno, Bash, Thorns, Dodge,
     Grenade, Solar, Ward, Voodoo, Wings, Decoy, Plague,
     Knives, Poison, Cloud, Spirit, Slow, Immune, Reflect,
-    Level, Prestige, Arrival, Guard
+    Level, Prestige, Arrival, Guard, Slam
 }
 
 // --- Core Skill Triggers, Sessions & Execution Context ---

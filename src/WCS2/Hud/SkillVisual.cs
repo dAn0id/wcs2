@@ -7,6 +7,11 @@ internal readonly record struct SkillVisual(string Caption, string Icon)
 {
     private static readonly Dictionary<string, SkillVisual> Known = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["thick_skin"] = new("Skin", "armor"),
+        ["comfort_food"] = new("Food", "heart"),
+        ["belly_bounce"] = new("Bounce", "burst"),
+        ["midnight_snack"] = new("Snack", "cross"),
+        ["belly_stomp"] = new("Stomp", "quake"),
         ["earthquake"] = new("Quake", "quake"),
         ["broom_of_velocity"] = new("Broom", "dash"),
         ["weapon_of_the_sorcerer"] = new("Weapon", "crystal"),
@@ -114,6 +119,7 @@ internal readonly record struct SkillVisual(string Caption, string Icon)
         // Server-defined skills use their actual effect, then their trigger. No client asset names from JSON.
         string icon = skill.Actions.FirstOrDefault()?.Type.ToLowerInvariant() switch
         {
+            "ground_slam" => "quake",
             "speed" => "dash",
             "gravity" => "arrow",
             "health" or "heal" => "cross",

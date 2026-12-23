@@ -2,6 +2,12 @@
 
 [See the effects in game](../SCREENSHOTS.md#gameplay)
 
+## Ground Slam (WCS2 3.4.0)
+
+Fat Guy unlocks at total level 100. Learn Belly Stomp at race level 8. Cast on solid ground to jump and trigger the impact on landing. Check the expanding amber ring, dust and debris with a second player. Damage falls to 25% at the edge. A miss still consumes the cooldown. An airborne cast does not.
+
+In the Race Builder, choose Ground Slam under Ultimate. In the advanced editor, use `ground_slam` with `radius`, `damage`, `force` and `shake_duration`. As root, use `!rifttest slam` to preview the particle independently of the jump.
+
 ## WCS2 3.2.0
 
 The new effects require the matching plugin and Workshop package. Back up the WCS2 directory, including SQLite, before upgrading. Keep item 3861001356 in `mm_extra_addons`. Restart the server and reconnect for precaching. Verify `wcs_hud_status` and test with two clients. Server precache requests alone cannot confirm rendering.

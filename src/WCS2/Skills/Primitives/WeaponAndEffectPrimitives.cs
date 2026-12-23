@@ -308,7 +308,7 @@ public sealed class MessagePrimitive : ISkillPrimitive
         string formatted = SkillHelpers.FormatMessage(text, ctx);
         if (action.GetBool("center", false))
             ctx.Services.Effects.PrintCenter(target!, formatted);
-        else if (!ctx.SuppressGenericSpawnChat)
+        else if (!ctx.SuppressGenericSpawnChat || action.GetBool("spawn_chat", false))
             ctx.Services.Effects.PrintChat(target!, formatted);
     }
 }

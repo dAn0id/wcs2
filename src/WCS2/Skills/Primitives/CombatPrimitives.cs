@@ -634,17 +634,29 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
         if (cash < cost)
         {
             ctx.Activated = false;
-            ctx.Services.Effects.PrintChat(owner, $"Not enough cash! Need ${cost}.");
+            ctx.Services.Effects.PrintChat(owner, action.GetString("broke_message", $"Not enough cash! Need ${cost}."));
             return;
         }
 
+        if (action.GetBool("cap_at_max_health", false))
+        {
+            healAmount = Math.Min(healAmount, pawn.MaxHealth - pawn.Health);
+            if (healAmount <= 0)
+            {
+                ctx.Activated = false;
+                ctx.Services.Effects.PrintChat(owner, "Already at full health.");
+                return;
+            }
+        }
         if (cost > 0)
             ctx.Services.State.SetCash(owner, -cost, add: true);
         int newHp = pawn.Health + healAmount;
         ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
         ctx.Services.Effects.ShowHealing(owner, healAmount);
 
-        ctx.Services.Effects.PrintCenter(owner, $"Curing Ritual healed you for +{healAmount} HP!");
+        string message = action.GetString("heal_message");
+        if (message.Length > 0) ctx.Services.Effects.PrintChat(owner, message.Replace("{amount}", healAmount.ToString()));
+        else ctx.Services.Effects.PrintCenter(owner, $"Curing Ritual healed you for +{healAmount} HP!");
         var origin = SkillHelpers.CloneOrigin(owner);
         if (origin != null)
         {

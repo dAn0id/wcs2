@@ -82,6 +82,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new ReflectDamagePrimitive(_roundTracker));
         RegisterPrimitive(new VampiricPrimitive());
         RegisterPrimitive(new AoEDamagePrimitive());
+        RegisterPrimitive(new GroundSlamPrimitive(_roundTracker));
         RegisterPrimitive(new BurnDotPrimitive(_roundTracker));
         RegisterPrimitive(new StealCashPrimitive());
         RegisterPrimitive(new CashToHealthPrimitive());
