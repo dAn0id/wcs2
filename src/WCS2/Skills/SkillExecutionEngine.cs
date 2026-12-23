@@ -121,6 +121,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new BeamRingPrimitive());
         RegisterPrimitive(new SoundPrimitive());
         RegisterPrimitive(new MessagePrimitive());
+        RegisterPrimitive(new SkillEffectPrimitive());
 
         // Register all bespoke Phase 1 custom handlers
         _phoenixHandler = new BloodMagePhoenixHandler(_roundTracker);
@@ -966,6 +967,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             _services.Effects.PrintCenter(victim, "Evaded attack!");
             return true;
         }
+
+        if (!ctx.IsSkillDamage && ctx.Race.Key == "human_alliance" &&
+            ctx.OwnerSession.GetSkillLevel("devotion_aura") > 0 && SkillHelpers.CloneOrigin(victim) is { } halo)
+            _services.Effects.PlaySkillFx(SkillFx.Devotion, halo, victim);
 
         // 2. Damage absorption (passive Spiked Carapace / Frost Armor + timed Archon form)
         float passiveAbsorb = _services.State.GetVictimDamageAbsorb(victimSlot);

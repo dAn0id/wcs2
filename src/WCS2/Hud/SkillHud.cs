@@ -8,6 +8,9 @@ internal sealed class SkillHud : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_hud.xml";
     internal const int Capacity = 6;
+    // Re-evaluate the live pawn every draw, including mid-round revivals.
+    internal static bool ShowLiveBar(bool matchPanel, bool alive, bool preview)
+        => !matchPanel && (alive || preview);
     internal static int PageStart(int count, float time) =>
         count <= Capacity ? 0 : (int)(time / 6) % ((count + Capacity - 1) / Capacity) * Capacity;
     private CCSCustomHudLayout? _entity;
@@ -107,6 +110,8 @@ internal sealed class SkillHud : IDisposable
         int start = PageStart(bar.Slots.Count, Server.CurrentTime);
         int count = Math.Min(Capacity, bar.Slots.Count - start);
         Text("wcsRace", bar.RaceName);
+        Flag("wcsBar", "hasPoints", bar.Unspent > 0);
+        if (bar.Unspent > 0) Text("wcsPoints", $"+{bar.Unspent} SP");
         Variant("wcsBar", $"size{count}");
         Flag("wcsBar", "centered", Centered(player.SteamID));
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Level {bar.Level}");
@@ -134,11 +139,18 @@ internal sealed class SkillHud : IDisposable
             string tile = $"wcsSlot{i}";
             var key = (player.Slot, tile);
             string identity = bar.RaceName + "/" + skill.Key;
-            if (values.GetValueOrDefault(tile) != identity) _pulses.Remove(key);
+            if (values.GetValueOrDefault(tile) != identity)
+            {
+                _pulses.Remove(key);
+                Flag(tile, "justMastered", false);
+            }
             else if (!bar.Disabled && int.TryParse(values.GetValueOrDefault($"wcsRank{i}"), out int oldRank)
                 && int.TryParse(values.GetValueOrDefault($"wcsTime{i}"), out int oldTime)
                 && ShouldFlash(rank, oldRank, skill.Ultimate, seconds, oldTime))
+            {
                 _pulses[key] = Server.CurrentTime + .48f;
+                Flag(tile, "justMastered", oldRank < skill.MaxLevel && rank >= skill.MaxLevel);
+            }
             values[tile] = identity;
             Flag(tile, "mastered", rank > 0 && rank >= skill.MaxLevel && skill.MaxLevel > 0);
             Flag(tile, "pulse", _pulses.GetValueOrDefault(key) > Server.CurrentTime);

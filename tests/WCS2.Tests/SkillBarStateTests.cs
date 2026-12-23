@@ -8,6 +8,16 @@ namespace WCS2.Tests;
 
 public class SkillBarStateTests
 {
+    [Fact]
+    public void ReviveRestoresBarButMatchPanelOverridesLifeAndPreviews()
+    {
+        Assert.False(SkillHud.ShowLiveBar(false, false, false));
+        Assert.True(SkillHud.ShowLiveBar(false, true, false));
+        Assert.False(SkillHud.ShowLiveBar(true, true, false));
+        Assert.False(SkillHud.ShowLiveBar(true, false, true));
+        Assert.True(SkillHud.ShowLiveBar(false, true, false));
+    }
+
     [Theory]
     [InlineData(975, 1520, 64)]
     [InlineData(999, 100, 100)]
@@ -28,8 +38,13 @@ public class SkillBarStateTests
         session.SetSkillLevel("chain_lightning", 4);
         session.CurrentProgress.Level = 19;
         session.CurrentProgress.Xp = 750;
+        session.CurrentProgress.Unused = 3;
+        session.GetOrPeekRaceProgress("next").Unused = 8;
         var bar = Assert.IsType<SkillBarState>(SkillBarState.Capture(session, race, 1520));
         Assert.Equal((19, 750, 1520), (bar.Level, bar.Xp, bar.RequiredXp));
+        Assert.Equal(3, bar.Unspent);
+        session.CurrentProgress.Unused = 0;
+        Assert.Equal(0, SkillBarState.Capture(session, race, 1520)!.Unspent);
         Assert.Equal(0, bar.Slots[0].Level);
         Assert.True(bar.Slots[1].Ultimate);
         Assert.Equal(4, bar.Slots[1].Level);

@@ -2,9 +2,17 @@
 
 [See the effects in game](../SCREENSHOTS.md#gameplay)
 
+## Workshop additions (WCS2 3.5.0)
+
+Run `hud/build-rift.ps1` to compile the custom sprite textures before the particle definitions. Include the compiled `materials/wcs2` directory in the VPK alongside `particles/wcs2` and Panorama.
+
+In the advanced Race Builder, add `skill_fx` under Weapons & Effects to show a visual on self, victim or attacker. The action does not apply damage or status effects. Use a separate gameplay action when needed. Some effects include an audio cue. Motion paths for Rewind, Locust Swarm and Siphon Mana come from their gameplay actions.
+
+As root, preview individual effects with `!rifttest phoenix`, `!rifttest clockwork`, `!rifttest serpent`, `!rifttest voodoo` or `!rifttest slam`. Check the HUD with unspent points and after spending the last point. Check death and mid-round revival separately from the end-of-match panel. A normal round MVP should not suppress the bar.
+
 ## Ground Slam (WCS2 3.4.0)
 
-Fat Guy unlocks at total level 100. Learn Belly Stomp at race level 8. Cast on solid ground to jump and trigger the impact on landing. Check the expanding amber ring, dust and debris with a second player. Damage falls to 25% at the edge. A miss still consumes the cooldown. An airborne cast does not.
+Fat Guy unlocks at total level 100. Learn Belly Stomp at race level 8. Cast on solid ground to jump and trigger the impact on landing. Check the expanding amber ring, dust and debris with a second player. A short swish marks takeoff. The impact layers bass, cracking concrete and two fading aftershocks over 0.39 seconds. Damage falls to 25% at the edge. A miss still consumes the cooldown. An airborne cast does not.
 
 In the Race Builder, choose Ground Slam under Ultimate. In the advanced editor, use `ground_slam` with `radius`, `damage`, `force` and `shake_duration`. As root, use `!rifttest slam` to preview the particle independently of the jump. Run `!rifttest shake` while alive to feel the maximum-rank shake for 0.9 seconds on your own client without another player or Workshop assets.
 

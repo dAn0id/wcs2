@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2026-12-23
+
+- Added 23 particle systems and 12 custom textures to Workshop item 3861001356. Phoenix now spreads fiery wings, Locust Swarm sends scarabs toward the caster, and Time Distortion shows a clock dome. Belly Stomp adds glowing cracks and a layered impact sound.
+- Added the cosmetic `skill_fx` action to the advanced Race Builder. Choose from 78 named effects for the caster, attacker or victim.
+- The skill bar now shows unspent points for the active race, highlights newly mastered skills and flashes when the ultimate is ready. It hides during the final match panel and returns after a mid-round revive or a new round for living players.
+- Keep Workshop item 3861001356 in `mm_extra_addons`. Restart the server and reconnect to load the updated HUD and particles.
+
 ## [3.4.0] - 2026-12-23
 
 - Added Fat Guy, a 40-level tank unlocked at total level 100. Trade speed and jump height for health, armor, regeneration, reactive knockback and fall immunity. Spend $300 on Midnight Snack or use Belly Stomp to scatter nearby enemies.

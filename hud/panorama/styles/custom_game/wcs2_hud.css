@@ -310,3 +310,45 @@
 }
 .WcsBar .Tile.mastered { border-color: #ffce63; box-shadow: inset #fda83255 0px 0px 8px 0px; }
 .WcsBar .Tile.pulse { brightness: 2.0; border-color: #fff3c2; box-shadow: inset #ffcb65bb 0px 0px 14px 0px; }
+
+/* Class pulses last 480 ms. The frame stays still so names and timers remain readable. */
+@keyframes 'WcsReady'
+{
+    0% { brightness: 1.0; }
+    30% { brightness: 2.4; }
+    100% { brightness: 1.0; }
+}
+@keyframes 'WcsMastered'
+{
+    0% { brightness: 1.0; }
+    24% { brightness: 2.5; }
+    50% { brightness: 1.2; }
+    72% { brightness: 1.9; }
+    100% { brightness: 1.0; }
+}
+.WcsBar .Tile.Ultimate.pulse
+{
+    animation-name: WcsReady;
+    animation-duration: 0.46s;
+    animation-iteration-count: 1;
+    border-color: #bbedff;
+    box-shadow: inset #54ceffbb 0px 0px 15px 0px;
+}
+.WcsBar .Tile.pulse.justMastered
+{
+    animation-name: WcsMastered;
+    animation-duration: 0.46s;
+    animation-iteration-count: 1;
+    border-color: #fff5ac;
+    box-shadow: inset #ffb31aff 0px 0px 17px 0px;
+}
+
+.WcsBar .SkillPoints {
+    visibility: collapse; horizontal-align: right; margin-right: 108px; margin-top: 6px;
+    width: 48px; height: 18px; text-align: center; white-space: nowrap; text-overflow: shrink;
+    font-size: 15px; font-weight: bold; color: #ffe797; background-color: #583607ee;
+    border: 1px solid #ffbd4d99; border-radius: 4px;
+}
+.WcsBar.hasPoints .SkillPoints { visibility: visible; }
+.WcsBar.hasPoints .Race { width: 110px; }
+.WcsBar.centered.hasPoints .Race { width: 146px; }

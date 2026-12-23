@@ -484,9 +484,9 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         // Visual beam from attacker to victim
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
         var end = SkillHelpers.CloneOrigin(victim);
-        bool showFire = ctx.Skill?.Key is "flame_strike" or "ignite_enemies" or "warden_shadow_strike";
-        SkillFx dotFx = ctx.Skill?.Key == "warden_shadow_strike" ? SkillFx.Poison : SkillFx.Fire;
-        if (end != null && showFire)
+        bool showFire = action.ResolveDamageType() is "fire" or "poison" || ctx.Skill?.Key == "warden_shadow_strike";
+        SkillFx dotFx = action.ResolveDamageType() == "poison" || ctx.Skill?.Key == "warden_shadow_strike" ? SkillFx.Poison : SkillFx.Fire;
+        if (end != null && showFire && victim.PlayerPawn.Value?.Render.A >= 100)
             services.Effects.PlaySkillFx(dotFx, end, ctx.Owner, timing: new(duration));
         if (start != null && end != null)
         {
@@ -533,7 +533,7 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             if (pos != null && SkillHelpers.IsAlive(liveVic))
             {
                 int tick = totalTicks - ticksRemaining;
-                if (showFire && ticksRemaining > 0 && tick % fireStride == 0)
+                if (showFire && ticksRemaining > 0 && tick % fireStride == 0 && liveVic.PlayerPawn.Value?.Render.A >= 100)
                     services.Effects.PlaySkillFx(dotFx, pos, timing: new(duration, tick * interval));
                 services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
             }
@@ -661,6 +661,7 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
         if (origin != null)
         {
             ctx.Services.Effects.PlaySkillFx(SkillFx.Heal, origin, owner);
+            if (ctx.Skill?.Key == "midnight_snack") ctx.Services.Effects.PlaySkillFx(SkillFx.Snack, origin, owner);
             ctx.Services.Effects.DrawBeamRing(origin, 50f, Color.FromArgb(220, 255, 255, 220), 2.5f, 1.0f, 16, 25f);
             ctx.Services.Effects.DrawBeamRing(origin, 55f, Color.FromArgb(220, 255, 235, 140), 2.5f, 1.0f, 16, 35f);
         }

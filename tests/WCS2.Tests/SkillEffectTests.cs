@@ -72,13 +72,20 @@ public class SkillEffectTests
         while (root != null && !File.Exists(Path.Combine(root.FullName, "src/WCS2.sln"))) root = root.Parent;
         Assert.NotNull(root);
         var paths = SkillEffects.Resources.Concat(HumanRift.Resources).ToArray();
-        Assert.Equal(61, paths.Distinct().Count());
+        Assert.Equal(84, paths.Distinct().Count());
         var hud = Path.Combine(root.FullName, "hud");
         Assert.Equal(Directory.GetFiles(Path.Combine(hud, "particles/wcs2"), "*.vpcf")
             .Select(f => Path.GetRelativePath(hud, f).Replace('\\', '/')).Order(), paths.Order());
         foreach (var path in paths)
         {
             var text = File.ReadAllText(Path.Combine(hud, path));
+            foreach (System.Text.RegularExpressions.Match texture in System.Text.RegularExpressions.Regex.Matches(
+                text, @"materials/wcs2/[a-z_0-9]+[.]vtex"))
+            {
+                var file = Path.Combine(hud, texture.Value);
+                Assert.True(File.Exists(file), texture.Value);
+                Assert.True(File.Exists(Path.ChangeExtension(file, ".png")), texture.Value);
+            }
             Assert.Contains("C_OP_RenderSprites", text);
             Assert.Contains("C_OP_Decay", text);
             Assert.Contains("m_flEmissionDuration", text);
@@ -118,6 +125,7 @@ public class SkillEffectTests
         {
             float expected = fx switch
             {
+                SkillFx.Slam => .76f,
                 SkillFx.Heal or SkillFx.Dressing => 0.168f,
                 SkillFx.Strike or SkillFx.Frost => 0.348f,
                 _ => 0.58f

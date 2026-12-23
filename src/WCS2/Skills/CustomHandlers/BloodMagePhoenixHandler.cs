@@ -186,7 +186,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
                     Color flameSecondary = Color.FromArgb(245, 255, 215, 70);
                     services.Effects.DrawPillar(reviveOrigin, radius: 46f, height: 145f, color: flamePrimary, duration: 1.3f, rays: 4, width: 3.6f);
                     services.Effects.DrawHelix(reviveOrigin, radius: 52f, height: 110f, color: flamePrimary, secondaryColor: flameSecondary, duration: 1.4f, width: 2.8f, doubleHelix: true, turns: 1.5f);
-                    services.Effects.PlaySkillFx(SkillFx.Revive, reviveOrigin, live);
+                    services.Effects.PlaySkillFx(SkillFx.Phoenix, reviveOrigin, live);
                     services.Effects.SpawnParticle(new Vector(reviveOrigin.X, reviveOrigin.Y, reviveOrigin.Z + 22f), "particles/ui/ui_electric_exp_glow.vpcf", 1.6f);
                 }
             }

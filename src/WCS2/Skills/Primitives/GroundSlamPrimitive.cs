@@ -64,6 +64,7 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
         const string tag = "ground_slam";
         services.State.CancelPlayerTimersBySlot(slot, tag);
         services.Combat.PushPlayer(ctx.Owner, new Vector(0, 0, 245), additive: true);
+        services.Effects.EmitSound(ctx.Owner, "Gloves.Swish", .18f);
         string cast = action.GetString("cast_message");
         if (cast.Length > 0) services.Effects.PrintChat(ctx.Owner, cast);
 

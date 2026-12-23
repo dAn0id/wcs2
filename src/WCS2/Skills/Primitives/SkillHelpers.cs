@@ -227,6 +227,11 @@ internal static class SkillHelpers
                 services.State.CancelPlayerTimersBySlot(slot, tag);
                 return;
             }
+            if (style == SkillFx.Frozen && !services.State.GetCustomData<bool>(live, SkillStateKeys.IsFrozen))
+            {
+                services.State.CancelPlayerTimersBySlot(slot, tag);
+                return;
+            }
             if (style == SkillFx.Guard && !services.State.IsGodMode(live)) return;
             if (CloneOrigin(live) is not { } pos || live.PlayerPawn.Value?.Render.A < 100) return;
             if (style == SkillFx.Haste && last != null && SwapPositionPrimitive.DistSq(last, pos) < 225) return;

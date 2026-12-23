@@ -16,6 +16,14 @@ public sealed class FreezePrimitive : ISkillPrimitive
 {
     public string Type => "freeze";
 
+    internal static void Shatter(ISkillServices services, CCSPlayerController target)
+    {
+        if (SkillHelpers.IsAlive(target) && services.State.GetCustomData<bool>(target, SkillStateKeys.IsFrozen)
+            && target.PlayerPawn.Value?.Render.A >= 100 && SkillHelpers.CloneOrigin(target) is { } feet)
+            services.Effects.PlaySkillFx(SkillFx.Fracture, feet);
+    }
+
+
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
@@ -55,6 +63,8 @@ public sealed class FreezePrimitive : ISkillPrimitive
         services.State.CancelPlayerTimersBySlot(victimSlot, "guard_is_frozen");
         services.State.SetCustomData(victim, SkillStateKeys.IsFrozen, true);
         services.State.SetFreeze(victim, true, duration);
+        bool ice = ctx.Skill?.Key != "bash";
+        if (ice) SkillHelpers.FollowFx(services, victim, SkillFx.Frozen, duration);
         if (SkillHelpers.CloneOrigin(victim) is { } frozen)
             services.Effects.PlaySkillFx(ctx.Skill?.Key == "bash" ? SkillFx.Bash : SkillFx.IceArmor, frozen, ctx.Owner, timing: new(duration));
 
@@ -62,7 +72,10 @@ public sealed class FreezePrimitive : ISkillPrimitive
         {
             var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
             if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
+            {
+                if (ice) Shatter(services, liveVic);
                 services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
+            }
         }, repeat: false, tag: "guard_is_frozen");
 
         var start = SkillHelpers.CloneOrigin(ctx.Owner);
@@ -195,13 +208,16 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                     services.State.CancelPlayerTimersBySlot(enemySlot, "guard_is_frozen");
                     services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(enemy, true, duration);
-                    if (style == SkillFx.Frost) SkillHelpers.FollowFx(services, enemy, SkillFx.Slow, duration);
+                    if (style == SkillFx.Frost) SkillHelpers.FollowFx(services, enemy, SkillFx.Frozen, duration);
 
                     services.State.SchedulePlayerTimer(enemy, duration, () =>
                     {
                         var liveEnemy = Utilities.GetPlayerFromSlot(enemySlot);
                         if (SkillHelpers.IsValidPlayer(liveEnemy) && liveEnemy!.IsBot == enemyIsBot && (enemyIsBot || liveEnemy.SteamID == enemySteamId))
+                        {
+                            if (style == SkillFx.Frost) FreezePrimitive.Shatter(services, liveEnemy);
                             services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
+                        }
                     }, repeat: false, tag: "guard_is_frozen");
 
                     string vMsg = !string.IsNullOrEmpty(victimMsgTemplate)
@@ -244,6 +260,8 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             return;
         }
 
+        if (style == SkillFx.Rewind)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Clockwork, origin, ctx.Owner, timing: new(duration));
         if (style is SkillFx.Frost or SkillFx.Rewind)
             ctx.Services.Effects.PlaySkillFx(style.Value, origin, SkillHelpers.HasKey(action, "sound") ? null : ctx.Owner, timing: new(duration));
 
@@ -296,6 +314,8 @@ public sealed class PushPrimitive : ISkillPrimitive
             ctx.Services.Combat.PushDirection(target!, source, outward, vz);
         else
             ctx.Services.Combat.PushPlayer(target!, new Vector(vx, vy, vz), additive: additive);
+        if (ctx.Skill?.Key == "belly_bounce" && SkillHelpers.CloneOrigin(ctx.Owner) is { } belly)
+            ctx.Services.Effects.PlaySkillFx(SkillFx.Bounce, belly, ctx.Owner);
         if (ctx.Skill?.Key == "impale" && SkillHelpers.CloneOrigin(target) is { } point)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Impale, point, ctx.Owner);
 
@@ -736,7 +756,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             var fxOrigin = SkillHelpers.CloneOrigin(mate) ?? casterOrigin;
             if (fxOrigin != null)
             {
-                services.Effects.PlaySkillFx(SkillFx.Revive, fxOrigin, mate);
+                services.Effects.PlaySkillFx(ctx.Skill?.Key == "mass_resurrection" ? SkillFx.Sunbeam : SkillFx.Revive, fxOrigin, mate);
                 Color revivePrimary = Color.FromArgb(230, 80, 255, 160);
                 Color reviveSecondary = Color.FromArgb(230, 180, 255, 210);
                 services.Effects.DrawPillar(fxOrigin, radius: 46f, height: 130f, color: revivePrimary, duration: 1.2f, rays: 4, width: 3.5f);

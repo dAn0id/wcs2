@@ -19,6 +19,7 @@ internal static class SkillEffects
 
     internal static float Volume(SkillFx fx) => fx switch
     {
+        SkillFx.Slam => 0.76f,
         SkillFx.Strike or SkillFx.Frost => 0.58f * 0.60f,
         SkillFx.Heal or SkillFx.Dressing => 0.28f * 0.60f,
         _ => 0.58f
@@ -41,7 +42,7 @@ internal static class SkillEffects
         SkillFx.Inferno or SkillFx.Solar or SkillFx.Grenade => "Inferno.Fire.Ignite",
         SkillFx.Quake or SkillFx.Impale or SkillFx.Thorns => "Wood_Plank.Break",
         SkillFx.Bolt or SkillFx.Archon or SkillFx.Reflect => "Weapon_Taser.ChargeReady_Zap",
-        SkillFx.IceArmor or SkillFx.Immune or SkillFx.Decoy => "Glass.Break",
+        SkillFx.Fracture or SkillFx.IceArmor or SkillFx.Immune or SkillFx.Decoy => "Glass.Break",
         SkillFx.Slam or SkillFx.Palm or SkillFx.Plague or SkillFx.Bash or SkillFx.Frenzy => "weapon.bass.impact",
         SkillFx.Spirit or SkillFx.Banish or SkillFx.Wings or SkillFx.Locust => "Player.BecomeGhost",
         SkillFx.Dressing => "Healthshot.Success",
@@ -53,7 +54,7 @@ internal static class SkillEffects
         SkillFx.Shadow or SkillFx.Hex => "Weapon_Knife.Swish.Gear.Quiet",
         SkillFx.Swap => HumanRift.Sound,
         SkillFx.Heal => "Healthshot.Success",
-        SkillFx.Revive => "UI.XP.LevelUp",
+        SkillFx.Revive or SkillFx.Phoenix or SkillFx.Sunbeam => "UI.XP.LevelUp",
         SkillFx.Fury => "weapon.bass.impact",
         SkillFx.Rewind => "Player.GhostKnifeSwish",
         SkillFx.Soul => "Player.BecomeGhost",
@@ -90,15 +91,24 @@ public sealed partial class EffectsService
         float now = Server.CurrentTime;
         if (_lastCue.TryGetValue(key, out float last) && now >= last && now - last < (fx is SkillFx.Heal or SkillFx.Dressing ? 6f : 0.6f)) return;
         _lastCue[key] = now;
-        if (fx != SkillFx.Rewind)
+        if (fx is not (SkillFx.Rewind or SkillFx.Slam))
         {
             PlayWorld(player, origin, sound, SkillEffects.Volume(fx), emitter);
             return;
         }
 
-        // A short swell ending on a click, using stock events only.
+        // Keep the delayed layers at the original impact and respect each listener’s mix.
         int slot = player.Slot;
         ulong steamId = player.SteamID;
+        if (fx == SkillFx.Slam)
+        {
+            PlayWorld(player, origin, sound, SkillEffects.Volume(fx), emitter);
+            Echo(.07f, "Breakable.Concrete", .46f);
+            Echo(.18f, sound, .34f);
+            Echo(.39f, sound, .15f);
+            return;
+        }
+
         PlayWorld(player, origin, "Gloves.Swish", 0.18f, emitter);
         void Echo(float delay, string cue, float gain) => _plugin.AddTimer(delay, () =>
         {
@@ -124,7 +134,7 @@ public sealed partial class EffectsService
                 return;
             }
             // Limit cosmetic bursts on automatic weapons without changing hit resolution.
-            if (listener != null && effect is (SkillFx.Shield or SkillFx.IceArmor or SkillFx.Thorns or SkillFx.Reflect or SkillFx.Dodge))
+            if (listener != null && effect is (SkillFx.Devotion or SkillFx.Bubbles or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Thorns or SkillFx.Reflect or SkillFx.Dodge))
             {
                 var key = (listener.Slot, effect);
                 float now = Server.CurrentTime;
@@ -140,6 +150,15 @@ public sealed partial class EffectsService
             float height = effect switch
             {
                 SkillFx.Bash => 80,
+                SkillFx.Phoenix => 65,
+                SkillFx.Sunbeam => 149,
+                SkillFx.Bounce or SkillFx.Devotion or SkillFx.Barrier => 34,
+                SkillFx.Fracture => listener == null ? 10 : 34,
+                SkillFx.Frozen => 11,
+                SkillFx.Snack => 76,
+                SkillFx.Bubbles or SkillFx.Cinders => 16,
+                SkillFx.Mirage or SkillFx.Echo => 33,
+                SkillFx.Serpent => 78,
                 SkillFx.Slam or SkillFx.Cloud or SkillFx.Permafrost or SkillFx.Slow => 6,
                 SkillFx.Archon or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Mana or SkillFx.Dodge or
                 SkillFx.Wings or SkillFx.Flash or SkillFx.Solar or SkillFx.Immune or SkillFx.Poison or
@@ -202,7 +221,7 @@ public sealed partial class EffectsService
                 Animate(Math.Min(8, history.Count), 0.065f, j =>
                 {
                     var p = history[j - 1];
-                    TrySpawnBurst(new Vector(p.X, p.Y, p.Z + height), path, out _, lifetime);
+                    TrySpawnBurst(new Vector(p.X, p.Y, p.Z + 33), SkillEffects.Particle(SkillFx.Echo), out _, .42f);
                 });
             }
             else if (effect is SkillFx.Blood or SkillFx.Soul or SkillFx.Locust or SkillFx.Mana or SkillFx.Bolt or SkillFx.Reflect && destination != null)
@@ -218,7 +237,13 @@ public sealed partial class EffectsService
                         return;
                     }
                     float t = effect == SkillFx.Locust ? (j-4) / 6f : (float)j / steps;
-                    TrySpawnBurst(At(dx * t, dy * t, height + dz * t + 60 * t * (1 - t)), path, out _, lifetime);
+                    var trail = effect switch
+                    {
+                        SkillFx.Mana => SkillEffects.Particle(SkillFx.Siphon),
+                        SkillFx.Locust => SkillEffects.Particle(SkillFx.Beetles),
+                        _ => path
+                    };
+                    TrySpawnBurst(At(dx * t, dy * t, height + dz * t + 60 * t * (1 - t)), trail, out _, lifetime);
                 });
             }
         }

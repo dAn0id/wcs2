@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.4.0";
+    public override string ModuleVersion => "3.5.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -68,6 +68,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return true;
     }
 
+    private bool _matchPanelVisible;
+
     private void DrawSkillHud()
     {
         if (_unloaded || _hudFailed) return;
@@ -78,7 +80,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (!p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected) continue;
                 _skillHud.Start();
                 bool preview = _panorama.Previewing(p.Slot);
-                if ((!preview && _panorama.IsOpen(p.Slot)) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                if (_matchPanelVisible || (!preview && _panorama.IsOpen(p.Slot)) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
                 {
                     _skillHud.Draw(p, null, hideToasts: true);
                     continue;
@@ -90,7 +92,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     bar = Hud.SkillBarState.Demo(previewRace, Hud.SkillBarState.Countdown(demo.End - Server.CurrentTime - 3f));
                     _demoFrames++;
                 }
-                else if ((preview || p.PawnIsAlive) && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
+                else if (Hud.SkillHud.ShowLiveBar(_matchPanelVisible, p.PawnIsAlive, preview) && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
                     bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
                 var shield = _state.GetCustomData<EnergyShield>(p, EnergyShield.Key);
@@ -597,6 +599,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
+            _matchPanelVisible = false;
             _traceGeneration++;
             _traceVerifiedThisMap = false;
             _traceVerifyScheduled = false;
@@ -1147,8 +1150,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        RegisterEventHandler<EventCsWinPanelMatch>((_, _) =>
+        {
+            _matchPanelVisible = true;
+            DrawSkillHud();
+            return HookResult.Continue;
+        });
+
         RegisterEventHandler<EventRoundStart>((ev, _) =>
         {
+            _matchPanelVisible = false;
             _damageNumbers.Clear();
             _roundGeneration++;
             _skillHud.ClearToasts();
@@ -1687,6 +1698,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (!PlayerStateManager.TryGetAlivePawn(target, out _))
                 continue;
 
+            if (SkillHelpers.CloneOrigin(target) is { } victimOrigin)
+                _effects.PlaySkillFx(SkillFx.Bubbles, victimOrigin, target, timing: new(cfg.Interval));
             if (cfg.Fade)
                 _effects.SendFade(target, Color.FromArgb(45, cfg.ColorR, cfg.ColorG, cfg.ColorB), 250, 180);
 

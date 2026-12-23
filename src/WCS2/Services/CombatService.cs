@@ -78,7 +78,7 @@ public sealed class CombatService : ICombatService
         if (absorbed == 0) return 0;
         if (attacker is { IsValid: true }) OnShieldHit?.Invoke(attacker, victim, absorbed);
         if (victim.PlayerPawn.Value?.AbsOrigin is { } pos)
-            _effects.PlaySkillFx(shield.Value(now) == 0 ? SkillFx.IceArmor : SkillFx.Shield, pos, victim);
+            _effects.PlaySkillFx(shield.Value(now) == 0 ? SkillFx.Fracture : SkillFx.Shield, pos, victim);
         return absorbed;
     }
 

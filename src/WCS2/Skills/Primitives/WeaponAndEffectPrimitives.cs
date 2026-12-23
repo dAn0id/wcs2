@@ -7,6 +7,21 @@ using WCS2.Config;
 
 namespace WCS2.Skills.Primitives;
 
+// Cosmetic only. Never accept arbitrary Workshop paths from a race.
+public sealed class SkillEffectPrimitive : ISkillPrimitive
+{
+    public string Type => "skill_fx";
+
+    public void Execute(SkillContext ctx, SkillActionConfig action)
+    {
+        if (!Services.SkillEffects.TrySelect(action.GetString("effect"), out var fx)) return;
+        var target = ctx.ResolveSingleTarget(action.Target);
+        if (SkillHelpers.IsValidPlayer(target) && target!.PlayerPawn.Value?.Render.A >= 100 &&
+            SkillHelpers.CloneOrigin(target) is { } origin)
+            ctx.Services.Effects.PlaySkillFx(fx, origin, target);
+    }
+}
+
 // --- Weapon & Inventory Primitives ---
 
 // Grants one or more weapons ("weapon"/"weapons"), optionally stripping primary/secondary slots first.

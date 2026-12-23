@@ -114,9 +114,79 @@ public sealed partial class EffectsService
 
         void Render()
         {
+            void Sprite(SkillFx layer, float z, float seconds) =>
+                TrySpawnBurst(P(0, 0, z), SkillEffects.Particle(layer), out _, timing.Limit(seconds));
             switch (fx)
             {
+                case SkillFx.Slam:
+                    Sprite(SkillFx.Fissure, 4, .58f);
+                    for (int j = 0; j < 6; j++)
+                    {
+                        float a = j * MathF.Tau / 6;
+                        var bend = R(a + .24f, 47, 2);
+                        Line(R(a, 16, 2), bend, Color.Goldenrod, 3);
+                        Line(bend, R(a, 92, 3), Color.DarkOrange, 2);
+                        Line(bend, R(a + .45f, 75, 2), Color.Peru, 1);
+                    }
+                    break;
+                case SkillFx.Bounce:
+                    DrawShockwave(origin, 18, 83, Color.SandyBrown, 3, .075f, .16f, 2, 34);
+                    break;
+                case SkillFx.Snack:
+                    Sprite(SkillFx.Crumbs, 43, .64f);
+                    break;
+                case SkillFx.Locust:
+                    Sprite(SkillFx.Beetles, 32, .59f);
+                    break;
+                case SkillFx.Plague:
+                    Sprite(SkillFx.Venomcloud, 16, 1);
+                    break;
+                case SkillFx.Fire:
+                    Sprite(SkillFx.Cinders, 22, .64f);
+                    break;
+                case SkillFx.Poison:
+                    Sprite(SkillFx.Bubbles, 22, .64f);
+                    break;
+                case SkillFx.Decoy:
+                    Sprite(SkillFx.Mirage, 36, .34f);
+                    Sprite(SkillFx.Fracture, 36, .66f);
+                    break;
+                case SkillFx.Phoenix:
+                    Sprite(SkillFx.Cinders, 72, .64f);
+                    Rays(6, 12, 30, 8, 63, Color.DarkOrange);
+                    break;
+                case SkillFx.Sunbeam:
+                    DrawPillar(origin, 28, 184, Color.Gold, timing.Limit(.88f), 3, 3);
+                    break;
+                case SkillFx.Clockwork:
+                    float duration = timing.Duration > 0 ? Math.Min(timing.Remaining, 3) : 1.4f;
+                    int frames = Math.Clamp((int)(duration / .12f), 1, 25);
+                    life = duration;
+                    Ring(60, 4, Color.Cyan, 12);
+                    for (int arc = 0; arc < 4; arc++)
+                    {
+                        float a = arc * MathF.PI / 2;
+                        for (int n = 0; n < 4; n++)
+                        {
+                            Vector Dome(int k) => R(a, 60 * MathF.Cos(k * .3927f), 4 + 75 * MathF.Sin(k * .3927f));
+                            Line(Dome(n), Dome(n + 1), Color.CadetBlue, 1);
+                        }
+                    }
+                    Flush();
+                    Animate(frames, duration / frames, frame =>
+                    {
+                        life = duration / frames;
+                        float a = -MathF.Tau * frame / frames;
+                        try
+                        {
+                            Line(P(0,0,6), R(a, 54, 6), Color.Cyan, 2);
+                            Line(P(0,0,6), R(a / 12 + 1, 33, 6), Color.White, 3);
+                        }
+                        finally { Flush(); }
+                    });
+                    break;
                 case SkillFx.Dodge:
+                    Sprite(SkillFx.Echo, 34, .4f);
                     // A fading outline remains at the point where the attack missed.
                     var shade = Color.MediumSlateBlue;
                     Line(P(0, 0, 50), P(0, 0, 23), shade, 8);
@@ -141,10 +211,12 @@ public sealed partial class EffectsService
                     break;
                 case SkillFx.Impale:
                 case SkillFx.Thorns:
+                    if (fx == SkillFx.Impale) Sprite(SkillFx.Chitin, 6, .82f);
                     Rays(6, 32, fx == SkillFx.Impale ? 12 : 46, 1, fx == SkillFx.Impale ? 69 : 31,
                         fx == SkillFx.Impale ? Color.Sienna : Color.YellowGreen);
                     break;
                 case SkillFx.Quake:
+                    TrySpawnBurst(P(0, 0, 4), "particles/wcs2/rubble.vpcf", out _, .94f);
                     for (int i = 0; i < 5; i++)
                     {
                         float a = i * 1.26f;
@@ -162,6 +234,7 @@ public sealed partial class EffectsService
                     for (int i = 1; i <= 11; i++) Line(Coil(i - 1), Coil(i), tint, ward ? 5 : 2);
                     if (ward)
                     {
+                        Sprite(SkillFx.Serpent, 105, 1.05f);
                         Line(Coil(11), P(-7, -9, 108), tint, 9);
                         foreach (int side in new[] { -1, 1 })
                             Line(P(-8 + side * 4, -13, 110), P(-8 + side * 4, -14, 112), Color.Gold, 3);
@@ -228,6 +301,11 @@ public sealed partial class EffectsService
                         for (int i = 0; i < 5; ++i) Line(Star(i), Star(i + 1), Color.Gold, 1.5f);
                     }
                     Flush();
+                    if (fx == SkillFx.Prestige)
+                    {
+                        Sprite(SkillFx.Ascension, 10, 1.2f);
+                        DrawPillar(origin, 31, 198, Color.Gold, 1.2f, 4, 3);
+                    }
                     if (fx == SkillFx.Prestige) DrawShockwave(origin, 16, 145, Color.Gold, 3, .09f, .32f, 3f, 6);
                     break;
                 case SkillFx.Dressing:
@@ -244,6 +322,22 @@ public sealed partial class EffectsService
                 case SkillFx.Archon:
                 case SkillFx.Immune:
                 case SkillFx.Voodoo:
+                    if (fx == SkillFx.Immune) Sprite(SkillFx.Barrier, 38, .44f);
+                    if (fx == SkillFx.Archon)
+                    {
+                        Sprite(SkillFx.Crystals, 40, .9f);
+                        DrawJaggedLightning(R(timing.Elapsed, 36, 22), R(timing.Elapsed + 1.6f, 36, 79), Color.Violet, 1, .2f, 4, 8);
+                    }
+                    if (fx == SkillFx.Voodoo)
+                    {
+                        Animate(3, .16f, step =>
+                        {
+                            if (timing.Duration > 0 && step * .16f >= timing.Remaining) return;
+                            for (int j = 0; j < 3; j++)
+                                TrySpawnBurst(R(j * 2.094f + (timing.Elapsed + step * .16f) * 2, 39, 55),
+                                    SkillEffects.Particle(SkillFx.Totem), out _, .30f);
+                        });
+                    }
                     for (int j = 0; j < 3; ++j)
                     {
                         float a = j * 2.094f + timing.Elapsed * 2;
@@ -261,6 +355,8 @@ public sealed partial class EffectsService
                     break;
                 case SkillFx.Level:
                 case SkillFx.Arrival:
+                    if (fx == SkillFx.Level)
+                        Animate(5, .085f, step => DrawBeamRing(origin, 32, Color.Gold, 2, .14f, 9, 6 + step * 16));
                     Line(P(0, 0, 2), P(0, 0, 136), fx == SkillFx.Level ? Color.Gold : Color.CornflowerBlue, 6);
                     Ring(33, 6, Color.PaleGoldenrod);
                     break;

@@ -89,6 +89,17 @@ public sealed class StrictConfigValidationTests : IDisposable
         Assert.Equal(65f, impact.GetLevelFloat("damage", 8));
     }
 
+    [Fact]
+    public void RaceBuilder_EffectPickerMatchesPlugin()
+    {
+        using var catalog = ParseRaceBuilderCatalog(Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html"));
+        var effect = catalog.RootElement.GetProperty("primitives").EnumerateArray()
+            .Single(p => p.GetProperty("key").GetString() == "skill_fx");
+        var choices = effect.GetProperty("fields")[0].GetProperty("choices").EnumerateArray()
+            .Select(c => c.GetString()).Order(StringComparer.Ordinal);
+        Assert.Equal(Enum.GetNames<SkillFx>().Select(s => s.ToLowerInvariant()).Order(StringComparer.Ordinal), choices);
+    }
+
     // --- 2. Race Builder Parity & Recommended Presets ---
 
     [Fact]
