@@ -23,7 +23,7 @@ Use an interactive terminal such as PuTTY with `curl` and CA certificates instal
 1. Press **Enter** for Recommended to check Metamod, CounterStrikeSharp with .NET 10, CS2MenuManager, MultiAddonManager and WCS2. Use **C** for Custom, then the **arrow keys** and **Space** to select components.
 2. Confirm the download. Review the file changes and type **INSTALL** to apply them.
 3. Optionally enter your SteamID64 or join and disconnect using your server manager. Verify the ID and choose WCS Admin or CounterStrikeSharp Root with WCS Admin. You can run **Admin setup only** later.
-4. Start CS2. Check `meta list`, `css_plugins list` and `wcs_hud_status` in the server console. Join and type `!wcs`.
+4. Start CS2. Check `meta list`, `css_plugins list` and `wcs_hud_status` in the server console. Join and type `!wcsadmin` if you configured admin access, or `!wcs` to check Panorama.
 
 The wizard registers [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) in `mm_extra_addons` for the server and clients. Players normally receive the HUD and particles when they connect.
 

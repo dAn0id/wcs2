@@ -888,14 +888,14 @@ def discover(game):
 def configure_admin(game):
     root = game / "csgo"
     if not safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists():
-        return
+        return False
     while True:
         choices = ["Skip admin setup", "Enter my SteamID64"]
         if safe(root, WCS_DIR / "WCS2.dll").exists():
             choices.append("Identify me by joining this server")
         source = menu("Add administrator permissions", choices)
         if not source:
-            return
+            return False
         identity = ask("Your 17-digit SteamID64:") if source == 1 else discover(game)
         if not identity:
             continue
@@ -912,11 +912,7 @@ def configure_admin(game):
     updated = admin_data(before, identity, flags)
     if before == updated:
         print("Already authorized.")
-        return
-    print(f"Grant {', '.join(flags)} to {identity}. Existing permissions are retained.")
-    if ask("Verify against your Steam account. Re-enter the last six digits to grant:") != identity[-6:]:
-        print("No permissions changed.")
-        return
+        return True
     check_stopped(game)
     if (safe(root, ADMIN_FILE).read_bytes() if path.exists() else b"{}") != before:
         raise ValueError("admins.json changed. Retry admin setup.")
@@ -926,7 +922,15 @@ def configure_admin(game):
         dest.parent.mkdir(parents=True)
         dest.write_bytes(updated)
         install(root, stage, [ADMIN_FILE])
-    print("Admin access saved. Start CS2 to activate it.")
+    print(f"Admin access saved for {identity} ({', '.join(flags)}).")
+    return True
+
+
+def join_hint(admin):
+    if admin:
+        print("Join the server and type !wcsadmin to check your admin access.")
+    else:
+        print("Join the server and type !wcs to check Panorama.")
 
 
 def main():
@@ -943,7 +947,9 @@ def main():
     check_stopped(game)
     if safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists():
         if menu("CounterStrikeSharp detected", ["Continue package setup", "Admin setup only"]):
-            configure_admin(game)
+            if configure_admin(game):
+                print("Start CS2 to activate admin access.")
+                join_hint(True)
             return
     states = inspect(root)
     heading(2, "Verify components")
@@ -986,15 +992,16 @@ def main():
         if skipped:
             print("Skipped packages requiring manual verification:", ", ".join(skipped))
     heading(4, "Admin access and verification")
+    admin = False
     try:
-        configure_admin(game)
+        admin = configure_admin(game)
     except (EOFError, KeyboardInterrupt):
         print("Admin setup cancelled. Installed packages are retained.")
     except Exception as error:
         print(f"Admin setup failed: {error}. Packages retained. Rerun setup for admin access.")
     print("Start CS2 and check the server console:")
     print("  meta list\n  css_plugins list\n  wcs2_version\n  mm_extra_addons\n  wcs_hud_status\n  wcs_reload validate")
-    print("Join the server and type !wcs to check Panorama.")
+    join_hint(admin)
 
 
 def interrupt(*_):

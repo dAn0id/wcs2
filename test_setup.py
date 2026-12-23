@@ -230,16 +230,25 @@ class AdminTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 setup.admin_data(raw, self.sid, setup.FLAGS)
 
-    def test_confirm(self):
+    def test_role_selection_grants_without_extra_prompt(self):
         import json
         path = self.root / setup.ADMIN_FILE
-        for code in ("wrong", self.sid[-6:]):
-            with patch("setup.menu", side_effect=[1, 1]), patch("setup.ask", side_effect=[self.sid, code]):
-                setup.configure_admin(self.game)
-            if code == "wrong":
-                self.assertFalse(path.exists())
-        self.assertEqual(list(json.loads(path.read_text()).values()),
-                         [{"identity": self.sid, "flags": ["@wcs/admin"]}])
+        for role in (1, 2, 2):
+            with patch("setup.menu", side_effect=[1, role]), patch("setup.ask", side_effect=[self.sid]):
+                self.assertTrue(setup.configure_admin(self.game))
+            self.assertEqual(list(json.loads(path.read_text()).values()),
+                             [{"identity": self.sid, "flags": list(setup.FLAGS[:role])}])
+
+    def test_skip_admin(self):
+        with patch("setup.menu", return_value=0):
+            self.assertFalse(setup.configure_admin(self.game))
+        self.assertFalse((self.root / setup.ADMIN_FILE).exists())
+
+    def test_join_hint(self):
+        for admin, command in [(True, "!wcsadmin"), (False, "!wcs")]:
+            with patch("builtins.print") as output:
+                setup.join_hint(admin)
+            self.assertIn(command, output.call_args.args[0].split())
 
     def test_join(self):
         import sqlite3
