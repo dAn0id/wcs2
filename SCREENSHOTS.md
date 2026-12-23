@@ -2,9 +2,15 @@
 
 [Gameplay](#gameplay) · [Player menus](#player-menus) · [Administration](#administration) · [Installation](README.md#setup)
 
-These screenshots show Human Alliance on Dust II. Select any image to open a larger view.
+## Gameplay teaser
+
+[![Watch the official WCS2 gameplay teaser on YouTube](https://i.ytimg.com/vi/yRFQyK-6vAw/maxresdefault.jpg)](https://youtu.be/yRFQyK-6vAw)
+
+**[▶ Watch the official gameplay teaser on YouTube](https://youtu.be/yRFQyK-6vAw)**
 
 ## Gameplay
+
+These screenshots show Human Alliance on Dust II. Select any screenshot to open a larger view.
 
 Watch the blue Teleport icon in the lower right. The number over the icon counts down to the next cast. The smaller number in the corner is the skill rank.
 

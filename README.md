@@ -1,4 +1,6 @@
-![WCS2 for Counter-Strike 2](assets/banner.jpg)
+[![Watch the official WCS2 gameplay teaser on YouTube](assets/banner.jpg)](https://youtu.be/yRFQyK-6vAw)
+
+<p align="center"><a href="https://youtu.be/yRFQyK-6vAw"><strong>▶ Watch the official gameplay teaser on YouTube</strong></a></p>
 
 # WCS2 for Counter-Strike 2
 
