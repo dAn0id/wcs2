@@ -6,7 +6,7 @@ Choose a race, earn XP and build your skills across matches. WCS2 brings 20 play
 
 WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) by [ThaPwned](https://github.com/ThaPwned). That work inspired the progression system at the heart of WCS2. Today, WCS2 is developed independently on CounterStrikeSharp, with its own skill engine, race builder and Workshop effects.
 
-[Screenshots](SCREENSHOTS.md) · [Latest release](https://github.com/dAn0id/wcs2/releases/latest) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/dAn0id/wcs2/wiki) · [Race guide](https://github.com/dAn0id/wcs2/wiki/Races)
+**[Official website](https://wcs2.org/)** · [Screenshots](SCREENSHOTS.md) · [Latest release](https://github.com/dAn0id/wcs2/releases/latest) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/dAn0id/wcs2/wiki) · [Race guide](https://github.com/dAn0id/wcs2/wiki/Races)
 
 ## Setup
 
