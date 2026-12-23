@@ -55,6 +55,10 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 
 [Configure WCS2](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide) · [Create races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races) · [Command reference](MANUAL.md#6-in-game-commands--keybinds) · [Build from source](https://github.com/dAn0id/wcs2/wiki/Building-from-Source)
 
-Server statistics reporting is enabled by default. To opt out, set `"telemetry_enabled": false` in `configs/wcs.json` and run `wcs_reload`.
+## Community server listing
+
+Want players to find your server on [wcs2.org](https://wcs2.org/)? Leave `"telemetry_enabled": true` in `configs/wcs.json`. **Telemetry is on by default** and lets eligible servers appear in the public community server list.
+
+To opt out of public listing and statistics reporting, set `"telemetry_enabled": false` and run `wcs_reload`. [Listing requirements and troubleshooting](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide#community-server-listing)
 
 [MIT License](LICENSE)
