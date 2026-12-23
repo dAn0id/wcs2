@@ -828,19 +828,116 @@
   .icon-grid button { display: grid; justify-items: center; gap: 5px; padding: 7px 2px; color: #ffeede; background: #251e1c; border: 1px solid #695345; border-radius: 6px; cursor: pointer; font-size: 12px; }
   .icon-grid img,.icon-grid span { width: 30px; height: 30px; font-size: 26px; }
   .icon-grid button:hover,.icon-grid button[aria-pressed="true"] { border-color: #ff9a49; background: #633312; }
+
+  /* Guided creation uses a separate draft from the full editor. */
+  body.guided > :is(.topbar,.layout), body:not(.guided) #wizard, #wizard [hidden] { display:none; }
+  body.guided { background:radial-gradient(ellipse at 50% 0%, #172332, var(--bg) 68%); }
+  #wizard { max-width:824px; padding:24px 20px 48px; margin:auto; }
+  .wiz-head,.wiz-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .wiz-head strong { margin-right:auto; font-size:17px; }
+  #wizard nav { display:flex; margin:34px 0 20px; counter-reset:step; }
+  #wizard nav button { flex:1; background:none; border:none; color:var(--text-muted); padding:0 0 14px; border-bottom:2px solid var(--border); font:inherit; font-weight:600; cursor:pointer; }
+  #wizard nav button::before { counter-increment:step; content:counter(step); display:inline-block; width:24px; line-height:24px; background:var(--bg-card); border-radius:50%; margin-right:8px; }
+  #wizard nav button:disabled { opacity:.55; cursor:default; }
+  #wizard nav button[aria-current] { color:var(--gold); border-color:currentColor; }
+  #wizard nav button[aria-current]::before { background:var(--gold); color:#101318; }
+  #wiz-form { background:var(--bg-card); border:1px solid var(--border); border-radius:16px; padding:clamp(16px,4vw,36px); box-shadow:0 18px 60px #0003; overflow-wrap:anywhere; }
+  #wizard h1 { font-size:26px; margin:0; letter-spacing:-.6px; }
+  #wizard p { margin:6px 0 24px; color:var(--text-muted); }
+  .wiz-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+  #wizard label { display:block; font-size:14px; font-weight:600; color:var(--text); }
+  #wizard small { font-weight:400; margin-left:6px; color:var(--text-muted); }
+  #wizard :is(input,textarea,select) { width:100%; margin-top:6px; padding:10px; font-size:14px; }
+  .wiz-grid .wide { grid-column:1/-1; }
+  .wiz-actions { border-top:1px solid var(--border); padding-top:20px; margin-top:24px; }
+  #wiz-next { margin-left:auto; }
+  #wiz-copy { margin-left:auto; }
+  #wiz-copy:not([hidden]) + #wiz-next { margin-left:0; }
+  #wiz-error:not(:empty) { margin-top:16px; color:var(--red); }
+  #wizard #wiz-status { color:var(--green); margin-top:18px; }
+  #wizard #wiz-levels { color:var(--cyan); margin:24px 0 0; }
+  .wiz-slot { display:grid; grid-template-columns:40px 215px 1fr; align-items:center; gap:16px; padding:10px 0; border-top:1px solid var(--border); }
+  .wiz-slot img { width:40px; padding:6px; background:var(--gold-soft); border-radius:8px; }
+  .wiz-slot span { font-size:13px; color:var(--text-muted); }
+  #wizard .wiz-slot label { font-size:12px; color:var(--gold); }
+  #wizard .wiz-slot select { padding:7px; margin-top:3px; }
+  @media(max-width:650px) {
+    #wizard { padding:14px 10px; }
+    #wizard nav button { font-size:12px; padding-inline:0; }
+    #wizard nav button::before { display:block; margin:0 auto 6px; }
+    .wiz-grid { grid-template-columns:1fr; }
+    .wiz-slot { grid-template-columns:40px 1fr; gap:8px; }
+    .wiz-slot span { grid-column:2; }
+    .wiz-head strong { width:65%; }
+    #wizard .btn { font-size:12px; padding:8px; }
+  }
 </style>
 </head>
-<body>
+<body class="guided">
+<section id="wizard" aria-label="Race Wizard">
+  <div class="wiz-head">
+    <div class="brand-mark">WCS2</div>
+    <strong>Race Builder</strong>
+    <button class="btn" id="wiz-import">Import JSON</button>
+    <button class="btn" id="wiz-editor">Advanced Editor</button>
+  </div>
+  <nav aria-label="Creation steps">
+    <button>Identity</button><button>Skills</button><button>Progression</button><button>Review</button>
+  </nav>
+  <form id="wiz-form" novalidate>
+    <section>
+      <h1>Name your race</h1>
+      <p>Start with a display name. The race key also becomes the JSON filename.</p>
+      <div class="wiz-grid">
+        <label>Race name<input type="text" id="wiz-name" required maxlength="64" placeholder="Storm Warden"></label>
+        <label>Race key<input type="text" id="wiz-key" required maxlength="64" placeholder="storm_warden" spellcheck="false"></label>
+        <label class="wide">Author <small>Optional</small><input type="text" id="wiz-author" maxlength="64"></label>
+        <label class="wide">Description <small>Optional</small><textarea id="wiz-description" rows="3" maxlength="500" placeholder="What makes this race unique?"></textarea></label>
+      </div>
+    </section>
+    <section hidden>
+      <h1>Choose your skills</h1>
+      <p>Pick one skill per role. Add an active ability for a fifth skill.</p>
+      <div id="wiz-skills"></div>
+    </section>
+    <section hidden>
+      <h1>Set the progression</h1>
+      <p>Damage, chances and cooldowns scale automatically with skill ranks.</p>
+      <div class="wiz-grid">
+        <label>Ranks per skill<input type="number" id="wiz-ranks" required min="2" max="16" value="8"></label>
+        <label>Ultimate unlock level<input type="number" id="wiz-unlock" min="0" required value="8"></label>
+        <label>Minimum total level<input type="number" id="wiz-min" min="0" max="100000" required value="0"></label>
+        <label>Team access<select id="wiz-team"><option value="0">Both teams</option><option value="2">Terrorists</option><option value="3">Counter-Terrorists</option></select></label>
+      </div>
+      <p id="wiz-levels" aria-live="polite"></p>
+    </section>
+    <section hidden>
+      <h1 id="wiz-title"></h1>
+      <p id="wiz-summary"></p>
+      <div id="wiz-review"></div>
+      <p id="wiz-status" role="status"></p>
+      <button type="button" class="btn" id="wiz-edit">Continue in Advanced Editor</button>
+      <button type="button" class="btn" id="wiz-reset">Start Over</button>
+    </section>
+    <div id="wiz-error" role="alert"></div>
+    <div class="wiz-actions">
+      <button type="button" class="btn" id="wiz-back">Back</button>
+      <button type="button" class="btn" id="wiz-copy">Copy JSON</button>
+      <button class="btn btn-primary" id="wiz-next">Choose Skills &rarr;</button>
+    </div>
+  </form>
+</section>
 
 <header class="topbar">
   <div class="brand">
     <div class="brand-mark">WCS2</div>
     <div>
       <div class="brand-title">WCS2 Race Editor</div>
-      <div class="brand-sub">63 Built-In Primitives &middot; 6 Custom Handlers &middot; Offline Single-File JSON/JSONC Builder</div>
+      <div class="brand-sub">68 Built-In Primitives &middot; 6 Custom Handlers &middot; Offline Single-File JSON/JSONC Builder</div>
     </div>
   </div>
   <div class="toolbar">
+    <button class="btn btn-primary" id="btn-wizard" type="button">Race Wizard</button>
     <div class="dropdown-wrap">
       <button class="btn" id="btn-new-menu" type="button">+ New Race &#9662;</button>
       <div class="dropdown-menu" id="new-menu">
@@ -921,7 +1018,7 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="prim-modal-title">
     <div class="modal-head">
       <div>
-        <strong id="prim-modal-title" style="font-size:15px">Select Skill Primitive (63 Built-In)</strong>
+        <strong id="prim-modal-title" style="font-size:15px">Select Skill Primitive (68 Built-In)</strong>
         <div class="muted" style="font-size:12px">Hover over any primitive to inspect its parameters and usage guidance.</div>
       </div>
       <button class="btn btn-sm" id="prim-modal-close" type="button">&#10005; Close</button>
@@ -3478,6 +3575,7 @@
         throw new Error("Root JSON value must be an object.");
       }
       state.race = normalizeRace(parsed);
+      document.body.classList.remove("guided");
       state.customRaceKey = true;
       state.collapsedSkills.clear();
       state.openOptDrawers.clear();
@@ -3538,8 +3636,9 @@
     importJsonFile(file);
   });
 
-  function copyJson() {
-    const txt = JSON.stringify(buildExportObject(state.race), null, 2) + "\n";
+  function copyJson() { copyRace(state.race); }
+  function copyRace(race) {
+    const txt = JSON.stringify(buildExportObject(race), null, 2) + "\n";
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(() => showToast("Copied race JSON to clipboard!")).catch(() => fallbackCopy(txt));
     } else {
@@ -3555,9 +3654,10 @@
     ta.remove();
     showToast("Copied race JSON to clipboard!");
   }
-  function downloadJson() {
-    const txt = JSON.stringify(buildExportObject(state.race), null, 2) + "\n";
-    const fname = `${sanitizeFilenameKey(state.race.key)}.json`;
+  function downloadJson() { downloadRace(state.race); }
+  function downloadRace(race) {
+    const txt = JSON.stringify(buildExportObject(race), null, 2) + "\n";
+    const fname = `${sanitizeFilenameKey(race.key)}.json`;
     const blob = new Blob([txt], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -3574,6 +3674,179 @@
   document.getElementById("btn-copy-top").addEventListener("click", copyJson);
   document.getElementById("btn-download").addEventListener("click", downloadJson);
   document.getElementById("btn-download-top").addEventListener("click", downloadJson);
+
+  // Wizard choices refer to the same recommended presets as the full editor.
+  const WIZARD_GROUPS = [
+    ["On spawn", {"health":"heart","speed":"wind","energy_shield":"guard","invisibility":"eye","regen":"cross"}],
+    ["Offense", {"bonus_damage":"crit","elemental_weapon":"bullet","burn_dot":"flame","freeze":"snow","vampiric":"fang"}],
+    ["Defense", {"reflect_damage":"armor","cheat_death":"skull","respawn":"reinc","armor":"guard","evasion":"dash"}],
+    ["Ability (optional)", {"":"star","cleanse":"spark","cash_to_health":"drop"}],
+    ["Ultimate", {"chain_lightning":"blitz","teleport":"portal","vortex":"quake","aoe_freeze":"roots","soul_harvest":"moon","revive_teammate":"wing"}]
+  ];
+  const bundledKeys = new Set(["archmage_proudmoore", "archon_sorcerer", "barbarian", "blood_mage", "chronomancer", "cryomancer", "crypt_lord", "cyclone_strike_monk", "field_medic", "flame_predator", "human_alliance", "night_elves", "orcish_horde", "pyromancer", "shadow_hunter", "succubus_hunter", "trickster", "undead_scourge", "warden", "witch_doctor"]);
+  const wiz = id => document.getElementById("wiz-" + id);
+  const steps = [...document.querySelectorAll("#wizard nav button")];
+  const pages = [...wiz("form").querySelectorAll("section")];
+  let step = 0;
+  let manualKey = false;
+
+  const slots = WIZARD_GROUPS.map(([role, choices]) => {
+    const row = document.createElement("div");
+    row.className = "wiz-slot";
+    row.innerHTML = `<img alt=""><label>${role}<select></select></label><span></span>`;
+    const select = row.querySelector("select");
+    for (const key of Object.keys(choices)) {
+      select.add(new Option(key ? RECOMMENDED[key].skill_name : "None", key));
+    }
+    const refresh = () => {
+      row.querySelector("img").src = "data:image/svg+xml;base64," + SKILL_ICONS[choices[select.value]];
+      row.querySelector("span").textContent = RECOMMENDED[select.value]?.description || "Keep four skills without a separate ability.";
+    };
+    select.addEventListener("change", refresh);
+    wiz("skills").append(row);
+    refresh();
+    return { select, choices, refresh };
+  });
+
+  function chosenSlots() {
+    return slots.filter(slot => slot.select.value);
+  }
+
+  function showLevels() {
+    const count = chosenSlots().length;
+    const ranks = wiz("ranks").valueAsNumber;
+    wiz("unlock").max = (count - 1) * ranks;
+    wiz("levels").textContent = wiz("ranks").validity.valid
+      ? `${count} skills \u00d7 ${ranks} ranks = ${count * ranks} race levels. Unlock the ultimate by level ${wiz("unlock").max}.`
+      : "Choose 2 to 16 ranks per skill.";
+  }
+
+  function checkStep(index) {
+    const name = wiz("name").value.trim();
+    const key = wiz("key").value;
+    if (index === 0) {
+      wiz("name").setCustomValidity(name ? "" : "Enter a race name.");
+      let error = "";
+      if (!/^[a-z0-9]+(_[a-z0-9]+)*$/.test(key) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(key))
+        error = "Use lowercase letters, digits and single underscores between words. Avoid reserved filenames.";
+      else if (bundledKeys.has(key)) error = "This key belongs to a bundled race. Choose another key.";
+      wiz("key").setCustomValidity(error);
+    }
+    if (index === 2) showLevels();
+    const invalid = pages[index].querySelector(":invalid");
+    if (!invalid) return true;
+    goTo(index);
+    wiz("error").textContent = invalid.validationMessage;
+    invalid.focus();
+    return false;
+  }
+
+  function checkedDraft() {
+    if (![0,1,2].every(checkStep)) return null;
+    const skills = chosenSlots().map(({select, choices}) => {
+      const skill = buildRecommendedSkill(select.value, wiz("ranks").valueAsNumber);
+      skill.icon = choices[select.value];
+      if (skill.trigger === "PlayerUltimate") skill.required_level = wiz("unlock").valueAsNumber;
+      return skill;
+    });
+    const race = normalizeRace({
+      name: wiz("name").value.trim(), key: wiz("key").value,
+      author: wiz("author").value.trim(), description: wiz("description").value.trim(),
+      required_level: wiz("min").valueAsNumber, restrict_team: Number(wiz("team").value), skills
+    });
+    const {errors, warnings} = validateRace(race);
+    wiz("error").textContent = [...errors, ...warnings].join(" ");
+    return errors.length || warnings.length ? null : race;
+  }
+
+  function review() {
+    wiz("review").replaceChildren();
+    wiz("status").textContent = "";
+    wiz("summary").textContent = "";
+    wiz("title").textContent = "Review your race";
+    const race = checkedDraft();
+    for (const id of ["next","copy","edit"]) wiz(id).disabled = !race;
+    if (!race) return;
+    wiz("title").textContent = race.name;
+    wiz("summary").textContent = [wiz("team").selectedOptions[0].text, "Minimum total level " + race.required_level,
+      race.skills.length + " skills", wiz("ranks").value + " ranks each", "Ultimate at level " + wiz("unlock").value].join(" \u00b7 ");
+    for (const skill of race.skills) {
+      const row = document.createElement("div");
+      row.className = "wiz-slot";
+      row.innerHTML = `<img alt="" src="data:image/svg+xml;base64,${SKILL_ICONS[skill.icon]}"><strong>${escHtml(skill.name)}</strong><span>${escHtml(skill.description)}</span>`;
+      wiz("review").append(row);
+    }
+    wiz("status").textContent = "Validation passed \u00b7 " + race.key + ".json";
+  }
+
+  function goTo(index) {
+    step = index;
+    wiz("error").textContent = "";
+    steps.forEach((button, i) => {
+      button.disabled = i > step;
+      if (i === step) button.setAttribute("aria-current", "step");
+      else button.removeAttribute("aria-current");
+      pages[i].hidden = i !== step;
+    });
+    wiz("back").hidden = !step;
+    wiz("copy").hidden = step !== 3;
+    wiz("next").disabled = false;
+    wiz("next").textContent = ["Choose Skills \u2192","Set Progression \u2192","Review Race \u2192","Download JSON"][step];
+    if (step === 2) showLevels();
+    if (step === 3) review();
+    window.scrollTo(0,0);
+  }
+
+  steps.forEach((button, i) => button.onclick = () => goTo(i));
+  wiz("back").onclick = () => goTo(step - 1);
+  wiz("form").oninput = e => {
+    wiz("error").textContent = "";
+    e.target.setCustomValidity("");
+    if (e.target === wiz("key")) manualKey = !!e.target.value;
+    if (e.target === wiz("name") && !manualKey) {
+      wiz("key").value = e.target.value.trim() ? slugify(e.target.value) : "";
+      wiz("key").setCustomValidity("");
+    }
+    if (step === 2) showLevels();
+  };
+  wiz("form").onsubmit = e => {
+    e.preventDefault();
+    if (step < 3) {
+      if (checkStep(step)) goTo(step + 1);
+    } else {
+      const race = checkedDraft();
+      if (race) downloadRace(race);
+    }
+  };
+  wiz("copy").onclick = () => {
+    const race = checkedDraft();
+    if (race) copyRace(race);
+  };
+  wiz("reset").onclick = () => {
+    if (!confirm("Discard the wizard draft and start a new race?")) return;
+    wiz("form").reset();
+    manualKey = false;
+    slots.forEach(slot => slot.refresh());
+    goTo(0);
+  };
+  wiz("import").onclick = () => fileInput.click();
+  wiz("editor").onclick = () => document.body.classList.remove("guided");
+  document.getElementById("btn-wizard").onclick = () => {
+    document.body.classList.add("guided");
+    goTo(step);
+  };
+  wiz("edit").onclick = () => {
+    const race = checkedDraft();
+    if (!race || !confirm("Replace the current Advanced Editor race with this draft? The wizard keeps a separate copy.")) return;
+    state.race = race;
+    state.customRaceKey = true;
+    state.activeTab = "skills";
+    state.collapsedSkills.clear();
+    state.openOptDrawers.clear();
+    document.body.classList.remove("guided");
+    renderAll();
+  };
+  goTo(0);
 
   // Initialize with Fire Mage starter so users immediately see required/optional params & tooltips
   state.race = makeTemplate("fire_mage");

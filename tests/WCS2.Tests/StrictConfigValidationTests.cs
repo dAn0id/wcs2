@@ -67,6 +67,47 @@ public sealed class StrictConfigValidationTests : IDisposable
     // --- 2. Race Builder Parity & Recommended Presets ---
 
     [Fact]
+    public void RaceWizard_UsesDistinctRecommendedSkillsAndKnownIcons()
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html");
+        string html = File.ReadAllText(path);
+        using var catalog = ParseRaceBuilderCatalog(path);
+        var presets = catalog.RootElement.GetProperty("recommended");
+
+        JsonDocument ReadConstant(string name)
+        {
+            string marker = $"const {name} = ";
+            int start = html.IndexOf(marker, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Missing {name}");
+            start += marker.Length;
+            return JsonDocument.Parse(html[start..html.IndexOf(';', start)], JsonDocOpts);
+        }
+
+        using var groups = ReadConstant("WIZARD_GROUPS");
+        using var icons = ReadConstant("SKILL_ICONS");
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(5, groups.RootElement.GetArrayLength());
+        int index = 0;
+        foreach (var group in groups.RootElement.EnumerateArray())
+        {
+            var choices = group[1];
+            Assert.Equal(index == 3, choices.TryGetProperty("", out _));
+            Assert.Contains(choices.EnumerateObject(), option => option.Name.Length > 0);
+            foreach (var option in choices.EnumerateObject())
+            {
+                Assert.True(icons.RootElement.TryGetProperty(option.Value.GetString()!, out _), option.Name);
+                if (option.Name.Length == 0) continue;
+                var skill = presets.GetProperty(option.Name);
+                Assert.True(keys.Add(skill.GetProperty("skill_key").GetString()!), option.Name);
+                var trigger = skill.GetProperty("trigger").GetString();
+                Assert.Equal(index == 3, trigger == "PlayerAbility");
+                Assert.Equal(index == 4, trigger == "PlayerUltimate");
+            }
+            index++;
+        }
+    }
+
+    [Fact]
     public void RaceBuilderCatalog_HasBidirectionalParityWithEngine()
     {
         string htmlPath = Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html");
