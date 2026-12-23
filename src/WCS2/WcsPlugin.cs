@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.3.1";
+    public override string ModuleVersion => "3.3.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -4466,7 +4466,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _progression.ValidateSessionRacesAfterReload();
         _engine.OnConfigReloaded();
         var gamedata = GamedataConfig.Load(configDir, _log);
+        bool wasNative = _tracer.IsAvailable;
         _tracer.Reload(_config.UseNativeTrace, gamedata);
+        if (wasNative && !_tracer.IsAvailable) AnnounceDashTeleport();
         _traceGeneration++;
         _traceVerifiedThisMap = false;
         _traceVerifyScheduled = false;
@@ -4512,6 +4514,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    private void AnnounceDashTeleport()
+    {
+        Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}Teleport has switched to {ChatColors.Yellow}Dash-Teleport{ChatColors.Default} for all players.");
+    }
+
     private void ScheduleTraceProbe(int attempt = 1, TraceProbePolicy? series = null)
     {
         if (_unloaded || _traceVerifiedThisMap || _traceVerifyScheduled || !_config.UseNativeTrace || !_tracer.IsAvailable)
@@ -4542,6 +4549,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     return;
                 case ProbeDecision.Fallback:
                     _tracer.DisableAfterFailedProbes(summary);
+                    AnnounceDashTeleport();
                     break;
             }
             _traceVerifiedThisMap = true;

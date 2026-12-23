@@ -4,6 +4,10 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.2] - 2026-12-23
+
+- Added a server-wide chat message when teleport switches from native tracing to Dash-Teleport after failed checks or a configuration reload. Individual retries and empty servers stay silent.
+
 ## [3.3.1] - 2026-12-23
 
 - Fixed false Dash-Teleport fallback on join. The native tracer now checks living T and CT players or bots, tries other positions and retries before falling back. Empty servers wait for a spawn. A single stationary player in solid geometry no longer disables tracing.
