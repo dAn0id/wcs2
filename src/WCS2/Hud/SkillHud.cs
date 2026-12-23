@@ -13,6 +13,23 @@ internal sealed class SkillHud : IDisposable
         => !matchPanel && (alive || preview);
     internal static int PageStart(int count, float time) =>
         count <= Capacity ? 0 : (int)(time / 6) % ((count + Capacity - 1) / Capacity) * Capacity;
+    // A combat callback only records time. Panorama changes stay on the HUD draw loop.
+    private readonly Dictionary<(int Slot, int Index), (string Race, string Skill, float Last)> _visible = new();
+    internal static bool CanPulse(float now, float last) => now < last || now - last >= .8f;
+    internal void OnSkillTriggered(int slot, string race, string skill)
+    {
+        if (!_cache.TryGetValue(slot, out var values) || values.GetValueOrDefault("wcsBar.shown") != bool.TrueString) return;
+        float now = Server.CurrentTime;
+        for (int i = 0; i < Capacity; i++)
+        {
+            var key = (slot, i);
+            if (!_visible.TryGetValue(key, out var tile) || tile.Race != race || tile.Skill != skill) continue;
+            if (CanPulse(now, tile.Last))
+                _visible[key] = (race, skill, now);
+            return;
+        }
+    }
+
     private CCSCustomHudLayout? _entity;
     private readonly Dictionary<int, Dictionary<string, string>> _cache = new();
     private readonly Dictionary<(int Slot, string Id), float> _pulses = new();
@@ -41,11 +58,15 @@ internal sealed class SkillHud : IDisposable
         if (Ready) _entity!.Remove();
         Reset();
     }
-    public void Reset() { _pulses.Clear(); _cache.Clear(); _entity = null; }
+    public void Reset() { _visible.Clear(); _pulses.Clear(); _cache.Clear(); _entity = null; }
     public void Forget(int slot)
     {
         _cache.Remove(slot);
-        for (int i = 0; i < Capacity; i++) _pulses.Remove((slot, $"wcsSlot{i}"));
+        for (int i = 0; i < Capacity; i++)
+        {
+            _visible.Remove((slot, i));
+            _pulses.Remove((slot, $"wcsSlot{i}"));
+        }
         _toasts.Remove((slot, true));
         _toasts.Remove((slot, false));
     }
@@ -128,7 +149,11 @@ internal sealed class SkillHud : IDisposable
         for (int i = 0; i < Capacity; ++i)
         {
             Flag($"wcsCell{i}", "unused", i >= count);
-            if (i >= count) continue;
+            if (i >= count)
+            {
+                _visible.Remove((player.Slot, i));
+                continue;
+            }
             var skill = bar.Slots[start + i];
             Variant($"wcsIcon{i}", skill.Icon);
             Text($"wcsCaption{i}", skill.Name);
@@ -138,7 +163,10 @@ internal sealed class SkillHud : IDisposable
             int seconds = skill.SecondsLeft;
             string tile = $"wcsSlot{i}";
             var key = (player.Slot, tile);
-            string identity = bar.RaceName + "/" + skill.Key;
+            string identity = bar.RaceKey + "/" + skill.Key;
+            var index = (player.Slot, i);
+            if (!_visible.TryGetValue(index, out var visible) || visible.Race != bar.RaceKey || visible.Skill != skill.Key)
+                _visible[index] = (bar.RaceKey, skill.Key, float.NegativeInfinity);
             if (values.GetValueOrDefault(tile) != identity)
             {
                 _pulses.Remove(key);
@@ -153,7 +181,10 @@ internal sealed class SkillHud : IDisposable
             }
             values[tile] = identity;
             Flag(tile, "mastered", rank > 0 && rank >= skill.MaxLevel && skill.MaxLevel > 0);
-            Flag(tile, "pulse", _pulses.GetValueOrDefault(key) > Server.CurrentTime);
+            bool upgrade = _pulses.GetValueOrDefault(key) > Server.CurrentTime;
+            if (!upgrade) Flag(tile, "justMastered", false);
+            float age = Server.CurrentTime - _visible[index].Last;
+            Flag(tile, "pulse", upgrade || (!bar.Disabled && rank > 0 && age >= 0 && age < .42f));
             Flag($"wcsSlot{i}", "locked", rank <= 0);
             Flag($"wcsSlot{i}", "cooling", seconds > 0 && rank > 0);
             Text($"wcsRank{i}", rank.ToString());

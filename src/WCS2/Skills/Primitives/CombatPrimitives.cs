@@ -16,6 +16,8 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        bool previousSuppression = ctx.SuppressPulse;
+        ctx.SuppressPulse = true;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
         if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
             return;
@@ -41,6 +43,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
             applied = ctx.Services.Combat.DealDamage(victim!, ctx.Owner, damage, weaponHint, ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType());
         }
 
+        ctx.SuppressPulse = previousSuppression || !applied;
         if (applied && critical != null)
         {
             if (ctx.Skill?.Key == "arcane_bolts" && SkillHelpers.CloneOrigin(ctx.Owner) is { } caster)
@@ -177,6 +180,8 @@ public sealed class VampiricPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        bool previousSuppression = ctx.SuppressPulse;
+        ctx.SuppressPulse = true;
         if (ctx.IsSkillDamage && action.GetBool("weapon_only", false)) return;
 
         var owner = ctx.ResolveSingleTarget(action.Target);
@@ -226,6 +231,7 @@ public sealed class VampiricPrimitive : ISkillPrimitive
             ctx.Services.Effects.PlaySkillFx(SkillFx.Blood, new Vector(source.X, source.Y, source.Z + 38),
                 destination: new Vector(sink.X, sink.Y, sink.Z + 38));
 
+        ctx.SuppressPulse = previousSuppression;
         ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > pawn.MaxHealth);
         ctx.Services.Effects.ShowHealing(owner, actualHeal);
 
@@ -245,6 +251,8 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        bool previousSuppression = ctx.SuppressPulse;
+        ctx.SuppressPulse = true;
         string centerMode = action.GetString("center").ToLowerInvariant();
         bool centerOnVictim = (centerMode == "victim" || string.Equals(action.Target, "victim", StringComparison.OrdinalIgnoreCase)) && ctx.Victim != null;
         var centerPlayer = centerOnVictim ? ctx.Victim! : ctx.Owner;
@@ -361,6 +369,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
             return;
         }
 
+        ctx.SuppressPulse = previousSuppression;
         SkillFx? burst = ctx.Skill?.Key switch
         {
             "burning_inferno" => SkillFx.Inferno, "fan_of_knives" => SkillFx.Knives,
@@ -561,6 +570,8 @@ public sealed class StealCashPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        bool previousSuppression = ctx.SuppressPulse;
+        ctx.SuppressPulse = true;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
         if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
             return;
@@ -572,6 +583,7 @@ public sealed class StealCashPrimitive : ISkillPrimitive
         int stolen = Math.Min(requested, Math.Max(0, victimCash));
         if (stolen <= 0) return;
 
+        ctx.SuppressPulse = previousSuppression;
         ctx.Services.State.SetCash(victim!, -stolen, add: true);
         ctx.Services.State.SetCash(ctx.Owner, stolen, add: true);
         if (SkillHelpers.CloneOrigin(victim) is { } purse && SkillHelpers.CloneOrigin(ctx.Owner) is { } receiver)
@@ -870,6 +882,8 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        bool previousSuppression = ctx.SuppressPulse;
+        ctx.SuppressPulse = true;
         if (ctx.IsSkillDamage || ctx.DamageDealt <= 0f || !SkillHelpers.IsAlive(ctx.Owner) || ctx.Victim == null)
             return;
 
@@ -929,6 +943,7 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
             hitCount++;
         }
 
+        ctx.SuppressPulse = previousSuppression || hitCount == 0;
         if (hitCount > 0 && (action.Params.ContainsKey("ring_color") || action.Params.ContainsKey("r")))
         {
             Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 140, 40));

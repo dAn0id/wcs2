@@ -261,7 +261,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
         RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
         AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
-        _engine = new SkillExecutionEngine(this) { HasSkillHud = HasSkillHud };
+        _engine = new SkillExecutionEngine(this) { HasSkillHud = HasSkillHud, OnSkillTriggered = _skillHud.OnSkillTriggered };
         _effects.ShowNotice = (p, message) => ShowToast(p, "WCS2", message, 3);
         _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
         _shop.BindEngine(_engine);

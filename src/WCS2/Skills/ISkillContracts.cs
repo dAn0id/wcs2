@@ -137,6 +137,8 @@ public sealed class SkillContext
     /// (controls whether cooldown is applied). Defaults to true.
     /// </summary>
     public bool Activated { get; set; } = true;
+    // A no-op can suppress cosmetic feedback without changing existing cooldown semantics.
+    internal bool SuppressPulse { get; set; }
 
     /// <summary>
     /// Optional collector populated during PlayerSpawn when skills activate, used for consolidated spawn chat summaries.

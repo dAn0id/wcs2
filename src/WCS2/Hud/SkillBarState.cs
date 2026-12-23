@@ -15,7 +15,7 @@ internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultima
     }
 }
 
-internal sealed record SkillBarState(string RaceName, int Level, int Prestige, int Xp,
+internal sealed record SkillBarState(string RaceKey, string RaceName, int Level, int Prestige, int Xp,
     int RequiredXp, bool Disabled, IReadOnlyList<SkillSlot> Slots, int Unspent)
 {
     // Capture on the game thread. A queued race change must not expose the next race early.
@@ -33,7 +33,7 @@ internal sealed record SkillBarState(string RaceName, int Level, int Prestige, i
                 ? Countdown(remaining) : 0;
             slots.Add(SkillSlot.Create(skill, level, seconds));
         }
-        return new(race.Name, progress.Level, progress.Prestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, Math.Max(0, progress.Unused));
+        return new(race.Key, race.Name, progress.Level, progress.Prestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, Math.Max(0, progress.Unused));
     }
 
     internal static SkillBarState Demo(RaceDefinition race, int seconds)
@@ -41,7 +41,7 @@ internal sealed record SkillBarState(string RaceName, int Level, int Prestige, i
         var slots = race.Skills.Select((skill, i) => SkillSlot.Create(skill,
             Math.Min(skill.MaxLevel, i switch { 0 => 5, 1 => 3, 2 when race.Skills.Count > 3 => 0, _ => 4 }),
             skill.Trigger is SkillTrigger.PlayerUltimate or SkillTrigger.PlayerAbility ? seconds : 0)).ToArray();
-        return new(race.Name, 19, 0, 975, 1520, false, slots, Math.Max(0, 19 - slots.Sum(s => s.Level)));
+        return new("", race.Name, 19, 0, 975, 1520, false, slots, Math.Max(0, 19 - slots.Sum(s => s.Level)));
     }
 
     internal static int Countdown(float remaining) => Math.Max(0, (int)MathF.Ceiling(remaining));

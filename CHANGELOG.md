@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Added 23 particle systems and 12 custom textures to Workshop item 3861001356. Phoenix now spreads fiery wings, Locust Swarm sends scarabs toward the caster, and Time Distortion shows a clock dome. Belly Stomp adds glowing cracks and a layered impact sound.
 - Added the cosmetic `skill_fx` action to the advanced Race Builder. Choose from 78 named effects for the caster, attacker or victim.
+- Automatic hit, defense and kill skills briefly highlight their own slot when triggered. Rapid hits share one flash per skill to avoid flicker.
 - The skill bar now shows unspent points for the active race, highlights newly mastered skills and flashes when the ultimate is ready. It hides during the final match panel and returns after a mid-round revive or a new round for living players.
 - Keep Workshop item 3861001356 in `mm_extra_addons`. Restart the server and reconnect to load the updated HUD and particles.
 

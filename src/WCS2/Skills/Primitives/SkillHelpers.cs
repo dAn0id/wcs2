@@ -11,6 +11,9 @@ namespace WCS2.Skills.Primitives;
 // evasion/absorb values, and active form/stacking guards.
 internal static class SkillStateKeys
 {
+    public const string DodgeSource = "hud_dodge_source";
+    public const string TimedDodgeSource = "hud_timed_dodge_source";
+    public const string AbsorbSource = "hud_absorb_source";
     public const string BaseEvasionChance = "base_evasion_chance";
     public const string EvasionChance = "evasion_chance";
     public const string EvasionCount = "evasion_count";

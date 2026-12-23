@@ -8,6 +8,26 @@ namespace WCS2.Tests;
 
 public class SkillBarStateTests
 {
+    [Theory]
+    [InlineData(SkillTrigger.PlayerAttacker, true, true, true)]
+    [InlineData(SkillTrigger.PlayerVictim, true, true, true)]
+    [InlineData(SkillTrigger.PlayerKill, true, true, true)]
+    [InlineData(SkillTrigger.PlayerVictim, false, true, false)]
+    [InlineData(SkillTrigger.PlayerAttacker, true, false, false)]
+    [InlineData(SkillTrigger.PlayerSpawn, true, true, false)]
+    [InlineData(SkillTrigger.PlayerUltimate, true, true, false)]
+    public void CombatPulseOnlyForAppliedAutoSkills(SkillTrigger trigger, bool activated, bool applied, bool expected)
+        => Assert.Equal(expected, SkillExecutionEngine.ShouldPulse(trigger, activated, applied));
+
+    [Fact]
+    public void SustainedFireAllowsThePreviousPulseToFade()
+    {
+        Assert.True(SkillHud.CanPulse(1f, float.NegativeInfinity));
+        Assert.False(SkillHud.CanPulse(1.5f, 1f));
+        Assert.True(SkillHud.CanPulse(1.81f, 1f));
+        Assert.True(SkillHud.CanPulse(0f, 100f));
+    }
+
     [Fact]
     public void ReviveRestoresBarButMatchPanelOverridesLifeAndPreviews()
     {

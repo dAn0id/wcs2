@@ -28,6 +28,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public const string CooldownReadySoundEvent = "Weapon_Taser.ChargeReady";
 
     internal Func<CCSPlayerController, bool>? HasSkillHud { get; set; }
+    internal Action<int, string, string>? OnSkillTriggered { get; set; }
+
+    internal static bool ShouldPulse(SkillTrigger trigger, bool activated, bool applied) =>
+        activated && applied && trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim or SkillTrigger.PlayerKill;
+
+    private void PulseDefense(SkillContext ctx, string source)
+    {
+        if (OnSkillTriggered == null || ctx.OwnerSession.IsBot) return;
+        var skill = _services.State.GetCustomData<string>(ctx.Owner, source);
+        if (!string.IsNullOrEmpty(skill) && ctx.OwnerSession.GetSkillLevel(skill) > 0)
+            OnSkillTriggered(ctx.Owner.Slot, ctx.Race.Key, skill);
+    }
+
     private readonly ISkillServices _services;
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
@@ -252,6 +265,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 execCtx.Skill = skill;
                 execCtx.SkillLevel = level;
                 execCtx.Activated = true;
+                execCtx.SuppressPulse = false;
 
                 // Resolve custom handler (if configured)
                 ISkillHandler? handler = null;
@@ -281,8 +295,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
                 else
                 {
-                    ExecuteActionList(execCtx, skill.Actions);
+                    var result = ExecuteActionList(execCtx, skill.Actions);
+                    if (result.Succeeded == 0 || result.Failed > 0) execCtx.SuppressPulse = true;
                 }
+
+                if (!execCtx.OwnerSession.IsBot && ShouldPulse(trigger, execCtx.Activated, !execCtx.SuppressPulse))
+                    OnSkillTriggered?.Invoke(execCtx.Owner.Slot, execCtx.Race.Key, skill.Key);
 
                 if (trigger == SkillTrigger.PlayerSpawn && execCtx.Activated && execCtx.SpawnSummaryEntries != null)
                 {
@@ -956,6 +974,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             ctx.CancelDamage = true;
 
             _services.State.IncrementVictimEvasionCount(victimSlot);
+            PulseDefense(ctx, _services.State.IsVoodooActive(victimSlot)
+                ? SkillStateKeys.TimedDodgeSource : SkillStateKeys.DodgeSource);
 
             if (_services.State.IsVoodooActive(victimSlot))
             {
@@ -978,6 +998,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         float absorb = MathF.Max(passiveAbsorb, timedAbsorb);
         if (absorb > 0f)
         {
+            if (passiveAbsorb >= timedAbsorb) PulseDefense(ctx, SkillStateKeys.AbsorbSource);
             ctx.DamageMultiplier *= Math.Clamp(1.0f - absorb, 0.05f, 1.0f);
             if (SkillHelpers.CloneOrigin(victim) is { } shell)
             {

@@ -342,6 +342,8 @@ public sealed class EvasionPrimitive : ISkillPrimitive
                 : chance;
 
             int lastCount = evasionMode == "add" ? 0 : _evasionHistory.ConsumeOrRead(target, ctx.OwnerSession);
+            if (evasionMode != "add" || ctx.Skill != null)
+                ctx.Services.State.SetCustomData(target, SkillStateKeys.DodgeSource, ctx.Skill?.Key ?? "");
             ctx.Services.State.SetBaseEvasionChance(target, newBase);
             float effectiveChance = ctx.Services.State.IsVoodooActive(target.Slot)
                 ? Math.Max(newBase, ctx.Services.State.GetVictimEvasionChance(target.Slot))
@@ -370,6 +372,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
 
         float baseChance = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
         ctx.Services.State.SetVictimEvasionChance(target, Math.Max(baseChance, chance));
+        ctx.Services.State.SetCustomData(target, SkillStateKeys.TimedDodgeSource, ctx.Skill?.Key ?? "");
         ctx.Services.State.SetVoodooActive(target, true);
         if (ctx.Skill?.Key == "big_bad_voodoo") SkillHelpers.FollowFx(ctx.Services, target, SkillFx.Voodoo, duration);
 
@@ -476,7 +479,10 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
 
         float existingAbsorb = ctx.Services.State.GetVictimDamageAbsorb(target!.Slot);
         if (absorb > existingAbsorb)
+        {
+            ctx.Services.State.SetCustomData(target, SkillStateKeys.AbsorbSource, ctx.Skill?.Key ?? "");
             ctx.Services.State.SetVictimDamageAbsorb(target, absorb);
+        }
 
         ctx.Services.State.GetVictimMirror(target.Slot, out int existingMirrorMin, out int existingMirrorMax, out string existingLabel, out bool existingBypass, out string existingType);
         int mergedMin = Math.Max(existingMirrorMin, mirrorMin);
