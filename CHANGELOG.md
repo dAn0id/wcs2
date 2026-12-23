@@ -4,7 +4,7 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.5.0] - 2026-12-24
+## [3.5.0] - 2026-12-23
 
 - Added an Economy shop category with Bounty Contract ($600, double enemy weapon kill rewards) and Pickpocket ($500, up to $100 every two seconds, capped at $300 per victim per round). Both last until death. Servers with a customized items.json can merge the two entries from the packaged defaults.
 - Added 27 illustrated shop icons and a fallback for custom items. Fully owned equipment disappears from the shop until it leaves your inventory. Instant items and partially filled stacks remain available.
