@@ -159,6 +159,33 @@ class DiscoveryTests(unittest.TestCase):
         (self.b / "csgo/gameinfo.gi").unlink()
         self.assertEqual(setup.find_servers([self.root], {}), [])
 
+    def test_server_config(self):
+        cfg = self.b / "csgo/cfg/server.cfg"
+        cfg.parent.mkdir()
+        self.assertEqual(setup.server_details(self.b, None), ("Unknown server", "?"))
+        cfg.write_text('// hostname Fake\nhostname "Public #2" // note\nhostport "27019"\nrcon_password hidden\n')
+        self.assertEqual(setup.server_details(self.b, None), ("Public #2", "27019"))
+        cfg.write_text('port 65536\nhostname "Test\x1bName"\n')
+        self.assertEqual(setup.server_details(self.b, None), ("TestName", "?"))
+        cfg.rename(cfg.with_suffix(".other"))
+        cfg.symlink_to(cfg.with_suffix(".other"))
+        self.assertEqual(setup.server_details(self.b, None), ("Unknown server", "?"))
+
+    def test_amp_game_port(self):
+        module = self.a.parents[2] / "GenericModule.kvp"
+        module.write_text('App.AppSettings={"hostname":"Test Server","password":"hidden"}\n'
+                          'App.PrimaryApplicationPortRef=GamePort\n'
+                          'App.Ports=[{"Ref":"AdminPort","Port":8085},{"Ref":"GamePort","Port":27016}]\n')
+        self.assertEqual(setup.server_details(self.a, None), ("Test Server", "27016"))
+        module.write_text('App.AppSettings=broken\nApp.Ports=[]\n')
+        self.assertEqual(setup.server_details(self.a, None), ("Unknown server", "?"))
+
+    def test_launch_arguments(self):
+        args = "\0".join(["cs2", "-port", "27015", "+hostname", "Live Server", "+rcon_password", "hidden"])
+        with patch("os.readlink", return_value=str(self.b / setup.CS2_BINARY)), \
+             patch("setup.metadata_text", side_effect=lambda path: args if path.name == "cmdline" else ""):
+            self.assertEqual(setup.server_details(self.b, "12"), ("Live Server", "27015"))
+
     def test_running_then_stopped(self):
         with patch("setup.Path.cwd", return_value=self.root), patch("setup.search_roots", return_value=[self.root]), \
              patch("setup.running_games", return_value=[(self.a, "12")]), \
@@ -263,7 +290,7 @@ import setup
 from pathlib import Path
 states = dict.fromkeys(setup.OPTIONS, 'Not detected')
 game = Path.cwd()
-assert setup.menu('Choose server', ['Manual', 'CS202'], 'SERVER SELECTION') == 1
+assert setup.menu('Choose server', ['Manual', ':27016 Server #2\\namp  /srv/CS202/game'], 'SERVER SELECTION') == 1
 assert setup.menu('Choose access', ['Skip', 'Root']) == 1
 assert setup.select(states, game) == [setup.OPTIONS[1]]
 assert setup.panel(game, changes=[Path(str(i)) for i in range(50)]) is True

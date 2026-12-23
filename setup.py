@@ -111,6 +111,85 @@ def find_servers(roots, running, seconds=6, limit=40000):
     return sorted(game for game in set(found) if all(ch.isprintable() for ch in str(game)))
 
 
+def metadata_text(path):
+    """Read bounded, regular files only. Discovery can run before dropping root."""
+    import stat
+    try:
+        if path.resolve(strict=True) != path:
+            return ""
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                return stream.read(1024 * 1024).decode("utf-8-sig", errors="replace")
+    except (OSError, RuntimeError):
+        pass
+    return ""
+
+
+def game_port(value):
+    text = str(value).strip()
+    if re.fullmatch(r"[0-9]{1,5}", text) and 1 <= int(text) <= 65535:
+        return str(int(text))
+    return ""
+
+
+def amp_details(game):
+    import json
+    if len(game.parents) < 3 or game.parents[2].parent.name != "instances":
+        return "", ""
+    text = metadata_text(game.parents[2] / "GenericModule.kvp")
+    fields = dict(line.split("=", 1) for line in text.splitlines()
+                  if line.startswith(("App.AppSettings=", "App.Ports=", "App.PrimaryApplicationPortRef=")))
+
+    def parse(key):
+        try:
+            return json.loads(fields.get(key, ""))
+        except (ValueError, RecursionError):
+            return None
+
+    settings = parse("App.AppSettings")
+    name = settings.get("hostname") if isinstance(settings, dict) else None
+    ports = parse("App.Ports")
+    ref = fields.get("App.PrimaryApplicationPortRef") or "ServerPort"
+    port = ""
+    if isinstance(ports, list):
+        for item in ports:
+            if isinstance(item, dict) and item.get("Ref") == ref:
+                port = game_port(item.get("Port"))
+                break
+    return name if isinstance(name, str) else "", port
+
+
+def server_details(game, pid):
+    name, port = amp_details(game)
+    cfg = metadata_text(game / "csgo/cfg/server.cfg")
+    cfg_name = cfg_port = ""
+    for line in cfg.splitlines():
+        match = re.match(r'^\s*"?(hostname|hostport|port)"?\s+(?:"([^"]*)"|([^\s;"]+))', line, re.I)
+        if match:
+            value = match[2] if match[2] is not None else match[3]
+            if match[1].lower() == "hostname":
+                cfg_name = value
+            else:
+                cfg_port = game_port(value)
+    name = name or cfg_name
+    port = port or cfg_port
+    if pid:
+        proc = Path("/proc") / pid
+        try:
+            if os.readlink(proc / "exe").removesuffix(" (deleted)") == str(game / CS2_BINARY):
+                args = metadata_text(proc / "cmdline").split("\0")
+                for key, value in zip(args, args[1:]):
+                    if key.lower() == "+hostname" and value and not value.startswith(("+", "-")):
+                        name = value
+                    elif key.lower() in ("-port", "+hostport", "+port"):
+                        port = game_port(value) or port
+        except OSError:
+            pass
+    name = "".join(ch for ch in name if ch.isprintable()).strip()[:160]
+    return name or "Unknown server", port or "?"
+
+
 def server_label(game, running):
     import pwd
     uid = (game / "csgo").stat().st_uid
@@ -119,7 +198,8 @@ def server_label(game, running):
     except KeyError:
         owner = str(uid)
     state = "RUNNING" if game in running else "WCS2" if (game / "csgo" / WCS_DIR / "WCS2.dll").is_file() else "CS2"
-    return f"{state:<7}  {owner}  {game}"
+    name, port = server_details(game, running.get(game))
+    return f"{state:<7}  :{port:<5}  {name}\n{owner}  {game}"
 
 
 def choose_game():
@@ -140,10 +220,10 @@ def choose_game():
             except OSError:
                 continue
         if candidates:
-            choice = menu("Choose a CS2 server  /  status, owner, path", labels, "SERVER SELECTION")
+            choice = menu("Choose a CS2 server  /  status, port, name", labels, "SERVER SELECTION")
             if choice:
                 game = candidates[choice - 1]
-                print("Selected:", game)
+                print("Selected:", labels[choice])
                 if game in running:
                     print("Stop this server in your manager before continuing.")
                     ask("Press Enter to scan again.")
@@ -658,13 +738,21 @@ def menu(title, labels, section="ADMIN ACCESS"):
             left = (w - width) // 2
             win.addnstr(1, left, "WCS2    /    " + section, width, c.A_BOLD)
             win.addnstr(3, left, title, width, c.A_BOLD)
-            start = max(0, pos - (h - 8))
-            for i, label in enumerate(labels[start:start + h - 7]):
+            lines = 2 if section == "SERVER SELECTION" else 1
+            count = (h - 7) // lines
+            start = max(0, pos - count + 1)
+            for i, label in enumerate(labels[start:start + count]):
                 active = start + i == pos
-                if section == "SERVER SELECTION" and len(label) > width - 3:
-                    label = label[:16] + "..." + label[-(width - 22):]
-                win.addnstr(5 + i, left, ((" > " if active else "   ") + label).ljust(width),
+                main, _, detail = label.partition("\n")
+                row = 5 + i * lines
+                if len(main) > width - 3:
+                    main = main[:width - 6] + "..."
+                win.addnstr(row, left, ((" > " if active else "   ") + main).ljust(width),
                             width, c.A_REVERSE if active else c.A_NORMAL)
+                if detail:
+                    if len(detail) > width - 3:
+                        detail = detail[:12] + "..." + detail[-(width - 18):]
+                    win.addnstr(row + 1, left, "   " + detail, width, c.A_DIM)
             win.addnstr(h - 2, left, "Up/Down   Enter select   Esc/Q back", width)
             win.refresh()
             key = win.getch()
@@ -686,7 +774,7 @@ def menu(title, labels, section="ADMIN ACCESS"):
             pass
     print("\n" + title)
     for i, label in enumerate(labels):
-        print(f"  {i}  {label}")
+        print(f"  {i}  " + label.replace("\n", "\n     "))
     while True:
         raw = ask("Choice [0]:") or "0"
         if raw in map(str, range(len(labels))):

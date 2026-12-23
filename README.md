@@ -12,7 +12,7 @@ WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) b
 
 ### Recommended installation over SSH
 
-Stop CS2 and automatic restarts. Back up the server. Run the command from any directory as the server owner or root. Choose a detected server by owner and path, or enter a path manually. Starting in a server root or its game directory selects it directly.
+Stop CS2 and automatic restarts. Back up the server. Run the command from any directory as the server owner or root. Choose a detected server by name, game port, owner and path, or enter a path manually. Starting in a server root or its game directory selects it directly.
 
 ```sh
 (setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.sh) && sh -c "$setup")
