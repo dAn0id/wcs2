@@ -857,6 +857,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
+        var syntheticDeaths = new HashSet<int>();
         // Pre-hook rewrites CommitSuicide deaths from lethal WCS2 skill damage into a single cleanly attributed EventPlayerDeath
         RegisterEventHandler<EventPlayerDeath>((ev, _) =>
         {
@@ -869,6 +870,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     && (pending.AttackerIsBot || att.SteamID == pending.AttackerSteamId))
                 {
                     ev.Attacker = att;
+                    syntheticDeaths.Add(victim.Slot);
                     ev.Weapon = pending.WeaponHint;
                     ev.Headshot = false;
 
@@ -893,6 +895,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var victim = ev.Userid;
             var attacker = ev.Attacker;
             var assister = ev.Assister;
+
+            bool syntheticKill = victim is { IsValid: true } && syntheticDeaths.Remove(victim.Slot);
 
             // Victim death handling: record death origin for resurrection skills, run death triggers, and clear transient state
             if (victim != null && victim.IsValid)
@@ -987,6 +991,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         OwnerSession = aSession,
                         Race = aRace,
                         Trigger = SkillTrigger.PlayerKill,
+                        IsSkillDamage = syntheticKill,
                         Attacker = attacker,
                         Victim = victim,
                         WeaponName = ev.Weapon ?? string.Empty,

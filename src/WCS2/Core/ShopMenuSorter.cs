@@ -23,6 +23,8 @@ public static class ShopMenuSorter
         "boots_of_speed",
         "cloak_of_shadows",
         "custom",
+        "pickpocket",
+        "bounty_contract",
         "extended_magazine",
         "fireproof_vest",
         "flaming_bullets",
@@ -50,7 +52,7 @@ public static class ShopMenuSorter
 
     internal static string[] Categories(IEnumerable<ItemDefinition> items)
     {
-        string[] order = ["Offensive", "Defensive", "Health & Recovery", "Movement", "Stealth", "Experience", "Resistances"];
+        string[] order = ["Offensive", "Defensive", "Health & Recovery", "Movement", "Stealth", "Economy", "Experience", "Resistances"];
         int Position(string category)
         {
             int index = Array.FindIndex(order, name => name.Equals(category, StringComparison.OrdinalIgnoreCase));

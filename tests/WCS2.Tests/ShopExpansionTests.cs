@@ -17,13 +17,39 @@ public sealed class ShopExpansionTests
         return Path.Combine(root.FullName, name);
     }
 
+    [Theory]
+    [InlineData(300, 1, 2, 1000, 300)]
+    [InlineData(600, 0.5f, 2, 1000, 300)]
+    [InlineData(1500, 1, 2, 75, 75)]
+    [InlineData(300, 0, 2, 1000, 0)]
+    [InlineData(300, 1, 1, 1000, 0)]
+    [InlineData(300, 1, 2, 0, 0)]
+    public void ContractPaysOnlyExtraWeaponCash(int award, float factor, float multiplier, int room, int expected)
+        => Assert.Equal(expected, BountyContractPrimitive.Bonus(award, factor, multiplier, room));
+
+    [Fact]
+    public void TheftLimitsAreSharedByVictimAndCooldownIsSharedAcrossTargets()
+    {
+        var p = new PickpocketPrimitive();
+        Assert.Equal(0, p.Transfer(1, 2, 1, 200, 0));
+        Assert.Equal(0, p.Transfer(1, 2, 1, 0, 200));
+        Assert.Equal(35, p.Transfer(1, 2, 1, 35, 200));
+        Assert.Equal(0, p.Transfer(1, 3, 2, 500, 500));
+        Assert.Equal(100, p.Transfer(1, 2, 3, 500, 500));
+        Assert.Equal(100, p.Transfer(4, 2, 3, 500, 500));
+        Assert.Equal(65, p.Transfer(5, 2, 3, 500, 500));
+        Assert.Equal(0, p.Transfer(6, 2, 8, 500, 500));
+        p.Reset();
+        Assert.Equal(23, p.Transfer(1, 2, 4, 500, 23));
+    }
+
     [Fact]
     public void ResistancesHaveIdenticalPriceAndStrength()
     {
         using var items = JsonDocument.Parse(File.ReadAllText(Source("src/WCS2/configs/items.json")));
         var all = items.RootElement.EnumerateArray().ToArray();
-        Assert.Equal(25, all.Select(i => i.GetProperty("key").GetString()).Distinct().Count());
-        Assert.Equal(7, all.Select(i => i.GetProperty("category").GetString()).Distinct().Count());
+        Assert.Equal(27, all.Select(i => i.GetProperty("key").GetString()).Distinct().Count());
+        Assert.Equal(8, all.Select(i => i.GetProperty("category").GetString()).Distinct().Count());
         var resists = all.Where(i => i.GetProperty("category").GetString() == "Resistances").ToArray();
         Assert.Equal(3, resists.Length);
         var types = new List<string>();

@@ -42,6 +42,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     }
 
     private readonly ISkillServices _services;
+    private readonly PickpocketPrimitive _pickpocket = new();
     private readonly RoundTracker _roundTracker = new();
     private readonly EvasionHistory _evasionHistory = new();
     private readonly Dictionary<int, int> _playerLifeGeneration = new();
@@ -74,6 +75,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new EnergyShieldPrimitive());
         RegisterPrimitive(new CleansePrimitive());
         RegisterPrimitive(new ElementalWeaponPrimitive());
+        RegisterPrimitive(new BountyContractPrimitive());
+        RegisterPrimitive(_pickpocket);
         RegisterPrimitive(new UltimateImmunityPrimitive());
         RegisterPrimitive(new BurnImmunityPrimitive());
         RegisterPrimitive(new FreezeImmunityPrimitive());
@@ -912,6 +915,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     public void OnRoundStart()
     {
+        _pickpocket.Reset();
         _roundTracker.MarkRoundStart();
         CancelAllPendingReadyTimers();
         foreach (var handler in _handlers.Values)

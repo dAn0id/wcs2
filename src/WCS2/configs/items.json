@@ -614,5 +614,49 @@
         }
       }
     ]
+  },
+  {
+    "key": "bounty_contract",
+    "name": "Bounty Contract",
+    "description": "Earn double the weapon reward for enemy kills until death.",
+    "category": "Economy",
+    "cost": 600,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerKill",
+    "actions": [
+      {
+        "type": "bounty_contract",
+        "target": "self",
+        "params": {
+          "multiplier": 2.0
+        }
+      }
+    ]
+  },
+  {
+    "key": "pickpocket",
+    "name": "Pickpocket",
+    "description": "Steal up to $100 per weapon hit every 2s. Each victim can lose $300 per round.",
+    "category": "Economy",
+    "cost": 500,
+    "required_level": 0,
+    "buy_mode": 1,
+    "duration": 1,
+    "max_count": 1,
+    "trigger": "PlayerAttacker",
+    "actions": [
+      {
+        "type": "pickpocket",
+        "target": "self",
+        "params": {
+          "amount": 100,
+          "cooldown": 2.0,
+          "victim_limit": 300
+        }
+      }
+    ]
   }
 ]
