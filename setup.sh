@@ -4,7 +4,9 @@ set -eu
 
 fail() { printf 'WCS2 setup: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -sm)" = "Linux x86_64" ] || fail "A Linux x86-64 server is required."
-[ -t 0 ] && [ -t 1 ] || fail "Run from an interactive SSH terminal using the README command."
+if [ "${1:-}" != doctor ] && [ "${1:-}" != --help ]; then
+    [ -t 0 ] && [ -t 1 ] || fail "Run from an interactive SSH terminal using the README command."
+fi
 command -v curl >/dev/null || fail "Install curl and ca-certificates first."
 
 find_python() {
@@ -18,6 +20,7 @@ find_python() {
 
 printf '\n  WCS2   /   Linux x64   /   Preflight\n\n'
 if ! find_python; then
+    [ "${1:-}" != doctor ] || fail "Install Python 3.9+ before running diagnostics."
     pkg=python3
     if command -v apt-get >/dev/null; then manager=apt-get
     elif command -v dnf >/dev/null; then manager=dnf
@@ -44,4 +47,4 @@ fi
 printf '  Using %s as %s\n' "$("$py" -I --version)" "$(id -un)"
 wizard=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py) || fail "Wizard download failed."
 [ -n "$wizard" ] || fail "Empty wizard download."
-exec "$py" -I -c "$wizard"
+exec "$py" -I -c "$wizard" "$@"

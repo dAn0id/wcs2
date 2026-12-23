@@ -22,7 +22,7 @@ Stop CS2 and automatic restarts. Back up the server. Run the command from any di
 
 Use an interactive terminal such as PuTTY with `curl` and CA certificates installed. The [shell launcher](setup.sh) checks for Python 3.9+ and offers to install it on supported systems. When launched as root, the [wizard](setup.py) asks before switching to the owner of `game/csgo` for all server changes.
 
-1. Press **Enter** for Recommended to check Metamod, CounterStrikeSharp with .NET 10, CS2MenuManager, MultiAddonManager and WCS2. Use **C** for Custom, then the **arrow keys** and **Space** to select components.
+1. Keep **Preserve** (default) to retain shared MultiAddonManager settings, or [choose a profile](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles). Press **Enter** for Recommended to check Metamod, CounterStrikeSharp with .NET 10, CS2MenuManager, MultiAddonManager and WCS2. Use **C** for Custom, then the **arrow keys** and **Space** to select components.
 2. Confirm the download. Review the file changes and type **INSTALL** to apply them.
 3. Optionally enter your SteamID64 or join and disconnect using your server manager. Verify the ID and choose WCS Admin or CounterStrikeSharp Root with WCS Admin. You can run **Admin setup only** later.
 4. Start CS2. Check `meta list`, `css_plugins list` and `wcs_hud_status` in the server console. Join and type `!wcsadmin` if you configured admin access, or `!wcs` to check Panorama.

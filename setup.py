@@ -36,7 +36,7 @@ PACKAGES = {
         GH + "dAn0id/wcs2/releases/download/v3.2.0/WCS2-v3.2.0-linux-x64.zip",
         "1f2f5d3a1d37a46fda3fdf7c2b62abfc417ec2be3ad1857f215bdb4c3c25ae9b", CSS + "plugins/"),
 }
-OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "Mount HUD and particles / " + ITEM]
+OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "MultiAddonManager / WCS2 " + ITEM]
 
 
 def ask(prompt):
@@ -244,7 +244,7 @@ def choose_game():
             print("Expected csgo/gameinfo.gi and " + CS2_BINARY + " under game.")
 
 
-def inspect(root):
+def inspect(root, profile="preserve"):
     states = {}
     for name, markers in MARKERS.items():
         missing = []
@@ -264,7 +264,8 @@ def inspect(root):
         try:
             path = safe(root, rel)
             text = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
-            states[option] = "Configured" if transform(text) == text else "Needs setup"
+            updated = configure(text, profile) if rel == CFG else transform(text)
+            states[option] = "Configured" if updated == text else "Needs setup"
         except (ValueError, OSError) as error:
             print(f"  {rel}: {error}")
             states[option] = "Review"
@@ -437,6 +438,48 @@ def newline(text):
     return "\r\n" if "\r\n" in text else "\n"
 
 
+PROFILES = {
+    "preserve": {},
+    **{name: {
+        "mm_extra_addons_timeout": 15,
+        "mm_addon_connection_timeout": 60,
+        "mm_addon_mount_download": 1,
+        "mm_cache_clients_with_addons": int(name == "production"),
+        "mm_cache_clients_duration": 3600 if name == "production" else 0,
+        "mm_block_disconnect_messages": 1,
+        "mm_addon_debug": int(name == "development"),
+    } for name in ("production", "development")},
+}
+
+
+def configure(text, profile):
+    commands = (line.split("//", 1)[0] for line in text.splitlines())
+    if any(";" in line and (profile != "preserve" or
+           re.search(r"\bmm_(?:client_)?extra_addons\b", line, re.I)) for line in commands):
+        raise ValueError(f"Review compound commands in {CFG} before applying a profile.")
+    text = workshop(text)
+    for key, value in PROFILES[profile].items():
+        lines = list(re.finditer(r'(?im)^[ \t]*"?' + key + r'\b[^\r\n]*', text))
+        if not lines:
+            nl = newline(text)
+            text += (nl if text and not text.endswith("\n") else "") + f"{key} {value}" + nl
+            continue
+        match = re.fullmatch(r'([ \t]*\w+[ \t]+)("?)[0-9]+(?:\.[0-9]+)?\2([ \t]*(?://.*)?)', lines[0][0])
+        if len(lines) != 1 or not match:
+            raise ValueError(f"Ambiguous {key} in {CFG}. Review it manually.")
+        prefix, quote, suffix = match.groups()
+        text = text[:lines[0].start()] + f"{prefix}{quote}{value}{quote}{suffix}" + text[lines[0].end():]
+    return text
+
+
+def choose_profile():
+    return list(PROFILES)[menu("Choose settings shared by ALL addons on this server", [
+        "Preserve     Keep settings, register WCS2 only",
+        "Production   Cache clients for 1 hour, debug off",
+        "Development  No client cache, debug on",
+    ], "MULTIADDONMANAGER")]
+
+
 def workshop(text):
     """WCS2 serves both HUD and particle resources from the same item."""
     target = "mm_extra_addons"
@@ -578,7 +621,7 @@ def safe(root, rel):
     return path
 
 
-def plan(root, stage, selected):
+def plan(root, stage, selected, profile="preserve"):
     edits = {}
     for option, rel, transform in REGISTRATIONS:
         if option in selected:
@@ -587,7 +630,9 @@ def plan(root, stage, selected):
             old = dest if dest.exists() else source
             data = old.read_bytes() if old.exists() else b""
             source.parent.mkdir(parents=True, exist_ok=True)
-            source.write_bytes(transform(data.decode("utf-8-sig")).encode(
+            text = data.decode("utf-8-sig")
+            updated = configure(text, profile) if rel == CFG else transform(text)
+            source.write_bytes(updated.encode(
                 "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"))
             edits[Path(rel)] = option
     if OPTIONS[0] in selected:
@@ -611,6 +656,8 @@ def plan(root, stage, selected):
         if not src.is_file():
             continue
         rel = src.relative_to(stage)
+        if rel == Path(CFG) and OPTIONS[6] not in selected:
+            continue
         dest = safe(root, rel)
         if dest.exists():
             if src.read_bytes() == dest.read_bytes():
@@ -933,12 +980,102 @@ def join_hint(admin):
         print("Join the server and type !wcs to check Panorama.")
 
 
+def download_status(output):
+    """Keep the last event per Workshop ID. A retry is not proof of completion."""
+    states = {}
+    errors = 0
+    for line in output.splitlines():
+        if re.search(r"Failed to lookup (?:the )?(?:signature|vtable)|Failed to load (?:plugin|addon)", line, re.I):
+            errors += 1
+            continue
+        if "[MultiAddonManager]" not in line:
+            continue
+        event = re.search(r"Addon download for (\d+) failed to start|"
+                          r"Addon download started for (\d+)|Addon (\d+) downloaded successfully", line, re.I)
+        if event:
+            if event[1]:
+                states[event[1]] = "failed"
+            elif event[2]:
+                states[event[2]] = "started"
+            else:
+                states[event[3]] = "completed"
+        elif re.search("failed|panic", line, re.I):
+            errors += 1
+    return states, errors
+
+
+def mounted(output):
+    return bool(re.search(r"\[MultiAddonManager\] Adding search path: .*/" + ITEM +
+                          r"(?:/" + ITEM + r"(?:_dir)?\.vpk)?[ \t\r]*$", output, re.M))
+
+
+def doctor(game, profile=None, console=None):
+    """Read-only installation checks. No account switch, package changes or service calls."""
+    root = game / "csgo"
+    checks = []
+    for option, state in inspect(root).items():
+        checks.append((state in ("Configured", "Detected"), f"{option} [{state}]"))
+    try:
+        text = safe(root, CFG).read_bytes().decode("utf-8-sig")
+        # Check shared settings independently of the WCS2 registration above.
+        normalized = workshop(text)
+        matched = next((name for name in ("production", "development")
+                        if configure(normalized, name) == normalized), "custom")
+        checks.append((profile in (None, "preserve", matched),
+                       f"Shared settings: {matched} (expected {profile or 'any'})"))
+    except (OSError, ValueError):
+        checks.append((False, "Review " + CFG))
+    if console:
+        import stat
+        if not stat.S_ISREG(console.stat().st_mode):
+            raise ValueError("Supply a regular console log file.")
+        with console.open("rb") as stream:
+            stream.seek(max(0, console.stat().st_size - 4 * 1024 * 1024))
+            output = stream.read().decode("utf-8", "replace")
+        states, errors = download_status(output)
+        for item, status in states.items():
+            print(f"INFO  Workshop {item}: last download event: {status}")
+        checks.append((mounted(output), f"WCS2 {ITEM} search path in supplied log"))
+        checks.append((not errors and "failed" not in states.values(),
+                       "No unresolved download, loader or signature failures in supplied log"))
+    else:
+        print("INFO  Supply --console-log FILE for Workshop mount and retry checks.")
+    for passed, label in checks:
+        print("OK    " if passed else "FAIL  ", label)
+    print("Verify wcs_hud_status and !wcs in game. Steam controls the delivered version.")
+    print("Download on mount does not guarantee a map reload for installed add-ons.")
+    return 0 if all(passed for passed, _ in checks) else 1
+
+
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(prog="setup.sh")
+    parser.add_argument("command", nargs="?", choices=["install", "doctor"], default="install")
+    parser.add_argument("--game", type=Path, help="CS2 game directory or server root")
+    parser.add_argument("--profile", choices=PROFILES, type=str.lower,
+                        help="Shared MultiAddonManager settings (default: preserve)")
+    parser.add_argument("--console-log", type=Path, help="Current CS2 console log for doctor")
+    args = parser.parse_args()
+    if args.game or args.command == "doctor":
+        base = (args.game or Path.cwd()).expanduser().resolve()
+        args.game = next((g for g in (base, base / "game")
+                          if (g / CS2_BINARY).is_file() and (g / "csgo/gameinfo.gi").is_file()), None)
+        if not args.game or (args.game / "csgo").is_symlink():
+            parser.error("Pass --game /path/to/game with a real csgo directory.")
+    if args.command == "doctor":
+        sys.exit(doctor(args.game, args.profile, args.console_log))
+    if args.console_log:
+        parser.error("--console-log is only valid for doctor")
+    with open("/dev/tty", "r") as sys.stdin:
+        install_wizard(args)
+
+
+def install_wizard(args):
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("This installer requires Linux x86-64.")
     heading(1, "Locate server")
     print("Enter q to quit. Stop the CS2 server before installing.")
-    game = choose_game()
+    game = args.game or choose_game()
     root = game / "csgo"
     print("Game directory:", game)
     assume_owner(game)
@@ -951,9 +1088,19 @@ def main():
                 print("Start CS2 to activate admin access.")
                 join_hint(True)
             return
-    states = inspect(root)
     heading(2, "Verify components")
+    profile = args.profile or choose_profile()
+    states = inspect(root, profile)
     selected = select(states, game)
+    if OPTIONS[6] in selected:
+        print(f"MultiAddonManager: {profile.title()} (shared by all add-ons)")
+        print(f"Register WCS2 {ITEM} once in mm_extra_addons. Keep other IDs.")
+        for key, value in PROFILES[profile].items():
+            print(f"  {key} {value}")
+    elif states[OPTIONS[6]] == "Configured":
+        print(f"MultiAddonManager: already configured for {profile.title()}.")
+    else:
+        print("MultiAddonManager configuration skipped. No profile will be applied.")
     for name in selected:
         if states[name] == "Review":
             raise ValueError(f"Review this setting first or exclude it in Custom: {name}")
@@ -965,7 +1112,7 @@ def main():
         print("  +", name)
     if not set(PACKAGES).issubset(selected):
         print("You are responsible for any dependencies you skipped.")
-    print("Existing configurations are preserved except for selected registration edits.")
+    print("Existing configurations are preserved except for selected registrations and shared profile settings.")
     if ask("Server stopped and ready to download? [y/N]").lower() not in ("y", "yes"):
         raise EOFError
     with tempfile.TemporaryDirectory(dir=game, prefix=".wcs2-stage-") as tmp:
@@ -979,12 +1126,16 @@ def main():
                 skipped.append(name)
             elif action == "stage":
                 planned.append(name)
-        changes = plan(root, stage, planned)
+        cfg = safe(root, CFG) if OPTIONS[6] in planned else None
+        original_cfg = cfg.read_bytes() if cfg and cfg.exists() else None
+        changes = plan(root, stage, planned, profile)
         if changes:
             heading(3, "Review changes")
             if panel(game, changes=changes) is None and ask(f"Apply {len(changes)} file changes? Type INSTALL to confirm:") != "INSTALL":
                 raise EOFError
             check_stopped(game)
+            if cfg and (safe(root, CFG).read_bytes() if cfg.exists() else None) != original_cfg:
+                raise ValueError(f"{CFG} changed during review. Run setup again.")
             install(root, stage, changes)
             print("Installation complete.")
         else:
@@ -999,6 +1150,9 @@ def main():
         print("Admin setup cancelled. Installed packages are retained.")
     except Exception as error:
         print(f"Admin setup failed: {error}. Packages retained. Rerun setup for admin access.")
+    if Path(CFG) in changes:
+        print("Restart CS2 after mount changes. Steam controls the delivered version.")
+        print("A download request does not guarantee a map reload for installed add-ons.")
     print("Start CS2 and check the server console:")
     print("  meta list\n  css_plugins list\n  wcs2_version\n  mm_extra_addons\n  wcs_hud_status\n  wcs_reload validate")
     join_hint(admin)
@@ -1014,8 +1168,7 @@ if __name__ == "__main__":
         signal.signal(signal.SIGTERM, interrupt)
         if sys.version_info < (3, 9):
             raise ValueError("Python 3.9 or later is required.")
-        with open("/dev/tty", "r") as sys.stdin:
-            main()
+        main()
     except (EOFError, KeyboardInterrupt):
         sys.exit("\nSetup cancelled.")
     except Exception as error:

@@ -54,6 +54,90 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((self.stage / setup.CFG).read_bytes(), setup.workshop(data).encode("utf-8-sig"))
         self.assertEqual(path.read_bytes(), data.encode("utf-8-sig"))
 
+    def test_shared_profiles(self):
+        admin = "3861642963"
+        item = setup.ITEM
+        before = (f'mm_extra_addons "11,{item},{admin},{item},22" // shared\r\n'
+                  f'mm_client_extra_addons "33,{item},44" // private\r\n'
+                  'mm_addon_debug "7" // custom\r\nunrelated 42\r\n')
+        preserved = setup.configure(before, "preserve")
+        self.assertEqual(preserved, before.replace(f"{item},{admin},{item},22", f"{admin},22,{item}")
+                         .replace(f"33,{item},44", "33,44"))
+        for profile, cache, duration, debug in [("development", 0, 0, 1), ("production", 1, 3600, 0)]:
+            after = setup.configure(preserved, profile)
+            self.assertIn(f'mm_addon_debug "{debug}" // custom\r\n', after)
+            self.assertIn(f'mm_cache_clients_with_addons {cache}\r\n', after)
+            self.assertIn(f'mm_cache_clients_duration {duration}\r\n', after)
+            for pair in ("mm_extra_addons_timeout 15", "mm_addon_connection_timeout 60",
+                         "mm_addon_mount_download 1", "mm_block_disconnect_messages 1"):
+                self.assertIn(pair + "\r\n", after)
+            self.assertEqual(after.splitlines()[:2], preserved.splitlines()[:2])
+            self.assertEqual(setup.configure(after, profile), after)
+            self.assertEqual(setup.configure(after, "preserve"), after)
+            self.assertNotIn(admin, setup.configure("", profile))
+            preserved = after
+
+    def test_profile_plan(self):
+        path = self.root / setup.CFG
+        path.parent.mkdir(parents=True)
+        old = setup.configure('mm_extra_addons "3861642963"\r\n', "development")
+        path.write_bytes(old.encode("utf-8-sig"))
+        option = setup.OPTIONS[6]
+        self.assertEqual(setup.inspect(self.root)[option], "Configured")
+        self.assertEqual(setup.inspect(self.root, "production")[option], "Needs setup")
+        self.assertEqual(setup.plan(self.root, self.stage, [option], "production"), [Path(setup.CFG)])
+        self.assertEqual((self.stage / setup.CFG).read_bytes(),
+                         setup.configure(old, "production").encode("utf-8-sig"))
+        self.assertEqual(setup.plan(self.root, self.stage, [], "production"), [])
+        self.assertEqual(path.read_bytes(), old.encode("utf-8-sig"))
+
+    def test_profile_conflict(self):
+        for bad in ["mm_addon_debug 1\nmm_addon_debug 0", "mm_cache_clients_duration never",
+                    "echo test; mm_extra_addons 123", 'mm_extra_addons "123";echo test']:
+            with self.assertRaises(ValueError):
+                setup.configure(bad, "development")
+        with self.assertRaises(ValueError):
+            setup.configure("echo test; mm_extra_addons 123", "preserve")
+
+    def test_profile_concurrent_edit(self):
+        from types import SimpleNamespace
+        path = self.root / setup.CFG
+        path.parent.mkdir(parents=True)
+        path.write_text('mm_extra_addons "42"\n')
+        def change_during_review(*args, **kwargs):
+            path.write_text('mm_extra_addons "42,3861642963"\n')
+            return True
+        with patch("setup.assume_owner"), patch("setup.check_stopped"), \
+                patch("setup.select", return_value=[setup.OPTIONS[6]]), patch("setup.ask", return_value="y"), \
+                patch("setup.panel", side_effect=change_during_review), patch("setup.install") as install:
+            with self.assertRaisesRegex(ValueError, "changed during review"):
+                setup.install_wizard(SimpleNamespace(game=self.root.parent, profile="production"))
+            install.assert_not_called()
+        self.assertEqual(path.read_text(), 'mm_extra_addons "42,3861642963"\n')
+
+    def test_doctor_retries(self):
+        log = self.stage / "current.log"
+        def check(events):
+            log.write_text("\n".join("[MultiAddonManager] " + event for event in events))
+            with patch("setup.inspect", return_value={}), patch("builtins.print"):
+                return setup.doctor(self.root.parent, "development", log)
+        cfg = self.root / setup.CFG
+        cfg.parent.mkdir(parents=True)
+        original = setup.configure('mm_extra_addons "3861642963"\n', "development")
+        cfg.write_bytes(original.encode())
+        events = [f"Adding search path: /steam/{setup.ITEM}/{setup.ITEM}.vpk",
+                  f"DownloadAddon: Addon download for {setup.ITEM} failed to start, server is not logged on Steam",
+                  "DownloadAddon: Addon download for 3861642963 failed to start"]
+        self.assertEqual(check(events), 1)
+        events.append(f"Addon {setup.ITEM} downloaded successfully")
+        self.assertEqual(check(events), 1)
+        events.append("Addon download started for 3861642963")
+        self.assertEqual(check(events), 0)
+        self.assertEqual(check(events + ["Failed to lookup signature"]), 1)
+        self.assertEqual(check(events[1:]), 1)
+        self.assertEqual(check(events + events[1:2]), 1)
+        self.assertEqual(cfg.read_bytes(), original.encode())
+
     def test_conflict(self):
         (self.root / "example.so").write_bytes(b"old")
         (self.stage / "example.so").write_bytes(b"new")
@@ -301,6 +385,7 @@ states = dict.fromkeys(setup.OPTIONS, 'Not detected')
 game = Path.cwd()
 assert setup.menu('Choose server', ['Manual', ':27016 Server #2\\namp  /srv/CS202/game'], 'SERVER SELECTION') == 1
 assert setup.menu('Choose access', ['Skip', 'Root']) == 1
+assert setup.choose_profile() == 'preserve'
 assert setup.select(states, game) == [setup.OPTIONS[1]]
 assert setup.panel(game, changes=[Path(str(i)) for i in range(50)]) is True
 try:
@@ -316,7 +401,7 @@ except EOFError:
         with subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave,
                               stderr=slave, env=env) as child:
             try:
-                for prompt, keys in [(b"Choose server", b"\x1bOB\r"), (b"ADMIN ACCESS", b"\x1bOB\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
+                for prompt, keys in [(b"Choose server", b"\x1bOB\r"), (b"ADMIN ACCESS", b"\x1bOB\r"), (b"MULTIADDONMANAGER", b"\r"), (b"COMPONENTS", b"c\x1bOB \r"), (b"REVIEW", b"\x1b[6~INSTALL\r"),
                                      (b"COMPONENTS", b"q"), (b"cancelled safely", b"")]:
                     data = b""
                     while prompt not in data:

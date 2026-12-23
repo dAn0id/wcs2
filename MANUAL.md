@@ -41,6 +41,17 @@ mm_extra_addons "1111111111,2222222222,3861001356"
 mm_client_extra_addons "3333333333"
 ```
 
+**Sharing MultiAddonManager with CS2-AdvancedAdmin**
+
+With both projects installed, the shared list includes both IDs. Keep any other IDs on their original lists. This example assumes there are no other add-ons.
+
+```cfg
+mm_extra_addons "3861001356,3861642963"
+mm_client_extra_addons ""
+```
+
+The [installer profiles](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles) apply to all add-ons. Choose **Preserve** to keep the current server settings. A download request on mount does not guarantee a particular Workshop version or automatic map reload.
+
 After installation, restart CS2 and reconnect. Run `mm_extra_addons` and `mm_client_extra_addons` in the server console. Verify that `3861001356` appears exactly once in the first list and is absent from the second.
 
 Back up the plugin and SQLite before updating. See the [upgrade and rollback instructions](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0).
