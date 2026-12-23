@@ -22,36 +22,42 @@
       </Panel>
       <Panel class="Rows">
         <Button id="listPick0" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="01" hittest="false" />
           <Label id="listName0" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail0" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
         <Button id="listPick1" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="02" hittest="false" />
           <Label id="listName1" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail1" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
         <Button id="listPick2" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="03" hittest="false" />
           <Label id="listName2" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail2" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
         <Button id="listPick3" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="04" hittest="false" />
           <Label id="listName3" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail3" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
         <Button id="listPick4" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="05" hittest="false" />
           <Label id="listName4" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail4" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
         <Button id="listPick5" class="ListItem">
+          <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="06" hittest="false" />
           <Label id="listName5" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail5" class="ListDetail" text="{s:text}" hittest="false" />

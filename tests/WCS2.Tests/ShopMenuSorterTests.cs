@@ -10,6 +10,45 @@ namespace WCS2.Tests;
 /// </summary>
 public sealed class ShopMenuSorterTests
 {
+    [Theory]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, true)]
+    [InlineData(2, 1, false)]
+    [InlineData(2, 3, true)]
+    [InlineData(0, 3, false)]
+    public void ShopHidesOnlyFullInventoryStacks(int cap, int count, bool hidden)
+    {
+        Assert.Equal(hidden, ShopMenuSorter.IsOwned(MakeItem("test", 100, cap), count));
+        Assert.False(ShopMenuSorter.IsOwned(MakeItem("test", 100, cap, duration: ItemDuration.Instant), count));
+    }
+
+    [Fact]
+    public void ShopIconsCoverAllBundledItemsAndFallback()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "src/WCS2/configs/items.json"))) root = root.Parent;
+        Assert.NotNull(root);
+        var hud = Path.Combine(root.FullName, "hud/panorama");
+        var css = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_spend.css"));
+        using var items = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/items.json")));
+        var icons = new HashSet<string>();
+        foreach (var item in items.RootElement.EnumerateArray())
+        {
+            var key = item.GetProperty("key").GetString()!;
+            var icon = ShopMenuSorter.Icon(key.ToUpperInvariant());
+            Assert.Equal("shop_" + key, icon);
+            Assert.True(icons.Add(icon));
+        }
+        Assert.Equal("shop_custom", ShopMenuSorter.Icon("server-special"));
+        icons.Add("shop_custom");
+        foreach (var icon in icons)
+        {
+            Assert.Contains(".ListItem." + icon + " .ShopIcon", css);
+            Assert.Contains("/wcs2_shop/" + icon + ".vsvg", css);
+            System.Xml.Linq.XDocument.Load(Path.Combine(hud, "images/custom_game/wcs2_shop", icon + ".svg"));
+        }
+    }
+
     private static ItemDefinition MakeItem(
         string key,
         int cost,

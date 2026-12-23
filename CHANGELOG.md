@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [3.5.0] - 2026-12-23
 
+- Added 25 illustrated shop icons and a fallback for custom items. Fully owned equipment disappears from the shop until it leaves your inventory. Instant items and partially filled stacks remain available.
 - Added 23 particle systems and 12 custom textures to Workshop item 3861001356. Phoenix now spreads fiery wings, Locust Swarm sends scarabs toward the caster, and Time Distortion shows a clock dome. Belly Stomp adds glowing cracks and a layered impact sound.
 - Added the cosmetic `skill_fx` action to the advanced Race Builder. Choose from 78 named effects for the caster, attacker or victim.
 - Automatic hit, defense and kill skills briefly highlight their own slot when triggered. Rapid hits share one flash per skill to avoid flicker.

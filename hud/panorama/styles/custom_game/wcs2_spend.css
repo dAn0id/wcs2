@@ -130,3 +130,35 @@
 .shopping .ShopAuto { visibility: visible; margin-left: 326px; width: 168px; }
 .shopping .ShopRebuy { visibility: visible; margin-left: 504px; width: 112px; }
 .shopping .ShopAuto.absent, .shopping .ShopRebuy.absent { visibility: collapse; }
+
+/* Inventory pictograms replace row numbers only on item rows. */
+.ShopIcon { visibility: collapse; }
+.ListItem.product .Ordinal { visibility: collapse; }
+.ListItem.product .ShopIcon { visibility: visible; width: 40px; height: 40px; vertical-align: center; margin-left: 9px; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.ListItem.blocked .ShopIcon { opacity: 0.55; }
+.ListItem.shop_amulet_of_the_cat .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_amulet_of_the_cat.vsvg"); }
+.ListItem.shop_antidote .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_antidote.vsvg"); }
+.ListItem.shop_arcane_barrier .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_arcane_barrier.vsvg"); }
+.ListItem.shop_belt_of_vitality .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_belt_of_vitality.vsvg"); }
+.ListItem.shop_berserkers_ring .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_berserkers_ring.vsvg"); }
+.ListItem.shop_boots_of_speed .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_boots_of_speed.vsvg"); }
+.ListItem.shop_cloak_of_shadows .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_cloak_of_shadows.vsvg"); }
+.ListItem.shop_custom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_custom.vsvg"); }
+.ListItem.shop_extended_magazine .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_extended_magazine.vsvg"); }
+.ListItem.shop_fireproof_vest .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_fireproof_vest.vsvg"); }
+.ListItem.shop_flaming_bullets .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_flaming_bullets.vsvg"); }
+.ListItem.shop_gem_of_life .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_gem_of_life.vsvg"); }
+.ListItem.shop_helm_of_excellence .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_helm_of_excellence.vsvg"); }
+.ListItem.shop_holy_water .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_holy_water.vsvg"); }
+.ListItem.shop_mirror_shield .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_mirror_shield.vsvg"); }
+.ListItem.shop_orb_of_frost .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_orb_of_frost.vsvg"); }
+.ListItem.shop_rubber_gloves .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_rubber_gloves.vsvg"); }
+.ListItem.shop_rune_of_wisdom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_rune_of_wisdom.vsvg"); }
+.ListItem.shop_scroll_of_respawn .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_scroll_of_respawn.vsvg"); }
+.ListItem.shop_sock_of_feathers .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_sock_of_feathers.vsvg"); }
+.ListItem.shop_softlanding_boots .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_softlanding_boots.vsvg"); }
+.ListItem.shop_steady_grip .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_steady_grip.vsvg"); }
+.ListItem.shop_stoneform_plate .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_stoneform_plate.vsvg"); }
+.ListItem.shop_talisman_of_evasion .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_talisman_of_evasion.vsvg"); }
+.ListItem.shop_tome_of_experience .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_tome_of_experience.vsvg"); }
+.ListItem.shop_vampire_dagger .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_vampire_dagger.vsvg"); }

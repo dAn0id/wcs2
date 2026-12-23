@@ -10,6 +10,41 @@ namespace WCS2.Core;
 /// </summary>
 public static class ShopMenuSorter
 {
+    internal static bool IsOwned(ItemDefinition item, int count)
+        => item.Duration != ItemDuration.Instant && item.MaxCount > 0 && count >= item.MaxCount;
+
+    private static readonly HashSet<string> Icons = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "amulet_of_the_cat",
+        "antidote",
+        "arcane_barrier",
+        "belt_of_vitality",
+        "berserkers_ring",
+        "boots_of_speed",
+        "cloak_of_shadows",
+        "custom",
+        "extended_magazine",
+        "fireproof_vest",
+        "flaming_bullets",
+        "gem_of_life",
+        "helm_of_excellence",
+        "holy_water",
+        "mirror_shield",
+        "orb_of_frost",
+        "rubber_gloves",
+        "rune_of_wisdom",
+        "scroll_of_respawn",
+        "sock_of_feathers",
+        "softlanding_boots",
+        "steady_grip",
+        "stoneform_plate",
+        "talisman_of_evasion",
+        "tome_of_experience",
+        "vampire_dagger",
+    };
+
+    internal static string Icon(string key) => Icons.Contains(key) ? "shop_" + key.ToLowerInvariant() : "shop_custom";
+
     internal static string Category(ItemDefinition item)
         => string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category.Trim();
 
@@ -34,7 +69,7 @@ public static class ShopMenuSorter
         int totalLevel = int.MaxValue,
         bool? isAlive = null)
     {
-        bool maxed = item.MaxCount > 0 && ownedCount >= item.MaxCount && item.Duration != ItemDuration.Instant;
+        bool maxed = IsOwned(item, ownedCount);
         bool roundCapped = item.MaxPerRound > 0 && roundPurchaseCount >= item.MaxPerRound;
         bool levelLocked = item.RequiredLevel > 0 && totalLevel < item.RequiredLevel;
         bool buyModeBlocked = isAlive.HasValue && (

@@ -9,6 +9,8 @@ namespace WCS2.Hud;
 
 internal sealed partial class PanoramaMenus
 {
+    private readonly Dictionary<(int Slot, int Row), string> _shopIcons = new();
+
     internal static int ListIndex(string id, int page, int count)
     {
         if (count < 1 || page < 0 || page > (count - 1) / PanoramaList.Rows ||
@@ -142,6 +144,19 @@ internal sealed partial class PanoramaMenus
             Flag(row, "absent", index >= count);
             if (index >= count) continue;
             var option = list.ItemOptions[index];
+            var key = (player.Slot, i);
+            var icon = list.ShopIcons.GetValueOrDefault(option);
+            if (_shopIcons.TryGetValue(key, out var previous) && previous != icon)
+            {
+                Flag(row, previous, false);
+                _shopIcons.Remove(key);
+            }
+            Flag(row, "product", icon != null);
+            if (icon != null)
+            {
+                Flag(row, icon, true);
+                _shopIcons[key] = icon;
+            }
             string detail = list.Details.GetValueOrDefault(option) ?? "";
             Flag(row, "single", detail.Length == 0);
             Flag(row, "blocked", option.DisableOption != DisableOption.None);

@@ -327,6 +327,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private void RemoveLayout()
     {
         _icons.Clear();
+        _shopIcons.Clear();
         if (Ready) _layout!.Remove();
         _layout = null;
     }

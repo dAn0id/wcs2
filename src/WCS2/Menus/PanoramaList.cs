@@ -32,6 +32,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     Action<CCSPlayerController, PanoramaList> show) : ChatMenu(title, plugin)
 {
     internal Dictionary<ItemOption, string> Details { get; } = new();
+    internal Dictionary<ItemOption, string> ShopIcons { get; } = new();
     internal readonly Dictionary<string, string> Sent = new();
     internal Action? BeforeRender;
     internal int Page;
