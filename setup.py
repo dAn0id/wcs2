@@ -32,9 +32,9 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.6.0": (
-        GH + "dAn0id/wcs2/releases/download/v3.6.0/WCS2-v3.6.0-linux-x64.zip",
-        "30225226126567868a32a26d1d3dc4b717020b3887c7d96f7eccc360ce37f366", CSS + "plugins/"),
+    "WCS2 3.6.1": (
+        GH + "dAn0id/wcs2/releases/download/v3.6.1/WCS2-v3.6.1-linux-x64.zip",
+        "f942de4dde03607ce01ca6ab6753a63eb3b1a31449294e210b5e2a4eb935cd9a", CSS + "plugins/"),
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "MultiAddonManager / WCS2 " + ITEM]
 
