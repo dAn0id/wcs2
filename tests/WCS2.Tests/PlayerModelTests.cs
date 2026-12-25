@@ -73,6 +73,22 @@ public class PlayerModelTests
         Assert.Null(PlayerModels.Select(race, true, true));
     }
 
+    [Theory]
+    [InlineData("barbarian", PlayerModels.Barbarian)]
+    [InlineData("archon_sorcerer", PlayerModels.ArchonSorcerer)]
+    public void NewModelsRespectOverridesAndTeam(string key, string model)
+    {
+        var race = new RaceDefinition { Key = key };
+        Assert.Equal(model, PlayerModels.Select(race, true, true));
+        Assert.Null(PlayerModels.Select(race, true, false));
+        Assert.Null(PlayerModels.Select(race, false, true));
+        Assert.Equal($"models/wcs2/{key}/{key}_t.vmdl", PlayerModels.TeamModel(model, CsTeam.Terrorist));
+        Assert.Equal($"models/wcs2/{key}/{key}_ct.vmdl", PlayerModels.TeamModel(model, CsTeam.CounterTerrorist));
+        Assert.Null(PlayerModels.TeamModel(model, CsTeam.Spectator));
+        race.PlayerModel = "";
+        Assert.Null(PlayerModels.Select(race, true, true));
+    }
+
     [Fact]
     public void MissingPackageUsesAgent() =>
         Assert.False(PlayerModels.Verify(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vpk")));
@@ -84,7 +100,7 @@ public class PlayerModelTests
         {
             if (Environment.GetEnvironmentVariable(key) is not string path) continue;
             Assert.True(File.Exists(path), path);
-            foreach (var model in new[] { PlayerModels.FatGuy, PlayerModels.MetroCop, PlayerModels.Pyromancer, PlayerModels.Undead })
+            foreach (var model in new[] { PlayerModels.FatGuy, PlayerModels.MetroCop, PlayerModels.Pyromancer, PlayerModels.Undead, PlayerModels.Barbarian, PlayerModels.ArchonSorcerer })
                 Assert.Equal(key == "WCS2_TEAMS_VPK", PlayerModels.Verify(path, model));
         }
     }

@@ -1,5 +1,6 @@
 {
   "key": "archon_sorcerer",
+  "player_model": "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl",
   "name": "Archon Sorcerer",
   "author": "dAn!EL",
   "description": "Glass-cannon mage (50 base HP) — fall immunity, arcane bolts, energy armor, splash bursts & Archon Form",

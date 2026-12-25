@@ -17,9 +17,88 @@ internal sealed class PlayerModels
     internal const string Pyromancer = "models/wcs2/pyromancer/pyromancer.vmdl";
     internal const string Undead = "models/wcs2/undead_scourge/undead_scourge.vmdl";
 
+    internal const string Barbarian = "models/wcs2/barbarian/barbarian.vmdl";
+    internal const string ArchonSorcerer = "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl";
     // Race files keep their original paths. Verify both teams and their material dependencies together.
     private static readonly Dictionary<string, Dictionary<string, string>> Models = new()
     {
+        [Barbarian] = new()
+        {
+            ["models/wcs2/barbarian/back.vmat_c"] = "1DFF23AE7BC885424D9805299B952C5F89B20E7609155D496AC752D87404A2F9",
+            ["models/wcs2/barbarian/back_png_dc179cca.vtex_c"] = "55837DE54E1001C32B45A1A6710E64D8039857212683CC716509310C8EDE940E",
+            ["models/wcs2/barbarian/back_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/back_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/barbarian.vmdl_c"] = "8D69DFF2324E6BAFE293330209C25ECE102EB7CC5050AA2CF14BF91B47215BA5",
+            ["models/wcs2/barbarian/barbarian_ct.vmdl_c"] = "48EEAD40BB30C5DF164372112B21E5A0376DC1F456F043E56900542EB45EE3B4",
+            ["models/wcs2/barbarian/barbarian_t.vmdl_c"] = "D6653535D8A87D2A009B9565D930FA3E6FA43F13FC8972F502047518808BE4C3",
+            ["models/wcs2/barbarian/front.vmat_c"] = "C5B2653A6810CC954BBEBDDF482C14ED460457B9CC4B3376F936D98BD58844D3",
+            ["models/wcs2/barbarian/front_png_6f94ad20.vtex_c"] = "70A72C433766CF8C2CBAFFC99C4CA94754E548171C9B75D5AE1EE0ED941151DB",
+            ["models/wcs2/barbarian/front_team.vmat_c"] = "F79C1DDFA86C44629D164FD8122B795818E231CE641F2890070B31BF5F1BA719",
+            ["models/wcs2/barbarian/front_team_ct.vmat_c"] = "5CEFAA38B267FEF0D6727E13CF7D1F2C72C324986604E858D9DA8B99975CDF48",
+            ["models/wcs2/barbarian/front_team_ct_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/front_team_ct_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/front_team_t.vmat_c"] = "9845384225016AC03EE29FB8CB9A9060EA3F928DE000DB44154BCAC8C5DF7405",
+            ["models/wcs2/barbarian/front_team_t_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/front_team_t_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/front_team_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/front_team_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/front_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/front_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/right_png_a659a8f6.vtex_c"] = "8F411C8AE777395186BD4F8184B3E89774947EF07C8E17C7B09D1231A3052F23",
+            ["models/wcs2/barbarian/right_team.vmat_c"] = "7FC9F6DC2713143B73A4C81BD7EB3D761847AB895990CEA1497EE15B60495D13",
+            ["models/wcs2/barbarian/right_team_ct.vmat_c"] = "1C21DDB01E25E45FDA03B0FCDC45C708EAD86F76CE67698CCBA568AF106C394E",
+            ["models/wcs2/barbarian/right_team_ct_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/right_team_ct_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/right_team_t.vmat_c"] = "ABDF25D1A2C5AB6D0068E20E90F1366AAEC2110B6B0C74798F984E2DE794A4FC",
+            ["models/wcs2/barbarian/right_team_t_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/right_team_t_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/barbarian/right_team_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/barbarian/right_team_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+        },
+        [ArchonSorcerer] = new()
+        {
+            ["models/wcs2/archon_sorcerer/angle.vmat_c"] = "D29DD06CA5F57C8A7589420DF62E4AFC5BEA0692B54DE0C1FEB13907FB11C61F",
+            ["models/wcs2/archon_sorcerer/angle_png_610300e8.vtex_c"] = "4BC9E8F3BD46E3DC1FDC79F83A66178A843B8EA214B08D3554DD86A0C5ECCC04",
+            ["models/wcs2/archon_sorcerer/angle_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/angle_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/archon_sorcerer.vmdl_c"] = "32416B1FB366DA171F17142F59682AF856E10948170B12FBC61A0402DC60FAFE",
+            ["models/wcs2/archon_sorcerer/archon_sorcerer_ct.vmdl_c"] = "3C88E9C73C1DE52E72850623BAB97A6BBFFFB473917E0C83008F837AADF78F1A",
+            ["models/wcs2/archon_sorcerer/archon_sorcerer_t.vmdl_c"] = "E46F4F46E2BCBE7AF76ED37BE670407730F76C2E00B5F284DE2B00BAE2729B50",
+            ["models/wcs2/archon_sorcerer/back.vmat_c"] = "BF4E45ACE4E477717A407BDDEC647F935D86B1543C048BD008B0776BD829C1A1",
+            ["models/wcs2/archon_sorcerer/back_png_88bc459d.vtex_c"] = "3553E648B893EE3556EE3663FA650B2C8D63EDE869643DBB7ECF649DAC1123D2",
+            ["models/wcs2/archon_sorcerer/back_team.vmat_c"] = "E84895E7C516E40BAD96C839C7A0F5E01AC02FFDE1B6BAEC30A2D433B537EAD0",
+            ["models/wcs2/archon_sorcerer/back_team_ct.vmat_c"] = "7074E1B6741684E38A424C191299CA697D9EB43A47910B0BEA08237BB7B24A98",
+            ["models/wcs2/archon_sorcerer/back_team_ct_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/back_team_ct_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/back_team_t.vmat_c"] = "B79057E162DA29E3D4FC02C6522A10FD74234409E0332D27AA8AEE6AAC06729F",
+            ["models/wcs2/archon_sorcerer/back_team_t_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/back_team_t_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/back_team_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/back_team_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/back_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/back_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/front.vmat_c"] = "E2DA9FD6AF0364EDC22B9B280E98F742B787BF0A6C49475F4B187E86EAE5C203",
+            ["models/wcs2/archon_sorcerer/front_png_bb4c3bac.vtex_c"] = "6173CBDF8158C1C7D64056493390DAB667A0E34194A9B46F54E37478D397113A",
+            ["models/wcs2/archon_sorcerer/front_team.vmat_c"] = "A4F80C9B7EC807B09025F5320FFDCA09818851195204B66099FF19BC9B3EC331",
+            ["models/wcs2/archon_sorcerer/front_team_ct.vmat_c"] = "AC02EBAA800CD07AFBF4F25B1B20B95BBB363463D5DD1C5BD3FE6C6A4205A0FC",
+            ["models/wcs2/archon_sorcerer/front_team_ct_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/front_team_ct_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/front_team_t.vmat_c"] = "E23351AAB41A4FE4F41D6C2B920563CD356A862ADFE8C6AF356F431CAE552AB0",
+            ["models/wcs2/archon_sorcerer/front_team_t_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/front_team_t_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/front_team_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/front_team_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/front_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/front_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/left.vmat_c"] = "7FBE1467640B93D3C69C3AAC10728817DDAD45A35709ADEB10AF24068C61077D",
+            ["models/wcs2/archon_sorcerer/left_png_95c15324.vtex_c"] = "1AF65ECA110F99EBBDC3BE4A64E936BB4E2371FE7D5739F7B571891826EFC825",
+            ["models/wcs2/archon_sorcerer/left_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/left_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+            ["models/wcs2/archon_sorcerer/side.vmat_c"] = "919A22202E45AE727D55DF815263C5ED8A31BDDD483489F22D98820361F4D3A1",
+            ["models/wcs2/archon_sorcerer/side_png_b3787cf9.vtex_c"] = "628239C353814FA60DE9C830D5BDFE24B5E3AA7C6342A57FE23E23AD400B3232",
+            ["models/wcs2/archon_sorcerer/side_vmat_g_tmetalness_aa9f6457.vtex_c"] = "6D0ED8AB8989648E65F278F7524E83994E2AE24B57978CF18D46540822781BD8",
+            ["models/wcs2/archon_sorcerer/side_vmat_g_tnormal_e207fc49.vtex_c"] = "91867142D02B9AE867C944FC0353FC2D1CE6DD4E8B20E58E825736C37591DAC8",
+        },
         [FatGuy] = new()
         {
             ["models/wcs2/fat_guy/fg_palette.vmat_c"] = "D9243CE984DA94C628542D5D9ACA2287D03D403CD60FAD5A20087AA5245F9EF5",
@@ -116,10 +195,11 @@ internal sealed class PlayerModels
     {
         if (model == null || !Models.ContainsKey(model)) return null;
         var name = Path.GetFileNameWithoutExtension(model);
+        var folder = model is Barbarian or ArchonSorcerer ? name : "teams";
         return team switch
         {
-            CsTeam.Terrorist => $"models/wcs2/teams/{name}_t.vmdl",
-            CsTeam.CounterTerrorist => $"models/wcs2/teams/{name}_ct.vmdl",
+            CsTeam.Terrorist => $"models/wcs2/{folder}/{name}_t.vmdl",
+            CsTeam.CounterTerrorist => $"models/wcs2/{folder}/{name}_ct.vmdl",
             _ => null
         };
     }
@@ -129,6 +209,8 @@ internal sealed class PlayerModels
         if (!enabled || !ready || race == null) return null;
         var model = race.PlayerModel ?? (race.Key switch
         {
+            "barbarian" => Barbarian,
+            "archon_sorcerer" => ArchonSorcerer,
             "fat_guy" => FatGuy,
             "pyromancer" => Pyromancer,
             "undead_scourge" => Undead,

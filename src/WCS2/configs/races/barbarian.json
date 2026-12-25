@@ -1,5 +1,6 @@
 {
   "key": "barbarian",
+  "player_model": "models/wcs2/barbarian/barbarian.vmdl",
   "name": "Barbarian",
   "author": "dAn!EL",
   "description": "Towering frontline juggernaut (1.2x scale, fall immunity) — Tough as Nails, Frenzy, Nerves of Steel & Ignore Pain",
