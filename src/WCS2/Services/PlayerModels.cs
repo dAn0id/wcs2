@@ -237,46 +237,186 @@ internal sealed class PlayerModels
 
     private readonly Dictionary<int, (uint Pawn, CsTeam Team, string Original, string Applied, string BaseModel)> _active = new();
     private readonly HashSet<string> _ready = new();
+    private readonly HashSet<string> _requested = new();
+    private readonly HashSet<string> _onDisk = new();
+    private readonly Dictionary<string, string> _failures = new();
+    private bool _mountRequested, _checked;
+    private int _generation;
+    private string? _lastWarning;
     internal bool Ready => _ready.Count > 0;
-    internal bool FatReady => _ready.Contains(FatGuy);
-    internal bool UndeadReady => _ready.Contains(Undead);
-    internal bool PyroReady => _ready.Contains(Pyromancer);
-    internal bool MetroReady => _ready.Contains(MetroCop);
     internal void Forget(int slot) => _active.Remove(slot);
+
     internal void Reset()
     {
+        _generation++;
         _active.Clear();
         _ready.Clear();
+        _onDisk.Clear();
+        _requested.Clear();
+        _failures.Clear();
+        _mountRequested = _checked = false;
+        _lastWarning = null;
+    }
+
+    private static bool MountedByConfig() =>
+        HumanRift.ServerMountRequested(ConVar<string>.Find("mm_extra_addons")?.Value);
+
+    private static string PackagePath()
+    {
+        var bin = Path.GetDirectoryName(Environment.ProcessPath) ?? throw new InvalidOperationException("No CS2 path");
+        var root = Path.Combine(bin, "steamapps", "workshop", "content", "730", WorkshopMigration.Item);
+        var file = Path.Combine(root, WorkshopMigration.Item + "_dir.vpk");
+        return File.Exists(file) ? file : Path.Combine(root, WorkshopMigration.Item + ".vpk");
     }
 
     internal void Precache(Action<string> add, ILogger log)
     {
-        _ready.Clear();
+        Reset();
         try
         {
-            if (!HumanRift.ServerMountRequested(ConVar<string>.Find("mm_extra_addons")?.Value)) return;
-            var bin = Path.GetDirectoryName(Environment.ProcessPath);
-            if (bin == null) return;
-            var root = Path.Combine(bin, "steamapps", "workshop", "content", "730", WorkshopMigration.Item);
-            var file = Path.Combine(root, WorkshopMigration.Item + "_dir.vpk");
-            if (!File.Exists(file)) file = Path.Combine(root, WorkshopMigration.Item + ".vpk");
-            foreach (var model in Models.Keys)
-            {
-                try
-                {
-                    if (!Verify(file, model))
-                    {
-                        log.LogWarning("Missing or outdated assets for {Model} at {Path}. Keeping default agents.", model, file);
-                        continue;
-                    }
-                    add(TeamModel(model, CsTeam.Terrorist)!);
-                    add(TeamModel(model, CsTeam.CounterTerrorist)!);
-                    _ready.Add(model);
-                }
-                catch (Exception ex) { log.LogWarning(ex, "Unable to precache {Model}", model); }
-            }
+            if (!MountedByConfig()) return;
+            RegisterModels(PackagePath(), add, log);
         }
         catch (Exception ex) { log.LogWarning(ex, "Custom model unavailable. Keeping default agents."); }
+    }
+
+    internal void RegisterModels(string file, Action<string> add, ILogger log)
+    {
+        _mountRequested = true;
+        foreach (var model in Models.Keys)
+        {
+            try
+            {
+                if (!Verify(file, model)) continue;
+                _onDisk.Add(model);
+                add(TeamModel(model, CsTeam.Terrorist)!);
+                add(TeamModel(model, CsTeam.CounterTerrorist)!);
+                _requested.Add(model);
+            }
+            catch (Exception ex) { log.LogWarning(ex, "Unable to precache {Model}", model); }
+        }
+    }
+
+    // The resource manifest accepts unresolved paths. Check the spawned entity before
+    // allowing either team to use this model. Remove it in the same server frame.
+    private static bool Probe(string path)
+    {
+        var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
+        if (prop is not { IsValid: true }) throw new InvalidOperationException("Cannot create model probe");
+        try
+        {
+            prop.Render = System.Drawing.Color.Transparent;
+            prop.SetModel(path);
+            prop.DispatchSpawn();
+            if (!prop.IsValid) return false;
+            var state = prop.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState;
+            return state != null && Matches(path, state.ModelName, state.Model.Value);
+        }
+        finally { if (prop.IsValid) prop.Remove(); }
+    }
+
+    internal static bool Matches(string path, string? resolved, ulong handle) =>
+        handle != 0 && handle != ulong.MaxValue && string.Equals(path, resolved, StringComparison.OrdinalIgnoreCase);
+
+    internal void CheckEngine(Func<string, bool> probe, ILogger log)
+    {
+        _checked = true;
+        foreach (var model in _requested)
+        {
+            if (_ready.Contains(model) || _failures.GetValueOrDefault(model) == "runtime error") continue;
+            try
+            {
+                bool t = probe(TeamModel(model, CsTeam.Terrorist)!);
+                bool ct = probe(TeamModel(model, CsTeam.CounterTerrorist)!);
+                if (t && ct)
+                {
+                    _ready.Add(model);
+                    _failures.Remove(model);
+                }
+                else _failures[model] = t ? "CT" : ct ? "T" : "T+CT";
+            }
+            catch (Exception ex)
+            {
+                _failures[model] = "probe error";
+                log.LogWarning(ex, "Unable to test {Model}", model);
+            }
+        }
+    }
+
+    // A MultiAddonManager download can finish after the map's precache window.
+    // Rechecking the VPK never makes a model eligible on the current map.
+    internal void CheckAfterStart(ILogger log, bool retry, bool report)
+    {
+        bool previouslyMounted = _mountRequested;
+        _mountRequested = MountedByConfig();
+        if (!_mountRequested)
+        {
+            _checked = true;
+            _ready.Clear();
+            if (report) Warn(log);
+            return;
+        }
+        if (!previouslyMounted) _checked = false;
+        if (!_checked || retry) CheckEngine(Probe, log);
+        if (_onDisk.Count == Models.Count)
+        {
+            if (report) Warn(log);
+            return;
+        }
+        var generation = _generation;
+        var pending = Models.Keys.Except(_onDisk).ToArray();
+        _ = Task.Run(() =>
+        {
+            var found = new List<string>();
+            foreach (var model in pending)
+            {
+                try { if (Verify(PackagePath(), model)) found.Add(model); }
+                catch (Exception ex) { log.LogDebug(ex, "Workshop package unavailable for {Model}", model); }
+            }
+            Server.NextWorldUpdate(() =>
+            {
+                if (generation != _generation) return;
+                _onDisk.UnionWith(found);
+                if (report || found.Count > 0) Warn(log);
+            });
+        });
+    }
+
+    internal string Status =>
+        $"ready={_ready.Count == Models.Count} models={_ready.Count}/{Models.Count} requested={_requested.Count} verifiedModels={_onDisk.Count}";
+
+    internal string Detail => string.Join(" ", Models.Keys.Select(m =>
+        Path.GetFileNameWithoutExtension(m) + "=" + (_ready.Contains(m) ? "OK" :
+        _failures.TryGetValue(m, out var failure) ? "failed:" + failure : _requested.Contains(m) ? "pending" :
+        _onDisk.Contains(m) ? "next-map" : "unverified")));
+
+    internal string Advice => AdviceFor(_mountRequested, _checked, _onDisk.Count < Models.Count,
+        _onDisk.Count > _requested.Count, _failures.Values.Any(f => f != "probe error"),
+        _failures.ContainsValue("probe error"));
+
+    internal static string AdviceFor(bool mounted, bool tested, bool missing, bool late, bool failed, bool probeError)
+    {
+        if (!tested) return "Waiting for map checks. After a plugin hot reload, change map.";
+        if (!mounted) return $"Check mm_extra_addons for {WorkshopMigration.Item}.";
+        if (missing) return "Workshop assets missing or outdated. Check the download before changing maps.";
+        if (late) return "Models missed precache. Change map and recheck wcs_hud_status.";
+        if (failed) return "CS2 could not resolve models despite verified files. Restart the CS2 server and recheck wcs_hud_status.";
+        if (probeError) return "Model check unavailable. Check the server log and entity limit.";
+        return "Both team variants passed the server checks.";
+    }
+
+    private void Warn(ILogger log)
+    {
+        if (_ready.Count == Models.Count || _lastWarning == Advice) return;
+        _lastWarning = Advice;
+        log.LogWarning("Custom player models {Status}. {Detail}. {Advice}", Status, Detail, Advice);
+    }
+
+    private void Reject(string model, ILogger log)
+    {
+        _ready.Remove(model);
+        _failures[model] = "runtime error";
+        Warn(log);
     }
 
     internal bool NeedsUpdate => Ready || _active.Count != 0;
@@ -311,7 +451,7 @@ internal sealed class PlayerModels
             }
             if (tracked && (current == saved.Applied || error))
             {
-                if (error) _ready.Remove(saved.BaseModel);
+                if (error) Reject(saved.BaseModel, log);
                 if (target == null || error)
                 {
                     pawn.SetModel(saved.Original);
@@ -333,7 +473,7 @@ internal sealed class PlayerModels
         }
         catch (Exception ex)
         {
-            if (model != null) _ready.Remove(model);
+            if (model != null) Reject(model, log);
             log.LogWarning(ex, "Failed to change player model to {Model}", target);
         }
     }

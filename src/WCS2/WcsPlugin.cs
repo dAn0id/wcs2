@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.6.1";
+    public override string ModuleVersion => "3.6.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -411,7 +411,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _panorama.Start();
             info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
-            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} ready={_models.Ready} fatGuy={_models.FatReady} metroCop={_models.MetroReady} pyro={_models.PyroReady} undead={_models.UndeadReady}");
+            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} {_models.Status}");
+            info.ReplyToCommand($"[WCS2] {_models.Detail}");
+            if (_config.CustomPlayerModelsEnabled) info.ReplyToCommand($"[WCS2] {_models.Advice}");
             info.ReplyToCommand($"[WCS2] Skill HUD ready={_skillHud.Ready}, layout={Hud.SkillHud.Layout}");
         });
 
@@ -486,6 +488,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             _progression.SaveAllDirty();
         }
+        _models.Reset();
         _raceStats?.Flush();
 
         // Synchronously drain queued SQLite writes before closing the connection
@@ -636,6 +639,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _effects.OnMapStart();
             _engine.OnRoundEnd();
             _updater.OnMapStart();
+            foreach (var delay in new[] { 2f, 10f, 30f, 90f })
+                AddTimer(delay, () =>
+                {
+                    if (!_unloaded) _models.CheckAfterStart(Logger, retry: delay == 10f, report: delay >= 10f);
+                }, TimerFlags.STOP_ON_MAPCHANGE);
             // Re-apply after server.cfg / gamemode_*.cfg executes on map start
             AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
         });

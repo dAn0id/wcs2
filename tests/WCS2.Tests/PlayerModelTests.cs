@@ -89,6 +89,59 @@ public class PlayerModelTests
         Assert.Null(PlayerModels.Select(race, true, true));
     }
 
+    [Theory]
+    [InlineData("models/test.vmdl", 42, true)]
+    [InlineData("models/error.vmdl", 42, false)]
+    [InlineData("models/other.vmdl", 42, false)]
+    [InlineData("models/test.vmdl", 0, false)]
+    [InlineData(null, 42, false)]
+    public void ProbeRequiresBothResourceAndExpectedPath(string? resolved, int handle, bool ok)
+    {
+        Assert.Equal(ok, PlayerModels.Matches("models/test.vmdl", resolved, (ulong)handle));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false, false, "mm_extra_addons")]
+    [InlineData(true, true, false, false, false, "download")]
+    [InlineData(true, false, true, false, false, "Change map")]
+    [InlineData(true, false, false, true, false, "Restart")]
+    [InlineData(true, false, false, false, true, "entity limit")]
+    [InlineData(true, false, false, false, false, "passed")]
+    public void ModelAdviceSeparatesRecoverySteps(bool mount, bool missing, bool late, bool failed, bool error, string expected)
+    {
+        Assert.Contains(expected, PlayerModels.AdviceFor(mount, true, missing, late, failed, error));
+    }
+
+    [Fact]
+    public void ManifestAloneNeverMakesAModelReady()
+    {
+        var models = new PlayerModels();
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        var paths = new List<string>();
+        models.RegisterModels(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vpk"), paths.Add, log);
+        models.CheckEngine(_ => throw new InvalidOperationException(), log);
+        Assert.Empty(paths);
+        Assert.False(models.Ready);
+        Assert.Contains("download", models.Advice);
+        if (Environment.GetEnvironmentVariable("WCS2_TEAMS_VPK") is not string file) return;
+        models.Reset();
+        models.RegisterModels(file, paths.Add, log);
+        Assert.Equal(12, paths.Distinct().Count());
+        Assert.False(models.Ready);
+        models.CheckEngine(_ => false, log);
+        Assert.False(models.Ready);
+        Assert.Contains("Restart", models.Advice);
+        models.CheckEngine(p => !p.EndsWith("archon_sorcerer_ct.vmdl"), log);
+        Assert.Contains("ready=False models=5/6", models.Status);
+        Assert.Contains("archon_sorcerer=failed:CT", models.Detail);
+        models.CheckEngine(_ => true, log);
+        Assert.Contains("ready=True models=6/6", models.Status);
+        Assert.Contains("passed", models.Advice);
+        models.Reset();
+        Assert.False(models.Ready);
+        Assert.Contains("Waiting", models.Advice);
+    }
+
     [Fact]
     public void MissingPackageUsesAgent() =>
         Assert.False(PlayerModels.Verify(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vpk")));

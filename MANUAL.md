@@ -226,6 +226,18 @@ Restart your CS2 server and verify in the server console / RCON:
 
 Use `wcs_hud_status` from the server console to check both layouts. The HUD position control in `!wcs` previews each change for 1.5 seconds.
 
+### Workshop model diagnostics
+
+Run `wcs_hud_status` in the server console after the map has been running for at least 10 seconds. WCS2 checks both team variants with temporary server entities. Only models that pass both checks can replace an agent. The status shows `ready=True` when all six models pass. This checks server-side resolution only. A client may still have an older Workshop package.
+
+- **unverified** — Check MultiAddonManager and Workshop item `3861001356` in `mm_extra_addons`. WCS2 rechecks missing files for up to 90 seconds after map start.
+- **next-map** — The package passed verification after precache. Change the map when convenient, then check again.
+- **failed:T**, **failed:CT** or **failed:T+CT** — CS2 did not resolve the indicated variant. If the files are current and the retry fails, restart the dedicated server and check again.
+- **failed:probe error** — Check the server log and entity limit before retrying.
+
+WCS2 never changes the map or restarts the server as part of this check.
+
+
 #### Chat Commands (`!` public / `/` silent)
 | Command | Description |
 | --- | --- |

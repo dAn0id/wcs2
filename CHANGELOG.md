@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.2] - 2026-12-25
+
+- Check both team variants of each Workshop model on temporary server entities after map start. Keep default agents for models that fail the check.
+- Report all six models in `wcs_hud_status` and distinguish missing downloads, missed precache windows and server-side model failures. WCS2 recommends a map change or restart when appropriate and leaves timing to the admin.
+- Recheck missing Workshop assets for up to 90 seconds after map start. This patch uses the existing Workshop package.
+
 ## [3.6.1] - 2026-12-25
 
 - Added Barbarian and Archon Sorcerer models to their races and the Race Builder. Existing race configs inherit them unless overridden or disabled with an empty `player_model`.
