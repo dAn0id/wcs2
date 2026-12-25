@@ -80,7 +80,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (!p.IsValid || !p.PawnIsAlive || p.IsHLTV) continue;
             var session = _progression.GetTypedSession(p);
             if (session == null || (!session.IsBot && !session.IsLoaded)) continue;
-            _models.Apply(p, _registry.GetRace(session.CurrentRaceKey), _config.CustomPlayerModelsEnabled, _config, _state, Logger);
+            _models.Apply(p, _registry.GetRace(session.CurrentRaceKey), _config.CustomPlayerModelsEnabled, _config, Logger);
         }
     }
 
@@ -411,7 +411,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _panorama.Start();
             info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
-            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} ready={_models.Ready} fatGuy={_models.FatReady} metroCop={_models.MetroReady} pyro={_models.PyroReady}");
+            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} ready={_models.Ready} fatGuy={_models.FatReady} metroCop={_models.MetroReady} pyro={_models.PyroReady} undead={_models.UndeadReady}");
             info.ReplyToCommand($"[WCS2] Skill HUD ready={_skillHud.Ready}, layout={Hud.SkillHud.Layout}");
         });
 
@@ -478,7 +478,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     var s = _progression.GetTypedSession(p);
                     if (s != null) _engine.CleanupPlayer(p, s);
-                    _models.Apply(p, null, false, _config, _state, Logger);
+                    _models.Apply(p, null, false, _config, Logger);
                     _state.ResetTransientState(p, isDisconnect: false);
                     _weapons.ClearRestrictions(p);
                 }
@@ -800,7 +800,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var race = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
                 if (race == null) return;
 
-                _models.Apply(p!, race, _config.CustomPlayerModelsEnabled, _config, _state, Logger);
+                _models.Apply(p!, race, _config.CustomPlayerModelsEnabled, _config, Logger);
                 // Balance stats: one pick per human spawn with the race active (bots excluded)
                 if (!session.IsBot)
                     _raceStats.RecordPick(race.Key);
@@ -4702,7 +4702,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         if (player.PawnIsAlive)
         {
-            _models.Apply(player, newRace, _config.CustomPlayerModelsEnabled, _config, _state, Logger);
+            _models.Apply(player, newRace, _config.CustomPlayerModelsEnabled, _config, Logger);
             UpdateRewindTracking(player, session, newRace);
 
             // Slay or re-apply cleanly on immediate race change (classic WCS behavior when changerace_next_round=0)

@@ -6,8 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [3.6.1] - 2026-12-25
 
+- Added the white skeleton (nozb1) for Undead Scourge and the Race Builder.
 - Added a Workshop player model for Pyromancer (Darnias) and made it selectable in the Race Builder. Existing Pyromancer configurations inherit it unless they specify a model or opt out with an empty `player_model`.
-- Tinted custom player models red for Terrorists and blue for Counter-Terrorists. Skill colors take priority. The tint preserves transparency and leaves weapons unchanged.
+- Added red and blue team materials for all four models, including the Pyromancer helmet, lenses and vest, Metro Cop mask and vest, Fat Guy shorts and sock stripes, and the full skeleton. Existing race files select the team variant automatically.
 
 ## [3.6.0] - 2026-12-25
 

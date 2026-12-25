@@ -1,5 +1,6 @@
 {
   "key": "undead_scourge",
+  "player_model": "models/wcs2/undead_scourge/undead_scourge.vmdl",
   "name": "Undead Scourge",
   "author": "Kryptonite & Manifest",
   "description": "An undead scourge from near Lordaeron area",
