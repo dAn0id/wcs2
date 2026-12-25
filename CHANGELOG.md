@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.1] - 2026-12-25
+
+- Added a Workshop player model for Pyromancer (Darnias) and made it selectable in the Race Builder. Existing Pyromancer configurations inherit it unless they specify a model or opt out with an empty `player_model`.
+- Tinted custom player models red for Terrorists and blue for Counter-Terrorists. Skill colors take priority. The tint preserves transparency and leaves weapons unchanged.
+
 ## [3.6.0] - 2026-12-25
 
 - Added Metro Cop (Kolka) for Human Alliance and Field Medic. Both models are selectable in the Race Builder and verified independently.

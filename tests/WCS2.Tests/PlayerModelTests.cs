@@ -1,3 +1,6 @@
+using System.Drawing;
+using CounterStrikeSharp.API.Modules.Utils;
+using WCS2.Core;
 using WCS2.Config;
 using WCS2.Services;
 using Xunit;
@@ -35,6 +38,37 @@ public class PlayerModelTests
     }
 
     [Fact]
+    public void PyromancerSupportsLegacyFilesAndOptOut()
+    {
+        var race = new RaceDefinition { Key = "pyromancer" };
+        Assert.Equal(PlayerModels.Pyromancer, PlayerModels.Select(race, true, true));
+        Assert.Null(PlayerModels.Select(race, true, false));
+        Assert.Null(PlayerModels.Select(race, false, true));
+        race.PlayerModel = "";
+        Assert.Null(PlayerModels.Select(race, true, true));
+        race.Key = "custom";
+        race.PlayerModel = PlayerModels.Pyromancer;
+        Assert.Equal(PlayerModels.Pyromancer, PlayerModels.Select(race, true, true));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(85)]
+    [InlineData(255)]
+    public void TintKeepsAlphaAndRespectsSkillColors(int alpha)
+    {
+        var white = Color.FromArgb(alpha, 255, 255, 255);
+        var red = PlayerStateManager.ModelColor(white, CsTeam.Terrorist);
+        var blue = PlayerStateManager.ModelColor(white, CsTeam.CounterTerrorist);
+        Assert.True(red.R > red.B && blue.B > blue.R);
+        Assert.Equal(alpha, red.A);
+        Assert.Equal(alpha, blue.A);
+        Assert.Equal(white, PlayerStateManager.ModelColor(white, CsTeam.None));
+        var skill = Color.FromArgb(alpha, 127, 255, 0);
+        Assert.Equal(skill, PlayerStateManager.ModelColor(skill, CsTeam.CounterTerrorist));
+    }
+
+    [Fact]
     public void MissingPackageUsesAgent() =>
         Assert.False(PlayerModels.Verify(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vpk")));
 
@@ -50,6 +84,12 @@ public class PlayerModelTests
         {
             Assert.True(PlayerModels.Verify(combined));
             Assert.True(PlayerModels.Verify(combined, PlayerModels.MetroCop));
+            Assert.False(PlayerModels.Verify(combined, PlayerModels.Pyromancer));
+        }
+        if (Environment.GetEnvironmentVariable("WCS2_PYRO_VPK") is string pyro)
+        {
+            foreach (var model in new[] { PlayerModels.FatGuy, PlayerModels.MetroCop, PlayerModels.Pyromancer })
+                Assert.True(PlayerModels.Verify(pyro, model));
         }
         if (Environment.GetEnvironmentVariable("WCS2_LEGACY_VPK") is string legacy)
             Assert.False(PlayerModels.Verify(legacy));

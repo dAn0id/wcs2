@@ -93,6 +93,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public float LongjumpMultiplier { get; set; } = 1.0f;
 
         // Visual, FOV, scale, and movetype overrides
+        public CsTeam ModelTeam { get; set; }
         public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
         public Dictionary<string, (Color Color, long Order)> TimedRenderOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
@@ -387,7 +388,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                     ApplyScale(pawn, 1.0f);
                 }
 
-                if (state.HasCustomRender)
+                if (state.HasCustomRender || state.ModelTeam != CsTeam.None)
                 {
                     ApplyRenderToPlayerAndGear(pawn, Color.FromArgb(255, 255, 255, 255));
                 }
@@ -422,6 +423,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
             state.TimedRenderOverrides.Clear();
             state.RenderColor = Color.FromArgb(255, 255, 255, 255);
+            state.ModelTeam = CsTeam.None;
             state.HasCustomRender = false;
             state.HasCustomInvisibility = false;
             state.IsGlowing = false;
@@ -799,7 +801,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HasCustomRender = true;
         SetHiddenFromEnemies(state, state.RenderColor.A == 0 && state.DisguiseProp == null);
         if (pawn != null && pawn.IsValid && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE)
-            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+            ApplyRenderToPlayerAndGear(pawn, state.RenderColor, state.ModelTeam);
     }
 
     public void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f, string? source = null)
@@ -938,7 +940,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!_states.TryGetValue(player.Slot, out var state)) return;
         if (state.HasCustomRender && (state.RenderColor.A < 255 || state.RenderColor.R < 255 || state.RenderColor.G < 255 || state.RenderColor.B < 255))
         {
-            ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
+            ApplyRenderToPlayerAndGear(pawn, state.RenderColor, state.ModelTeam);
         }
         if (state.HasCustomSpeed)
         {
@@ -946,9 +948,30 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
-    private static void ApplyRenderToPlayerAndGear(CCSPlayerPawn pawn, Color color)
+    // Keep skill colors authoritative and never add the team tint to weapons or gear.
+    internal static Color ModelColor(Color color, CsTeam team)
     {
-        ApplyRenderToEntity(pawn, color);
+        if (color.R != 255 || color.G != 255 || color.B != 255) return color;
+        return team switch
+        {
+            CsTeam.Terrorist => Color.FromArgb(color.A, 255, 135, 120),
+            CsTeam.CounterTerrorist => Color.FromArgb(color.A, 110, 175, 255),
+            _ => color
+        };
+    }
+
+    internal void SetModelTeam(CCSPlayerController player, CCSPlayerPawn pawn, CsTeam team)
+    {
+        if (team == CsTeam.None && !_states.ContainsKey(player.Slot)) return;
+        var state = GetOrCreate(player.Slot);
+        if (state.ModelTeam == team) return;
+        state.ModelTeam = team;
+        ApplyRenderToEntity(pawn, ModelColor(state.RenderColor, team));
+    }
+
+    private static void ApplyRenderToPlayerAndGear(CCSPlayerPawn pawn, Color color, CsTeam team = CsTeam.None)
+    {
+        ApplyRenderToEntity(pawn, ModelColor(color, team));
 
         if (pawn.WeaponServices?.MyWeapons != null)
         {

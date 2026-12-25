@@ -39,24 +39,49 @@ internal sealed class PlayerModels
         ["characters/models/kolka/metro_cop/mat/metro_head_normalout_1_jpg_b2666ed7.vtex_c"] = "1D9452330328170FE293A7A054BCCD6ED8AF0069D776B17555028A4515CA2C53",
     };
 
+    internal const string Pyromancer = "models/wcs2/pyromancer/pyromancer.vmdl";
+    private static readonly Dictionary<string, string> PyroAssets = new()
+    {
+        ["models/wcs2/pyromancer/pyromancer.vmdl_c"] = "C3FEB4FCCCD3CC4E5305E4E079EE3144EDA36A4E87FE39362DAAD6096BED714E",
+        ["characters/models/darnias/hunk/materials/body.vmat_c"] = "50534AA2FB2BDA1817E555DB683C735B3771FCBD1742033E31BC193B9DE31905",
+        ["characters/models/darnias/hunk/materials/body_color_png_c603aa2.vtex_c"] = "B0EF23441D69EEE2C286C738A4A69B40AFCE482CA2CA6250EBEAED0144830509",
+        ["characters/models/darnias/hunk/materials/body_normal_png_2dc00571.vtex_c"] = "43220F5BE6C78AD815164056AE41C85DD45559B672EE0E672D02936B67C571BB",
+        ["characters/models/darnias/hunk/materials/body_vmat_g_tmetalness_74080be.vtex_c"] = "2F013A581A04D8399433E77652E581D32C10601A6CA24365D37353841D46D909",
+        ["characters/models/darnias/hunk/materials/equipment.vmat_c"] = "3277A9AC8EB38DE82ED35DF2616755FB93E5C9D45259D63BC57DBEA600B573C7",
+        ["characters/models/darnias/hunk/materials/equipment_color_png_8f2e9483.vtex_c"] = "888F674CBACC6058F6720F190E6A35F79FA4DBE8AC696AE678D9AA557A9AFDE9",
+        ["characters/models/darnias/hunk/materials/equipment_normal_png_48c7c9c2.vtex_c"] = "A19743B7DA0AF71F7899708253A544E41E514D705219501618B6C6B173C5659B",
+        ["characters/models/darnias/hunk/materials/equipment_vmat_g_tmetalness_c5bfa302.vtex_c"] = "C2F81AE86CF3FF90FFAD867B9BD5AC0D3FDD673347D92BF0B2D433404B50F849",
+        ["characters/models/darnias/hunk/materials/glass.vmat_c"] = "33B2FEEDF9E541FF6DF23E0CB797D9FEA6109474DF1349007D98EAA919BF4720",
+        ["characters/models/darnias/hunk/materials/helmet.vmat_c"] = "4864AEA94761F88345EADDAF9EC222918C5D59347D5032D0CA1E5355B3B5F674",
+        ["characters/models/darnias/hunk/materials/helmet_color_png_308c8c1d.vtex_c"] = "5833B7C67FBD01BAA6C24AB8897EDFED15927C77547A9811621494D83337C1B5",
+        ["characters/models/darnias/hunk/materials/helmet_normal_png_163578e6.vtex_c"] = "34FE041B89D4DA45B034FEDDEA6686846BC17E4A43658039453CED1175EA56EF",
+        ["characters/models/darnias/hunk/materials/helmet_vmat_g_tambientocclusion_c831e411.vtex_c"] = "F24CFDA018C43792F17D60B52F1010A3F9B1A4A6EF295637601664C470B501B7",
+        ["characters/models/darnias/hunk/materials/helmet_vmat_g_tmetalness_ced8e8d6.vtex_c"] = "CE7A9729F9CDA581F597890ECECB6E731460A79DC4E1235E2DD9E244D9F9AC0C",
+        ["characters/models/darnias/hunk/materials/vest.vmat_c"] = "2F9AE70F8DC1169784FE0B9FE09178210B8282C30F547A4E17A8D6B2D809D711",
+        ["characters/models/darnias/hunk/materials/vest_color_png_1c07b198.vtex_c"] = "953902130A52CB406BBF68D719B4AA2AC2EC1E2AA19F2AF29B6839E86A4F0FBF",
+        ["characters/models/darnias/hunk/materials/vest_normal_png_86c4101b.vtex_c"] = "20C94FB852FAB1CD7D3146812479A754A67A2BD86A837F62D56BADE0AF3A7C8E",
+        ["characters/models/darnias/hunk/materials/vest_vmat_g_tmetalness_aadf9db5.vtex_c"] = "929D9907AE17AE6B7DFA38F0D1DF184BA908915B8EFBF535CC7CE281FAD1D138",
+    };
+
     internal static string? Select(RaceDefinition? race, bool enabled, bool ready)
     {
         if (!enabled || !ready || race == null) return null;
         var model = race.PlayerModel ?? (race.Key switch
         {
             "fat_guy" => FatGuy,
+            "pyromancer" => Pyromancer,
             "human_alliance" or "field_medic" => MetroCop,
             _ => null
         });
-        return model is FatGuy or MetroCop ? model : null;
+        return model is FatGuy or MetroCop or Pyromancer ? model : null;
     }
 
     internal static bool Verify(string path, string model = FatGuy)
     {
-        if (model is not (FatGuy or MetroCop) || !File.Exists(path)) return false;
+        if (model is not (FatGuy or MetroCop or Pyromancer) || !File.Exists(path)) return false;
         using var package = new Package();
         package.Read(path);
-        foreach (var (name, hash) in model == MetroCop ? MetroAssets : Assets)
+        foreach (var (name, hash) in model == Pyromancer ? PyroAssets : model == MetroCop ? MetroAssets : Assets)
         {
             var entry = package.FindEntry(name);
             if (entry == null || entry.TotalLength > 8 * 1024 * 1024) return false;
@@ -70,6 +95,7 @@ internal sealed class PlayerModels
     private readonly HashSet<string> _ready = new();
     internal bool Ready => _ready.Count > 0;
     internal bool FatReady => _ready.Contains(FatGuy);
+    internal bool PyroReady => _ready.Contains(Pyromancer);
     internal bool MetroReady => _ready.Contains(MetroCop);
     internal void Forget(int slot) => _active.Remove(slot);
     internal void Reset()
@@ -89,7 +115,7 @@ internal sealed class PlayerModels
             var root = Path.Combine(bin, "steamapps", "workshop", "content", "730", WorkshopMigration.Item);
             var file = Path.Combine(root, WorkshopMigration.Item + "_dir.vpk");
             if (!File.Exists(file)) file = Path.Combine(root, WorkshopMigration.Item + ".vpk");
-            foreach (var model in new[] { FatGuy, MetroCop })
+            foreach (var model in new[] { FatGuy, MetroCop, Pyromancer })
             {
                 try
                 {
@@ -109,16 +135,16 @@ internal sealed class PlayerModels
 
     internal bool NeedsUpdate => Ready || _active.Count != 0;
 
-    internal void Apply(CCSPlayerController player, RaceDefinition? race, bool enabled, ILogger log)
+    internal void Apply(CCSPlayerController player, RaceDefinition? race, bool enabled, WcsConfig config, PlayerStateManager state, ILogger log)
     {
-        if (!NeedsUpdate || !PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         var target = Select(race, enabled, Ready);
         if (target != null && !_ready.Contains(target)) target = null;
         try
         {
             int slot = player.Slot;
             var tracked = _active.TryGetValue(slot, out var saved);
-            if (tracked && (saved.Pawn != player.PlayerPawn.Raw || saved.Team != player.Team))
+            if (tracked && saved.Pawn != player.PlayerPawn.Raw)
             {
                 Forget(slot);
                 tracked = false;
@@ -128,6 +154,15 @@ internal sealed class PlayerModels
             var current = pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState.ModelName;
             if (string.IsNullOrEmpty(current)) return;
             bool error = current.EndsWith("/error.vmdl", StringComparison.OrdinalIgnoreCase);
+            // A live team switch may reuse the same pawn and keep its custom model.
+            if (tracked && saved.Team != player.Team && (current == saved.Applied || error))
+            {
+                saved.Team = player.Team;
+                saved.Original = player.Team == CsTeam.Terrorist
+                    ? config.DefaultTAgentModel
+                    : config.DefaultCtAgentModel;
+                _active[slot] = saved;
+            }
             if (tracked && (current == saved.Applied || error))
             {
                 if (error) _ready.Remove(saved.Applied);
@@ -144,16 +179,20 @@ internal sealed class PlayerModels
                 return;
             }
             if (tracked) Forget(slot);
-            if (target == null || error || current is FatGuy or MetroCop ||
+            if (target == null || error || current is FatGuy or MetroCop or Pyromancer ||
                 !(current.StartsWith("characters/models/", StringComparison.OrdinalIgnoreCase) ||
                   current.StartsWith("agents/models/", StringComparison.OrdinalIgnoreCase))) return;
-            _active[slot] = (player.PlayerPawn.Raw, player.Team, current, target);
             pawn.SetModel(target);
+            _active[slot] = (player.PlayerPawn.Raw, player.Team, current, target);
         }
         catch (Exception ex)
         {
             if (target != null) _ready.Remove(target);
             log.LogWarning(ex, "Failed to change player model to {Model}", target);
+        }
+        finally
+        {
+            state.SetModelTeam(player, pawn, _active.ContainsKey(player.Slot) ? player.Team : CsTeam.None);
         }
     }
 }

@@ -1,5 +1,6 @@
 {
   "key": "pyromancer",
+  "player_model": "models/wcs2/pyromancer/pyromancer.vmdl",
   "name": "Pyromancer",
   "author": "dAn!EL",
   "description": "Master of fire — immune to burn damage (including own fire), explosive throwables, burning bullets, and targeted fire blasts",
