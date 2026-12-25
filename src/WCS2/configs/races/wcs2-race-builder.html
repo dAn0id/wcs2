@@ -907,7 +907,7 @@
         <label>Ranks per skill<input type="number" id="wiz-ranks" required min="2" max="16" value="8"></label>
         <label>Ultimate unlock level<input type="number" id="wiz-unlock" min="0" required value="8"></label>
         <label>Minimum total level<input type="number" id="wiz-min" min="0" max="100000" required value="0"></label>
-        <label>Player model<select id="wiz-model"><option value="">Default CS2 agent</option><option value="models/wcs2/fat_guy/fat_guy.vmdl">Fat Guy (WCS2 Workshop)</option></select></label>
+        <label>Player model<select id="wiz-model"><option value="">Default CS2 agent</option><option value="models/wcs2/fat_guy/fat_guy.vmdl">Fat Guy (WCS2 Workshop)</option><option value="models/wcs2/metro_cop/metro_cop.vmdl">Metro Cop (WCS2 Workshop)</option></select></label>
         <label>Team access<select id="wiz-team"><option value="0">Both teams</option><option value="2">Terrorists</option><option value="3">Counter-Terrorists</option></select></label>
       </div>
       <p id="wiz-levels" aria-live="polite"></p>
@@ -1871,7 +1871,7 @@
       name: String(raw?.name || "Custom Race"),
       author: String(raw?.author || ""),
       description: String(raw?.description || ""),
-      player_model: String(raw?.player_model ?? (raw?.key === "fat_guy" ? "models/wcs2/fat_guy/fat_guy.vmdl" : "")),
+      player_model: String(raw?.player_model ?? (raw?.key === "fat_guy" ? "models/wcs2/fat_guy/fat_guy.vmdl" : ["human_alliance", "field_medic"].includes(raw?.key) ? "models/wcs2/metro_cop/metro_cop.vmdl" : "")),
       required_level: Math.max(0, Math.min(100000, parseInt(raw?.required_level ?? 0, 10) || 0)),
       max_level: Math.max(0, Math.min(10000, parseInt(raw?.max_level ?? 0, 10) || 0)),
       team_limit: Math.max(0, Math.min(100, parseInt(raw?.team_limit ?? 0, 10) || 0)),
@@ -1935,7 +1935,7 @@
       name: race.name,
       author: race.author,
       description: race.description,
-      ...((race.player_model || race.key === "fat_guy") ? {player_model: race.player_model || ""} : {}),
+      ...((race.player_model || ["fat_guy", "human_alliance", "field_medic"].includes(race.key)) ? {player_model: race.player_model || ""} : {}),
       required_level: parseInt(race.required_level, 10) || 0,
       max_level: Math.max(0, Math.min(10000, parseInt(race.max_level, 10) || 0)),
       team_limit: parseInt(race.team_limit, 10) || 0,
@@ -2006,7 +2006,7 @@
 
   function validateRace(race) {
     const errors = [];
-    if (race.player_model && race.player_model !== "models/wcs2/fat_guy/fat_guy.vmdl")
+    if (race.player_model && !["models/wcs2/fat_guy/fat_guy.vmdl", "models/wcs2/metro_cop/metro_cop.vmdl"].includes(race.player_model))
       errors.push("Choose an available Workshop player model or the default CS2 agent.");
     const warnings = [];
     if (!race.key || !/^[a-z0-9_]+$/.test(race.key)) {
@@ -2350,7 +2350,8 @@
             <select id="meta-model">
               <option value="">Default CS2 agent</option>
               <option value="models/wcs2/fat_guy/fat_guy.vmdl" ${r.player_model === "models/wcs2/fat_guy/fat_guy.vmdl" ? "selected" : ""}>Fat Guy (WCS2 Workshop)</option>
-              ${r.player_model && r.player_model !== "models/wcs2/fat_guy/fat_guy.vmdl" ? '<option selected disabled>Unknown model</option>' : ""}
+              <option value="models/wcs2/metro_cop/metro_cop.vmdl" ${r.player_model === "models/wcs2/metro_cop/metro_cop.vmdl" ? "selected" : ""}>Metro Cop (WCS2 Workshop)</option>
+              ${r.player_model && !["models/wcs2/fat_guy/fat_guy.vmdl", "models/wcs2/metro_cop/metro_cop.vmdl"].includes(r.player_model) ? '<option selected disabled>Unknown model</option>' : ""}
             </select>
           </div>
 

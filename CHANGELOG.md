@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [3.6.0] - 2026-12-25
 
+- Added Metro Cop (Kolka) for Human Alliance and Field Medic. Both models are selectable in the Race Builder and verified independently.
 - Added the optional Fat Guy player model with first-person arms and weapon holsters. Existing Fat Guy race files use the model automatically. Set `player_model` to an empty string to keep the default agent.
 - Added a player model selector to the Race Builder and a server-wide Custom Player Models switch in WCS Admin and `wcs.json`. WCS2 keeps the original agent if the server cannot verify the Workshop assets during map precache.
 - Moved unspent skill points to the right of the abbreviated level in the skill bar and centered the count in its badge.

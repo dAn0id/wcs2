@@ -1,5 +1,6 @@
 {
   "key": "human_alliance",
+  "player_model": "models/wcs2/metro_cop/metro_cop.vmdl",
   "name": "Human Alliance",
   "author": "Kryptonite & Manifest",
   "description": "A human from the alliance stronghold Stormwind",

@@ -20,6 +20,20 @@ public class PlayerModelTests
         Assert.Null(PlayerModels.Select(race, true, false));
     }
 
+    [Theory]
+    [InlineData("human_alliance", null)]
+    [InlineData("field_medic", null)]
+    [InlineData("custom", PlayerModels.MetroCop)]
+    public void MetroCopRespectsOverrides(string key, string? model)
+    {
+        var race = new RaceDefinition { Key = key, PlayerModel = model };
+        Assert.Equal(PlayerModels.MetroCop, PlayerModels.Select(race, true, true));
+        Assert.Null(PlayerModels.Select(race, false, true));
+        Assert.Null(PlayerModels.Select(race, true, false));
+        race.PlayerModel = "";
+        Assert.Null(PlayerModels.Select(race, true, true));
+    }
+
     [Fact]
     public void MissingPackageUsesAgent() =>
         Assert.False(PlayerModels.Verify(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vpk")));
@@ -28,7 +42,15 @@ public class PlayerModelTests
     public void CheckLocalWorkshopPackagesWhenProvided()
     {
         if (Environment.GetEnvironmentVariable("WCS2_MODEL_VPK") is string current)
+        {
             Assert.True(PlayerModels.Verify(current));
+            Assert.False(PlayerModels.Verify(current, PlayerModels.MetroCop));
+        }
+        if (Environment.GetEnvironmentVariable("WCS2_METRO_VPK") is string combined)
+        {
+            Assert.True(PlayerModels.Verify(combined));
+            Assert.True(PlayerModels.Verify(combined, PlayerModels.MetroCop));
+        }
         if (Environment.GetEnvironmentVariable("WCS2_LEGACY_VPK") is string legacy)
             Assert.False(PlayerModels.Verify(legacy));
     }

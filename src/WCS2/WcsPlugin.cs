@@ -411,7 +411,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _panorama.Start();
             info.ReplyToCommand($"[WCS2] Skills ready={_panorama.Ready} open={_panorama.OpenCount} clicks={_panorama.Clicks}");
             info.ReplyToCommand($"[WCS2] Requests={_demoRequests} frames={_demoFrames} failed={_hudFailed}");
-            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} ready={_models.Ready}");
+            info.ReplyToCommand($"[WCS2] Custom player models enabled={_config.CustomPlayerModelsEnabled} ready={_models.Ready} fatGuy={_models.FatReady} metroCop={_models.MetroReady}");
             info.ReplyToCommand($"[WCS2] Skill HUD ready={_skillHud.Ready}, layout={Hud.SkillHud.Layout}");
         });
 

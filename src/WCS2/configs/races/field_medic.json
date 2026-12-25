@@ -1,5 +1,6 @@
 {
   "key": "field_medic",
+  "player_model": "models/wcs2/metro_cop/metro_cop.vmdl",
   "name": "Field Medic",
   "author": "dAn!EL",
   "description": "Resilient combat support — bonus health and armor, timed self-dressing heal, reactive sprint under fire, and a Mass Resurrection ultimate.",
