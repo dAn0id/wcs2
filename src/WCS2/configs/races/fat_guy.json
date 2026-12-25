@@ -1,6 +1,7 @@
 {
   "key": "fat_guy",
   "name": "Fat Guy",
+  "player_model": "models/wcs2/fat_guy/fat_guy.vmdl",
   "author": "dAn!EL",
   "description": "Fat Guy slow. Fat Guy cozy. +40 HP, 15% larger, 15% slower, 25% more gravity and no fall damage.",
   "required_level": 100,

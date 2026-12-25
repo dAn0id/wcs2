@@ -9,7 +9,8 @@
 .WcsBar.disabled { saturation: 0; opacity: 0.6; }
 .WcsBar Label { font-family: Stratum2; color: #fffaf5; text-shadow: 1px 1px 3px 2 #000000; }
 .WcsBar .Race { margin-left: 14px; margin-top: 5px; font-size: 19px; font-weight: bold; color: #ff9a49; }
-.Level { horizontal-align: right; margin-right: 14px; margin-top: 7px; font-size: 16px; }
+.LevelInfo { horizontal-align: right; margin-right: 14px; margin-top: 5px; height: 21px; flow-children: right; }
+.Level { vertical-align: center; font-size: 16px; }
 .Track { margin-left: 14px; margin-top: 30px; width: 293px; height: 6px; background-color: #ffffff40; }
 .Progress { height: 100%; width: 0%; background-color: #ff9a49; }
 .WcsBar .ShieldTrack { visibility: collapse; margin-top: 25px; height: 4px; background-color: #204360; }
@@ -186,7 +187,7 @@
 .Progress.x99 { width: 99%; }
 .Progress.x100 { width: 100%; }
 .WcsBar .Race { width: 163px; height: 23px; white-space: nowrap; text-overflow: shrink; }
-.WcsBar .Level { width: 92px; text-align: right; white-space: nowrap; text-overflow: shrink; }
+.WcsBar .Level { max-width: 92px; text-align: right; white-space: nowrap; text-overflow: shrink; }
 .WcsBar .Caption { width: 100%; text-align: center; white-space: nowrap; text-overflow: shrink; }
 .WcsBar .unused { visibility: collapse; }
 .WcsBar .Ability { border-color: #61ded1; background-color: #113b38; }
@@ -344,11 +345,15 @@
 }
 
 .WcsBar .SkillPoints {
-    visibility: collapse; horizontal-align: right; margin-right: 108px; margin-top: 6px;
-    width: 48px; height: 18px; text-align: center; white-space: nowrap; text-overflow: shrink;
-    font-size: 15px; font-weight: bold; color: #ffe797; background-color: #583607ee;
+    visibility: collapse; vertical-align: center; margin-left: 6px;
+    width: 48px; height: 18px; background-color: #583607ee;
     border: 1px solid #ffbd4d99; border-radius: 4px;
 }
+.WcsBar .SkillPoints Label {
+    horizontal-align: center; vertical-align: center; max-width: 44px;
+    white-space: nowrap; text-overflow: shrink; font-size: 14px; font-weight: bold; color: #ffe797;
+}
+.WcsBar.hasPoints .Level { max-width: 80px; }
 .WcsBar.hasPoints .SkillPoints { visibility: visible; }
-.WcsBar.hasPoints .Race { width: 110px; }
-.WcsBar.centered.hasPoints .Race { width: 146px; }
+.WcsBar.hasPoints .Race { width: 116px; }
+.WcsBar.centered.hasPoints .Race { width: 152px; }

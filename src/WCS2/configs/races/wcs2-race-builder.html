@@ -907,6 +907,7 @@
         <label>Ranks per skill<input type="number" id="wiz-ranks" required min="2" max="16" value="8"></label>
         <label>Ultimate unlock level<input type="number" id="wiz-unlock" min="0" required value="8"></label>
         <label>Minimum total level<input type="number" id="wiz-min" min="0" max="100000" required value="0"></label>
+        <label>Player model<select id="wiz-model"><option value="">Default CS2 agent</option><option value="models/wcs2/fat_guy/fat_guy.vmdl">Fat Guy (WCS2 Workshop)</option></select></label>
         <label>Team access<select id="wiz-team"><option value="0">Both teams</option><option value="2">Terrorists</option><option value="3">Counter-Terrorists</option></select></label>
       </div>
       <p id="wiz-levels" aria-live="polite"></p>
@@ -1870,6 +1871,7 @@
       name: String(raw?.name || "Custom Race"),
       author: String(raw?.author || ""),
       description: String(raw?.description || ""),
+      player_model: String(raw?.player_model ?? (raw?.key === "fat_guy" ? "models/wcs2/fat_guy/fat_guy.vmdl" : "")),
       required_level: Math.max(0, Math.min(100000, parseInt(raw?.required_level ?? 0, 10) || 0)),
       max_level: Math.max(0, Math.min(10000, parseInt(raw?.max_level ?? 0, 10) || 0)),
       team_limit: Math.max(0, Math.min(100, parseInt(raw?.team_limit ?? 0, 10) || 0)),
@@ -1933,6 +1935,7 @@
       name: race.name,
       author: race.author,
       description: race.description,
+      ...((race.player_model || race.key === "fat_guy") ? {player_model: race.player_model || ""} : {}),
       required_level: parseInt(race.required_level, 10) || 0,
       max_level: Math.max(0, Math.min(10000, parseInt(race.max_level, 10) || 0)),
       team_limit: parseInt(race.team_limit, 10) || 0,
@@ -2003,6 +2006,8 @@
 
   function validateRace(race) {
     const errors = [];
+    if (race.player_model && race.player_model !== "models/wcs2/fat_guy/fat_guy.vmdl")
+      errors.push("Choose an available Workshop player model or the default CS2 agent.");
     const warnings = [];
     if (!race.key || !/^[a-z0-9_]+$/.test(race.key)) {
       errors.push('Race "key" must be lowercase snake_case (a-z, 0-9, _).');
@@ -2340,6 +2345,14 @@
               <input type="text" id="meta-desc" value="${escHtml(r.description)}" placeholder="Short race summary shown to players">
             </div>
           </div>
+          <div class="field" style="margin-bottom:12px">
+            <label for="meta-model" class="field-label">Player model</label>
+            <select id="meta-model">
+              <option value="">Default CS2 agent</option>
+              <option value="models/wcs2/fat_guy/fat_guy.vmdl" ${r.player_model === "models/wcs2/fat_guy/fat_guy.vmdl" ? "selected" : ""}>Fat Guy (WCS2 Workshop)</option>
+              ${r.player_model && r.player_model !== "models/wcs2/fat_guy/fat_guy.vmdl" ? '<option selected disabled>Unknown model</option>' : ""}
+            </select>
+          </div>
 
           <div class="grid-4">
             <div class="field">
@@ -2457,6 +2470,7 @@
     });
     container.querySelector("#meta-author").addEventListener("input", e => { r.author = e.target.value; updatePreview(); });
     container.querySelector("#meta-desc").addEventListener("input", e => { r.description = e.target.value; updatePreview(); });
+    container.querySelector("#meta-model").addEventListener("change", e => { r.player_model = e.target.value; updatePreview(); });
     container.querySelector("#meta-req-lvl").addEventListener("input", e => { r.required_level = parseInt(e.target.value, 10) || 0; updatePreview(); });
     container.querySelector("#meta-max-lvl").addEventListener("input", e => { r.max_level = Math.max(0, Math.min(10000, parseInt(e.target.value, 10) || 0)); updatePreview(); });
     container.querySelector("#meta-team-limit").addEventListener("input", e => { r.team_limit = parseInt(e.target.value, 10) || 0; updatePreview(); });
@@ -3752,6 +3766,7 @@
     const race = normalizeRace({
       name: wiz("name").value.trim(), key: wiz("key").value,
       author: wiz("author").value.trim(), description: wiz("description").value.trim(),
+      player_model: wiz("model").value,
       required_level: wiz("min").valueAsNumber, restrict_team: Number(wiz("team").value), skills
     });
     const {errors, warnings} = validateRace(race);
@@ -3768,7 +3783,7 @@
     for (const id of ["next","copy","edit"]) wiz(id).disabled = !race;
     if (!race) return;
     wiz("title").textContent = race.name;
-    wiz("summary").textContent = [wiz("team").selectedOptions[0].text, "Minimum total level " + race.required_level,
+    wiz("summary").textContent = [wiz("team").selectedOptions[0].text, wiz("model").selectedOptions[0].text, "Minimum total level " + race.required_level,
       race.skills.length + " skills", wiz("ranks").value + " ranks each", "Ultimate at level " + wiz("unlock").value].join(" \u00b7 ");
     for (const skill of race.skills) {
       const row = document.createElement("div");

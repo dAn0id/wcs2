@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] - 2026-12-25
+
+- Added the optional Fat Guy player model with first-person arms and weapon holsters. Existing Fat Guy race files use the model automatically. Set `player_model` to an empty string to keep the default agent.
+- Added a player model selector to the Race Builder and a server-wide Custom Player Models switch in WCS Admin and `wcs.json`. WCS2 keeps the original agent if the server cannot verify the Workshop assets during map precache.
+- Moved unspent skill points to the right of the abbreviated level in the skill bar and centered the count in its badge.
+
 ## [3.5.0] - 2026-12-23
 
 - Added an Economy shop category with Bounty Contract ($600, double enemy weapon kill rewards) and Pickpocket ($500, up to $100 every two seconds, capped at $300 per victim per round). Both last until death. Servers with a customized items.json can merge the two entries from the packaged defaults.

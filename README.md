@@ -57,6 +57,8 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 
 [Configure WCS2](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide) · [Create races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races) · [Command reference](MANUAL.md#6-in-game-commands--keybinds) · [Build from source](https://github.com/dAn0id/wcs2/wiki/Building-from-Source)
 
+The Race Builder lets you choose the default CS2 agent or the Fat Guy model. To disable custom models for everyone, turn off **Custom Player Models** in `!wcsadmin` or set `custom_player_models_enabled` to `false` in `wcs.json`. After updating the Workshop files, change maps and check `wcs_hud_status` for model readiness. The server verifies its own files only. Players with stale Workshop caches may still see an older model.
+
 ## Community server listing
 
 Want players to find your server on [wcs2.org](https://wcs2.org/)? Leave `"telemetry_enabled": true` in `configs/wcs.json`. **Telemetry is on by default** and lets eligible servers appear in the public community server list.

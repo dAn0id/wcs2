@@ -71,6 +71,7 @@ jobs:
           test -f stage/WCS2/Dapper.dll
           test -f stage/WCS2/defaults/configs/wcs.json
           test -f stage/WCS2/defaults/configs/gamedata.json
+          test -f stage/WCS2/ValvePak.dll
           test -f stage/WCS2/defaults/configs/items.json
           test -f stage/WCS2/defaults/configs/races/wcs2-race-builder.html
           RACE_COUNT=$(find stage/WCS2/defaults/configs/races -maxdepth 1 -name '*.json' | wc -l)

@@ -135,7 +135,7 @@ internal sealed class SkillHud : IDisposable
         if (bar.Unspent > 0) Text("wcsPoints", $"+{bar.Unspent} SP");
         Variant("wcsBar", $"size{count}");
         Flag("wcsBar", "centered", Centered(player.SteamID));
-        Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Level {bar.Level}");
+        Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Lvl. {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
         Flag("wcsShieldTrack", "charged", shield >= 0);
         if (shield >= 0) Variant("wcsShield", $"x{shield}");

@@ -264,6 +264,9 @@ public sealed class WcsConfig
     [JsonPropertyName("skill_sound_volume")]
     public int SkillSoundVolume { get; set; } = 100;
 
+    [JsonPropertyName("custom_player_models_enabled")]
+    public bool CustomPlayerModelsEnabled { get; set; } = true;
+
     [JsonPropertyName("damage_numbers_enabled")]
     public bool DamageNumbersEnabled { get; set; } = true;
 

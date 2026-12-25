@@ -2417,6 +2417,28 @@ public sealed class WcsMenuService
         volume.PostSelectAction = PostSelectAction.Nothing;
         SetOptionDescription(menu, volume, "Set the default for players without a personal volume.");
 
+        var modelOpt = menu.AddItem($"Custom Player Models: {(_config.CustomPlayerModelsEnabled ? "On" : "Off")}", (a, opt) =>
+        {
+            if (!IsWcsAdmin(a))
+            {
+                opt.PostSelectAction = PostSelectAction.Close;
+                return;
+            }
+            bool next = !_config.CustomPlayerModelsEnabled;
+            _config.CustomPlayerModelsEnabled = next;
+            if (!_registry.SaveConfig(Path.Combine(_plugin.ModuleDirectory, "configs"), _config, "custom_player_models_enabled"))
+            {
+                _config.CustomPlayerModelsEnabled = !next;
+                _effects.PrintChat(a, "Could not save wcs.json. Custom Player Models setting unchanged.");
+                return;
+            }
+            AuditAdminAction(a, "admin_setting", 0UL, $"custom_player_models_enabled={next}");
+            _effects.PrintChat(a, $"Custom Player Models: {(next ? "On" : "Off")} (server-wide).");
+            OpenAdminSettingsMenu(a, prev);
+        });
+        modelOpt.PostSelectAction = PostSelectAction.Nothing;
+        SetOptionDescription(menu, modelOpt, "Use verified Workshop models. Turn off to restore the original agents for everyone.");
+
         var damageOpt = menu.AddItem($"Damage Numbers: {(_config.DamageNumbersEnabled ? "On" : "Off")}", (a, opt) =>
         {
             if (!IsWcsAdmin(a))

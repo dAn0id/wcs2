@@ -13,6 +13,10 @@ public sealed class RaceDefinition
 {
     // --- Identity & Access Constraints ---
 
+    // Null preserves the built-in selection for older race files. Empty explicitly opts out.
+    [JsonPropertyName("player_model")]
+    public string? PlayerModel { get; set; }
+
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
