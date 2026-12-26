@@ -187,13 +187,11 @@ internal static class SkillHelpers
     {
         if (!IsValidPlayer(a) || !IsValidPlayer(b))
             return false;
-        if (a.Slot == b.Slot)
-            return false;
-        if (!IsPlayableTeam(a.Team) || !IsPlayableTeam(b.Team))
-            return false;
-
-        return ffa || a.Team != b.Team;
+        return IsEnemyPair(a.Slot, a.Team, b.Slot, b.Team, ffa);
     }
+
+    internal static bool IsEnemyPair(int slot, CsTeam team, int otherSlot, CsTeam otherTeam, bool ffa)
+        => slot != otherSlot && IsPlayableTeam(team) && IsPlayableTeam(otherTeam) && (ffa || team != otherTeam);
 
     public static bool RollChance(Random rng, float chance)
     {

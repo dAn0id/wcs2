@@ -156,12 +156,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     public IReadOnlyCollection<string> RegisteredPrimitives => _primitives.Keys;
     public IReadOnlyCollection<string> RegisteredHandlers => _handlers.Keys;
 
-    private void RegisterPrimitive(ISkillPrimitive primitive)
+    internal void RegisterPrimitive(ISkillPrimitive primitive)
     {
         _primitives[primitive.Type] = primitive;
     }
 
-    private void RegisterHandler(ISkillHandler handler)
+    internal void RegisterHandler(ISkillHandler handler)
     {
         _handlers[handler.Key] = handler;
     }
@@ -219,19 +219,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 return;
         }
 
-        if (trigger == SkillTrigger.PlayerVictim && ctx.IsSkillDamage && !ctx.IsLethalSavePhase)
-        {
-            // Prevent infinite reflection loops on skill-sourced damage (still allow lethal-save phase)
-            return;
-        }
-
         if (trigger == SkillTrigger.PlayerSpawn && !SkillHelpers.IsAlive(ctx.Owner))
             return;
-
-        // Suppress generic per-skill chat spam during PlayerSpawn while preserving explicit status/timer chat
-        if (trigger == SkillTrigger.PlayerSpawn)
-            ctx.SuppressGenericSpawnChat = true;
-        var execCtx = ctx;
 
         if (trigger == SkillTrigger.PlayerDeath)
         {
@@ -240,35 +229,64 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             _evasionHistory.Record(ctx.Owner, ctx.OwnerSession, evaded);
         }
 
-        // Execute matching skills on the owner's active race
-        if (!execCtx.OwnerSession.SkillsDisabled || trigger == SkillTrigger.PlayerDeath)
+        DispatchEvent(ctx, trigger);
+
+        // Global Blood Mage Phoenix team revival check on EVERY player death (regardless of victim's race)
+        if (trigger == SkillTrigger.PlayerDeath)
         {
-            foreach (var skill in execCtx.Race.Skills)
+            try
+            {
+                _phoenixHandler.TryConsumeTeamPhoenix(ctx);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[WCS2] Skill handler '{_phoenixHandler.Key}' failed during TryConsumeTeamPhoenix: {ex.Message}");
+            }
+        }
+    }
+
+    // Called after live player and combat-pair checks and victim passives.
+    internal void DispatchEvent(SkillContext ctx, SkillTrigger trigger)
+    {
+        if (trigger == SkillTrigger.PlayerVictim && ctx.IsSkillDamage && !ctx.IsLethalSavePhase)
+        {
+            // Prevent infinite reflection loops on skill-sourced damage (still allow lethal-save phase)
+            return;
+        }
+
+        // Suppress generic per-skill chat spam during PlayerSpawn while preserving explicit status/timer chat
+        if (trigger == SkillTrigger.PlayerSpawn)
+            ctx.SuppressGenericSpawnChat = true;
+
+        // Execute matching skills on the owner's active race
+        if (!ctx.OwnerSession.SkillsDisabled || trigger == SkillTrigger.PlayerDeath)
+        {
+            foreach (var skill in ctx.Race.Skills)
             {
                 if (skill.Trigger != trigger)
                     continue;
 
                 // Partition PlayerVictim between regular pre-damage skills and lethal-save (cheat_death) skills
-                if (trigger == SkillTrigger.PlayerVictim && execCtx.IsLethalSavePhase != skill.HasCheatDeath)
+                if (trigger == SkillTrigger.PlayerVictim && ctx.IsLethalSavePhase != skill.HasCheatDeath)
                     continue;
 
-                int level = execCtx.OwnerSession.GetSkillLevel(skill.Key);
+                int level = ctx.OwnerSession.GetSkillLevel(skill.Key);
                 if (level <= 0)
                     continue;
 
                 // Weapon filter check (e.g. knife, hegrenade) — zero-alloc precomputed match
-                if (skill.Weapons.Count > 0 && !skill.MatchesWeapon(execCtx.WeaponName))
+                if (skill.Weapons.Count > 0 && !skill.MatchesWeapon(ctx.WeaponName))
                     continue;
 
                 // Cooldown check
-                if (execCtx.OwnerSession.IsOnCooldown(skill.Key, out _))
+                if (ctx.OwnerSession.IsOnCooldown(skill.Key, out _))
                     continue;
 
                 // Prepare context for this skill
-                execCtx.Skill = skill;
-                execCtx.SkillLevel = level;
-                execCtx.Activated = true;
-                execCtx.SuppressPulse = false;
+                ctx.Skill = skill;
+                ctx.SkillLevel = level;
+                ctx.Activated = true;
+                ctx.SuppressPulse = false;
 
                 // Resolve custom handler (if configured)
                 ISkillHandler? handler = null;
@@ -287,38 +305,38 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 {
                     try
                     {
-                        handler.Execute(execCtx);
+                        handler.Execute(ctx);
                     }
                     catch (Exception ex)
                     {
-                        execCtx.Activated = false;
-                        LogWarning($"[WCS2] Skill handler '{handler.Key}' failed on {trigger} (skill='{skill.Key}', race='{execCtx.Race.Key}'): {ex.Message}");
+                        ctx.Activated = false;
+                        LogWarning($"[WCS2] Skill handler '{handler.Key}' failed on {trigger} (skill='{skill.Key}', race='{ctx.Race.Key}'): {ex.Message}");
                         continue;
                     }
                 }
                 else
                 {
-                    var result = ExecuteActionList(execCtx, skill.Actions);
-                    if (result.Succeeded == 0 || result.Failed > 0) execCtx.SuppressPulse = true;
+                    var result = ExecuteActionList(ctx, skill.Actions);
+                    if (result.Succeeded == 0 || result.Failed > 0) ctx.SuppressPulse = true;
                 }
 
-                if (!execCtx.OwnerSession.IsBot && ShouldPulse(trigger, execCtx.Activated, !execCtx.SuppressPulse))
-                    OnSkillTriggered?.Invoke(execCtx.Owner.Slot, execCtx.Race.Key, skill.Key);
+                if (!ctx.OwnerSession.IsBot && ShouldPulse(trigger, ctx.Activated, !ctx.SuppressPulse))
+                    OnSkillTriggered?.Invoke(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
 
-                if (trigger == SkillTrigger.PlayerSpawn && execCtx.Activated && execCtx.SpawnSummaryEntries != null)
+                if (trigger == SkillTrigger.PlayerSpawn && ctx.Activated && ctx.SpawnSummaryEntries != null)
                 {
                     string summary = FormatSpawnSkillSummary(skill, level);
                     if (!string.IsNullOrEmpty(summary))
-                        execCtx.SpawnSummaryEntries.Add(summary);
+                        ctx.SpawnSummaryEntries.Add(summary);
                 }
 
                 float cd = skill.GetCooldown(level);
-                if (cd > 0f && execCtx.Activated)
+                if (cd > 0f && ctx.Activated)
                 {
-                    execCtx.OwnerSession.SetCooldown(skill.Key, cd);
+                    ctx.OwnerSession.SetCooldown(skill.Key, cd);
                 }
 
-                if (trigger == SkillTrigger.PlayerVictim && execCtx.CancelDamage)
+                if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
                     break;
             }
         }
@@ -360,19 +378,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
                 if (trigger == SkillTrigger.PlayerVictim && ctx.CancelDamage)
                     break;
-            }
-        }
-
-        // Global Blood Mage Phoenix team revival check on EVERY player death (regardless of victim's race)
-        if (trigger == SkillTrigger.PlayerDeath)
-        {
-            try
-            {
-                _phoenixHandler.TryConsumeTeamPhoenix(ctx);
-            }
-            catch (Exception ex)
-            {
-                LogWarning($"[WCS2] Skill handler '{_phoenixHandler.Key}' failed during TryConsumeTeamPhoenix: {ex.Message}");
             }
         }
     }
@@ -425,6 +430,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             _evasionHistory.Record(player, session, evaded);
         }
 
+        DispatchLifecycle(trigger, player, session, race);
+    }
+
+    internal void DispatchLifecycle(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race)
+    {
         var actions = trigger switch
         {
             SkillTrigger.PlayerSpawn => race.SpawnActions,
@@ -487,6 +497,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (item.BuyMode == ItemBuyMode.AliveOnly && !SkillHelpers.IsAlive(player))
             return ItemActionResult.TotalFailure;
 
+        return DispatchItem(player, session, item, suppressChat, sameLife);
+    }
+
+    internal ItemActionResult DispatchItem(CCSPlayerController player, IPlayerSession session, ItemDefinition item,
+        bool suppressChat, bool sameLife)
+    {
         var race = _services.Sessions.GetRace(session.CurrentRaceKey) ?? new RaceDefinition
         {
             Key = session.CurrentRaceKey,
@@ -702,6 +718,32 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _pendingReadyTimerTags.Clear();
     }
 
+    internal readonly record struct ReadyCheck(int Slot, string Race, string Skill, bool Ultimate,
+        int Round, int Reload, int Life);
+
+    internal ReadyCheck CaptureReadyCheck(int slot, string race, SkillDefinition skill)
+        => new(slot, race, skill.Key, skill.Trigger == SkillTrigger.PlayerUltimate,
+            _roundTracker.CurrentRoundId, _reloadGeneration, GetLifeGeneration(slot));
+
+    internal bool TryResolveReady(ReadyCheck check, IPlayerSession? liveSession, out UltimateReadyDecision decision)
+    {
+        decision = default;
+        if (liveSession == null || liveSession.Slot != check.Slot) return false;
+
+        bool sameLife = check.Round == _roundTracker.CurrentRoundId && _roundTracker.IsRoundActive
+            && check.Reload == _reloadGeneration && check.Life == GetLifeGeneration(check.Slot);
+        bool sameRace = liveSession.CurrentRaceKey.Equals(check.Race, StringComparison.OrdinalIgnoreCase)
+            && liveSession.GetSkillLevel(check.Skill) > 0;
+        bool ready = !liveSession.IsOnCooldown(check.Skill, out float remaining) || remaining <= 0.15f;
+        // The native callback verifies identity and life before resolving the live session.
+        return ShouldNotifyCooldownReady(
+            wasOnCooldown: true, isNowReady: ready, isPlayerAlive: true,
+            isSameRace: sameRace, isSameRoundOrLife: sameLife,
+            modePref: liveSession.UltimateNotifications, serverDefaultMode: _services.Config.UltimateNotifications,
+            soundEnabled: !check.Ultimate || (_services.Config.UltimateReadySound && liveSession.UltimateSounds),
+            out decision);
+    }
+
     /// <summary>
     /// Schedules a guarded ready toast/sound when an active skill's cooldown expires, verifying round,
     /// life/reload generation, player identity, active race, and cooldown state at fire time to suppress stale notifications.
@@ -713,13 +755,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         int slot = player.Slot;
         ulong steamId = player.SteamID;
-        string raceKey = session.CurrentRaceKey;
-        string skillKey = skill.Key;
+        var check = CaptureReadyCheck(slot, session.CurrentRaceKey, skill);
         string skillName = skill.Name;
-        int capturedRound = _roundTracker.CurrentRoundId;
-        int capturedReloadGen = _reloadGeneration;
-        int capturedLifeGen = GetLifeGeneration(slot);
-        string tag = $"cd_ready_{skillKey}";
+        string tag = $"cd_ready_{check.Skill}";
 
         CancelPendingReadyTimer(slot, tag);
         TrackPendingReadyTimer(slot, tag);
@@ -727,41 +765,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             UntrackPendingReadyTimer(slot, tag);
 
-            bool isSameRoundOrLife = capturedRound == _roundTracker.CurrentRoundId
-                && _roundTracker.IsRoundActive
-                && capturedReloadGen == _reloadGeneration
-                && capturedLifeGen == GetLifeGeneration(slot);
-
             var live = Utilities.GetPlayerFromSlot(slot);
-            bool isPlayerAlive = SkillHelpers.IsAlive(live) && !live!.IsBot && live.SteamID == steamId;
-            var liveSession = isPlayerAlive ? _services.Sessions.GetSession(live!) : null;
-            bool isSameRace = liveSession != null
-                && liveSession.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase)
-                && liveSession.GetSkillLevel(skillKey) > 0;
-            bool isNowReady = liveSession != null
-                && (!liveSession.IsOnCooldown(skillKey, out float rem) || rem <= 0.15f);
-
-            bool ultimate = skill.Trigger == SkillTrigger.PlayerUltimate;
-            if (!ShouldNotifyCooldownReady(
-                    wasOnCooldown: true,
-                    isNowReady: isNowReady,
-                    isPlayerAlive: isPlayerAlive,
-                    isSameRace: isSameRace,
-                    isSameRoundOrLife: isSameRoundOrLife,
-                    modePref: liveSession?.UltimateNotifications,
-                    serverDefaultMode: _services.Config.UltimateNotifications,
-                    soundEnabled: !ultimate || (_services.Config.UltimateReadySound && liveSession?.UltimateSounds == true),
-                    out var decision))
-            {
-                return;
-            }
+            if (!SkillHelpers.IsAlive(live) || live!.IsBot || live.SteamID != steamId) return;
+            if (!TryResolveReady(check, _services.Sessions.GetSession(live), out var decision)) return;
 
             if (decision.PlaySound)
             {
-                if (ultimate) _services.Effects.PlayNotificationSound(live!, CooldownReadySoundEvent);
+                if (check.Ultimate) _services.Effects.PlayNotificationSound(live!, CooldownReadySoundEvent);
                 else _services.Effects.PlaySound(live!, CooldownReadySoundEvent);
             }
-            if (ultimate && HasSkillHud?.Invoke(live!) == true) return;
+            if (check.Ultimate && HasSkillHud?.Invoke(live!) == true) return;
             if (decision.SendInfobox)
                 _services.Effects.PrintCenter(live!, $"{skillName} is ready!");
             if (decision.SendChat)
@@ -778,15 +791,23 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             return false;
         }
 
+        return Activate(player, session, trigger, label,
+            message => NotifyActiveSkill(player, session, message, "HudChat.Message"),
+            (skill, seconds) => ScheduleCooldownReadyNotification(player, session, skill, seconds));
+    }
+
+    internal bool Activate(CCSPlayerController player, IPlayerSession session, SkillTrigger trigger, string label,
+        Action<string> notify, Action<SkillDefinition, float> scheduleReady)
+    {
         if (session.SkillsDisabled)
         {
-            NotifyActiveSkill(player, session, "Your skills are currently disabled.", "HudChat.Message");
+            notify("Your skills are currently disabled.");
             return false;
         }
 
         if (trigger == SkillTrigger.PlayerUltimate && session.UltimateBlocked)
         {
-            NotifyActiveSkill(player, session, "Your ultimate is currently blocked.", "HudChat.Message");
+            notify("Your ultimate is currently blocked.");
             return false;
         }
 
@@ -797,20 +818,20 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         var skill = race.Skills.FirstOrDefault(s => s.Trigger == trigger);
         if (skill == null)
         {
-            NotifyActiveSkill(player, session, $"Your race ({race.Name}) does not have an {label}.", "HudChat.Message");
+            notify($"Your race ({race.Name}) does not have an {label}.");
             return false;
         }
 
         int level = session.GetSkillLevel(skill.Key);
         if (level <= 0)
         {
-            NotifyActiveSkill(player, session, $"{skill.Name} is not leveled yet! (!spendskills)", "HudChat.Message");
+            notify($"{skill.Name} is not leveled yet! (!spendskills)");
             return false;
         }
 
         if (session.IsOnCooldown(skill.Key, out float remaining))
         {
-            NotifyActiveSkill(player, session, $"{skill.Name} ready in {remaining:0.0}s", "HudChat.Message");
+            notify($"{skill.Name} ready in {remaining:0.0}s");
             return false;
         }
 
@@ -825,12 +846,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             float chance = skill.GetChance(level);
             if (chance < 100f && !SkillHelpers.RollChance(_services.Rng, chance))
             {
-                NotifyActiveSkill(player, session, $"{skill.Name} failed to activate.", "HudChat.Message");
+                notify($"{skill.Name} failed to activate.");
                 float failCooldown = skill.GetCooldown(level);
                 if (failCooldown > 0f)
                 {
                     session.SetCooldown(skill.Key, failCooldown);
-                    ScheduleCooldownReadyNotification(player, session, skill, failCooldown);
+                    scheduleReady(skill, failCooldown);
                 }
                 return false;
             }
@@ -869,7 +890,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (ctx.Activated && cooldown > 0f)
         {
             session.SetCooldown(skill.Key, cooldown);
-            ScheduleCooldownReadyNotification(player, session, skill, cooldown);
+            scheduleReady(skill, cooldown);
         }
 
         return ctx.Activated;
