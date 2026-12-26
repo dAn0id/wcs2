@@ -19,6 +19,7 @@ Install [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/relea
 ```cfg
 mm_extra_addons "3861001356"
 mm_client_extra_addons ""
+mm_addon_mount_download 1
 ```
 
 This loads the [WCS2 Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on both the server and connecting clients for the HUD and particles. If the client-only line is absent, you can leave it out.
@@ -48,9 +49,10 @@ With both projects installed, the shared list includes both IDs. Keep any other 
 ```cfg
 mm_extra_addons "3861001356,3861642963"
 mm_client_extra_addons ""
+mm_addon_mount_download 1
 ```
 
-The [installer profiles](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles) apply to all add-ons. Choose **Preserve** to keep the current server settings. A download request on mount does not guarantee a particular Workshop version or automatic map reload.
+The [installer profiles](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles) apply to all add-ons. Every profile enables `mm_addon_mount_download 1`. **Preserve** keeps the other shared settings. A download request on mount does not guarantee a particular Workshop version or automatic map reload. See [Workshop downloads](https://github.com/dAn0id/wcs2/wiki/Workshop-Downloads) for the admin check, repair and confirmed reload of the current map.
 
 After installation, restart CS2 and reconnect. Run `mm_extra_addons` and `mm_client_extra_addons` in the server console. Verify that `3861001356` appears exactly once in the first list and is absent from the second.
 
