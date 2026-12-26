@@ -14,10 +14,19 @@ public sealed class RaceProgress
     public int Unused { get; set; }
     public int Prestige { get; set; }
     public int PrestigeGranted { get; set; }
+    public int PrestigeLevels { get; set; }
     public int DisplayPrestige => (int)Math.Min(int.MaxValue, (long)Prestige + PrestigeGranted);
 
     public void GrantPrestige(int delta)
         => PrestigeGranted = (int)Math.Clamp((long)PrestigeGranted + delta, 0, int.MaxValue);
+
+    public void CompletePrestige()
+    {
+        PrestigeLevels = (int)Math.Min(int.MaxValue, (long)PrestigeLevels + Level);
+        Level = Xp = Unused = 0;
+        Skills.Clear();
+        Prestige++;
+    }
 
     public bool AtPrestigeCap(int max) => max > 0 && Prestige >= max;
 
@@ -36,7 +45,7 @@ public sealed class PlayerSession : IPlayerSession
     private readonly HashSet<string> _dirtyRaces = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, float> _cooldownExpiresAt = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _roundPurchases = new(StringComparer.OrdinalIgnoreCase);
-    private Func<string, int>? _raceMaxLevelResolver;
+
     // Parallel dictionary + list keeps O(1) lookup while allowing allocation-free indexed scans on hot combat paths
     private readonly Dictionary<string, int> _activeItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string ItemKey, int Count)> _activeItemsList = new();
@@ -227,36 +236,10 @@ public sealed class PlayerSession : IPlayerSession
     public int UnusedPoints => CurrentProgress.Unused;
     public int CurrentRacePrestige => CurrentProgress.DisplayPrestige;
     public int TotalPrestige => (int)Math.Min(int.MaxValue, _races.Values.Sum(r => (long)r.DisplayPrestige));
-    public int TotalLevel => ComputeTotalLevel(_raceMaxLevelResolver);
+    public int TotalLevel => (int)Math.Min(int.MaxValue, _races.Values.Sum(r => (long)r.Level + r.PrestigeLevels));
 
     public int GetRacePrestige(string raceKey)
         => _races.TryGetValue(raceKey, out var rp) ? rp.DisplayPrestige : 0;
-
-    // Binds the race max-level resolver and computes TotalLevel including prestige-earned levels
-    // so prestiging a race never lowers TotalLevel or revokes unlocked races.
-    public int RecalculateTotalLevel(Func<string, int>? getRaceMaxLevel = null)
-    {
-        if (getRaceMaxLevel != null)
-            _raceMaxLevelResolver = getRaceMaxLevel;
-        return ComputeTotalLevel(_raceMaxLevelResolver);
-    }
-
-    private int ComputeTotalLevel(Func<string, int>? getRaceMaxLevel)
-    {
-        int sum = 0;
-        foreach (var rp in _races.Values)
-        {
-            int prestigeBonus = 0;
-            if (rp.Prestige > 0)
-            {
-                int maxLvl = getRaceMaxLevel?.Invoke(rp.RaceKey) ?? 32;
-                if (maxLvl <= 0) maxLvl = 32;
-                prestigeBonus = rp.Prestige * maxLvl;
-            }
-            sum += rp.Level + prestigeBonus;
-        }
-        return sum;
-    }
 
     public IReadOnlyDictionary<string, int> SkillLevels => CurrentProgress.Skills;
 
@@ -444,6 +427,7 @@ public sealed class PlayerSession : IPlayerSession
             Unused = rp.Unused,
             Prestige = rp.Prestige,
             PrestigeGranted = rp.PrestigeGranted,
+            PrestigeLevels = rp.PrestigeLevels,
             MasteryKills = rp.MasteryKills,
             MasteryTier = rp.MasteryTier
         });

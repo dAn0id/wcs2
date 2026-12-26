@@ -45,6 +45,7 @@ public sealed class RaceRecord
     public int Unused { get; set; }
     public int Prestige { get; set; }
     public int PrestigeGranted { get; set; }
+    public int PrestigeLevels { get; set; }
     /// <summary>Lifetime human-vs-human kills with this race (WCS-57 mastery).</summary>
     public int MasteryKills { get; set; }
     /// <summary>Highest mastery tier already rewarded (WCS-57); prevents double payment.</summary>

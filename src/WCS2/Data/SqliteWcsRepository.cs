@@ -134,8 +134,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public string DatabasePath => _databasePath;
 
-    public SqliteWcsRepository(string databasePath, ILogger logger)
+    private readonly Func<string, int>? _legacySkillCost;
+
+    public SqliteWcsRepository(string databasePath, ILogger logger, Func<string, int>? legacySkillCost = null)
     {
+        _legacySkillCost = legacySkillCost;
         _databasePath = databasePath;
         _logger = logger;
         EnsureNativeLibraryResolver(databasePath, logger);
@@ -267,6 +270,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 unused INTEGER NOT NULL DEFAULT 0,
                 prestige INTEGER NOT NULL DEFAULT 0,
                 prestige_granted INTEGER NOT NULL DEFAULT 0,
+                prestige_levels INTEGER NOT NULL DEFAULT 0,
                 mastery_kills INTEGER NOT NULL DEFAULT 0,
                 mastery_tier INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (steamid, race_key)
@@ -391,24 +395,36 @@ public sealed class SqliteWcsRepository : IWcsRepository
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added mastery_tier column.");
         }
 
-        // Run total_level migration after races.prestige exists so older databases backfill cleanly
-        if (!existingCols.Contains("total_level"))
+        bool migrateLevels = !existingRaceCols.Contains("prestige_levels");
+        bool addTotal = !existingCols.Contains("total_level");
+        if (migrateLevels || addTotal)
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN total_level INTEGER NOT NULL DEFAULT 0;");
-            await conn.ExecuteAsync(
-                """
-                UPDATE players
-                SET total_level = COALESCE(
-                    (SELECT SUM(r.level + r.prestige * 32) FROM races r WHERE r.steamid = players.steamid),
-                    0
-                );
-                """);
-            _logger.LogInformation("[WCS2] Migrated SQLite players table: added and backfilled total_level column.");
+            using var tx = conn.BeginTransaction();
+            if (addTotal)
+                await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN total_level INTEGER NOT NULL DEFAULT 0;", transaction: tx);
+            if (migrateLevels)
+            {
+                await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige_levels INTEGER NOT NULL DEFAULT 0;", transaction: tx);
+                // Old records lack reset history. Estimate once from the skill cost, never the level cap.
+                var keys = await conn.QueryAsync<string>("SELECT DISTINCT race_key FROM races WHERE prestige > 0", transaction: tx);
+                foreach (string key in keys)
+                {
+                    int cost = _legacySkillCost?.Invoke(key) ?? 32;
+                    await conn.ExecuteAsync("UPDATE races SET prestige_levels = MIN(2147483647, prestige * @cost) WHERE race_key = @key AND prestige > 0",
+                        new { key, cost = cost > 0 ? cost : 32 }, tx);
+                }
+            }
+            await conn.ExecuteAsync("""
+                UPDATE players SET total_level = MIN(2147483647, COALESCE(
+                    (SELECT SUM(r.level + r.prestige_levels) FROM races r WHERE r.steamid = players.steamid), 0))
+                WHERE total_level = 0 OR EXISTS (SELECT 1 FROM races r WHERE r.steamid = players.steamid AND r.prestige > 0)
+                """, transaction: tx);
+            tx.Commit();
         }
 
         // Stamp current schema version and run a fast integrity check on startup
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '12') ON CONFLICT(setting) DO UPDATE SET value = '12';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', '13') ON CONFLICT(setting) DO UPDATE SET value = '13';");
 
         // A failed integrity check must not hard-block startup: reads may still be
         // partially possible, and the admin needs the log line plus a restore hint.
@@ -502,7 +518,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         var races = (await conn.QueryAsync<RaceRecord>(
             """
-            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige, prestige_granted AS PrestigeGranted, mastery_kills AS MasteryKills, mastery_tier AS MasteryTier
+            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige, prestige_granted AS PrestigeGranted, prestige_levels AS PrestigeLevels, mastery_kills AS MasteryKills, mastery_tier AS MasteryTier
             FROM races WHERE steamid = @sid
             """,
             new { sid },
@@ -569,6 +585,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Unused = r.Unused,
             Prestige = r.Prestige,
             PrestigeGranted = r.PrestigeGranted,
+            PrestigeLevels = r.PrestigeLevels,
             MasteryKills = r.MasteryKills,
             MasteryTier = r.MasteryTier
         }).ToList();
@@ -795,18 +812,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             await conn.ExecuteAsync(
                 """
-                INSERT INTO races (steamid, race_key, xp, level, unused, prestige, prestige_granted, mastery_kills, mastery_tier)
-                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige, @PrestigeGranted, @MasteryKills, @MasteryTier)
+                INSERT INTO races (steamid, race_key, xp, level, unused, prestige, prestige_granted, prestige_levels, mastery_kills, mastery_tier)
+                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige, @PrestigeGranted, @PrestigeLevels, @MasteryKills, @MasteryTier)
                 ON CONFLICT(steamid, race_key) DO UPDATE SET
                     xp = excluded.xp,
                     level = excluded.level,
                     unused = excluded.unused,
                     prestige = excluded.prestige,
                     prestige_granted = excluded.prestige_granted,
+                    prestige_levels = excluded.prestige_levels,
                     mastery_kills = excluded.mastery_kills,
                     mastery_tier = excluded.mastery_tier;
                 """,
-                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige, r.PrestigeGranted, MasteryKills = Math.Max(0, r.MasteryKills), MasteryTier = Math.Max(0, r.MasteryTier) },
+                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige, r.PrestigeGranted, r.PrestigeLevels, MasteryKills = Math.Max(0, r.MasteryKills), MasteryTier = Math.Max(0, r.MasteryTier) },
                 tx);
 
             // Clear old skill rows for this race before upserting so !resetskills / level removals persist cleanly
@@ -850,7 +868,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    p.current_race AS CurrentRace,
                    CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
                    END AS TotalLevel,
                    COALESCE(SUM(r.prestige), 0) AS TotalPrestige
             FROM players p
@@ -908,7 +926,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             """
             SELECT CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
                    END
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
@@ -926,7 +944,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 SELECT p.steamid,
                        CASE
                            WHEN p.total_level > 0 THEN p.total_level
-                           ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                           ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
                        END AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid

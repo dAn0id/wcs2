@@ -220,7 +220,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _registry.LoadAll(configDir);
 
         string dbPath = Path.Combine(ModuleDirectory, "data", _config.DatabaseFile);
-        _repo = new SqliteWcsRepository(dbPath, _log);
+        _repo = new SqliteWcsRepository(dbPath, _log, key =>
+            (_registry.GetRace(key) ?? _registry.DisabledRaces.FirstOrDefault(r =>
+                string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase)))?.Skills.Sum(s => s.MaxLevel) ?? 32);
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services

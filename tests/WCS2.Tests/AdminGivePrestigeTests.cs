@@ -80,7 +80,7 @@ public class AdminGivePrestigeTests
         race.Unused = 3;
         race.Xp = 9;
         race.Skills["test"] = 1;
-        int before = session.RecalculateTotalLevel(_ => 32);
+        int before = session.TotalLevel;
         race.GrantPrestige(value);
         Assert.Equal(before, session.TotalLevel);
         Assert.Equal((4, 3, 9, 1, 7), (race.Level, race.Unused, race.Xp, race.Skills["test"], session.BankLevel));
@@ -97,9 +97,9 @@ public class AdminGivePrestigeTests
             Assert.Equal(value, saved.PrestigeGranted);
             Assert.Equal(2, Assert.Single(await repo.GetTopPlayersAsync()).TotalPrestige);
             Assert.Equal(2, Assert.Single(await repo.GetTopPlayersByRaceAsync(race.RaceKey)).Prestige);
-            race.Prestige++;
+            race.CompletePrestige();
             Assert.Equal(value + 3, session.CurrentRacePrestige);
-            Assert.Equal(before + 32, session.TotalLevel);
+            Assert.Equal(before, session.TotalLevel);
         }
         finally { dir.Delete(true); }
     }
