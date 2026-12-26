@@ -2643,6 +2643,27 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("ability", "Activate WCS Ability", TriggerAbil);
         AddCommand("css_ability", "Activate WCS Ability", TriggerAbil);
 
+        AddCommand("wcs_workshop", "Check or fix Workshop downloads, or reload the current map", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p))
+            {
+                info.ReplyToCommand("[WCS2] WCS admin permission required.");
+                return;
+            }
+            string action = info.ArgCount == 1 ? "status" : info.GetArg(1).ToLowerInvariant();
+            if (info.ArgCount <= 2 && action is "status" or "fix")
+            {
+                info.ReplyToCommand($"[WCS2] {WorkshopDownloads.Key}: {WorkshopDownloads.Check(action == "fix")}");
+                return;
+            }
+            if (action == "reload" && info.ArgCount == 3 && info.GetArg(2) == "CONFIRM")
+            {
+                info.ReplyToCommand("[WCS2] " + WorkshopDownloads.Reload(Server.MapName));
+                return;
+            }
+            info.ReplyToCommand($"[WCS2] wcs_workshop [status|fix|reload CONFIRM]. Reload ends the round on {Server.MapName}.");
+        });
+
         // Admin reload command (server console or WCS admin); 'validate' performs a side-effect-free dry-run
         AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>
         {

@@ -54,12 +54,14 @@ SearchPaths
 
 **Check ownership before setup.** The Linux user running CS2 must own `game/csgo/addons/metamod/` and be able to write to it. Check with `ls -ld game/csgo/addons/metamod` after uploading the files. If the owner differs, reset ownership in your hosting panel or ask your host to assign the directory to the game server user.
 
-1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip?v=1.0.4) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
+1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip?v=1.0.5) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
 2. Start the server with a map. On a fresh installation, look for `[WCS2 Setup] WCS2 Installation starts in 10 seconds...` in the server console. The countdown updates once per second. Regular restarts skip it. Keep CS2 running until setup asks you to restart.
 3. **Fully restart CS2**, load a map and run `wcs_install_status` in the server console. A map change alone cannot load the new plugins.
 4. Look for **`[WCS2 Setup] SUCCESS! WCS2 is installed and ready.`** Then join the server and type `!wcs`. If setup cannot confirm readiness, follow its instructions and run `wcs_install_status` again.
 5. **Optional full admin access** — Run `wcs_install_admin` in the server console to list authenticated players. For player 1, run `wcs_install_admin 1` and verify the SteamID64. Only then enter `wcs_install_admin 1 CONFIRM`. This grants **both `@wcs/admin` and `@css/root`**, including full CounterStrikeSharp access.
 6. After a verified grant the installer removes itself from disk and preserves backups. **Fully restart CS2** to unload it and activate the permissions. Rejoin and test `!wcsadmin`.
+
+Both installers enable [Workshop downloads on mount](https://github.com/dAn0id/wcs2/wiki/Workshop-Downloads) for all mounted add-ons.
 
 The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2/wiki/Metamod-Installer).
 
@@ -78,7 +80,7 @@ The SSH wizard fetches the latest stable WCS2 Linux archive and its SHA-256 dige
 
 Use an interactive terminal such as PuTTY with `curl` and CA certificates installed. The [shell launcher](setup.sh) checks for Python 3.9+ and offers to install it on supported systems. When launched as root, the [wizard](setup.py) asks before switching to the owner of `game/csgo` for all server changes.
 
-1. Keep **Preserve** (default) to retain shared MultiAddonManager settings, or [choose a profile](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles). Press **Enter** for Recommended to check Metamod, CounterStrikeSharp with .NET 10, CS2MenuManager, MultiAddonManager and WCS2. Use **C** for Custom, then the **arrow keys** and **Space** to select components.
+1. Keep **Preserve** (default) to enable Workshop downloads on mount while retaining other shared settings, or [choose a profile](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-multiaddonmanager-profiles). Press **Enter** for Recommended to check Metamod, CounterStrikeSharp with .NET 10, CS2MenuManager, MultiAddonManager and WCS2. Use **C** for Custom, then the **arrow keys** and **Space** to select components.
 2. Confirm the download. Review the file changes and type **INSTALL** to apply them.
 3. Optionally enter your SteamID64 or join and disconnect using your server manager. Verify the ID and choose WCS Admin or CounterStrikeSharp Root with WCS Admin. You can run **Admin setup only** later.
 4. Start CS2. Check `meta list`, `css_plugins list` and `wcs_hud_status` in the server console. Join and type `!wcsadmin` if you configured admin access, or `!wcs` to check Panorama.

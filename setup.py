@@ -440,7 +440,7 @@ def newline(text):
 
 
 PROFILES = {
-    "preserve": {},
+    "preserve": {"mm_addon_mount_download": 1},
     **{name: {
         "mm_extra_addons_timeout": 15,
         "mm_addon_connection_timeout": 60,
@@ -456,7 +456,7 @@ PROFILES = {
 def configure(text, profile):
     commands = (line.split("//", 1)[0] for line in text.splitlines())
     if any(";" in line and (profile != "preserve" or
-           re.search(r"\bmm_(?:client_)?extra_addons\b", line, re.I)) for line in commands):
+           re.search(r"\bmm_(?:(?:client_)?extra_addons|addon_mount_download)\b", line, re.I)) for line in commands):
         raise ValueError(f"Review compound commands in {CFG} before applying a profile.")
     text = workshop(text)
     for key, value in PROFILES[profile].items():
@@ -465,7 +465,8 @@ def configure(text, profile):
             nl = newline(text)
             text += (nl if text and not text.endswith("\n") else "") + f"{key} {value}" + nl
             continue
-        match = re.fullmatch(r'([ \t]*\w+[ \t]+)("?)[0-9]+(?:\.[0-9]+)?\2([ \t]*(?://.*)?)', lines[0][0])
+        allowed = r"(?:[01]|true|false)" if key == "mm_addon_mount_download" else r"[0-9]+(?:\.[0-9]+)?"
+        match = re.fullmatch(r'([ \t]*\w+[ \t]+)("?)' + allowed + r'\2([ \t]*(?://.*)?)', lines[0][0], re.I)
         if len(lines) != 1 or not match:
             raise ValueError(f"Ambiguous {key} in {CFG}. Review it manually.")
         prefix, quote, suffix = match.groups()
@@ -475,7 +476,7 @@ def configure(text, profile):
 
 def choose_profile():
     return list(PROFILES)[menu("Choose settings shared by ALL addons on this server", [
-        "Preserve     Keep settings, register WCS2 only",
+        "Preserve     Enable mount downloads, keep other settings",
         "Production   Cache clients for 1 hour, debug off",
         "Development  No client cache, debug on",
     ], "MULTIADDONMANAGER")]
@@ -1057,6 +1058,7 @@ def doctor(game, profile=None, console=None):
         text = safe(root, CFG).read_bytes().decode("utf-8-sig")
         # Check shared settings independently of the WCS2 registration above.
         normalized = workshop(text)
+        checks.append((configure(normalized, "preserve") == normalized, "mm_addon_mount_download 1"))
         matched = next((name for name in ("production", "development")
                         if configure(normalized, name) == normalized), "custom")
         checks.append((profile in (None, "preserve", matched),

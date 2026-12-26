@@ -2251,6 +2251,7 @@ public sealed class WcsMenuService
             SetOptionDescription(menu, backupOpt, "Online snapshot next to the database (same as wcs_db_backup).");
         }
 
+        menu.AddItem("Workshop Downloads", (a, _) => OpenWorkshopDownloads(a, menu));
         menu.AddItem("Admin Settings", (a, _) => OpenAdminSettingsMenu(a, menu));
         var validateOpt = menu.AddItem("Validate Configs (Dry-Run)", (a, opt) =>
         {
@@ -2385,6 +2386,36 @@ public sealed class WcsMenuService
         }
         if (admin) DisplayAdminMenu(menu, player);
         else menu.Display(player, 30);
+    }
+
+    private void OpenWorkshopDownloads(CCSPlayerController admin, IMenu prev)
+    {
+        if (!IsWcsAdmin(admin)) return;
+        var menu = CreateMenu(admin, "Workshop Downloads", prev);
+        string state = WorkshopDownloads.Check(false);
+        var status = menu.AddItem(state.Split(". ")[0], (a, _) => OpenWorkshopDownloads(a, prev));
+        SetOptionDescription(menu, status, state);
+        var fix = menu.AddItem("Enable downloads on mount", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            _effects.PrintChat(a, WorkshopDownloads.Check(true));
+            OpenWorkshopDownloads(a, prev);
+        });
+        SetOptionDescription(menu, fix, "Set mm_addon_mount_download to 1 for all add-ons. Does not reload the map.");
+        string map = Server.MapName;
+        menu.AddItem($"Reload current map ({map})...", (a, _) =>
+        {
+            if (!IsWcsAdmin(a)) return;
+            var confirm = CreateMenu(a, "Reload map and end the current round?", menu);
+            confirm.AddItem("Cancel", (caller, _) => OpenWorkshopDownloads(caller, prev));
+            confirm.AddItem($"Confirm reload of {map}", (caller, _) =>
+            {
+                if (!IsWcsAdmin(caller)) return;
+                _effects.PrintChat(caller, WorkshopDownloads.Reload(map));
+            });
+            DisplayAdminMenu(confirm, a);
+        });
+        DisplayAdminMenu(menu, admin);
     }
 
     private void OpenAdminSettingsMenu(CCSPlayerController admin, IMenu? prev = null)

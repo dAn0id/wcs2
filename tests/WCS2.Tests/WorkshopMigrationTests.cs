@@ -21,6 +21,52 @@ public sealed class WorkshopMigrationTests : IDisposable
 
     public void Dispose() => Directory.Delete(_game, true);
 
+    [Fact]
+    public void MountCheckDoesNotWriteAndFixOnlyChangesTheSetting()
+    {
+        const string input = Old + "// mm_addon_mount_download 0\r\nMM_Addon_mount_download \"0\" // keep\r\n";
+        File.WriteAllText(_path, input, new System.Text.UTF8Encoding(true));
+        var original = File.ReadAllBytes(_path);
+        Assert.Equal("0", WorkshopDownloads.Configure(_game, false));
+        Assert.Equal(original, File.ReadAllBytes(_path));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(_path)!, "*.bak"));
+        Assert.Equal("1", WorkshopDownloads.Configure(_game, true));
+        Assert.Equal(input.Replace("\"0\"", "\"1\""), File.ReadAllText(_path));
+        Assert.True(File.ReadAllBytes(_path).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.Equal("1", WorkshopDownloads.Configure(_game, true));
+        Assert.Equal(original, File.ReadAllBytes(Assert.Single(Directory.GetFiles(Path.GetDirectoryName(_path)!, "*.bak"))));
+    }
+
+    [Fact]
+    public void MountMissingKeyIsAddedButMissingFileIsNotCreated()
+    {
+        Assert.Throws<FileNotFoundException>(() => WorkshopDownloads.Configure(_game, true));
+        var result = WorkshopDownloads.Inspect("mm_extra_addons 123");
+        Assert.Equal("missing", result.Status);
+        Assert.Equal("mm_extra_addons 123\nmm_addon_mount_download 1\n", result.Updated);
+        Assert.Equal("1", WorkshopDownloads.Inspect("mm_addon_mount_download true").Status);
+    }
+
+    [Theory]
+    [InlineData("0; quit")]
+    [InlineData("1\nmm_addon_mount_download 0")]
+    [InlineData("foo")]
+    [InlineData("0\nother 1; mm_addon_mount_download 1")]
+    public void MountRejectsAmbiguousCommands(string value)
+    {
+        Assert.Throws<InvalidDataException>(() => WorkshopDownloads.Inspect("mm_addon_mount_download " + value));
+    }
+
+    [Theory]
+    [InlineData("de_dust2", true)]
+    [InlineData("workshop/123/de-example", true)]
+    [InlineData("de_dust2;quit", false)]
+    [InlineData("de_dust2\n", false)]
+    [InlineData("../map", false)]
+    [InlineData("", false)]
+    public void ReloadAcceptsOnlyMapPaths(string name, bool expected) =>
+        Assert.Equal(expected, WorkshopDownloads.ValidMap(name));
+
     [Theory]
     [InlineData("3.0.7", false)]
     [InlineData("v3.1.1", true)]

@@ -1,0 +1,88 @@
+using System.Text.RegularExpressions;
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Modules.Cvars;
+
+namespace WCS2.Services;
+
+internal static class WorkshopDownloads
+{
+    internal const string Key = "mm_addon_mount_download";
+    private static readonly Regex Setting = new(
+        @"^([ \t]*mm_addon_mount_download[ \t]+)(""?)(0|1|true|false)\2([ \t]*(?://.*)?)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    internal static (string Status, string Updated) Inspect(string text)
+    {
+        string? status = null;
+        string updated = Regex.Replace(text, @"(?im)^[^\r\n]*\bmm_addon_mount_download\b[^\r\n]*", m =>
+        {
+            if (!Regex.IsMatch(m.Value.Split("//", 2)[0], @"(?i)\bmm_addon_mount_download\b")) return m.Value;
+            var parts = Setting.Match(m.Value);
+            if (!parts.Success || status != null)
+                throw new InvalidDataException("Duplicate or ambiguous mount setting. Review multiaddonmanager.cfg.");
+            status = parts.Groups[3].Value.ToLowerInvariant() is "true" or "1" ? "1" : "0";
+            if (status == "1") return m.Value;
+            string q = parts.Groups[2].Value;
+            return parts.Groups[1].Value + q + "1" + q + parts.Groups[4].Value;
+        });
+        if (status != null) return (status, updated);
+        string nl = text.Contains("\r\n") ? "\r\n" : "\n";
+        return ("missing", text + (text.Length == 0 || text.EndsWith('\n') ? "" : nl) + Key + " 1" + nl);
+    }
+
+    internal static string Configure(string game, bool fix)
+    {
+        string? status = null;
+        var change = WorkshopMigration.StageConfig(game, text =>
+        {
+            var result = Inspect(text);
+            status = result.Status;
+            return fix ? result.Updated : text;
+        });
+        if (status == null) throw new FileNotFoundException("Missing multiaddonmanager.cfg. Check MultiAddonManager.");
+        if (change == null) return status;
+        try
+        {
+            change.CheckUnchanged();
+            File.Move(change.SrcFile, change.DestPath, true);
+            return "1";
+        }
+        finally { File.Delete(change.SrcFile); }
+    }
+
+    internal static string Check(bool fix)
+    {
+        var live = ConVar<bool>.Find(Key);
+        try
+        {
+            string saved = Configure(Server.GameDirectory, fix);
+            if (live == null) return $"Config {saved}, live unavailable. Check MultiAddonManager and restart CS2.";
+            if (fix && !live.Value)
+                Server.ExecuteCommand(Key + " 1");
+            bool enabled = live.Value;
+            string status = $"Config {saved}, live {(enabled ? 1 : 0)}.";
+            if (fix && !enabled) return status + " Recheck live value before reloading.";
+            return status + (saved == "1" && enabled ? " Reload current map to request updates." : " Run wcs_workshop fix.");
+        }
+        catch (InvalidDataException ex) { return ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Server.PrintToConsole($"[WCS2] {Key}: {ex.Message}");
+            return "Cannot access multiaddonmanager.cfg. Check server console and permissions.";
+        }
+    }
+
+    internal static bool ValidMap(string map) =>
+        Regex.IsMatch(map, @"\A[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z");
+
+    internal static string Reload(string expected)
+    {
+        if (!ValidMap(expected) || expected != Server.MapName)
+            return "Map changed or unsupported name. Reload cancelled.";
+        Server.NextFrame(() =>
+        {
+            if (Server.MapName == expected) Server.ExecuteCommand("changelevel " + expected);
+        });
+        return "Reloading " + expected;
+    }
+}

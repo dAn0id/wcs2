@@ -53,6 +53,9 @@ internal static class WorkshopMigration
     }
 
     internal static Change? Stage(string game, string version, string? stagingDir = null)
+        => StageConfig(game, text => Migrate(text, RequiresServer(version)), stagingDir);
+
+    internal static Change? StageConfig(string game, Func<string, string> transform, string? stagingDir = null)
     {
         string dir = Path.Combine(game, "cfg", "multiaddonmanager");
         string path = Path.Combine(dir, "multiaddonmanager.cfg");
@@ -63,7 +66,7 @@ internal static class WorkshopMigration
         byte[] bytes = File.ReadAllBytes(path);
         bool bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         string before = Utf8.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
-        string after = Migrate(before, RequiresServer(version));
+        string after = transform(before);
         if (before == after) return null;
 
         string token = Guid.NewGuid().ToString("N");

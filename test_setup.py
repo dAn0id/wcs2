@@ -91,7 +91,7 @@ class SetupTests(unittest.TestCase):
         path.write_bytes(data.encode("utf-8-sig"))
         self.assertEqual(setup.plan(self.root, self.stage, []), [])
         self.assertEqual(setup.plan(self.root, self.stage, [setup.OPTIONS[6]]), [Path(setup.CFG)])
-        self.assertEqual((self.stage / setup.CFG).read_bytes(), setup.workshop(data).encode("utf-8-sig"))
+        self.assertEqual((self.stage / setup.CFG).read_bytes(), setup.configure(data, "preserve").encode("utf-8-sig"))
         self.assertEqual(path.read_bytes(), data.encode("utf-8-sig"))
 
     def test_shared_profiles(self):
@@ -102,7 +102,7 @@ class SetupTests(unittest.TestCase):
                   'mm_addon_debug "7" // custom\r\nunrelated 42\r\n')
         preserved = setup.configure(before, "preserve")
         self.assertEqual(preserved, before.replace(f"{item},{admin},{item},22", f"{admin},22,{item}")
-                         .replace(f"33,{item},44", "33,44"))
+                         .replace(f"33,{item},44", "33,44") + "mm_addon_mount_download 1\r\n")
         for profile, cache, duration, debug in [("development", 0, 0, 1), ("production", 1, 3600, 0)]:
             after = setup.configure(preserved, profile)
             self.assertIn(f'mm_addon_debug "{debug}" // custom\r\n', after)
@@ -116,6 +116,16 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(setup.configure(after, "preserve"), after)
             self.assertNotIn(admin, setup.configure("", profile))
             preserved = after
+
+    def test_mount_download_all_profiles(self):
+        for profile in setup.PROFILES:
+            key = "mm_addon_mount_download"
+            result = setup.configure(f'{key} "false" // keep\r\n', profile)
+            self.assertIn(f'{key} "1" // keep\r\n', result)
+            self.assertEqual(result, setup.configure(result, profile))
+            for bad in ["2", "0;quit", "0\n"+key+" 1", "unknown"]:
+                with self.assertRaises(ValueError):
+                    setup.configure(key+" "+bad, profile)
 
     def test_profile_plan(self):
         path = self.root / setup.CFG
