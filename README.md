@@ -56,18 +56,18 @@ SearchPaths
 }
 ```
 
-4. Save the file, start CS2 and load a map. Run `meta version` and then `meta list` in the **server console**. An empty plugin list is normal on a fresh install. If CS2 reports an unknown command, check the two file paths and the order in `SearchPaths` before proceeding.
+4. Save the file and start your CS2 server. Run `meta version` and then `meta list` in the **server console**. An empty plugin list is normal on a fresh install. If your CS2 server reports an unknown command, check the two file paths and the order in `SearchPaths` before proceeding.
 
 #### Install WCS2
 
-**Check ownership before setup.** The Linux user running CS2 must own `game/csgo/addons/metamod/` and be able to write to it. Check with `ls -ld game/csgo/addons/metamod` after uploading the files. If the owner differs, reset ownership in your hosting panel or ask your host to assign the directory to the game server user.
+**Check ownership before setup.** The Linux user running the CS2 server must own `game/csgo/addons/metamod/` and be able to write to it. Check with `ls -ld game/csgo/addons/metamod` after uploading the files. If the owner differs, reset ownership in your hosting panel or ask your host to assign the directory to the game server user.
 
-1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip?v=1.0.5) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
-2. Start the server with a map. On a fresh installation, look for `[WCS2 Setup] WCS2 Installation starts in 10 seconds...` in the server console. The countdown updates once per second. Regular restarts skip it. Keep CS2 running until setup asks you to restart.
-3. **Fully restart CS2**, load a map and run `wcs_install_status` in the server console. A map change alone cannot load the new plugins.
+1. Stop your CS2 server. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip?v=1.0.5) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
+2. Start the server. On a fresh installation, look for `[WCS2 Setup] WCS2 Installation starts in 10 seconds...` in the server console. The countdown updates once per second. Regular restarts skip it. Keep the server running until setup asks you to restart.
+3. **Fully restart CS2 server** and run `wcs_install_status` in the server console. A map change alone cannot load the new plugins.
 4. Look for **`[WCS2 Setup] SUCCESS! WCS2 is installed and ready.`** Then join the server and type `!wcs`. If setup cannot confirm readiness, follow its instructions and run `wcs_install_status` again.
 5. **Optional full admin access** — Run `wcs_install_admin` in the server console to list authenticated players. For player 1, run `wcs_install_admin 1` and verify the SteamID64. Only then enter `wcs_install_admin 1 CONFIRM`. This grants **both `@wcs/admin` and `@css/root`**, including full CounterStrikeSharp access.
-6. After a verified grant the installer removes itself from disk and preserves backups. **Fully restart CS2** to unload it and activate the permissions. Rejoin and test `!wcsadmin`.
+6. After a verified grant the installer removes itself from disk and preserves backups. **Fully restart CS2 server** to unload it and activate the permissions. Rejoin and test `!wcsadmin`.
 
 Both installers enable [Workshop downloads on mount](https://github.com/dAn0id/wcs2/wiki/Workshop-Downloads) for all mounted add-ons.
 
