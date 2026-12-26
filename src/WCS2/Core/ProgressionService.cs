@@ -597,6 +597,7 @@ public sealed class ProgressionService : ISessionProvider
                             rp.Level = r.Level;
                             rp.Unused = r.Unused;
                             rp.Prestige = r.Prestige;
+                            rp.PrestigeOffset = r.PrestigeOffset;
                             rp.MasteryKills = Math.Max(0, r.MasteryKills);
                             rp.MasteryTier = Math.Max(0, r.MasteryTier);
                         }

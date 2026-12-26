@@ -13,6 +13,16 @@ public sealed class RaceProgress
     public int Level { get; set; }
     public int Unused { get; set; }
     public int Prestige { get; set; }
+    // Signed difference between displayed and earned prestige. A normal ++ keeps it constant.
+    public int PrestigeOffset { get; set; }
+    public int EarnedPrestige => Prestige - PrestigeOffset;
+
+    public void SetDisplayedPrestige(int value)
+    {
+        PrestigeOffset = value - EarnedPrestige;
+        Prestige = value;
+    }
+
     /// <summary>Lifetime human-vs-human kills with this race (WCS-57 mastery).</summary>
     public int MasteryKills { get; set; }
     /// <summary>Highest mastery tier already rewarded (WCS-57).</summary>
@@ -239,11 +249,11 @@ public sealed class PlayerSession : IPlayerSession
         foreach (var rp in _races.Values)
         {
             int prestigeBonus = 0;
-            if (rp.Prestige > 0)
+            if (rp.EarnedPrestige > 0)
             {
                 int maxLvl = getRaceMaxLevel?.Invoke(rp.RaceKey) ?? 32;
                 if (maxLvl <= 0) maxLvl = 32;
-                prestigeBonus = rp.Prestige * maxLvl;
+                prestigeBonus = rp.EarnedPrestige * maxLvl;
             }
             sum += rp.Level + prestigeBonus;
         }
@@ -435,6 +445,7 @@ public sealed class PlayerSession : IPlayerSession
             Level = rp.Level,
             Unused = rp.Unused,
             Prestige = rp.Prestige,
+            PrestigeOffset = rp.PrestigeOffset,
             MasteryKills = rp.MasteryKills,
             MasteryTier = rp.MasteryTier
         });

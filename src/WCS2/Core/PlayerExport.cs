@@ -28,6 +28,7 @@ public static class PlayerExport
                 ["level"] = race.Level,
                 ["unused"] = race.Unused,
                 ["prestige"] = race.Prestige,
+                ["earned_prestige"] = race.Prestige - race.PrestigeOffset,
                 ["mastery_kills"] = race.MasteryKills,
                 ["mastery_tier"] = race.MasteryTier,
             });

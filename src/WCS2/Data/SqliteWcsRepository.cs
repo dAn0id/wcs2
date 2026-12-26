@@ -266,6 +266,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 level INTEGER NOT NULL DEFAULT 0,
                 unused INTEGER NOT NULL DEFAULT 0,
                 prestige INTEGER NOT NULL DEFAULT 0,
+                prestige_offset INTEGER NOT NULL DEFAULT 0,
                 mastery_kills INTEGER NOT NULL DEFAULT 0,
                 mastery_tier INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (steamid, race_key)
@@ -377,6 +378,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0;");
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added prestige column.");
         }
+        if (!existingRaceCols.Contains("prestige_offset"))
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige_offset INTEGER NOT NULL DEFAULT 0;");
         if (!existingRaceCols.Contains("mastery_kills"))
         {
             await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_kills INTEGER NOT NULL DEFAULT 0;");
@@ -396,7 +399,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 """
                 UPDATE players
                 SET total_level = COALESCE(
-                    (SELECT SUM(r.level + r.prestige * 32) FROM races r WHERE r.steamid = players.steamid),
+                    (SELECT SUM(r.level + (r.prestige - r.prestige_offset) * 32) FROM races r WHERE r.steamid = players.steamid),
                     0
                 );
                 """);
@@ -499,7 +502,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         var races = (await conn.QueryAsync<RaceRecord>(
             """
-            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige, mastery_kills AS MasteryKills, mastery_tier AS MasteryTier
+            SELECT steamid AS SteamId, race_key AS RaceKey, xp AS Xp, level AS Level, unused AS Unused, prestige AS Prestige, prestige_offset AS PrestigeOffset, mastery_kills AS MasteryKills, mastery_tier AS MasteryTier
             FROM races WHERE steamid = @sid
             """,
             new { sid },
@@ -565,6 +568,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Level = r.Level,
             Unused = r.Unused,
             Prestige = r.Prestige,
+            PrestigeOffset = r.PrestigeOffset,
             MasteryKills = r.MasteryKills,
             MasteryTier = r.MasteryTier
         }).ToList();
@@ -791,17 +795,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             await conn.ExecuteAsync(
                 """
-                INSERT INTO races (steamid, race_key, xp, level, unused, prestige, mastery_kills, mastery_tier)
-                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige, @MasteryKills, @MasteryTier)
+                INSERT INTO races (steamid, race_key, xp, level, unused, prestige, prestige_offset, mastery_kills, mastery_tier)
+                VALUES (@sid, @RaceKey, @Xp, @Level, @Unused, @Prestige, @PrestigeOffset, @MasteryKills, @MasteryTier)
                 ON CONFLICT(steamid, race_key) DO UPDATE SET
                     xp = excluded.xp,
                     level = excluded.level,
                     unused = excluded.unused,
                     prestige = excluded.prestige,
+                    prestige_offset = excluded.prestige_offset,
                     mastery_kills = excluded.mastery_kills,
                     mastery_tier = excluded.mastery_tier;
                 """,
-                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige, MasteryKills = Math.Max(0, r.MasteryKills), MasteryTier = Math.Max(0, r.MasteryTier) },
+                new { sid, r.RaceKey, r.Xp, r.Level, r.Unused, r.Prestige, r.PrestigeOffset, MasteryKills = Math.Max(0, r.MasteryKills), MasteryTier = Math.Max(0, r.MasteryTier) },
                 tx);
 
             // Clear old skill rows for this race before upserting so !resetskills / level removals persist cleanly
@@ -845,7 +850,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    p.current_race AS CurrentRace,
                    CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                       ELSE COALESCE(SUM(r.level + (r.prestige - r.prestige_offset) * 32), 0)
                    END AS TotalLevel,
                    COALESCE(SUM(r.prestige), 0) AS TotalPrestige
             FROM players p
@@ -903,7 +908,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             """
             SELECT CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                       ELSE COALESCE(SUM(r.level + (r.prestige - r.prestige_offset) * 32), 0)
                    END
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
@@ -921,7 +926,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 SELECT p.steamid,
                        CASE
                            WHEN p.total_level > 0 THEN p.total_level
-                           ELSE COALESCE(SUM(r.level + r.prestige * 32), 0)
+                           ELSE COALESCE(SUM(r.level + (r.prestige - r.prestige_offset) * 32), 0)
                        END AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid
