@@ -164,7 +164,7 @@ public interface IWcsRepository : IDisposable
     bool EnqueueAdminLog(AdminLogRecord entry);
 
     /// <summary>Returns the most recent <paramref name="limit"/> admin audit log entries, newest first.</summary>
-    Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20);
+    Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null);
 
     /// <summary>
     /// Creates a consistent online snapshot of the database next to it (timestamped

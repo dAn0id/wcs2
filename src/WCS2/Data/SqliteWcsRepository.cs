@@ -1181,7 +1181,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
-    public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20)
+    public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null)
     {
         if (IsDisposed)
             return new List<AdminLogRecord>();
@@ -1198,11 +1198,21 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    target_steamid AS TargetSteamId,
                    details AS Details
             FROM admin_log
+            WHERE @actionFilter IS NULL OR action = @actionFilter COLLATE NOCASE
             ORDER BY id DESC
             LIMIT @limit;
             """,
-            new { limit = clamped });
+            new { limit = clamped, actionFilter });
         return rows.ToList();
+    }
+
+    public static (string? Action, int Limit) ParseAdminLogArgs(string? first, string? second)
+    {
+        if (string.IsNullOrWhiteSpace(first) ||
+            int.TryParse(first, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            return (null, ParseAdminLogLimit(first));
+
+        return (first.Trim(), ParseAdminLogLimit(second));
     }
 
     /// <summary>Parses the optional count argument for <c>wcs_admin_log [n]</c> (1..200, default 20).</summary>
