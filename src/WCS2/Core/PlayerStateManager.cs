@@ -97,6 +97,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<string, (Color Color, long Order)> TimedRenderOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Color RenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
         public bool HasCustomRender { get; set; }
+        public (uint Pawn, int Argb)? PendingRenderReset { get; set; }
         public bool HasCustomInvisibility { get; set; }
         public bool IsGlowing { get; set; }
         public bool HasCustomFov { get; set; }
@@ -312,6 +313,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         _states.Remove(slot);
     }
 
+    internal static bool MatchesOldRender((uint Pawn, int Argb)? pending, uint pawn, Color current) =>
+        pending is { } old && old.Pawn == pawn && current.A < 255 && old.Argb == current.ToArgb();
+
     public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
     {
         if (player == null || !player.IsValid) return;
@@ -387,13 +391,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
                     ApplyScale(pawn, 1.0f);
                 }
 
-                if (state.HasCustomRender)
+                if (state.HasCustomRender || MatchesOldRender(state.PendingRenderReset, player.PlayerPawn.Raw, pawn.Render))
                 {
                     ApplyRenderToPlayerAndGear(pawn, Color.FromArgb(255, 255, 255, 255));
                 }
 
+                state.PendingRenderReset = null;
                 if (state.IsGlowing)
                     ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
+            }
+            else if (state.HasCustomRender && state.RenderColor.A < 255 && player.PlayerPawn is { } handle)
+            {
+                // Death clears the effect before spawn. Never write to the corpse.
+                state.PendingRenderReset = (handle.Raw, state.RenderColor.ToArgb());
             }
         }
 

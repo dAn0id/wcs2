@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.6.5";
+    public override string ModuleVersion => "3.6.6";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -789,6 +789,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return HookResult.Continue;
 
             if (!player.IsBot && !player.IsHLTV) _multikills?.Join(player.Slot, player.Team);
+            _models.BeginSpawn(player.Slot, player.PlayerPawn.Raw, player.Team, Server.CurrentTime);
             ScheduleTraceProbe();
             _progression.EnsureSession(player);
             int slot = player.Slot;
@@ -837,7 +838,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var race = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
                 if (race == null) return;
 
-                _models.Apply(p!, race, _config.CustomPlayerModelsEnabled, _config, Logger);
+                // RefreshPlayerModels resolves the latest race after the spawn delay.
                 // Balance stats: one pick per human spawn with the race active (bots excluded)
                 if (!session.IsBot)
                     _raceStats.RecordPick(race.Key);
@@ -4785,7 +4786,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         if (player.PawnIsAlive)
         {
-            _models.Apply(player, newRace, _config.CustomPlayerModelsEnabled, _config, Logger);
             UpdateRewindTracking(player, session, newRace);
 
             // Slay or re-apply cleanly on immediate race change (classic WCS behavior when changerace_next_round=0)

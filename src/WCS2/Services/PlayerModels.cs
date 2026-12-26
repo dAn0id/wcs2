@@ -244,12 +244,22 @@ internal sealed class PlayerModels
     private int _generation;
     private string? _lastWarning;
     internal bool Ready => _ready.Count > 0;
-    internal void Forget(int slot) => _active.Remove(slot);
+    private readonly Dictionary<int, ModelChangeWindow> _windows = new();
+
+    internal void BeginSpawn(int slot, uint pawn, CsTeam team, float now) =>
+        _windows[slot] = new ModelChangeWindow(pawn, team, now);
+
+    internal void Forget(int slot)
+    {
+        _active.Remove(slot);
+        _windows.Remove(slot);
+    }
 
     internal void Reset()
     {
         _generation++;
         _active.Clear();
+        _windows.Clear();
         _ready.Clear();
         _onDisk.Clear();
         _requested.Clear();
@@ -426,24 +436,42 @@ internal sealed class PlayerModels
     internal void Apply(CCSPlayerController player, RaceDefinition? race, bool enabled, WcsConfig config, ILogger log)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        int slot = player.Slot;
+        var raw = player.PlayerPawn.Raw;
+        var team = player.Team;
+        if (team is not (CsTeam.CounterTerrorist or CsTeam.Terrorist)) return;
+        float now = Server.CurrentTime;
+        // A missing spawn event, late load or team change also needs a settling period.
+        if (!_windows.TryGetValue(slot, out var window) || !window.Matches(raw, team))
+        {
+            BeginSpawn(slot, raw, team, now);
+            return;
+        }
+        if (!window.Ready(now)) return;
         var model = Select(race, enabled, Ready);
         var target = model != null && _ready.Contains(model) ? TeamModel(model, player.Team) : null;
         try
         {
-            int slot = player.Slot;
             var tracked = _active.TryGetValue(slot, out var saved);
             if (tracked && saved.Pawn != player.PlayerPawn.Raw)
             {
-                Forget(slot);
+                _active.Remove(slot);
                 tracked = false;
             }
+            if (target == null) window.ClearTarget();
             if (!tracked && target == null) return;
-            if (player.Team is not (CsTeam.CounterTerrorist or CsTeam.Terrorist)) return;
-            var current = pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState.ModelName;
-            if (string.IsNullOrEmpty(current)) return;
+            var modelState = pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState;
+            var current = modelState?.ModelName;
+            if (modelState == null || string.IsNullOrEmpty(current)) return;
+            bool Change(string path)
+            {
+                if (!window.TryChange(current, path, now)) return false;
+                pawn.SetModel(path);
+                return true;
+            }
             bool error = current.EndsWith("/error.vmdl", StringComparison.OrdinalIgnoreCase);
             // A live team switch may reuse the same pawn and keep its custom model.
-            if (tracked && saved.Team != player.Team && (current == saved.Applied || error))
+            if (tracked && saved.Team != player.Team && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
             {
                 saved.Team = player.Team;
                 saved.Original = player.Team == CsTeam.Terrorist
@@ -451,26 +479,26 @@ internal sealed class PlayerModels
                     : config.DefaultCtAgentModel;
                 _active[slot] = saved;
             }
-            if (tracked && (current == saved.Applied || error))
+            if (tracked && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
             {
                 if (error) Reject(saved.BaseModel, log);
                 if (target == null || error)
                 {
-                    pawn.SetModel(saved.Original);
-                    Forget(slot);
+                    Change(saved.Original);
+                    _active.Remove(slot);
                 }
-                else if (target != current)
+                else if (!string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
                 {
-                    pawn.SetModel(target);
+                    if (!Change(target)) return;
                     _active[slot] = (saved.Pawn, saved.Team, saved.Original, target, model!);
                 }
                 return;
             }
-            if (tracked) Forget(slot);
+            if (tracked) _active.Remove(slot);
             if (target == null || error || Models.ContainsKey(current) ||
                 !(current.StartsWith("characters/models/", StringComparison.OrdinalIgnoreCase) ||
                   current.StartsWith("agents/models/", StringComparison.OrdinalIgnoreCase))) return;
-            pawn.SetModel(target);
+            if (!Change(target)) return;
             _active[slot] = (player.PlayerPawn.Raw, player.Team, current, target, model!);
         }
         catch (Exception ex)

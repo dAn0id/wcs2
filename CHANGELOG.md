@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.6] - 2026-12-26
+
+- Custom player models now wait at least one second after spawn before switching. WCS2 avoids repeated switches to the same target to reduce client instability during spawn.
+- When CS2 reuses a player pawn, WCS2 clears leftover transparency from the previous life if the render color still matches the old effect. Current skills and shop items apply as usual.
+- No Workshop update is required.
+
 ## [3.6.5] - 2026-12-26
 
 - Player model checks now pass each model path to CS2 during spawn. This avoids calling `SetModel` on a staged probe entity, which could trigger repeated `EF_IN_STAGING_LIST` assertions at map start. Both team variants still require a matching model path and a valid resource handle.
