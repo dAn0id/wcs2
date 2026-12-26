@@ -5,7 +5,7 @@
   "chat_prefix": "[WCS]", // Prefix for WCS chat messages.
   "log_level": "info", // Minimum log level: debug, info, warn or error.
   "server_tag": "wcs2", // Tag added to sv_tags. Leave empty to disable.
-  "xp_interval": 80, // XP required per current race level for the next level.
+  "xp_interval": 80, // XP required per current race level for the next level. Minimum 10.
   "min_players_for_xp": 0, // Minimum connected humans for match XP. Zero disables the check.
   "kill_xp": 20, // Base XP for killing a human player.
   "kill_bot_xp": 20, // Base XP for killing a bot.

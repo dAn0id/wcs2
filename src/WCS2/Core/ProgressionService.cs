@@ -414,7 +414,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public int GetRequiredXp(int currentLevel)
     {
-        int interval = Math.Max(10, _config.XpInterval);
+        int interval = Math.Max(WcsConfig.MinXpInterval, _config.XpInterval);
         return interval * Math.Max(1, currentLevel);
     }
 
