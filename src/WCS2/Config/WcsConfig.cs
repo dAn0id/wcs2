@@ -36,6 +36,8 @@ public sealed class WcsConfig
 
     // --- XP & Leveling (matches legacy cfg/source-python/wcs/config.cfg) ---
 
+    public const int MinXpInterval = 10;
+
     [JsonPropertyName("xp_interval")]
     public int XpInterval { get; set; } = 80;
 
@@ -428,11 +430,11 @@ public sealed class WcsConfig
         if (string.IsNullOrWhiteSpace(DefaultCtAgentModel))
             DefaultCtAgentModel = "characters/models/ctm_sas/ctm_sas.vmdl";
 
-        if (XpInterval < 1)
+        if (XpInterval < MinXpInterval)
         {
-            logger?.LogWarning("[WCS2] Config xp_interval ({Value}) must be >= 1; clamping to 1.", XpInterval);
-            onWarning?.Invoke("xp_interval", $"Value {XpInterval} must be >= 1; clamping to 1.");
-            XpInterval = 1;
+            logger?.LogWarning("[WCS2] Config xp_interval ({Value}) must be >= {Minimum}; clamping to {Clamped}.", XpInterval, MinXpInterval, MinXpInterval);
+            onWarning?.Invoke("xp_interval", $"Value {XpInterval} must be >= {MinXpInterval}; clamping to {MinXpInterval}.");
+            XpInterval = MinXpInterval;
         }
         if (MinPlayersForXp < 0)
         {

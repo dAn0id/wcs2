@@ -527,7 +527,7 @@ public sealed class StrictConfigValidationTests : IDisposable
               "default_race": null,
               "database_file": "",
               "chat_prefix": null,
-              "xp_interval": 0,
+              "xp_interval": 5,
               "bot_ability_chance": 1.5,
               "prestige_bank_bonus": -1,
               "top_announcement_limit": 0,
@@ -1147,7 +1147,7 @@ public sealed class StrictConfigValidationTests : IDisposable
             CheckRequiredString(raw.DefaultTAgentModel, fileLabel, "config", "default_t_agent_model", errors);
             CheckRequiredString(raw.DefaultCtAgentModel, fileLabel, "config", "default_ct_agent_model", errors);
 
-            if (raw.XpInterval < 1) errors.Add($"[{fileLabel}] config field 'xp_interval': value {raw.XpInterval} must be >= 1.");
+            if (raw.XpInterval < WcsConfig.MinXpInterval) errors.Add($"[{fileLabel}] config field 'xp_interval': value {raw.XpInterval} must be >= {WcsConfig.MinXpInterval}.");
             if (raw.PrestigeBankBonus < 0) errors.Add($"[{fileLabel}] config field 'prestige_bank_bonus': value {raw.PrestigeBankBonus} must be >= 0.");
             if (raw.PrestigeMax < 0) errors.Add($"[{fileLabel}] config field 'prestige_max': value {raw.PrestigeMax} must be >= 0.");
             if (raw.NewPlayerBankBonus < 0) errors.Add($"[{fileLabel}] config field 'new_player_bank_bonus': value {raw.NewPlayerBankBonus} must be >= 0.");

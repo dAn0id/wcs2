@@ -13,6 +13,25 @@ public sealed class CoreAndConfigTests : IDisposable
 {
     private readonly List<string> _tempDirs = new();
 
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(1, 10)]
+    [InlineData(5, 10)]
+    [InlineData(10, 10)]
+    [InlineData(80, 80)]
+    public void XpIntervalMatchesLevelThreshold(int input, int expected)
+    {
+        var config = new WcsConfig { XpInterval = input };
+        var progression = new ProgressionService(null!, config, null!, null!, null!, null!);
+        Assert.Equal(expected * 2, progression.GetRequiredXp(2));
+
+        var warnings = new List<string>();
+        config.ValidateAndSanitize(onWarning: (field, _) => warnings.Add(field));
+        Assert.Equal(input != expected, warnings.Contains("xp_interval"));
+        Assert.Equal(expected, config.XpInterval);
+        Assert.Equal(expected * 2, progression.GetRequiredXp(2));
+    }
+
     public void Dispose()
     {
         foreach (string dir in _tempDirs)
@@ -96,7 +115,7 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.NotNull(config);
         Assert.Empty(config.AdminSteamIds);
         Assert.False(string.IsNullOrWhiteSpace(config.DefaultRace));
-        Assert.True(config.XpInterval >= 1);
+        Assert.True(config.XpInterval >= WcsConfig.MinXpInterval);
 
         registry.LoadAll(configDir);
         Assert.Equal(raceFileCount, registry.Races.Count);
@@ -263,7 +282,7 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultBarrelModel));
         Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultTAgentModel));
         Assert.False(string.IsNullOrWhiteSpace(cfg.DefaultCtAgentModel));
-        Assert.Equal(1, cfg.XpInterval);
+        Assert.Equal(WcsConfig.MinXpInterval, cfg.XpInterval);
         Assert.Equal(0, cfg.PrestigeBankBonus);
         Assert.Equal(0, cfg.PrestigeMax);
         Assert.Equal(0, cfg.NewPlayerBankBonus);
