@@ -6,6 +6,28 @@ namespace WCS2.Tests;
 
 public sealed class ReloadValidateTests : IDisposable
 {
+    [Fact]
+    public void MapRulesUseLongestPrefixAndRespectAdminOverride()
+    {
+        var config = new WCS2.Config.WcsConfig();
+        Assert.False(ProgressionService.IsMapRestricted(config.MapRaceRestrictions, "aim_a", "elf"));
+        Assert.False(ProgressionService.IsMapRestricted(null, "aim_a", "elf"));
+        config.MapRaceRestrictions = new()
+        {
+            [" AIM_ "] = ["Elf"],
+            ["aim_small"] = ["Mage"],
+            ["aim_small_free"] = []
+        };
+        config.ValidateAndSanitize();
+        var rules = config.MapRaceRestrictions;
+        Assert.True(ProgressionService.IsMapRestricted(rules, "aim_a", "ELF"));
+        Assert.False(ProgressionService.IsMapRestricted(rules, "aim_a", "elf", forceAdmin: true));
+        Assert.False(ProgressionService.IsMapRestricted(rules, "aim_small", "elf"));
+        Assert.True(ProgressionService.IsMapRestricted(rules, "AIM_SMALL_2", "mage"));
+        Assert.False(ProgressionService.IsMapRestricted(rules, "aim_small_free", "mage"));
+        Assert.False(ProgressionService.IsMapRestricted(rules, "de_aim_a", "elf"));
+    }
+
     private readonly List<string> _tempDirs = new();
 
     public void Dispose()
@@ -415,6 +437,7 @@ public sealed class ReloadValidateTests : IDisposable
         {
           "default_race": "alpha",
           "xp_interval": 80,
+          "map_race_restrictions": {"aim_": ["ALPHA", "missing"]},
           "bot_excluded_races": ["alpha", "typo_race"]
         }
         """);
@@ -434,7 +457,8 @@ public sealed class ReloadValidateTests : IDisposable
             knownHandlers: Array.Empty<string>());
 
         Assert.Equal(0, report.ErrorCount);
-        Assert.Equal(1, report.WarningCount);
+        Assert.Equal(2, report.WarningCount);
+        Assert.Contains(report.Issues, i => i.Field == "map_race_restrictions" && i.Message.Contains("missing"));
         Assert.Contains(report.Issues, i =>
             i.Severity == ConfigValidationSeverity.Warning
             && i.File == "wcs.json"
