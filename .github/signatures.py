@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 TRACKER = "ianlucas/cs2-signatures"
@@ -14,6 +16,18 @@ CHECKS = {
     "cs2kz-metamod": ["TraceShape"],
     "CounterStrikeSharp": ["CCSPlayer_ItemServices_CanAcquire", "GetCSWeaponDataFromKey"],
 }
+
+
+def download(request):
+    for delay in (2, 5, 10, None):
+        try:
+            with urlopen(request, timeout=20) as response:
+                return response.read()
+        except (URLError, TimeoutError) as error:
+            if delay is None or (isinstance(error, HTTPError) and error.code not in (408, 429, 500, 502, 503, 504)):
+                raise
+            print(f"Temporary download failure, retrying in {delay}s")
+            sleep(delay)
 
 
 def normalize(pattern):
@@ -79,8 +93,7 @@ def report(repo, body):
 
 def main():
     request = Request(GAMEDATA, headers={"User-Agent": "WCS2-Signature-Health/1.0 (+https://github.com/dAn0id/wcs2)"})
-    with urlopen(request, timeout=20) as response:
-        expected = css_patterns(json.load(response))
+    expected = css_patterns(json.loads(download(request)))
     expected["TraceShape"] = local_pattern()
     sha = gh("api", f"repos/{TRACKER}/commits/main", "--jq", ".sha")
     if not re.fullmatch("[0-9a-f]{40}", sha):
@@ -89,8 +102,7 @@ def main():
     findings, errors = [], []
     for project, names in CHECKS.items():
         path = f".github/docs/{project}.md"
-        with urlopen(f"https://raw.githubusercontent.com/{TRACKER}/{sha}/{path}", timeout=20) as response:
-            doc = response.read().decode("utf-8")
+        doc = download(f"https://raw.githubusercontent.com/{TRACKER}/{sha}/{path}").decode("utf-8")
         for name in names:
             label = f"{project} / {name}"
             try:

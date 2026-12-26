@@ -15,6 +15,21 @@ def document(status="✅", name="TraceShape"):
 
 
 class SignatureTests(unittest.TestCase):
+    @patch("signatures.sleep")
+    @patch("signatures.urlopen")
+    def test_transient_failure_retries(self, fetch, sleep):
+        response = fetch.return_value
+        response.__enter__.return_value.read.return_value = b"data"
+        fetch.side_effect = [monitor.HTTPError("url", 503, "busy", {}, None), response]
+        self.assertEqual(monitor.download("url"), b"data")
+        sleep.assert_called_once_with(2)
+
+    @patch("signatures.urlopen", side_effect=monitor.HTTPError("url", 404, "missing", {}, None))
+    def test_missing_source_fails_immediately(self, fetch):
+        with self.assertRaises(monitor.HTTPError):
+            monitor.download("url")
+        fetch.assert_called_once()
+
     def test_linux_only_and_normalized_wildcards(self):
         self.assertIsNone(monitor.check(document(), "TraceShape", monitor.normalize("ab ? cd")))
 
