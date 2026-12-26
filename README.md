@@ -5,6 +5,7 @@
 # WCS2 for Counter-Strike 2
 
 [![Build and tests](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+[![CS2 Signature Health](https://github.com/dAn0id/wcs2/actions/workflows/signatures.yml/badge.svg?branch=main)](https://github.com/dAn0id/wcs2/actions/workflows/signatures.yml)
 [![Latest release](https://img.shields.io/github/v/release/dAn0id/wcs2)](https://github.com/dAn0id/wcs2/releases/latest)
 [![Release downloads](https://img.shields.io/github/downloads/dAn0id/wcs2/total)](https://github.com/dAn0id/wcs2/releases)
 [![Passed .NET tests](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/tests.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)

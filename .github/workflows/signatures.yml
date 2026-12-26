@@ -1,0 +1,35 @@
+name: CS2 Signature Health
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src/WCS2/configs/gamedata.json
+      - .github/workflows/signatures.yml
+      - .github/signatures.py
+      - .github/test_signatures.py
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: signature-health
+
+jobs:
+  signatures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test alert logic
+        run: python3 .github/test_signatures.py
+      - name: Compare Linux signatures and report discrepancies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_ALERT: ${{ github.ref == 'refs/heads/main' }}
+        run: python3 .github/signatures.py
