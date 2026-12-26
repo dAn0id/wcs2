@@ -94,6 +94,8 @@ public interface IPlayerSession
 /// </summary>
 public sealed class SkillContext
 {
+    internal string? SpawnItemKey { get; init; }
+    internal bool SameLifeReapply { get; init; }
     public required ISkillServices Services { get; init; }
     public required CCSPlayerController Owner { get; init; }
     public required IPlayerSession OwnerSession { get; init; }
@@ -213,7 +215,7 @@ public interface ISkillExecutionEngine
 {
     void TriggerEvent(SkillTrigger trigger, SkillContext ctx);
     void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race);
-    ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false);
+    ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false, bool sameLife = false);
     bool TryActivateUltimate(CCSPlayerController player, IPlayerSession session);
     bool TryActivateAbility(CCSPlayerController player, IPlayerSession session);
     void CleanupPlayer(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false);

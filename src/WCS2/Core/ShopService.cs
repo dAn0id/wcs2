@@ -465,7 +465,7 @@ public sealed class ShopService
     }
 
     // Re-executes owned PlayerSpawn items once per stack when a player spawns or changes race
-    public void ReapplySpawnItems(CCSPlayerController player, PlayerSession session)
+    public void ReapplySpawnItems(CCSPlayerController player, PlayerSession session, bool sameLife = false)
     {
         if (_engine == null || session.ActiveItems.Count == 0) return;
 
@@ -477,7 +477,7 @@ public sealed class ShopService
 
             for (int i = 0; i < count; i++)
             {
-                _engine.ExecuteItemActions(player, session, item, suppressChat: true);
+                _engine.ExecuteItemActions(player, session, item, suppressChat: true, sameLife: sameLife);
             }
         }
     }
