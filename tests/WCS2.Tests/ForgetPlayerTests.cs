@@ -79,7 +79,8 @@ public sealed class ForgetPlayerTests
             await repo.InitializeAsync();
             var retry = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
             repo.ScheduleRecoveryForTest = action => retry.TrySetResult(action);
-            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+            // This fixture owns a separate connection. Release its Windows file handle before deleting the directory.
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
             await db.OpenAsync();
             using var cmd = db.CreateCommand();
             cmd.CommandText = "CREATE TRIGGER fail BEFORE INSERT ON players BEGIN SELECT RAISE(ABORT, 'fixture'); END;";
