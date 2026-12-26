@@ -12,7 +12,8 @@ WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) b
 
 ## Setup
 
-### Recommended for new servers — Metamod installer
+<details open>
+<summary><strong>Recommended for new servers — Metamod installer</strong></summary>
 
 **Server console access is required.** You need startup logs, the ability to enter server commands, file access and restart control. A hosting panel works if it allows native plugins and a local executable. In-game chat and the client console cannot perform this setup.
 
@@ -51,12 +52,17 @@ SearchPaths
 
 #### Install WCS2
 
+**Check ownership before setup.** The Linux user running CS2 must own `game/csgo/addons/metamod/` and be able to write to it. Check with `ls -ld game/csgo/addons/metamod` after uploading the files. If the owner differs, reset ownership in your hosting panel or ask your host to assign the directory to the game server user.
+
 1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
 2. Start a map and follow **[WCS2 Setup]** in the server console. Wait for the restart instruction. Restart CS2, load a map and run `wcs_install_status`. Join and test `!wcs`.
 
 The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2-installer#readme).
 
-### Alternative — SSH installer
+</details>
+
+<details>
+<summary><strong>Alternative — SSH installer</strong></summary>
 
 Stop CS2 and automatic restarts. Back up the server. Run the command from any directory as the server owner or root. Choose a detected server by name, game port, owner and path, or enter a path manually. Starting in a server root or its game directory selects it directly.
 
@@ -75,15 +81,24 @@ The wizard registers [Workshop item 3861001356](https://steamcommunity.com/share
 
 [SSH setup and recovery](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) · [Manual installation and admin permissions](MANUAL.md) · [Panorama setup](hud/README.md)
 
-### Alternative — manual installation
+</details>
+
+<details>
+<summary><strong>Alternative — manual installation</strong></summary>
 
 Use the [manual server guide](MANUAL.md) if the host blocks helper processes or you want to manage each dependency separately.
 
-### Updating an existing server
+</details>
+
+<details>
+<summary><strong>Updating an existing server</strong></summary>
 
 Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before switching channels or upgrading from 2.x.
 
-## In the game
+</details>
+
+<details>
+<summary><strong>In the game</strong></summary>
 
 <p align="center">
   <a href="SCREENSHOTS.md#gameplay"><img src="assets/screenshots/previews/teleport.webp" width="32%" alt="Teleport particles on Dust II"></a>
@@ -101,16 +116,24 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 | `!settings` | HUD position, notifications, [effects and sound](hud/Skill-Effects.md) |
 | `!wcsadmin` | Administration and updates for authorized admins |
 
-## Server customization
+</details>
+
+<details>
+<summary><strong>Server customization</strong></summary>
 
 [Configure WCS2](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide) · [Create races](https://github.com/dAn0id/wcs2/wiki/Creating-Custom-Races) · [Command reference](MANUAL.md#6-in-game-commands--keybinds) · [Build from source](https://github.com/dAn0id/wcs2/wiki/Building-from-Source)
 
 The Race Builder lets you choose the default CS2 agent, Fat Guy, Metro Cop (Kolka), Pyromancer (Darnias), or Undead Scourge (nozb1). Custom models use red team materials for Terrorists and blue for Counter-Terrorists. The plugin selects the variant automatically and keeps the default agent if either team variant is missing on the server. Human Alliance and Field Medic use Metro Cop by default. Set `player_model` to an empty string in a race file to keep the default agent. To disable custom models for everyone, turn off **Custom Player Models** in `!wcsadmin` or set `custom_player_models_enabled` to `false` in `wcs.json`. After updating the Workshop files, change maps and check `wcs_hud_status` for model readiness. The server verifies its own files only. Players with stale Workshop caches may still see an older model.
 
-## Community server listing
+</details>
+
+<details>
+<summary><strong>Community server listing</strong></summary>
 
 Want players to find your server on [wcs2.org](https://wcs2.org/)? Leave `"telemetry_enabled": true` in `configs/wcs.json`. **Telemetry is on by default** and lets eligible servers appear in the public community server list.
 
 To opt out of public listing and statistics reporting, set `"telemetry_enabled": false` and run `wcs_reload`. [Listing requirements and troubleshooting](https://github.com/dAn0id/wcs2/wiki/Configuration-Guide#community-server-listing)
+
+</details>
 
 [MIT License](LICENSE)
