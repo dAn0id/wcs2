@@ -163,7 +163,7 @@ public sealed class LegacySchemaMigrationTests : IDisposable
             "SELECT total_level FROM players WHERE steamid = 76561198000000002;"));
 
         // Tables added by the current schema and the version stamp exist.
-        Assert.Equal("12", Scalar(dbPath,
+        Assert.Equal("13", Scalar(dbPath,
             "SELECT value FROM settings WHERE setting = 'schema_version';"));
         Assert.Contains("quest_date", playerCols);
         Assert.Contains("quest_progress", playerCols);
@@ -188,6 +188,36 @@ public sealed class LegacySchemaMigrationTests : IDisposable
             .Concat(Rows(dbPath, "SELECT * FROM skills ORDER BY steamid, race_key, skill_key;"))
             .ToList();
         Assert.Equal(snapshot, afterSecond);
+    }
+
+    [Fact]
+    public async Task PrestigeCreditSurvivesMigrationAndLaterResets()
+    {
+        string path = Path.Combine(_root, "credit.sqlite");
+        using (var initial = new SqliteWcsRepository(path, NullLogger.Instance))
+            await initial.InitializeAsync();
+        Execute(path, """
+            ALTER TABLE races DROP COLUMN prestige_levels;
+            INSERT INTO players (steamid, name, total_level) VALUES (42, 'Test', 2420);
+            INSERT INTO races (steamid, race_key, prestige, prestige_granted)
+                VALUES (42,'human_alliance',2,5),(42,'custom',1,0);
+            """);
+        using var repo = new SqliteWcsRepository(path, NullLogger.Instance, k => k == "custom" ? 20 : 32);
+        await repo.InitializeAsync();
+        Assert.Equal(84, Assert.Single(await repo.GetTopPlayersAsync()).TotalLevel);
+        var session = new WCS2.Core.PlayerSession { SteamId = 43, CurrentRaceKey = "human_alliance" };
+        foreach (int level in new[] { 32, 32, 40 })
+        {
+            session.CurrentProgress.Level = level;
+            int before = session.TotalLevel;
+            session.CurrentProgress.CompletePrestige();
+            Assert.Equal(before, session.TotalLevel);
+        }
+        var snapshot = session.ToDbRecords();
+        Assert.True(repo.EnqueueSavePlayer(snapshot.Player, snapshot.Races, snapshot.Skills));
+        Assert.True(await repo.FlushAsync());
+        await repo.InitializeAsync();
+        Assert.Equal(104, Assert.Single((await repo.LoadPlayerAsync(43)).Races).PrestigeLevels);
     }
 
     [Fact]

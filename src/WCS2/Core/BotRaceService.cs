@@ -52,8 +52,6 @@ public sealed class BotRaceService
     {
         if (!bot.IsValid || !bot.IsBot || bot.IsHLTV) return;
 
-        int ResolveEffectiveMax(string raceKey) => _registry.GetRace(raceKey)?.GetEffectiveMaxLevel() ?? 32;
-        session.RecalculateTotalLevel(ResolveEffectiveMax);
 
         // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
         if (_config.BotRandomRace && _registry.Races.Count > 0 && session.LastBotRandomizedRound != _roundCounter)
@@ -110,7 +108,6 @@ public sealed class BotRaceService
             int targetLvl = Math.Min(Math.Max(1, cap), _rng.Next(4, 14));
             prog.Level = targetLvl;
             prog.Unused = targetLvl;
-            session.RecalculateTotalLevel(ResolveEffectiveMax);
         }
 
         // Auto-spend bot skill points randomly (initial points + XP level-ups)

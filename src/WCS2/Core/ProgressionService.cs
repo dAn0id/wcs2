@@ -403,11 +403,6 @@ public sealed class ProgressionService : ISessionProvider
 
     public bool IsFriendlyFireAllowed() => _config.FfaEnabled;
 
-    private int ResolveRaceMaxLevel(string raceKey)
-    {
-        var race = _registry.GetRace(raceKey);
-        return race?.GetEffectiveMaxLevel() ?? 32;
-    }
 
     private static bool CanRetryDbLoad(PlayerSession session)
         => session.LastLoadFailedAt == null || (DateTimeOffset.UtcNow - session.LastLoadFailedAt.Value) >= DbLoadRetryCooldown;
@@ -491,7 +486,6 @@ public sealed class ProgressionService : ISessionProvider
             SpawnedBeforeDbLoad = !isBot && player.PawnIsAlive
         };
         session.GetOrCreateRaceProgress(defaultRace);
-        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
 
         _sessionsBySlot[slot] = session;
         if (!isBot && steamId > 0)
@@ -549,7 +543,6 @@ public sealed class ProgressionService : ISessionProvider
                         cur.BankLevel = _config.NewPlayerBankBonus;
                         cur.CurrentRaceKey = _registry.GetDefaultRace(_config.DefaultRace)?.Key ?? _config.DefaultRace;
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
-                        cur.RecalculateTotalLevel(ResolveRaceMaxLevel);
                         cur.IsLoaded = true;
                         cur.IsLoadingFromDb = false;
                         cur.LastLoadFailedAt = null;
@@ -598,6 +591,7 @@ public sealed class ProgressionService : ISessionProvider
                             rp.Unused = r.Unused;
                             rp.Prestige = r.Prestige;
                             rp.PrestigeGranted = r.PrestigeGranted;
+                            rp.PrestigeLevels = r.PrestigeLevels;
                             rp.MasteryKills = Math.Max(0, r.MasteryKills);
                             rp.MasteryTier = Math.Max(0, r.MasteryTier);
                         }
@@ -608,7 +602,6 @@ public sealed class ProgressionService : ISessionProvider
                         }
                         bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
                         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
-                        cur.RecalculateTotalLevel(ResolveRaceMaxLevel);
 
                         // Offline Rested XP accrual (up to 7 days)
                         if (_config.RestedXpEnabled && cur.LastConnect > 0 && _config.RestedXpOfflineIntervalSeconds > 0)
@@ -966,9 +959,6 @@ public sealed class ProgressionService : ISessionProvider
         if (maxLevel > 0 && prog.Level >= maxLevel)
             prog.Xp = 0;
 
-        if (levelsGained > 0)
-            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
-
         // WCS-98: count XP/level-ups actually granted (post multiplier/rested/min-players)
         if (!session.IsBot)
             session.MapSession.RecordXpAward(totalGain, levelsGained);
@@ -1016,7 +1006,6 @@ public sealed class ProgressionService : ISessionProvider
             prog.Level += add;
             prog.Unused += add;
             if (maxLevel > 0 && prog.Level >= maxLevel) prog.Xp = 0;
-            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
             session.MarkRaceDirty(prog.RaceKey);
             if (!session.IsBot)
                 OnLevelUp(player, session, race, add, oldTotal, suppressVfx);
@@ -1037,7 +1026,6 @@ public sealed class ProgressionService : ISessionProvider
             {
                 prog.Unused = newLevel - spent;
             }
-            session.RecalculateTotalLevel(ResolveRaceMaxLevel);
             session.MarkRaceDirty(prog.RaceKey);
         }
 
@@ -1073,7 +1061,6 @@ public sealed class ProgressionService : ISessionProvider
         newLevel = AdminSetLevelCommand.ClampLevel(requestedLevel, race.ComputedMaxLevel);
         raceName = race.Name;
         removedPoints = AdminSetLevelCommand.ApplyToProgress(prog, race.Skills, newLevel);
-        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
         session.MarkRaceDirty(prog.RaceKey);
         SaveSession(session);
 
@@ -1325,18 +1312,13 @@ public sealed class ProgressionService : ISessionProvider
         var race = _registry.GetRace(session.CurrentRaceKey)!;
         var prog = session.CurrentProgress;
 
-        prog.Level = 0;
-        prog.Xp = 0;
-        prog.Unused = 0;
-        prog.Skills.Clear();
-        prog.Prestige++;
+        prog.CompletePrestige();
         newPrestige = prog.DisplayPrestige;
 
         bankAwarded = Math.Max(0, _config.PrestigeBankBonus);
         session.BankLevel += bankAwarded;
         session.PendingSkillReset = false;
         session.ResetAllCooldowns();
-        session.RecalculateTotalLevel(ResolveRaceMaxLevel);
         session.MarkRaceDirty(prog.RaceKey);
         SaveSession(session);
         ApplyClanTag(player, session);

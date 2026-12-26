@@ -332,11 +332,6 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.Equal(20, compactRace.GetEffectiveMaxLevel());
         Assert.Equal(45, epicRace.GetEffectiveMaxLevel());
 
-        var raceLookup = new Dictionary<string, RaceDefinition>(StringComparer.OrdinalIgnoreCase)
-        {
-            [compactRace.Key] = compactRace,
-            [epicRace.Key] = epicRace
-        };
 
         var session = new PlayerSession
         {
@@ -345,7 +340,6 @@ public sealed class CoreAndConfigTests : IDisposable
             CurrentRaceKey = compactRace.Key,
             IsLoaded = true
         };
-        session.RecalculateTotalLevel(key => raceLookup.TryGetValue(key, out var r) ? r.GetEffectiveMaxLevel() : 32);
 
         var compactProg = session.GetOrCreateRaceProgress(compactRace.Key, initializeAtLevelOne: false);
         compactProg.Level = 20;
@@ -359,7 +353,7 @@ public sealed class CoreAndConfigTests : IDisposable
         Assert.Equal(35, totalBeforePrestige);
 
         // Prestige compact_race (effective max level = 20, != 32): TotalLevel must not regress
-        compactProg.Prestige += 1;
+        compactProg.CompletePrestige();
         compactProg.Level = 0;
         compactProg.Xp = 0;
         compactProg.Unused = 0;
@@ -376,7 +370,7 @@ public sealed class CoreAndConfigTests : IDisposable
         int totalBeforeEpicPrestige = session.TotalLevel;
         Assert.Equal(71, totalBeforeEpicPrestige);
 
-        epicProg.Prestige += 1;
+        epicProg.CompletePrestige();
         epicProg.Level = 0;
         Assert.Equal(totalBeforeEpicPrestige, session.TotalLevel);
         Assert.Equal(2, session.TotalPrestige);
@@ -465,12 +459,12 @@ public sealed class CoreAndConfigTests : IDisposable
             KillRecapSeconds = 15,
             IsLoaded = true
         };
-        session1.RecalculateTotalLevel(k => k.Equals(customRace.Key, StringComparison.OrdinalIgnoreCase) ? customRace.GetEffectiveMaxLevel() : 32);
         var p1Race = session1.GetOrCreateRaceProgress(customRace.Key, initializeAtLevelOne: false);
         p1Race.Level = 4;
         p1Race.Xp = 55;
         p1Race.Unused = 1;
         p1Race.Prestige = 2;
+        p1Race.PrestigeLevels = 40;
         session1.SetSkillLevel("alpha", 5);
         session1.SetSkillLevel("beta", 3);
 
