@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.3] - 2026-12-26
+
+- Track the actual levels spent on prestige. Admins can use `wcs_give_prestige` with positive or negative amounts to grant or revoke ranks separately from earned prestige. New configurations default to 60 earned ranks per race. An existing `prestige_max` of 0 remains unlimited.
+- Enable multikill XP and team announcements with `multikill_xp` (off by default). Use `map_race_restrictions` to restrict voluntary race changes by map prefix. The longest matching prefix wins.
+- Filter `wcs_admin_log` by exact action before applying the result limit. Prevent stale saves from restoring deleted player data.
+- Keep mastery rewards paired with their kill thresholds, preserve shop shields across race changes and skill resets, and allow Pickpocket against same-team opponents in FFA.
+- Preserve disabled races and player model overrides in the Race Builder. Validate `xp_interval` against the runtime minimum of 10.
+
+**Upgrade:** Back up the plugin and database before updating. WCS2 migrates SQLite to schema 13 on first load. This release uses the existing Workshop package.
+
 ## [3.6.2] - 2026-12-25
 
 - Check both team variants of each Workshop model on temporary server entities after map start. Keep default agents for models that fail the check.
