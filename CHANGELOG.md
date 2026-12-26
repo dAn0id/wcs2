@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.8] - 2026-12-26
+
+- Open **!wcsadmin → Workshop Downloads** or run `wcs_workshop` to compare the saved and live values of `mm_addon_mount_download`. This checks the download policy, not the installed Workshop revision.
+- `wcs_workshop fix` enables downloads on mount for all add-ons and backs up the config before changing it. It does not reload the map.
+- WCS admins, including `@wcs/admin`, can confirm a reload of the current map from the menu or run `wcs_workshop reload CONFIRM`. This ends the current round.
+- All SSH installer profiles and Metamod Installer v1.0.5 enable downloads on mount. No new Workshop package is required for v3.6.8. See the [Workshop guide](https://github.com/dAn0id/wcs2/wiki/Workshop-Downloads).
+
 ## [3.6.7] - 2026-12-26
 
 - All 72 skill primitives now have distinct icons. The skill bar and skill point menu use red for offense, blue for defense, brown for utility and gold for ultimates. Race authors can override the icon and color independently.
