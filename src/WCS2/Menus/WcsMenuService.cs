@@ -209,12 +209,15 @@ public sealed class WcsMenuService
     // --- Skill Upgrade Preview Formatting ---
 
     private static string FmtNum(float v)
-        => MathF.Abs(v - MathF.Round(v)) < 0.01f
-            ? ((int)MathF.Round(v)).ToString()
-            : v.ToString("0.##");
+        => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    // A standalone jump starts at 1x. The primitive clamps its contribution
+    // before PlayerStateManager applies the combined multiplier cap.
+    private static float PreviewJump(float value, bool additive)
+        => Math.Clamp(Math.Clamp(value, 0.1f, 3f) + (additive ? 1f : 0f), 1f, 3.5f);
 
     // Builds a concise "Lvl N: ..." delta line (capped at 3 stat changes) for the WASD spend-skills footer
-    private static string? FormatNextLevelEffect(SkillDefinition skill, int currentLevel)
+    internal static string? FormatNextLevelEffect(SkillDefinition skill, int currentLevel)
     {
         if (currentLevel >= skill.MaxLevel)
             return null;
@@ -314,7 +317,7 @@ public sealed class WcsMenuService
             if (action.LevelValues.Count == 0)
                 continue;
 
-            string mode = action.GetString("mode", "set").Trim().ToLowerInvariant();
+            string mode = action.GetString("mode", type == "longjump" ? "add" : "set").Trim().ToLowerInvariant();
 
             // Paired min/max damage (e.g. bonus_damage, reflect_damage)
             bool hasDmgPair = action.LevelValues.ContainsKey("min_damage") && action.LevelValues.ContainsKey("max_damage");
@@ -364,6 +367,11 @@ public sealed class WcsMenuService
 
                 float nextVal = action.GetLevelFloat(key, nextLevel, 0f);
                 float curVal = isFirst ? 0f : action.GetLevelFloat(key, currentLevel, 0f);
+                if (type == "longjump" && k == "multiplier")
+                {
+                    nextVal = PreviewJump(nextVal, mode == "add");
+                    curVal = isFirst ? 1f : PreviewJump(curVal, mode == "add");
+                }
                 if (!isFirst && MathF.Abs(nextVal - curVal) <= 0.001f)
                     continue;
 
@@ -386,11 +394,11 @@ public sealed class WcsMenuService
                             float nPct = nextVal * 100f;
                             AddPart($"Speed +{FmtNum(cPct)}% → +{FmtNum(nPct)}%");
                         }
-                        else if (mode == "multiply" || nextVal < 1.0f)
+                        else if (mode == "multiply" || nextVal < 1.0f || (!isFirst && curVal < 1.0f))
                         {
                             float cPct = isFirst ? 100f : curVal * 100f;
                             float nPct = nextVal * 100f;
-                            AddPart($"Slow {FmtNum(cPct)}% → {FmtNum(nPct)}%");
+                            AddPart($"Speed {FmtNum(cPct)}% → {FmtNum(nPct)}%");
                         }
                         else
                         {
@@ -440,7 +448,7 @@ public sealed class WcsMenuService
                     {
                         string eff = action.GetString("effect", "burn").ToLowerInvariant();
                         if (eff == "slow")
-                            AddPart($"Slow {FmtNum(isFirst ? 100f : curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                            AddPart($"Speed {FmtNum(isFirst ? 100f : curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
                         else if (eff == "heal")
                             AddPart($"Heal {FmtNum(curVal)} → {FmtNum(nextVal)} HP");
                         else if (eff == "freeze")
@@ -502,7 +510,7 @@ public sealed class WcsMenuService
                     }
                     case "chain_lightning" when k == "damage_decay":
                     {
-                        AddPart($"Decay {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
+                        AddPart($"Damage retained {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%");
                         break;
                     }
                     case "swap_position" when k == "range":
@@ -667,7 +675,25 @@ public sealed class WcsMenuService
                     {
                         string formatted = k switch
                         {
-                            "amount" when type == "steal_cash" => $"Steal ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
+                            "percent" when type == "vampiric" => $"Lifesteal {FmtNum(curVal * 100f)}% → {FmtNum(nextVal * 100f)}%",
+                            "multiplier" when type == "bounty_contract" => $"Reward {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
+                            "clip_multiplier" => $"Magazine {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
+                            "clip" => $"Magazine {FmtNum(curVal)} → {FmtNum(nextVal)} rounds",
+                            "reserve" => $"Reserve {FmtNum(curVal)} → {FmtNum(nextVal)} rounds",
+                            "cost" => $"Cost ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
+                            "victim_limit" => $"Limit ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
+                            "capacity" when type == "energy_shield" => $"Shield {FmtNum(curVal)} → {FmtNum(nextVal)} HP",
+                            "regen_per_second" => $"Regen {FmtNum(curVal)} → {FmtNum(nextVal)} HP/s",
+                            "delay" or "regen_delay" => $"Delay {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "levels" => $"Levels {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "bonus_levels" => $"Bonus levels {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "bonus_chance" => $"Bonus chance {FmtNum(curVal)}% → {FmtNum(nextVal)}%",
+                            "shake_duration" => $"Shake {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "heal" => $"Heal {FmtNum(curVal)} → {FmtNum(nextVal)} HP",
+                            "health" when type == "revive_teammate" => $"Revive {FmtNum(curVal)} → {FmtNum(nextVal)} HP",
+                            "count" when type == "revive_teammate" => $"Revives {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "seconds" when type == "rewind" => $"Rewind {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "amount" when type is "steal_cash" or "pickpocket" => $"Steal ${FmtNum(curVal)} → ${FmtNum(nextVal)}",
                             "amount" when type == "give_xp" => $"XP +{FmtNum(curVal)} → +{FmtNum(nextVal)}",
                             "amount" when type is "health" or "cash_to_health" or "regen" or "vampiric" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "bonus_hp" or "min_heal" or "max_heal" => $"HP {FmtNum(curVal)} → {FmtNum(nextVal)}",
@@ -676,7 +702,7 @@ public sealed class WcsMenuService
                             "damage_per_tick" => $"Burn {FmtNum(curVal)} → {FmtNum(nextVal)}/t",
                             "duration" => $"{FmtNum(curVal)}s → {FmtNum(nextVal)}s",
                             "interval" => isFirst ? $"Interval {FmtNum(nextVal)}s" : $"Interval {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
-                            "cooldown" => isFirst ? $"CD {FmtNum(nextVal)}s" : $"CD {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
+                            "cooldown" or "seconds" => isFirst ? $"CD {FmtNum(nextVal)}s" : $"CD {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
                             "chance" => $"Chance {FmtNum(curVal)}% → {FmtNum(nextVal)}%",
                             "percent" => type == "splash_damage" ? $"Splash {FmtNum(curVal)}% → {FmtNum(nextVal)}%" : $"{FmtNum(curVal)}% → {FmtNum(nextVal)}%",
                             "radius" => $"Radius {FmtNum(curVal)} → {FmtNum(nextVal)}u",
@@ -692,8 +718,8 @@ public sealed class WcsMenuService
                             "damage_bonus_per_stack" => $"Dmg/stack +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%",
                             "speed_bonus_per_stack" => $"Spd/stack +{FmtNum(curVal * 100f)}% → +{FmtNum(nextVal * 100f)}%",
                             "charges" => $"Charges {FmtNum(curVal)} → {FmtNum(nextVal)}",
-                            "multiplier" when type == "longjump" => $"Jump {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
-                            "force" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",
+                            "multiplier" when type == "longjump" => $"Jump {FmtNum(curVal)}x → {FmtNum(nextVal)}x",
+                            "force" or "outward" => $"Force {FmtNum(curVal)} → {FmtNum(nextVal)}",
                             "scale" => $"Scale {FmtNum(isFirst ? 1f : curVal)}x → {FmtNum(nextVal)}x",
                             "damage_multiplier" => $"Dmg +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
                             "speed_multiplier" => $"Speed +{FmtNum(isFirst ? 0f : (curVal - 1f) * 100f)}% → +{FmtNum((nextVal - 1f) * 100f)}%",
@@ -702,7 +728,7 @@ public sealed class WcsMenuService
                             "blast_damage" => $"Blast {FmtNum(curVal)} → {FmtNum(nextVal)} dmg",
                             "survive_hp" => $"Survive {FmtNum(curVal)} → {FmtNum(nextVal)} HP",
                             "invuln_duration" => $"Invuln {FmtNum(curVal)}s → {FmtNum(nextVal)}s",
-                            _ => $"{key} {FmtNum(curVal)} → {FmtNum(nextVal)}"
+                            _ => $"{key.Replace('_', ' ')} {FmtNum(curVal)} → {FmtNum(nextVal)}"
                         };
                         AddPart(formatted);
                         break;

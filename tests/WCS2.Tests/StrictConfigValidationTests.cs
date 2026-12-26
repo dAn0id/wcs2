@@ -1034,7 +1034,7 @@ public sealed class StrictConfigValidationTests : IDisposable
         }
     }
 
-    private sealed class StubSkillServices : ISkillServices
+    internal sealed class StubSkillServices : ISkillServices
     {
         public WcsConfig Config { get; } = new();
         public IPlayerStateManager State => null!;
