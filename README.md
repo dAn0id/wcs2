@@ -7,8 +7,8 @@
 [![Build and tests](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/dAn0id/wcs2)](https://github.com/dAn0id/wcs2/releases/latest)
 [![Release downloads](https://img.shields.io/github/downloads/dAn0id/wcs2/total)](https://github.com/dAn0id/wcs2/releases)
-[![Passed .NET tests](https://raw.githubusercontent.com/dAn0id/wcs2/badges/tests.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
-[![WCS2 line coverage](https://raw.githubusercontent.com/dAn0id/wcs2/badges/coverage.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+[![Passed .NET tests](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/tests.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+[![WCS2 line coverage](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/coverage.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Linux%20x64-orange)
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 
