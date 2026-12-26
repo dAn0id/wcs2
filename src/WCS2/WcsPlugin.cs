@@ -2636,7 +2636,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
         AddCommand("wcs_reset_skills", "Immediately reset an online player's skills (admin override, ignores resetskills_next_round): wcs_reset_skills <name|steamid64> (WCS admin/console/RCON)", HandleAdminResetSkillsCommand);
         AddCommand("wcs_set_level", "Set an online player's active-race level exactly (clamped to the race cap, XP reset to 0): wcs_set_level <name|steamid64> <level> (WCS admin/console/RCON)", HandleAdminSetLevelCommand);
-        AddCommand("wcs_prestige_set", "Set displayed prestige for an online player's active race", (caller, info) => HandleAdminSetValue(caller, info, prestige: true));
+        AddCommand("wcs_give_prestige", "Grant or revoke prestige for an online player's active race", (caller, info) => HandleAdminSetValue(caller, info, prestige: true));
         AddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (caller, info) => HandleAdminSetValue(caller, info, prestige: false));
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
@@ -3177,8 +3177,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             foreach (string line in PlayerInfo.FormatPlayerInfo(
                                 steamId, rec.Name, online: false, raceName,
                                 raceRec?.Level ?? 0, raceRec?.Xp ?? 0, raceRec?.Unused ?? 0,
-                                rec.TotalLevel, raceRec?.Prestige ?? 0,
-                                data.Races.Sum(r => r.Prestige), rec.BankLevel))
+                                rec.TotalLevel, raceRec == null ? 0 : (int)Math.Min(int.MaxValue, (long)raceRec.Prestige + raceRec.PrestigeGranted),
+                                (int)Math.Min(int.MaxValue, data.Races.Sum(r => (long)r.Prestige + r.PrestigeGranted)), rec.BankLevel))
                                 ReplyAsync(line);
                         });
                     }
@@ -4414,9 +4414,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else Server.PrintToConsole($"[WCS2] {message}");
         }
 
-        if (!AdminSetPrestigeCommand.CanRun(caller == null, caller != null && _menus.IsWcsAdmin(caller)))
+        if (!AdminGivePrestigeCommand.CanRun(caller == null, caller != null && _menus.IsWcsAdmin(caller)))
         {
-            string command = prestige ? "wcs_prestige_set" : "wcs_set_bank";
+            string command = prestige ? "wcs_give_prestige" : "wcs_set_bank";
             Reply($"Only WCS Admins (@wcs/admin) or the server console can run {command}.");
             return;
         }
@@ -4426,7 +4426,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             args.Add(info.GetArg(i));
 
         bool parsed = prestige
-            ? AdminSetPrestigeCommand.TryParse(args, _config.PrestigeMax, out string query, out int levels, out string error)
+            ? AdminGivePrestigeCommand.TryParse(args, out string query, out int levels, out string error)
             : AdminSetBankCommand.TryParse(args, out query, out levels, out error);
         if (!parsed)
         {
@@ -4479,16 +4479,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 Reply("No active race progress found.");
                 return;
             }
-            int previous = race.Prestige;
-            race.SetDisplayedPrestige(levels);
+            int previous = race.PrestigeGranted;
+            race.GrantPrestige(levels);
             session.MarkRaceDirty(race.RaceKey);
             _progression.SaveSession(session);
             _progression.ApplyClanTag(target, session);
-            AuditAdminAction(caller, "set_prestige", target.SteamID,
-                $"{target.PlayerName} {race.RaceKey} prestige {previous} -> {levels}");
-            Reply($"Set {target.PlayerName}'s {race.RaceKey} prestige to {levels} (was {previous}).");
+            AuditAdminAction(caller, "give_prestige", target.SteamID,
+                $"{target.PlayerName} {race.RaceKey} granted prestige {previous} -> {race.PrestigeGranted}");
+            Reply($"Set {target.PlayerName}'s {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
             if (caller == null || target.Slot != caller.Slot)
-                _effects.PrintChat(target, $"An admin set your {race.RaceKey} prestige to {levels} (was {previous}).");
+                _effects.PrintChat(target, $"An admin set your {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
             return;
         }
 

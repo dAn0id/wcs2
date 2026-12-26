@@ -597,7 +597,7 @@ public sealed class ProgressionService : ISessionProvider
                             rp.Level = r.Level;
                             rp.Unused = r.Unused;
                             rp.Prestige = r.Prestige;
-                            rp.PrestigeOffset = r.PrestigeOffset;
+                            rp.PrestigeGranted = r.PrestigeGranted;
                             rp.MasteryKills = Math.Max(0, r.MasteryKills);
                             rp.MasteryTier = Math.Max(0, r.MasteryTier);
                         }
@@ -1278,7 +1278,7 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         var prog = session.CurrentProgress;
-        currentPrestige = prog.Prestige;
+        currentPrestige = prog.DisplayPrestige;
         totalSkills = race.Skills.Count;
 
         int maxed = 0;
@@ -1290,9 +1290,9 @@ public sealed class ProgressionService : ISessionProvider
         }
         maxedSkills = maxed;
 
-        if (_config.PrestigeMax > 0 && currentPrestige >= _config.PrestigeMax)
+        if (prog.AtPrestigeCap(_config.PrestigeMax))
         {
-            reason = $"{race.Name} has already reached maximum prestige (★{_config.PrestigeMax}).";
+            reason = $"{race.Name} has already reached maximum earned prestige (★{_config.PrestigeMax}).";
             return false;
         }
 
@@ -1330,7 +1330,7 @@ public sealed class ProgressionService : ISessionProvider
         prog.Unused = 0;
         prog.Skills.Clear();
         prog.Prestige++;
-        newPrestige = prog.Prestige;
+        newPrestige = prog.DisplayPrestige;
 
         bankAwarded = Math.Max(0, _config.PrestigeBankBonus);
         session.BankLevel += bankAwarded;

@@ -13,15 +13,13 @@ public sealed class RaceProgress
     public int Level { get; set; }
     public int Unused { get; set; }
     public int Prestige { get; set; }
-    // Signed difference between displayed and earned prestige. A normal ++ keeps it constant.
-    public int PrestigeOffset { get; set; }
-    public int EarnedPrestige => Prestige - PrestigeOffset;
+    public int PrestigeGranted { get; set; }
+    public int DisplayPrestige => (int)Math.Min(int.MaxValue, (long)Prestige + PrestigeGranted);
 
-    public void SetDisplayedPrestige(int value)
-    {
-        PrestigeOffset = value - EarnedPrestige;
-        Prestige = value;
-    }
+    public void GrantPrestige(int delta)
+        => PrestigeGranted = (int)Math.Clamp((long)PrestigeGranted + delta, 0, int.MaxValue);
+
+    public bool AtPrestigeCap(int max) => max > 0 && Prestige >= max;
 
     /// <summary>Lifetime human-vs-human kills with this race (WCS-57 mastery).</summary>
     public int MasteryKills { get; set; }
@@ -227,12 +225,12 @@ public sealed class PlayerSession : IPlayerSession
     public int RaceLevel => CurrentProgress.Level;
     public int RaceXp => CurrentProgress.Xp;
     public int UnusedPoints => CurrentProgress.Unused;
-    public int CurrentRacePrestige => CurrentProgress.Prestige;
-    public int TotalPrestige => _races.Values.Sum(r => r.Prestige);
+    public int CurrentRacePrestige => CurrentProgress.DisplayPrestige;
+    public int TotalPrestige => (int)Math.Min(int.MaxValue, _races.Values.Sum(r => (long)r.DisplayPrestige));
     public int TotalLevel => ComputeTotalLevel(_raceMaxLevelResolver);
 
     public int GetRacePrestige(string raceKey)
-        => _races.TryGetValue(raceKey, out var rp) ? rp.Prestige : 0;
+        => _races.TryGetValue(raceKey, out var rp) ? rp.DisplayPrestige : 0;
 
     // Binds the race max-level resolver and computes TotalLevel including prestige-earned levels
     // so prestiging a race never lowers TotalLevel or revokes unlocked races.
@@ -249,11 +247,11 @@ public sealed class PlayerSession : IPlayerSession
         foreach (var rp in _races.Values)
         {
             int prestigeBonus = 0;
-            if (rp.EarnedPrestige > 0)
+            if (rp.Prestige > 0)
             {
                 int maxLvl = getRaceMaxLevel?.Invoke(rp.RaceKey) ?? 32;
                 if (maxLvl <= 0) maxLvl = 32;
-                prestigeBonus = rp.EarnedPrestige * maxLvl;
+                prestigeBonus = rp.Prestige * maxLvl;
             }
             sum += rp.Level + prestigeBonus;
         }
@@ -445,7 +443,7 @@ public sealed class PlayerSession : IPlayerSession
             Level = rp.Level,
             Unused = rp.Unused,
             Prestige = rp.Prestige,
-            PrestigeOffset = rp.PrestigeOffset,
+            PrestigeGranted = rp.PrestigeGranted,
             MasteryKills = rp.MasteryKills,
             MasteryTier = rp.MasteryTier
         });
