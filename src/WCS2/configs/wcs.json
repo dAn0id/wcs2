@@ -46,7 +46,7 @@
   "new_player_bank_bonus": 15, // Banked levels granted to new players.
   "prestige_bank_bonus": 10, // Banked levels granted per prestige.
   "prestige_max": 60, // Maximum earned prestige per race. Zero removes the cap.
-  "mastery_kill_thresholds": [100, 500, 2000], // Human kills per race needed for each mastery tier.
+  "mastery_kill_thresholds": [100, 500, 2000], // Human kills per race. Duplicate thresholds keep the first reward.
   "mastery_bank_rewards": [1, 3, 5], // Banked levels awarded at each corresponding mastery tier.
   "ffa_enabled": false, // Enable free-for-all rules.
   "changerace_next_round": false, // Defer race changes until the next round.

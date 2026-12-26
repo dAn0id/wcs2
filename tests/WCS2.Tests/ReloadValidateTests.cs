@@ -91,6 +91,8 @@ public sealed class ReloadValidateTests : IDisposable
         {
           "default_race": "ok_race",
           "xp_interval": 0,
+          "mastery_kill_thresholds": [500, 100],
+          "mastery_bank_rewards": [5, 1],
           "rested_xp_pool_cap": -25,
           "telemetry_enabled": false
         }
@@ -157,6 +159,9 @@ public sealed class ReloadValidateTests : IDisposable
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Error && i.File == "gamedata.json" && i.Field == "<json>");
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Error && i.File == "races/03_missing_key.json" && i.Field == "key");
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Error && i.File == "races/04_broken.json" && i.Field == "<json>");
+
+        Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.Field == "mastery_kill_thresholds");
+        Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.Field == "mastery_bank_rewards");
 
         // Clamped wcs.json fields
         Assert.Contains(report.Issues, i => i.Severity == ConfigValidationSeverity.Warning && i.File == "wcs.json" && i.Field == "xp_interval");

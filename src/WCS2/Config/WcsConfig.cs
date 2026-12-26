@@ -457,21 +457,28 @@ public sealed class WcsConfig
             PrestigeMax = 0;
         }
 
-        // mastery_*: null coalesces to the defaults; thresholds keep only positive,
-        // strictly increasing values (sorted, de-duplicated), rewards are clamped to
-        // >= 0 and index-aligned to the thresholds (padded with 0 / truncated).
-        // An explicitly empty threshold list stays empty and disables mastery.
-        MasteryKillThresholds = (MasteryKillThresholds ?? new List<int> { 100, 500, 2000 })
-            .Where(t => t > 0)
-            .Distinct()
-            .OrderBy(t => t)
-            .ToList();
-        var masteryRewards = (MasteryBankRewards ?? new List<int> { 1, 3, 5 })
-            .Select(r => Math.Max(0, r))
-            .ToList();
-        while (masteryRewards.Count < MasteryKillThresholds.Count)
-            masteryRewards.Add(0);
-        MasteryBankRewards = masteryRewards.Take(MasteryKillThresholds.Count).ToList();
+        // Pair by original index before removing invalid thresholds or sorting.
+        // The first occurrence wins, even when its reward is missing (zero).
+        var thresholds = MasteryKillThresholds ?? [100, 500, 2000];
+        var rewards = MasteryBankRewards ?? [1, 3, 5];
+        var tiers = new SortedDictionary<int, int>();
+        for (int i = 0; i < thresholds.Count; i++)
+            if (thresholds[i] > 0)
+                tiers.TryAdd(thresholds[i], i < rewards.Count ? Math.Max(0, rewards[i]) : 0);
+
+        void WarnMastery(string field, string message)
+        {
+            logger?.LogWarning("[WCS2] Config {Field}: {Message}", field, message);
+            onWarning?.Invoke(field, message);
+        }
+
+        if (MasteryKillThresholds == null || !thresholds.SequenceEqual(tiers.Keys))
+            WarnMastery("mastery_kill_thresholds", "Normalized positive thresholds in ascending order. First duplicate wins.");
+        if (MasteryBankRewards == null || !rewards.SequenceEqual(tiers.Values))
+            WarnMastery("mastery_bank_rewards", "Aligned rewards with their original thresholds. Negative or missing rewards become zero.");
+
+        MasteryKillThresholds = tiers.Keys.ToList();
+        MasteryBankRewards = tiers.Values.ToList();
 
         if (!float.IsFinite(BotAbilityChance) || BotAbilityChance < 0f || BotAbilityChance > 1f)
         {
