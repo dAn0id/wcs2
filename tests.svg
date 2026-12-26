@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="126" height="20" role="img" aria-label="tests: 924 passed">
+  <title>tests: 924 passed</title>
+  <clipPath id="round"><rect width="126" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#round)">
+    <path fill="#555" d="M0 0h42v20H0z"/>
+    <path fill="#26843b" d="M42 0h84v20H42z"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    <text x="21.0" y="14">tests</text>
+    <text x="84.0" y="14">924 passed</text>
+  </g>
+</svg>
