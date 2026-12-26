@@ -98,6 +98,29 @@ public class AllRaceHudTests
         Assert.Equal(ultimate, slot.Ultimate);
     }
 
+    [Theory]
+    [InlineData("wcs2")]
+    [InlineData("wcs2_shop")]
+    public void PanoramaIconsUseStraightPathSegments(string folder)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "hud", SkillHud.Layout))) root = root.Parent;
+        Assert.NotNull(root);
+        var icons = Directory.GetFiles(Path.Combine(root.FullName, "hud/panorama/images/custom_game", folder), "*.svg");
+        Assert.NotEmpty(icons);
+        // CS2 skipped curved segments even when the SVG compiled and rendered in a browser.
+        foreach (var icon in icons)
+        {
+            var svg = System.Xml.Linq.XDocument.Load(icon);
+            foreach (var path in svg.Descendants().Where(e => e.Name.LocalName == "path"))
+            {
+                var data = path.Attribute("d")?.Value ?? "";
+                Assert.False(data.AsSpan().ContainsAny("AaCcQqSsTt"),
+                    $"Flatten SVG curves and arcs before publishing {folder}/{Path.GetFileName(icon)}");
+            }
+        }
+    }
+
     [Fact]
     public void AllBundledSkillsResolveToPackagedArtworkInBothViews()
     {
