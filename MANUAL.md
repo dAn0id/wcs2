@@ -265,6 +265,8 @@ WCS2 never changes the map or restarts the server as part of this check.
 | `!wcshelp` | Print command help |
 | `!wcsadmin` | Open WCS Admin menu (`@css/root` / `@wcs/admin` / `admin_steam_ids`) |
 
+Set `map_race_restrictions` in `wcs.json` to e.g. `{"awp_":["trickster"]}`. The longest matching map prefix wins (case insensitive). Only voluntary changes are restricted, including pending choices at spawn. Existing races, forced admin changes and random bot assignments are unaffected.
+
 #### Console Commands & Recommended Binds
 Players can bind their Ultimate and Ability keys in the CS2 console:
 ```text

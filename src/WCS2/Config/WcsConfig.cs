@@ -302,6 +302,9 @@ public sealed class WcsConfig
     [JsonPropertyName("bot_excluded_races")]
     public List<string> BotExcludedRaces { get; set; } = new();
 
+    [JsonPropertyName("map_race_restrictions")]
+    public Dictionary<string, List<string>> MapRaceRestrictions { get; set; } = new();
+
     // --- Administration ---
 
     // Admin SteamID64 list — 17-digit SteamID64 integers (e.g. 76561197960265728UL).
@@ -413,6 +416,15 @@ public sealed class WcsConfig
             UltimateNotifications = "infobox";
 
         AdminSteamIds ??= new List<ulong>();
+
+        var restrictions = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (prefix, keys) in MapRaceRestrictions ?? new())
+        {
+            if (string.IsNullOrWhiteSpace(prefix) || keys == null) continue;
+            restrictions[prefix.Trim()] = keys.Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        MapRaceRestrictions = restrictions;
 
         // bot_excluded_races: null (explicit JSON null) coalesces to empty; entries are
         // trimmed, blanks dropped and duplicates removed case-insensitively so the bot

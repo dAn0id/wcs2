@@ -1596,6 +1596,25 @@ public sealed class ProgressionService : ISessionProvider
         return true;
     }
 
+    internal static bool IsMapRestricted(IReadOnlyDictionary<string, List<string>>? rules,
+        string map, string raceKey, bool forceAdmin = false)
+    {
+        if (forceAdmin || rules == null || rules.Count == 0) return false;
+        int longest = 0;
+        bool blocked = false;
+        foreach (var (prefix, keys) in rules)
+        {
+            if (prefix.Length <= longest || !map.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            longest = prefix.Length;
+            blocked = keys.Contains(raceKey, StringComparer.OrdinalIgnoreCase);
+        }
+        return blocked;
+    }
+
+    internal bool RestrictedHere(string key, bool forceAdmin = false)
+        => _config.MapRaceRestrictions.Count > 0 &&
+           IsMapRestricted(_config.MapRaceRestrictions, Server.MapName, key, forceAdmin);
+
     public bool TryChangeRace(CCSPlayerController player, string raceKey, bool forceAdmin, out string feedback)
     {
         var session = GetTypedSession(player);
@@ -1609,6 +1628,12 @@ public sealed class ProgressionService : ISessionProvider
         if (!session.IsBot && !session.IsLoaded)
         {
             feedback = "Your profile is still loading, please try again in a moment.";
+            return false;
+        }
+
+        if (RestrictedHere(targetRace.Key, forceAdmin))
+        {
+            feedback = $"{targetRace.Name} is disabled on {Server.MapName}.";
             return false;
         }
 
@@ -1645,6 +1670,12 @@ public sealed class ProgressionService : ISessionProvider
 
         var targetRace = _registry.GetRace(pendingKey);
         if (targetRace == null) return;
+
+        if (RestrictedHere(targetRace.Key))
+        {
+            _effects.PrintChat(player, $"Pending race change cancelled: {targetRace.Name} is disabled on {Server.MapName}.");
+            return;
+        }
 
         if (!ValidateRaceConstraints(player, session, targetRace, out var reason))
         {

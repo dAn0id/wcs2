@@ -73,6 +73,7 @@
   "bot_random_race": true, // Assign random races to bots.
   "bot_ability_chance": 0.15, // Bot ability activation chance (0 to 1).
   "bot_ignore_level_requirement": false, // Let bots bypass race level requirements.
+  "map_race_restrictions": {}, // Longest prefix wins, e.g. {"awp_":["trickster"]}. Voluntary changes only.
   "bot_excluded_races": [], // Race keys excluded from random bot selection.
   "admin_steam_ids": [], // SteamID64 numbers granted WCS root access.
   "update_check_enabled": true, // Check GitHub for new WCS2 releases.

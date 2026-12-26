@@ -998,11 +998,13 @@ public sealed class WcsMenuService
             string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
             string featuredTag = isFeatured ? $" [FEATURED {featuredPct}]" : string.Empty;
             string lvlText = r.MaxLevel > 0 ? $"Lvl {myLvl}/{r.MaxLevel}" : $"Lvl {myLvl}";
+            bool restricted = _progression.RestrictedHere(r.Key);
             string status = isCurrent ? "[ACTIVE]"
+                : restricted ? "[MAP LOCKED]"
                 : !unlocked ? FormatLockedRaceStatus(r.RequiredLevel, totalLvl)
                 : $"[{lvlText}]";
 
-            var disable = (unlocked && !isCurrent) ? DisableOption.None : DisableOption.DisableShowNumber;
+            var disable = (unlocked && !isCurrent && !restricted) ? DisableOption.None : DisableOption.DisableShowNumber;
             menu.AddItem($"{r.Name}{prestigeTag}{featuredTag} {status}", (p, _) =>
             {
                 _progression.TryChangeRace(p, r.Key, false, out var feedback);

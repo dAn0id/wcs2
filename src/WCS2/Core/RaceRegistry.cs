@@ -610,6 +610,13 @@ public sealed class RaceRegistry
                 }
             }
         }
+        foreach (var (prefix, keys) in cfg.MapRaceRestrictions)
+            foreach (string key in keys)
+                if (scratch.GetRace(key) == null && !scratch.DisabledRaces.Any(r =>
+                    r.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                    issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json",
+                        "map_race_restrictions", $"Map prefix '{prefix}' references unknown race '{key}'."));
+
         scratch.LoadItems(Path.Combine(configDir, "items.json"), issues);
         scratch.ValidateAgainstEngineInternal(knownPrimitives, knownHandlers, issues);
 
