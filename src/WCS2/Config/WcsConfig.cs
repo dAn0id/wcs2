@@ -128,6 +128,15 @@ public sealed class WcsConfig
     [JsonPropertyName("hostage_rescue_xp")]
     public int HostageRescueXp { get; set; } = 10;
 
+    [JsonPropertyName("multikill_xp")]
+    public int MultikillXp { get; set; }
+
+    [JsonPropertyName("multikill_window_seconds")]
+    public int MultikillWindowSeconds { get; set; } = 4;
+
+    [JsonPropertyName("multikill_count_bots")]
+    public bool MultikillCountBots { get; set; }
+
     // Opt-in round MVP XP (WCS-86): awarded once per round to the player CS2 picks
     // as round MVP. Default 0 = disabled (exact previous behavior); clamped [0, 200].
     [JsonPropertyName("mvp_xp")]
@@ -604,6 +613,9 @@ public sealed class WcsConfig
             onWarning?.Invoke("comeback_xp", $"Value {ComebackXp} out of [0, 200]; clamping to {clamped}.");
             ComebackXp = clamped;
         }
+
+        MultikillXp = Math.Clamp(MultikillXp, 0, 200);
+        MultikillWindowSeconds = Math.Clamp(MultikillWindowSeconds, 1, 15);
 
         if (MvpXp < 0 || MvpXp > MvpXpHelper.MaxMvpXp)
         {

@@ -29,6 +29,9 @@
   "bomb_explode_xp": 10, // XP for detonating the bomb.
   "bomb_defuse_xp": 20, // XP for defusing the bomb.
   "hostage_rescue_xp": 10, // XP for rescuing a hostage.
+  "multikill_xp": 0, // 0 disables tracking. Bonus per extra kill (0-200), up to 5x.
+  "multikill_window_seconds": 4, // Rolling window, 1-15 seconds.
+  "multikill_count_bots": false, // Bot victims can extend streaks but never count toward an ace.
   "mvp_xp": 0, // XP for earning round MVP.
   "revive_contract_xp": 0, // XP if a teammate you revive survives the round.
   "prediction_xp": 0, // XP for predicting the winning team. Zero disables predictions.
