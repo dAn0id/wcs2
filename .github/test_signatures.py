@@ -23,9 +23,18 @@ class SignatureTests(unittest.TestCase):
 
     def test_dependency_status(self):
         name = "GetCSWeaponDataFromKey"
-        self.assertIsNone(monitor.check(document(name=name), name, "FF"))
+        self.assertIsNone(monitor.check(document(name=name), name, "AB ? CD"))
+        self.assertIn("gamedata", monitor.check(document(name=name), name, "FF"))
         for status in ("❌", "⚠️(2)"):
             self.assertTrue(monitor.check(document(status, name), name, "FF"))
+
+    def test_use_linux_server_gamedata(self):
+        data = {n: {"signatures": {"library": "server", "linux": "ab ?? cd", "windows": "00"}}
+                for n in monitor.CHECKS["CounterStrikeSharp"]}
+        self.assertEqual(set(monitor.css_patterns(data).values()), {"AB ? CD"})
+        data["GetCSWeaponDataFromKey"]["signatures"]["library"] = "client"
+        with self.assertRaises(ValueError):
+            monitor.css_patterns(data)
 
     def test_unreliable_data_is_not_a_mismatch(self):
         for doc in ("", document("unknown"), document() * 2, document().replace("Linux", "Windows")):

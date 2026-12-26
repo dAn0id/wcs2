@@ -4,9 +4,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 TRACKER = "ianlucas/cs2-signatures"
+GAMEDATA = "https://gamedata.cssharp.dev/latest.json"
 TITLE = "[Signature Health] Review CS2 Linux signatures"
 CHECKS = {
     "CS2Fixes": ["TraceShape"],
@@ -28,6 +29,16 @@ def local_pattern():
     return normalize(config["linux_signatures"]["trace_shape"]["pattern"])
 
 
+def css_patterns(data):
+    patterns = {}
+    for name in CHECKS["CounterStrikeSharp"]:
+        entry = data[name]["signatures"]
+        if entry["library"] != "server":
+            raise ValueError(f"Unexpected library for {name}")
+        patterns[name] = normalize(entry["linux"])
+    return patterns
+
+
 def check(doc, name, expected):
     sections = re.split(r"(?m)^### ", doc)
     section, = [s for s in sections if s.splitlines()[:1] == [name]]
@@ -43,8 +54,10 @@ def check(doc, name, expected):
         return "tracker reports an ambiguous match"
     if status != "✅":
         raise ValueError("Unknown tracker status")
-    if name == "TraceShape" and normalize(pattern) != expected:
-        return "static WCS2 fallback differs from the reference"
+    if normalize(pattern) != expected:
+        if name == "TraceShape":
+            return "static WCS2 fallback differs from the reference"
+        return f"[CounterStrikeSharp gamedata]({GAMEDATA}) differs from the tracker"
     return None
 
 
@@ -65,7 +78,10 @@ def report(repo, body):
 
 
 def main():
-    expected = local_pattern()
+    request = Request(GAMEDATA, headers={"User-Agent": "WCS2-Signature-Health/1.0 (+https://github.com/dAn0id/wcs2)"})
+    with urlopen(request, timeout=20) as response:
+        expected = css_patterns(json.load(response))
+    expected["TraceShape"] = local_pattern()
     sha = gh("api", f"repos/{TRACKER}/commits/main", "--jq", ".sha")
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Missing tracker revision")
@@ -78,7 +94,7 @@ def main():
         for name in names:
             label = f"{project} / {name}"
             try:
-                result = check(doc, name, expected)
+                result = check(doc, name, expected[name])
             except ValueError:
                 errors.append(label)
                 continue
