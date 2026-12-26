@@ -59,7 +59,10 @@ internal sealed class BountyContractPrimitive : ISkillPrimitive
             : weapon is { IsValid: true } ? weapon.As<CCSWeaponBase>().VData?.KillAward ?? 0 : 0;
         float factor = ConVar<float>.Find("cash_player_killed_enemy_factor")?.Value ?? 1f;
         int bonus = Bonus(award, factor, action.GetLevelFloat("multiplier", ctx.SkillLevel, 2), ShopEconomy.Room(ctx.Owner));
-        if (bonus > 0) ShopEconomy.Adjust(ctx.Owner, bonus);
+        if (bonus <= 0) return;
+        ShopEconomy.Adjust(ctx.Owner, bonus);
+        ctx.Services.Effects.PrintChat(ctx.Owner,
+            $"Bounty Contract: {ChatColors.Green}+${bonus}{ChatColors.Default} kill bonus");
     }
 }
 
@@ -102,5 +105,9 @@ internal sealed class PickpocketPrimitive : ISkillPrimitive
         if (amount <= 0) return;
         ShopEconomy.Adjust(ctx.Victim, -amount);
         ShopEconomy.Adjust(ctx.Owner, amount);
+        ctx.Services.Effects.PrintChat(ctx.Owner,
+            $"Pickpocket: {ChatColors.Green}+${amount}{ChatColors.Default} from {ctx.Victim.PlayerName}");
+        ctx.Services.Effects.PrintChat(ctx.Victim,
+            $"Pickpocket: {ChatColors.Red}-${amount}{ChatColors.Default} stolen by {ctx.Owner.PlayerName}");
     }
 }

@@ -72,6 +72,25 @@ public class SkillBarStateTests
     }
 
     [Theory]
+    [InlineData(0, 9, 8, 0)]
+    [InlineData(8, 8, 8, 0)]
+    [InlineData(8, 8, 7, 1)]
+    [InlineData(8, 8, 0, 3)]
+    [InlineData(8, 4, 0, 0)]
+    public void HudOnlyShowsSpendablePointsWithoutChangingProgress(int cap, int level, int rank, int expected)
+    {
+        var session = new PlayerSession { CurrentRaceKey = "test" };
+        var race = new RaceDefinition { Key = "test", MaxLevel = cap, Skills = [
+            new() { Key = "skill", MaxLevel = 8, RequiredLevel = 5 }
+        ] };
+        session.CurrentProgress.Level = level;
+        session.SetSkillLevel("skill", rank);
+        session.CurrentProgress.Unused = 3;
+        Assert.Equal(expected, SkillBarState.Capture(session, race, 80)!.Unspent);
+        Assert.Equal(3, session.CurrentProgress.Unused);
+    }
+
+    [Theory]
     [InlineData(11.25f, 12)]
     [InlineData(1f, 1)]
     [InlineData(0.1f, 1)]

@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.10] - 2026-12-26
+
+- Pickpocket now tells both players who stole the money and how much changed hands. Bounty Contract shows the extra cash earned on a kill. Payout rules are unchanged.
+- The skill bar now shows only points you can spend on eligible skills. The SP badge disappears when all skills are fully upgraded and reappears after a reset if points are available.
+- No Workshop or installer update is required.
+
 ## [3.6.9] - 2026-12-26
 
 - Fixed Workshop configuration lookup on AMP and other installations where the engine reports a different game directory. The Workshop admin menu, `wcs_workshop`, config migration and updater now locate the CS2 instance using the installed WCS2 plugin path.
