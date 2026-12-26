@@ -13,6 +13,8 @@ namespace WCS2.Skills.CustomHandlers;
 /// </summary>
 public sealed class DefiladedDestructorHandler : ISkillHandler
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     private const int DefaultMaxBarrelsPerRound = 10;
     private static readonly string[] AllowedWeapons = { "weapon_p250", "weapon_knife", "weapon_c4" };
 
@@ -47,7 +49,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
     public void HandleSpawn(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null) return;
 
         var services = ctx.Services;
@@ -65,23 +67,23 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         services.Weapons.StripWeapons(owner, keepKnife: true, keepC4: true);
 
         // 3. Apply -60 HP penalty (100 -> 40 HP, min 1 HP)
-        int penalizedHp = Math.Max(1, pawn.Health - 60);
+        int penalizedHp = Math.Max(1, World.HealthOf(pawn) - 60);
         services.State.SetHealth(owner, penalizedHp, add: false, updateMaxHealth: true);
 
         // 4. Give P250 at +0.1s and set 250-round mega-clip with 0 reserve at +0.5s
-        int ownerSlot = owner.Slot;
-        ulong ownerSteamId = owner.SteamID;
-        bool ownerIsBot = owner.IsBot;
+        int ownerSlot = World.Slot(owner);
+        ulong ownerSteamId = World.SteamId(owner);
+        bool ownerIsBot = World.IsBot(owner);
         string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
 
         CCSPlayerController? ResolveLiveOwner()
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                 return null;
-            var live = Utilities.GetPlayerFromSlot(ownerSlot);
-            if (!SkillHelpers.IsAlive(live)
-                || live!.IsBot != ownerIsBot
-                || (!ownerIsBot && live.SteamID != ownerSteamId))
+            var live = World.Find(ownerSlot);
+            if (!World.IsAlive(live)
+                || World.IsBot(live!) != ownerIsBot
+                || (!ownerIsBot && World.SteamId(live) != ownerSteamId))
                 return null;
             var liveSession = services.Sessions.GetSession(live);
             if (liveSession == null || !liveSession.CurrentRaceKey.Equals(ownerRaceKey, StringComparison.OrdinalIgnoreCase))
@@ -114,7 +116,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
     private void HandleBuildBarrel(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -147,7 +149,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
             return;
         }
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = World.CloneOrigin(owner);
         if (origin == null)
         {
             ctx.Activated = false;
@@ -155,7 +157,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         }
 
         // Project spawn point ~85 units in front of where the player is looking
-        var eyeAngles = pawn.EyeAngles;
+        var eyeAngles = World.Angles(pawn);
         double yawRad = eyeAngles.Y * (Math.PI / 180.0);
         float forwardX = (float)Math.Cos(yawRad);
         float forwardY = (float)Math.Sin(yawRad);
@@ -248,7 +250,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
+        bool disconnected = isDisconnect || !World.IsValidPlayer(player);
         var race = _sessions.GetRace(session.CurrentRaceKey);
         bool stillUsesHandler = race != null &&
             (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
@@ -302,6 +304,6 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         }
     }
 
-    private static ulong GetOwnerKey(CCSPlayerController player)
-        => player.SteamID != 0 ? player.SteamID : (ulong)(player.Slot + 1);
+    private ulong GetOwnerKey(CCSPlayerController player)
+        => World.SteamId(player) != 0 ? World.SteamId(player) : (ulong)(World.Slot(player) + 1);
 }

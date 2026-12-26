@@ -23,8 +23,8 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public readonly CCSPlayerController Victim = Token<CCSPlayerController>();
     public readonly CCSPlayerController Second = Token<CCSPlayerController>();
     protected readonly CCSPlayerPawn[] pawns = [Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>()];
-    public readonly PlayerSession Session = new() { Slot = 1, IsLoaded = true, CurrentRaceKey = "test", CooldownClock = () => 10 };
-    public readonly RaceDefinition Race = new() { Key = "test", Name = "Test" };
+    public readonly PlayerSession Session;
+    public RaceDefinition Race { get; init; } = new() { Key = "test", Name = "Test" };
     public readonly SkillExecutionEngine Engine;
     public bool Dead, Immune, FreeForAll, OnGround = true, Blocked, Disconnected;
     public int Health = 60, Money = 500;
@@ -32,8 +32,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public DamageTypes_t Hit;
     public uint Life = 1;
     public int Balance = 500, VictimBalance = 500;
+    public readonly Dictionary<(int Slot, string Key), object?> Data = new();
     public bool Reviving;
     public float PassiveEvasion;
+    public float AimDistance = 200;
+    public float Evasion, Absorb, TimedAbsorb;
+    public bool Voodoo;
+    public object?[]? Mirror;
     public bool BurnImmune;
     public Action TimerFor(string tag) => (Action)Invocations("SchedulePlayerTimer")
         .Single(a => Equals(a[4], tag))[2]!;
@@ -61,6 +66,8 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public override string Name(CCSPlayerController p) => $"Player{Slot(p)}";
     public override bool IsValidPlayer([NotNullWhen(true)] CCSPlayerController? p) => p is not null && !Disconnected;
     public override bool IsAlive([NotNullWhen(true)] CCSPlayerController? p) => IsValidPlayer(p) && !Dead;
+    public override bool HasWeapon(CCSPlayerController player, IWeaponService weapons, string weapon) => false;
+    public override bool IsHidden(CCSPlayerController player) => !IsVisible(player);
     public override bool IsVisible(CCSPlayerController p) => true;
     public override CCSPlayerController? Find(int slot) => Disconnected ? null : slot switch
     {
@@ -86,7 +93,7 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public readonly List<(string Method, object?[] Args)> Calls = [];
     public IEnumerable<object?[]> Invocations(string name) => Calls.Where(c => c.Method == name).Select(c => c.Args);
     public WcsConfig Config { get; } = new();
-    public Random Rng { get; } = new(7);
+    public Random Rng { get; init; } = new(7);
     public IPlayerStateManager State { get; }
     public ICombatService Combat { get; }
     public IWeaponService Weapons { get; }
@@ -103,13 +110,14 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
 
     public PrimitiveScenario(bool simulateCombat = false)
     {
+        Session = new() { Slot = 1, IsLoaded = true, CurrentRaceKey = "test", CooldownClock = () => Now };
         Weapons = Record<IWeaponService>();
         Effects = Record<IEffectsService>();
         Teleport = Record<ITeleportService>();
         Sessions = Record<ISessionProvider>();
         State = simulateCombat ? new PlayerStateManager(null!, Effects) { World = this } : Record<IPlayerStateManager>();
         Combat = simulateCombat ? new Services.CombatService(State, Effects, Sessions) { World = this } : Record<ICombatService>();
-        Engine = new(this);
+        Engine = new(this, new SkillExecutionEngine.DelayedPlayers(this, this));
     }
 
     internal T Record<T>() where T : class
@@ -130,6 +138,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
             s.Calls.Add((method.Name, a));
             switch (method.Name)
             {
+                case "GetRace": return Equals(a[0], s.Race.Key) ? s.Race : null;
+                case "SetCustomData":
+                    s.Data[(s.Slot((CCSPlayerController)a[0]!), (string)a[1]!)] = a[2];
+                    return null;
+                case "GetCustomData":
+                    return s.Data.TryGetValue((s.Slot((CCSPlayerController)a[0]!), (string)a[1]!), out var value)
+                        && method.ReturnType.IsInstanceOfType(value) ? value : a[2];
                 case "GetBaseEvasionChance": return s.PassiveEvasion;
                 case "IsBurnImmune": return s.BurnImmune;
                 case "GetAlivePlayers":
@@ -138,7 +153,16 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
                 case "IsUltimateImmune": return s.Immune;
                 case "IsFriendlyFireAllowed": return s.FreeForAll;
                 case "NormalizeWeaponName": return a[0];
+                case "GetVictimEvasionChance": return s.Evasion;
+                case "GetVictimDamageAbsorb": return s.Absorb;
+                case "GetTimedDamageAbsorb": return s.TimedAbsorb;
+                case "IsVoodooActive": return s.Voodoo;
                 case "GetVictimMirror":
+                    if (s.Mirror != null)
+                    {
+                        Array.Copy(s.Mirror, 1, a, 1, 5);
+                        return null;
+                    }
                     a[1] = a[2] = 0;
                     a[3] = a[5] = "";
                     a[4] = false;
@@ -146,7 +170,7 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
                 case "TryGetRewindSnapshot":
                     a[2] = new RewindSnapshot(7, new Vector(50, 0, 0), new QAngle(0, 0, 0), 95);
                     return true;
-                case "GetCrosshairPoint": return new Vector(200, 0, 0);
+                case "GetCrosshairPoint": return new Vector(s.AimDistance, 0, 0);
                 case "RespawnPlayer":
                 case "TeleportSafe":
                 case "TeleportToCrosshair":

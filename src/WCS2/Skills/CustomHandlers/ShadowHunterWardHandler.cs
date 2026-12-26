@@ -14,6 +14,8 @@ namespace WCS2.Skills.CustomHandlers;
 /// </summary>
 public sealed class ShadowHunterWardHandler : ISkillHandler
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     private static readonly float[] DefaultDurations = { 10f, 12f, 13f, 14f, 15f };
     private static readonly float[] DefaultDamages = { 10f, 13f, 16f, 18f, 20f };
     private static readonly float[] DefaultRadii = { 150f, 155f, 160f, 165f, 175f };
@@ -73,7 +75,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
 
     public void InitializeSpawnCharges(CCSPlayerController player, ISkillServices services, int charges = DefaultChargesPerRound)
     {
-        if (!SkillHelpers.IsValidPlayer(player)) return;
+        if (!World.IsValidPlayer(player)) return;
 
         ulong ownerKey = GetOwnerKey(player);
         int currentRound = _roundTracker.CurrentRoundId;
@@ -103,7 +105,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         if (ctx.Trigger != SkillTrigger.PlayerAbility)
             return;
 
-        if (!SkillHelpers.IsAlive(owner) || !SkillHelpers.IsPlayableTeam(owner.Team))
+        if (!World.IsAlive(owner) || !SkillHelpers.IsPlayableTeam(World.Team(owner)))
         {
             ctx.Activated = false;
             return;
@@ -133,7 +135,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             return;
         }
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = World.CloneOrigin(owner);
         if (origin == null)
         {
             ctx.Activated = false;
@@ -164,11 +166,11 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         {
             Id = _nextWardId++,
             Services = ctx.Services,
-            OwnerSlot = owner.Slot,
-            OwnerSteamId = owner.SteamID,
-            OwnerIsBot = owner.IsBot,
+            OwnerSlot = World.Slot(owner),
+            OwnerSteamId = World.SteamId(owner),
+            OwnerIsBot = World.IsBot(owner),
             OwnerKey = GetOwnerKey(owner),
-            OwnerTeam = owner.Team,
+            OwnerTeam = World.Team(owner),
             Origin = origin,
             Radius = radius,
             Damage = damage,
@@ -198,11 +200,11 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             return;
         }
 
-        var liveOwner = Utilities.GetPlayerFromSlot(ward.OwnerSlot);
-        if (!SkillHelpers.IsValidPlayer(liveOwner)
-            || liveOwner!.IsBot != ward.OwnerIsBot
-            || (!ward.OwnerIsBot && liveOwner.SteamID != ward.OwnerSteamId)
-            || liveOwner.Team != ward.OwnerTeam)
+        var liveOwner = World.Find(ward.OwnerSlot);
+        if (!World.IsValidPlayer(liveOwner)
+            || World.IsBot(liveOwner!) != ward.OwnerIsBot
+            || (!ward.OwnerIsBot && World.SteamId(liveOwner) != ward.OwnerSteamId)
+            || World.Team(liveOwner) != ward.OwnerTeam)
         {
             DestroyWard(ward);
             return;
@@ -232,7 +234,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         var wardTop = new Vector(ward.Origin.X, ward.Origin.Y, ward.Origin.Z + 80f);
         foreach (var enemy in enemies)
         {
-            if (!SkillHelpers.IsAlive(enemy)) continue;
+            if (!World.IsAlive(enemy)) continue;
 
             // Apply -30% slow multiplier while inside ward radius so multiple wards / Hex slows compose cleanly
             ward.Services.State.SetSpeedMultiplier(enemy, slowSource, 0.70f, duration: 0.4f);
@@ -240,7 +242,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
             if (isDamageTick)
             {
                 ward.Services.Combat.DealDamage(enemy, liveOwner, ward.Damage, "world", ignoreArmor: ward.IgnoreArmor, damageType: ward.DamageType);
-                var enemyPos = SkillHelpers.CloneOrigin(enemy);
+                var enemyPos = World.CloneOrigin(enemy);
                 if (enemyPos != null)
                 {
                     ward.Services.Effects.DrawJaggedLightning(
@@ -276,7 +278,7 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
     {
         // On disconnect or race change away from any race using this handler, destroy owned wards.
         // Note: on normal death, wards already placed remain active for their duration unless team/race/round changes.
-        bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
+        bool disconnected = isDisconnect || !World.IsValidPlayer(player);
         var race = _sessions.GetRace(session.CurrentRaceKey);
         bool stillUsesHandler = race != null &&
             (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
@@ -320,6 +322,6 @@ public sealed class ShadowHunterWardHandler : ISkillHandler
         }
     }
 
-    private static ulong GetOwnerKey(CCSPlayerController player)
-        => player.SteamID != 0 ? player.SteamID : (ulong)(player.Slot + 1);
+    private ulong GetOwnerKey(CCSPlayerController player)
+        => World.SteamId(player) != 0 ? World.SteamId(player) : (ulong)(World.Slot(player) + 1);
 }

@@ -148,7 +148,7 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         if (ctx.Skill?.Key is "temporal_haste" or "frenzy" or "chilling_bullets" or "chrono_bullets")
         {
             var style = ctx.Skill.Key switch { "temporal_haste" => SkillFx.Haste, "frenzy" => SkillFx.Frenzy, _ => SkillFx.Slow };
-            SkillHelpers.FollowFx(ctx.Services, target!, style, duration);
+            SkillHelpers.FollowFx(world, ctx.Services, target!, style, duration);
         }
 
         // Optional stack guard: prevent re-applying the same timed speed buff/debuff while active
@@ -381,7 +381,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         ctx.Services.State.SetVictimEvasionChance(target, Math.Max(baseChance, chance));
         ctx.Services.State.SetCustomData(target, SkillStateKeys.TimedDodgeSource, ctx.Skill?.Key ?? "");
         ctx.Services.State.SetVoodooActive(target, true);
-        if (ctx.Skill?.Key == "big_bad_voodoo") SkillHelpers.FollowFx(ctx.Services, target, SkillFx.Voodoo, duration);
+        if (ctx.Skill?.Key == "big_bad_voodoo") SkillHelpers.FollowFx(world, ctx.Services, target, SkillFx.Voodoo, duration);
 
         string durStr = duration.ToString("0.#");
         string actMsg = action.GetString("message");

@@ -388,14 +388,14 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         // Resolves live targets and grants the weapon to eligible players, returning how many received one
         int GrantOnce(CCSPlayerController liveOwner, bool suppressChat)
         {
-            var targets = SkillHelpers.ResolveTargets(services, liveOwner, targetSelector, radius);
+            var targets = SkillHelpers.ResolveTargets(services, liveOwner, targetSelector, radius, world: world);
             int granted = 0;
             string liveOwnerName = world.IsValidPlayer(liveOwner) ? world.Name(liveOwner) : string.Empty;
             foreach (var target in targets)
             {
                 if (!world.IsAlive(target))
                     continue;
-                if (onlyIfMissing && SkillHelpers.PlayerHasWeapon(target, services.Weapons, weapon))
+                if (onlyIfMissing && world.HasWeapon(target, services.Weapons, weapon))
                     continue;
 
                 services.Weapons.GiveWeapon(target, weapon);

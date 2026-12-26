@@ -65,7 +65,7 @@ public sealed class FreezePrimitive : ISkillPrimitive
         services.State.SetCustomData(victim, SkillStateKeys.IsFrozen, true);
         services.State.SetFreeze(victim, true, duration);
         bool ice = ctx.Skill?.Key != "bash";
-        if (ice) SkillHelpers.FollowFx(services, victim, SkillFx.Frozen, duration);
+        if (ice) SkillHelpers.FollowFx(world, services, victim, SkillFx.Frozen, duration);
         if (world.CloneOrigin(victim) is { } frozen)
             services.Effects.PlaySkillFx(ctx.Skill?.Key == "bash" ? SkillFx.Bash : SkillFx.IceArmor, frozen, ctx.Owner, timing: new(duration));
 
@@ -210,7 +210,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                     services.State.CancelPlayerTimersBySlot(enemySlot, "guard_is_frozen");
                     services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(enemy, true, duration);
-                    if (style == SkillFx.Frost) SkillHelpers.FollowFx(services, enemy, SkillFx.Frozen, duration);
+                    if (style == SkillFx.Frost) SkillHelpers.FollowFx(world, services, enemy, SkillFx.Frozen, duration);
 
                     services.State.SchedulePlayerTimer(enemy, duration, () =>
                     {

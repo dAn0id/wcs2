@@ -12,6 +12,8 @@ namespace WCS2.Skills.CustomHandlers;
 /// </summary>
 public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     private const int MaxSkulls = 5;
     private static readonly float[] DefaultHeadHunterChances = { 2f, 4f, 5f, 6f, 7f, 8f, 9f, 10f };
     private static readonly float[] DefaultIncantationChances = { 15f, 30f, 45f, 60f, 70f, 80f, 90f, 100f };
@@ -35,7 +37,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     public void Execute(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsValidPlayer(owner))
+        if (!World.IsValidPlayer(owner))
         {
             ctx.Activated = false;
             return;
@@ -68,14 +70,14 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 
     public void HandleRaceSpawn(SkillContext ctx)
     {
-        if (!SkillHelpers.IsAlive(ctx.Owner)) return;
+        if (!World.IsAlive(ctx.Owner)) return;
         int skulls = GetSkulls(ctx.Owner);
         ctx.Services.Effects.PrintChat(ctx.Owner, $"You have collected {skulls} / {MaxSkulls} skulls.");
     }
 
     public void HandleRaceDeath(SkillContext ctx)
     {
-        if (!SkillHelpers.IsValidPlayer(ctx.Owner)) return;
+        if (!World.IsValidPlayer(ctx.Owner)) return;
         int skulls = GetSkulls(ctx.Owner);
         if (skulls <= 0) return;
 
@@ -94,7 +96,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     {
         var owner = ctx.Owner;
         var victim = ctx.Victim;
-        if (!SkillHelpers.IsAlive(owner) || !SkillHelpers.IsAlive(victim))
+        if (!World.IsAlive(owner) || !World.IsAlive(victim))
         {
             ctx.Activated = false;
             return;
@@ -125,8 +127,8 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 
         ctx.Services.Effects.PrintCenter(owner, $"Head Hunter dealt +{dmg} bonus damage!");
 
-        var start = SkillHelpers.CloneOrigin(owner);
-        var end = SkillHelpers.CloneOrigin(victim);
+        var start = World.CloneOrigin(owner);
+        var end = World.CloneOrigin(victim);
         if (start != null && end != null)
         {
             Color crimson = Color.FromArgb(240, 220, 30, 60);
@@ -150,7 +152,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     private void HandleIncantation(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -188,12 +190,12 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         int bonusHp = skulls * 10;
         int bonusCash = skulls * 150;
 
-        int newHp = pawn.Health + bonusHp;
-        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+        int newHp = World.HealthOf(pawn) + bonusHp;
+        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > World.MaxHealthOf(pawn));
         ctx.Services.State.SetCash(owner, bonusCash, add: true);
 
         ctx.Services.Effects.PrintChat(owner, $"Incantation granted +${bonusCash} and +{bonusHp} HP ({skulls} skulls)!");
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = World.CloneOrigin(owner);
         if (origin != null)
         {
             ctx.Services.Effects.DrawHelix(
@@ -212,7 +214,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     private void HandleTransformation(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -250,11 +252,11 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
 
         ctx.Services.State.SetGravity(owner, Math.Clamp(gravity, 0.1f, 1.5f), duration: 0f, source: "succubus_transform");
 
-        int oldHp = pawn.Health;
+        int oldHp = World.HealthOf(pawn);
         int newHp = Math.Min(hpCap, oldHp + hpGain);
         if (newHp > oldHp)
         {
-            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > World.MaxHealthOf(pawn));
             ctx.Services.Effects.PrintChat(owner, newHp >= hpCap
                 ? $"Transformation health cap reached ({hpCap} HP)!"
                 : $"Transformation granted +{newHp - oldHp} HP!");
@@ -280,7 +282,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
             ? $"Transformation speed cap reached ({speedCap:0.##}x)!"
             : $"Transformation boosted speed to {effectiveTarget:0.##}x!");
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = World.CloneOrigin(owner);
         if (origin != null)
         {
             Color crimson = Color.FromArgb(245, 220, 25, 55);
@@ -298,7 +300,7 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
         // Only wipe skulls on disconnect or race change away from any race using this handler!
-        bool disconnected = isDisconnect || !SkillHelpers.IsValidPlayer(player);
+        bool disconnected = isDisconnect || !World.IsValidPlayer(player);
         var race = _sessions.GetRace(session.CurrentRaceKey);
         bool stillUsesHandler = race != null &&
             (string.Equals(race.CustomHandler, Key, StringComparison.OrdinalIgnoreCase)
@@ -328,6 +330,6 @@ public sealed class SuccubusSkullsHandler : ISkillHandler, IHandlesOwnChance
         _skullsByPlayer[GetKey(player)] = Math.Clamp(count, 0, MaxSkulls);
     }
 
-    private static ulong GetKey(CCSPlayerController player)
-        => player.SteamID != 0 ? player.SteamID : (ulong)(player.Slot + 1);
+    private ulong GetKey(CCSPlayerController player)
+        => World.SteamId(player) != 0 ? World.SteamId(player) : (ulong)(World.Slot(player) + 1);
 }

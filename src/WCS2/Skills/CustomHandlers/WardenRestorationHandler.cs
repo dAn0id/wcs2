@@ -10,12 +10,14 @@ namespace WCS2.Skills.CustomHandlers;
 /// </summary>
 public sealed class WardenRestorationHandler : ISkillHandler
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     public string Key => "warden_restoration";
 
     public void Execute(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -23,7 +25,7 @@ public sealed class WardenRestorationHandler : ISkillHandler
         }
 
         // Reject activation when already at or above the health threshold so cooldown is not wasted
-        int hp = pawn.Health;
+        int hp = World.HealthOf(pawn);
         if (hp >= 175)
         {
             ctx.Activated = false;
@@ -46,14 +48,14 @@ public sealed class WardenRestorationHandler : ISkillHandler
         }
 
         int gained = Math.Max(0, newHp - hp);
-        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > World.MaxHealthOf(pawn));
         ctx.Services.Effects.ShowHealing(owner, gained);
 
         ctx.Services.Effects.PrintChat(owner, hp < 10 && newHp >= 100
             ? "Restoration restored you to 100 HP!"
             : $"Restoration healed you for +{gained} HP!");
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = World.CloneOrigin(owner);
         if (origin != null)
         {
             float ringRadius = hp < 10 && newHp >= 100 ? 220f : 150f;

@@ -854,7 +854,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         if (invulnDuration > 0f)
         {
             ctx.Services.State.SetGodMode(owner, true, invulnDuration);
-            SkillHelpers.FollowFx(ctx.Services, owner, SkillFx.Guard, invulnDuration);
+            SkillHelpers.FollowFx(world, ctx.Services, owner, SkillFx.Guard, invulnDuration);
         }
 
         ctx.Services.State.IncrementRoundProcCount(world.Slot(owner), "cheat_death");

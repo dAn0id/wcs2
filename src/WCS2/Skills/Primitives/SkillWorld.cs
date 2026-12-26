@@ -26,6 +26,9 @@ internal class SkillWorld
     public virtual int GetCash(CCSPlayerController? player) => SkillHelpers.GetCash(player);
     public virtual float Time => Server.CurrentTime;
     public virtual CCSPlayerController? Find(int slot) => Utilities.GetPlayerFromSlot(slot);
+    public virtual bool HasWeapon(CCSPlayerController player, IWeaponService weapons, string weapon)
+        => SkillHelpers.PlayerHasWeapon(player, weapons, weapon);
+    public virtual bool IsHidden(CCSPlayerController player) => player.PlayerPawn.Value?.Render.A < 100;
     public virtual bool IsVisible(CCSPlayerController player) => player.PlayerPawn.Value?.Render.A >= 100;
     public virtual CCSPlayerPawn? GetAlivePawn(CCSPlayerController? player) => SkillHelpers.GetAlivePawn(player);
 

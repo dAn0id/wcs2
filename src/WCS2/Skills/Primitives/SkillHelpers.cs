@@ -207,21 +207,21 @@ internal static class SkillHelpers
     }
 
     // Refresh on the same player lifetime as the buff, including early cancellation.
-    internal static void FollowFx(ISkillServices services, CCSPlayerController player, SkillFx style, float duration)
+    internal static void FollowFx(SkillWorld world, ISkillServices services, CCSPlayerController player, SkillFx style, float duration)
     {
-        int slot = player.Slot;
-        ulong steam = player.SteamID;
-        bool bot = player.IsBot;
-        float start = Server.CurrentTime;
+        int slot = world.Slot(player);
+        ulong steam = world.SteamId(player);
+        bool bot = world.IsBot(player);
+        float start = world.Time;
         string tag = "visual_" + style;
         float interval = style == SkillFx.Haste ? .32f : .65f;
         Vector? last = null;
         services.State.CancelPlayerTimers(player, tag);
         void Pulse()
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            float age = Server.CurrentTime - start;
-            if (!IsAlive(live) || live!.IsBot != bot || (!bot && live.SteamID != steam) ||
+            var live = world.Find(slot);
+            float age = world.Time - start;
+            if (!world.IsAlive(live) || world.IsBot(live!) != bot || (!bot && world.SteamId(live) != steam) ||
                 (duration > 0 && age >= duration) || age < 0 ||
                 (style == SkillFx.Lift && !services.State.GetCustomData<bool>(live, SkillStateKeys.ArchmageFlying)))
             {
@@ -234,7 +234,7 @@ internal static class SkillHelpers
                 return;
             }
             if (style == SkillFx.Guard && !services.State.IsGodMode(live)) return;
-            if (CloneOrigin(live) is not { } pos || live.PlayerPawn.Value?.Render.A < 100) return;
+            if (world.CloneOrigin(live) is not { } pos || world.IsHidden(live)) return;
             if (style == SkillFx.Haste && last != null && SwapPositionPrimitive.DistSq(last, pos) < 225) return;
             last = pos;
             services.Effects.PlaySkillFx(style, pos, age < interval ? live : null, timing: new(duration, age, interval));
@@ -466,8 +466,9 @@ internal static class SkillHelpers
         CCSPlayerController owner,
         string targetSelector,
         float radius = 300f,
-        SkillContext? ctx = null)
+        SkillContext? ctx = null, SkillWorld? world = null)
     {
+        world ??= ctx?.World ?? SkillWorld.Live;
         var result = new List<CCSPlayerController>();
         string sel = string.IsNullOrWhiteSpace(targetSelector) ? "self" : targetSelector.Trim().ToLowerInvariant();
 
@@ -476,15 +477,15 @@ internal static class SkillHelpers
             case "nearby_teammates":
             case "nearby_allies":
             {
-                if (!IsAlive(owner) || !IsPlayableTeam(owner.Team))
+                if (!world.IsAlive(owner) || !IsPlayableTeam(world.Team(owner)))
                     return result;
-                var origin = CloneOrigin(owner);
+                var origin = world.CloneOrigin(owner);
                 if (origin == null)
                     return result;
-                var mates = services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: owner.Team, exclude: owner, aliveOnly: true);
+                var mates = services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: world.Team(owner), exclude: owner, aliveOnly: true);
                 foreach (var m in mates)
                 {
-                    if (IsAlive(m) && m.Slot != owner.Slot)
+                    if (world.IsAlive(m) && world.Slot(m) != world.Slot(owner))
                         result.Add(m);
                 }
                 return result;
@@ -493,11 +494,11 @@ internal static class SkillHelpers
             case "all_teammates":
             case "all_allies":
             {
-                if (!IsValidPlayer(owner) || !IsPlayableTeam(owner.Team))
+                if (!world.IsValidPlayer(owner) || !IsPlayableTeam(world.Team(owner)))
                     return result;
-                foreach (var m in services.Sessions.GetAlivePlayers(owner.Team))
+                foreach (var m in services.Sessions.GetAlivePlayers(world.Team(owner)))
                 {
-                    if (IsAlive(m) && m.Slot != owner.Slot)
+                    if (world.IsAlive(m) && world.Slot(m) != world.Slot(owner))
                         result.Add(m);
                 }
                 return result;
@@ -505,18 +506,18 @@ internal static class SkillHelpers
 
             case "nearby_enemies":
             {
-                if (!IsValidPlayer(owner))
+                if (!world.IsValidPlayer(owner))
                     return result;
-                var origin = CloneOrigin(owner);
+                var origin = world.CloneOrigin(owner);
                 if (origin == null)
                     return result;
                 bool ffa = services.Config.FfaEnabled || services.Sessions.IsFriendlyFireAllowed();
-                CsTeam? enemyTeam = ffa ? null : GetEnemyTeam(owner.Team);
+                CsTeam? enemyTeam = ffa ? null : GetEnemyTeam(world.Team(owner));
                 if (!ffa && enemyTeam == null)
                     return result;
                 foreach (var e in services.Combat.GetPlayersInRadius(origin, MathF.Max(1f, radius), teamFilter: enemyTeam, exclude: owner, aliveOnly: true))
                 {
-                    if (IsAlive(e) && e.Slot != owner.Slot)
+                    if (world.IsAlive(e) && world.Slot(e) != world.Slot(owner))
                         result.Add(e);
                 }
                 return result;
@@ -526,7 +527,7 @@ internal static class SkillHelpers
             {
                 foreach (var p in services.Sessions.GetAlivePlayers(null))
                 {
-                    if (IsAlive(p))
+                    if (world.IsAlive(p))
                         result.Add(p);
                 }
                 return result;
@@ -535,7 +536,7 @@ internal static class SkillHelpers
             default:
             {
                 var single = ctx != null ? ctx.ResolveSingleTarget(sel) : owner;
-                if (IsAlive(single))
+                if (world.IsAlive(single))
                     result.Add(single!);
                 return result;
             }

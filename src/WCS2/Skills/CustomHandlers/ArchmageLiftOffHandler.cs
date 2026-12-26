@@ -17,6 +17,8 @@ internal interface IHandlesOwnChance { }
 /// </summary>
 public sealed class ArchmageLiftOffHandler : ISkillHandler
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     private static readonly int[] DefaultBonusHp = { 5, 9, 12, 15, 18, 20 };
 
     public string Key => "archmage_lift_off";
@@ -24,7 +26,7 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
     public void Execute(SkillContext ctx)
     {
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -32,7 +34,7 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
         }
 
         // Legacy Archmage Proudmoore Lift Off is skipped for bots
-        if (ctx.OwnerSession.IsBot || owner.IsBot)
+        if (ctx.OwnerSession.IsBot || World.IsBot(owner))
         {
             ctx.Activated = false;
             return;
@@ -47,14 +49,14 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageFlying, true);
             ctx.Services.State.SetCustomData(owner, SkillStateKeys.ArchmageBonusHp, bonusHp);
             ctx.Services.State.SetJetpack(owner, true, thrust: 320f, duration: 0f);
-            SkillHelpers.FollowFx(ctx.Services, owner, SkillFx.Lift, 0);
+            SkillHelpers.FollowFx(World, ctx.Services, owner, SkillFx.Lift, 0);
 
-            int newHp = pawn.Health + bonusHp;
+            int newHp = World.HealthOf(pawn) + bonusHp;
             // Do not permanently inflate MaxHealth on toggle ON (otherwise repeated toggles + regen allow unbounded HP)
             ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: false);
 
             ctx.Services.Effects.PrintCenter(owner, $"Lift Off activated! (+{bonusHp} HP — press ultimate again to land)");
-            var origin = SkillHelpers.CloneOrigin(owner);
+            var origin = World.CloneOrigin(owner);
             if (origin != null)
             {
                 ctx.Services.Effects.DrawBeamRing(origin, 55f, Color.FromArgb(200, 97, 197, 222), 2.5f, 1.0f, 16, 20f);
@@ -73,11 +75,11 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
             ctx.Services.State.SetJetpack(owner, false);
             ctx.Services.State.CancelPlayerTimers(owner, "visual_Lift");
 
-            int newHp = Math.Max(1, pawn.Health - storedBonus);
+            int newHp = Math.Max(1, World.HealthOf(pawn) - storedBonus);
             ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: false);
 
             ctx.Services.Effects.PrintCenter(owner, "Lift Off deactivated!");
-            var origin = SkillHelpers.CloneOrigin(owner);
+            var origin = World.CloneOrigin(owner);
             if (origin != null)
             {
                 ctx.Services.Effects.DrawBeamRing(origin, 45f, Color.FromArgb(200, 97, 197, 222), 2.5f, 0.8f, 16, 20f);
@@ -89,7 +91,7 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
 
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
-        if (isDisconnect || !SkillHelpers.IsValidPlayer(player)) return;
+        if (isDisconnect || !World.IsValidPlayer(player)) return;
         // PlayerStateManager.ResetTransientState already disables jetpack and clears custom data.
     }
 

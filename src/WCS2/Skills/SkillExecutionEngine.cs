@@ -38,7 +38,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (OnSkillTriggered == null || ctx.OwnerSession.IsBot) return;
         var skill = _services.State.GetCustomData<string>(ctx.Owner, source);
         if (!string.IsNullOrEmpty(skill) && ctx.OwnerSession.GetSkillLevel(skill) > 0)
-            OnSkillTriggered(ctx.Owner.Slot, ctx.Race.Key, skill);
+            OnSkillTriggered(World.Slot(ctx.Owner), ctx.Race.Key, skill);
     }
 
     private readonly ISkillServices _services;
@@ -62,16 +62,17 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     // are retained across frames, never a controller from the original event.
     internal readonly record struct Identity(int Slot, ulong SteamId, bool IsBot);
 
-    internal class DelayedPlayers(ISkillServices services)
+    internal class DelayedPlayers(ISkillServices services, SkillWorld? world = null)
     {
+        internal SkillWorld World { get; } = world ?? SkillWorld.Live;
         public virtual Identity Capture(CCSPlayerController player) =>
-            new(player.Slot, player.SteamID, player.IsBot);
+            new(World.Slot(player), World.SteamId(player), World.IsBot(player));
 
-        public virtual CCSPlayerController? Find(int slot) => Utilities.GetPlayerFromSlot(slot);
-        public virtual bool Valid(CCSPlayerController player) => SkillHelpers.IsValidPlayer(player);
-        public virtual bool Alive(CCSPlayerController player) => SkillHelpers.IsAlive(player);
+        public virtual CCSPlayerController? Find(int slot) => World.Find(slot);
+        public virtual bool Valid(CCSPlayerController player) => World.IsValidPlayer(player);
+        public virtual bool Alive(CCSPlayerController player) => World.IsAlive(player);
         public virtual bool Enemies(CCSPlayerController owner, CCSPlayerController target) =>
-            SkillHelpers.IsEnemy(owner, target, services.Sessions.IsFriendlyFireAllowed());
+            World.IsEnemy(owner, target, services.Sessions.IsFriendlyFireAllowed());
 
         public virtual void Schedule(CCSPlayerController owner, float delay, Action run, string tag) =>
             services.State.SchedulePlayerTimer(owner, delay, run, repeat: false, tag: tag);
@@ -86,6 +87,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     }
 
     private readonly DelayedPlayers _delayed;
+    private SkillWorld World => _delayed.World;
 
     public SkillExecutionEngine(ISkillServices services) : this(services, new DelayedPlayers(services)) { }
 
@@ -172,15 +174,15 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterPrimitive(new SkillEffectPrimitive());
 
         // Register all bespoke Phase 1 custom handlers
-        _phoenixHandler = new BloodMagePhoenixHandler(_roundTracker);
-        _wardHandler = new ShadowHunterWardHandler(_roundTracker, _services.Sessions);
-        _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions);
-        _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions);
+        _phoenixHandler = new BloodMagePhoenixHandler(_roundTracker) { World = World };
+        _wardHandler = new ShadowHunterWardHandler(_roundTracker, _services.Sessions) { World = World };
+        _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions) { World = World };
+        _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions) { World = World };
 
-        RegisterHandler(new ArchmageLiftOffHandler());
+        RegisterHandler(new ArchmageLiftOffHandler() { World = World });
         RegisterHandler(_phoenixHandler);
         RegisterHandler(_wardHandler);
-        RegisterHandler(new WardenRestorationHandler());
+        RegisterHandler(new WardenRestorationHandler() { World = World });
         RegisterHandler(_succubusHandler);
         RegisterHandler(_destructorHandler);
     }
@@ -207,7 +209,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     public void TriggerEvent(SkillTrigger trigger, SkillContext ctx)
     {
-        if (!SkillHelpers.IsValidPlayer(ctx.Owner))
+        if (!World.IsValidPlayer(ctx.Owner))
             return;
 
         // On PlayerVictim pre-damage: process passive evasion, damage absorption, and Spiked Carapace reflection
@@ -239,7 +241,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             if (ctx.OwnerSession.SkillsDisabled || ctx.IsSkillDamage)
                 return;
 
-            if (!SkillHelpers.IsAlive(ctx.Owner) || !SkillHelpers.IsAlive(ctx.Victim))
+            if (!World.IsAlive(ctx.Owner) || !World.IsAlive(ctx.Victim))
                 return;
 
             if (!IsValidCombatPair(ctx.Owner, ctx.Victim!))
@@ -252,13 +254,13 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 return;
         }
 
-        if (trigger == SkillTrigger.PlayerSpawn && !SkillHelpers.IsAlive(ctx.Owner))
+        if (trigger == SkillTrigger.PlayerSpawn && !World.IsAlive(ctx.Owner))
             return;
 
         if (trigger == SkillTrigger.PlayerDeath)
         {
             // Save evasion count in engine-owned history so ResetTransientState doesn't wipe it before next spawn
-            int evaded = _services.State.GetVictimEvasionCount(ctx.Owner.Slot);
+            int evaded = _services.State.GetVictimEvasionCount(World.Slot(ctx.Owner));
             _evasionHistory.Record(ctx.Owner, ctx.OwnerSession, evaded);
         }
 
@@ -421,12 +423,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     public void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race)
     {
-        if (!SkillHelpers.IsValidPlayer(player))
+        if (!World.IsValidPlayer(player))
             return;
 
         if (trigger == SkillTrigger.PlayerSpawn)
         {
-            if (!SkillHelpers.IsAlive(player))
+            if (!World.IsAlive(player))
                 return;
 
             // Always clear prior race restrictions before applying current race rules so switching to
@@ -456,10 +458,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
             }
         }
-        else if (trigger == SkillTrigger.PlayerRoundEnd && SkillHelpers.IsAlive(player))
+        else if (trigger == SkillTrigger.PlayerRoundEnd && World.IsAlive(player))
         {
             // Record round evasion count for survivors as well so next spawn reflects their actual round
-            int evaded = _services.State.GetVictimEvasionCount(player.Slot);
+            int evaded = _services.State.GetVictimEvasionCount(World.Slot(player));
             _evasionHistory.Record(player, session, evaded);
         }
 
@@ -479,6 +481,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
+            World = World,
             Services = _services,
             Owner = player,
             OwnerSession = session,
@@ -524,10 +527,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     public ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false, bool sameLife = false)
     {
-        if (!SkillHelpers.IsValidPlayer(player))
+        if (!World.IsValidPlayer(player))
             return ItemActionResult.TotalFailure;
 
-        if (item.BuyMode == ItemBuyMode.AliveOnly && !SkillHelpers.IsAlive(player))
+        if (item.BuyMode == ItemBuyMode.AliveOnly && !World.IsAlive(player))
             return ItemActionResult.TotalFailure;
 
         return DispatchItem(player, session, item, suppressChat, sameLife);
@@ -544,6 +547,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
+            World = World,
             Services = _services,
             Owner = player,
             OwnerSession = session,
@@ -671,7 +675,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     private void NotifyActiveSkill(CCSPlayerController player, IPlayerSession session, string message, string? soundEvent = null)
     {
-        if (!SkillHelpers.IsValidPlayer(player) || player.IsBot)
+        if (!World.IsValidPlayer(player) || World.IsBot(player))
             return;
 
         string mode = ResolveUltimateNotificationMode(session.UltimateNotifications, _services.Config.UltimateNotifications);
@@ -783,11 +787,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     private void ScheduleCooldownReadyNotification(CCSPlayerController player, IPlayerSession session, SkillDefinition skill, float cooldown)
     {
-        if (player.IsBot || cooldown <= 0f)
+        if (World.IsBot(player) || cooldown <= 0f)
             return;
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
         var check = CaptureReadyCheck(slot, session.CurrentRaceKey, skill);
         string skillName = skill.Name;
         string tag = $"cd_ready_{check.Skill}";
@@ -798,8 +802,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             UntrackPendingReadyTimer(slot, tag);
 
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (!SkillHelpers.IsAlive(live) || live!.IsBot || live.SteamID != steamId) return;
+            var live = World.Find(slot);
+            if (!World.IsAlive(live) || World.IsBot(live!) || World.SteamId(live) != steamId) return;
             if (!TryResolveReady(check, _services.Sessions.GetSession(live), out var decision)) return;
 
             if (decision.PlaySound)
@@ -817,9 +821,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     private bool TryActivateActiveSkill(CCSPlayerController player, IPlayerSession session, SkillTrigger trigger, string label)
     {
-        if (!SkillHelpers.IsAlive(player))
+        if (!World.IsAlive(player))
         {
-            if (SkillHelpers.IsValidPlayer(player))
+            if (World.IsValidPlayer(player))
                 NotifyActiveSkill(player, session, $"You must be alive to use your {label}.", "HudChat.Message");
             return false;
         }
@@ -892,6 +896,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
         var ctx = new SkillContext
         {
+            World = World,
             Services = _services,
             Owner = player,
             OwnerSession = session,
@@ -940,9 +945,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             _roundTracker.ClearPendingRespawn(session.Slot);
         }
-        else if (player != null && SkillHelpers.IsAlive(player))
+        else if (player != null && World.IsAlive(player))
         {
-            _roundTracker.ClearPendingRespawn(player.Slot);
+            _roundTracker.ClearPendingRespawn(World.Slot(player));
         }
 
         if (player == null) return;
@@ -951,7 +956,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         bool raceHasEvasion = race != null && race.Skills.Any(s =>
             s.Actions.Any(a => string.Equals(a.Type, "evasion", StringComparison.OrdinalIgnoreCase)));
 
-        if (isDisconnect || !SkillHelpers.IsValidPlayer(player) || !raceHasEvasion)
+        if (isDisconnect || !World.IsValidPlayer(player) || !raceHasEvasion)
         {
             _evasionHistory.Clear(player, session);
         }
@@ -1018,14 +1023,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     private bool ProcessVictimPassives(SkillContext ctx)
     {
         var victim = ctx.Owner;
-        if (!SkillHelpers.IsAlive(victim))
+        if (!World.IsAlive(victim))
             return false;
 
         // Only evaluate pre-damage evasion/absorb when DamageInfo is present (prevents double-execution if called on Post)
         if (ctx.DamageInfo == null)
             return false;
 
-        int victimSlot = victim.Slot;
+        int victimSlot = World.Slot(victim);
 
         // 1. Evasion (Night Elves passive Evasion & Shadow Hunter Big Bad Voodoo 75%)
         float evasionChance = _services.State.GetVictimEvasionChance(victimSlot);
@@ -1042,14 +1047,14 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 _services.State.IncrementVoodooEvadedCount(victimSlot);
             }
 
-            if (SkillHelpers.CloneOrigin(victim) is { } dodge)
+            if (World.CloneOrigin(victim) is { } dodge)
                 _services.Effects.PlaySkillFx(SkillFx.Dodge, dodge, victim);
             _services.Effects.PrintCenter(victim, "Evaded attack!");
             return true;
         }
 
         if (!ctx.IsSkillDamage && ctx.Race.Key == "human_alliance" &&
-            ctx.OwnerSession.GetSkillLevel("devotion_aura") > 0 && SkillHelpers.CloneOrigin(victim) is { } halo)
+            ctx.OwnerSession.GetSkillLevel("devotion_aura") > 0 && World.CloneOrigin(victim) is { } halo)
             _services.Effects.PlaySkillFx(SkillFx.Devotion, halo, victim);
 
         // 2. Damage absorption (passive Spiked Carapace / Frost Armor + timed Archon form)
@@ -1060,7 +1065,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             if (passiveAbsorb >= timedAbsorb) PulseDefense(ctx, SkillStateKeys.AbsorbSource);
             ctx.DamageMultiplier *= Math.Clamp(1.0f - absorb, 0.05f, 1.0f);
-            if (SkillHelpers.CloneOrigin(victim) is { } shell)
+            if (World.CloneOrigin(victim) is { } shell)
             {
                 var style = _services.Sessions.GetSession(victim)?.CurrentRaceKey == "cryomancer"
                     ? SkillFx.IceArmor : SkillFx.Shield;
@@ -1071,19 +1076,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         // 3. Spiked Carapace passive mirror damage (3..7 damage back to attacker).
         // Deferred via RunNextFrame so lethal reflection never invokes synchronous CommitSuicide + EventPlayerDeath
         // inside OnPlayerTakeDamagePre.
-        if (!ctx.IsSkillDamage && ctx.Attacker != null && SkillHelpers.IsAlive(ctx.Attacker) && ctx.Attacker.Slot != victimSlot)
+        if (!ctx.IsSkillDamage && ctx.Attacker != null && World.IsAlive(ctx.Attacker) && World.Slot(ctx.Attacker) != victimSlot)
         {
             _services.State.GetVictimMirror(victimSlot, out int mirrorMin, out int mirrorMax, out string reflectLabel, out bool mirrorBypass, out string mirrorType);
             if (mirrorMax > 0)
             {
                 int mirrorDmg = SkillHelpers.RollInclusive(_services.Rng, Math.Max(1, mirrorMin), mirrorMax);
                 int capturedRound = _roundTracker.CurrentRoundId;
-                int attackerSlot = ctx.Attacker.Slot;
-                ulong attackerSteamId = ctx.Attacker.SteamID;
-                bool attackerIsBot = ctx.Attacker.IsBot;
+                int attackerSlot = World.Slot(ctx.Attacker);
+                ulong attackerSteamId = World.SteamId(ctx.Attacker);
+                bool attackerIsBot = World.IsBot(ctx.Attacker);
                 int mirrorVictimSlot = victimSlot;
-                ulong victimSteamId = victim.SteamID;
-                bool victimIsBot = victim.IsBot;
+                ulong victimSteamId = World.SteamId(victim);
+                bool victimIsBot = World.IsBot(victim);
                 string label = reflectLabel;
 
                 _services.RunNextFrame(() =>
@@ -1093,16 +1098,16 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                         if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                             return;
 
-                        var liveAttacker = Utilities.GetPlayerFromSlot(attackerSlot);
-                        if (!SkillHelpers.IsAlive(liveAttacker)
-                            || liveAttacker!.IsBot != attackerIsBot
-                            || (!attackerIsBot && liveAttacker.SteamID != attackerSteamId))
+                        var liveAttacker = World.Find(attackerSlot);
+                        if (!World.IsAlive(liveAttacker)
+                            || World.IsBot(liveAttacker!) != attackerIsBot
+                            || (!attackerIsBot && World.SteamId(liveAttacker) != attackerSteamId))
                             return;
 
-                        var liveVictim = Utilities.GetPlayerFromSlot(mirrorVictimSlot);
-                        if (!SkillHelpers.IsValidPlayer(liveVictim)
-                            || liveVictim!.IsBot != victimIsBot
-                            || (!victimIsBot && liveVictim.SteamID != victimSteamId))
+                        var liveVictim = World.Find(mirrorVictimSlot);
+                        if (!World.IsValidPlayer(liveVictim)
+                            || World.IsBot(liveVictim!) != victimIsBot
+                            || (!victimIsBot && World.SteamId(liveVictim) != victimSteamId))
                             return;
 
                         if (!IsValidCombatPair(liveVictim, liveAttacker))
@@ -1110,8 +1115,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                         if (_services.Combat.DealDamage(liveAttacker, liveVictim, mirrorDmg, "world", ignoreArmor: mirrorBypass, damageType: mirrorType))
                         {
-                            if (SkillHelpers.CloneOrigin(liveVictim) is { } from)
-                                _services.Effects.PlaySkillFx(SkillFx.Reflect, from, liveVictim, SkillHelpers.CloneOrigin(liveAttacker));
+                            if (World.CloneOrigin(liveVictim) is { } from)
+                                _services.Effects.PlaySkillFx(SkillFx.Reflect, from, liveVictim, World.CloneOrigin(liveAttacker));
                             _services.Effects.PrintCenter(liveAttacker, $"{label} reflected {mirrorDmg} damage!");
                         }
                     }
@@ -1254,6 +1259,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 var delayedCtx = new SkillContext
                 {
+                    World = World,
                     Services = capturedServices,
                     Owner = liveOwner,
                     OwnerSession = liveSession,
@@ -1300,7 +1306,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     private bool IsValidCombatPair(CCSPlayerController attacker, CCSPlayerController victim)
     {
         bool ffa = _services.Sessions.IsFriendlyFireAllowed();
-        return SkillHelpers.IsEnemy(attacker, victim, ffa);
+        return World.IsEnemy(attacker, victim, ffa);
     }
 
     private void LogWarning(string message) => _services.LogWarning(message);

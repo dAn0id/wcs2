@@ -14,6 +14,8 @@ namespace WCS2.Skills.CustomHandlers;
 /// </summary>
 public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     private static readonly float[] DefaultChances = { 15f, 30f, 45f, 60f, 75f, 90f };
 
     private readonly RoundTracker _roundTracker;
@@ -38,7 +40,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
         }
 
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsAlive(owner) || !SkillHelpers.IsPlayableTeam(owner.Team))
+        if (!World.IsAlive(owner) || !SkillHelpers.IsPlayableTeam(World.Team(owner)))
         {
             ctx.Activated = false;
             return;
@@ -67,7 +69,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
         }
 
         // Team mode: once per round per Blood Mage (matches has_used_phoenix)
-        ulong key = owner.SteamID != 0 ? owner.SteamID : (ulong)(owner.Slot + 1);
+        ulong key = World.SteamId(owner) != 0 ? World.SteamId(owner) : (ulong)(World.Slot(owner) + 1);
         if (!_usedPhoenixThisRound.Add(key))
         {
             ctx.Activated = false;
@@ -76,8 +78,8 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
 
         if (SkillHelpers.RollChance(ctx.Services.Rng, chance))
         {
-            _teamPhoenixPool.TryGetValue(owner.Team, out int current);
-            _teamPhoenixPool[owner.Team] = current + 1;
+            _teamPhoenixPool.TryGetValue(World.Team(owner), out int current);
+            _teamPhoenixPool[World.Team(owner)] = current + 1;
             ctx.Services.Effects.PrintChat(owner, $"Phoenix activated! Your team now has {current + 1} revival charge(s).");
             ctx.Activated = true;
         }
@@ -96,13 +98,13 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
     internal void TryConsumeTeamPhoenix(SkillContext deathCtx)
     {
         var victim = deathCtx.Owner;
-        if (!_roundTracker.IsRoundActive || !SkillHelpers.IsValidPlayer(victim))
+        if (!_roundTracker.IsRoundActive || !World.IsValidPlayer(victim))
             return;
-        if (!SkillHelpers.IsPlayableTeam(victim.Team))
+        if (!SkillHelpers.IsPlayableTeam(World.Team(victim)))
             return;
 
         // Don't waste a Phoenix charge if another skill (e.g. Orcish Reincarnation) is already reviving this player
-        if (_roundTracker.IsPendingRespawn(victim.Slot))
+        if (_roundTracker.IsPendingRespawn(World.Slot(victim)))
             return;
 
         bool ffa = deathCtx.Services.Sessions.IsFriendlyFireAllowed();
@@ -116,20 +118,20 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             return;
         }
 
-        if (_teamPhoenixPool.TryGetValue(victim.Team, out int charges) && charges > 0)
+        if (_teamPhoenixPool.TryGetValue(World.Team(victim), out int charges) && charges > 0)
         {
-            _teamPhoenixPool[victim.Team] = charges - 1;
+            _teamPhoenixPool[World.Team(victim)] = charges - 1;
             QueuePhoenixRespawn(deathCtx.Services, victim, atDeathOrigin: false);
         }
     }
 
     private void QueuePhoenixRespawn(ISkillServices services, CCSPlayerController player, bool atDeathOrigin)
     {
-        int playerSlot = player.Slot;
-        ulong playerSteamId = player.SteamID;
-        bool playerIsBot = player.IsBot;
-        CsTeam originalTeam = player.Team;
-        var deathOrigin = atDeathOrigin ? SkillHelpers.CloneOrigin(player) : null;
+        int playerSlot = World.Slot(player);
+        ulong playerSteamId = World.SteamId(player);
+        bool playerIsBot = World.IsBot(player);
+        CsTeam originalTeam = World.Team(player);
+        var deathOrigin = atDeathOrigin ? World.CloneOrigin(player) : null;
         int capturedRound = _roundTracker.CurrentRoundId;
 
         _roundTracker.MarkPendingRespawn(playerSlot);
@@ -144,10 +146,10 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
         // Revalidate slot, SteamID, team, and dead state on every countdown tick to ignore reconnects or mid-round respawns
         CCSPlayerController? ResolveEligible()
         {
-            var live = Utilities.GetPlayerFromSlot(playerSlot);
-            if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live)) return null;
-            if (live!.IsBot != playerIsBot || (!playerIsBot && live.SteamID != playerSteamId)) return null;
-            if (live.Team != originalTeam) return null;
+            var live = World.Find(playerSlot);
+            if (!World.IsValidPlayer(live) || World.IsAlive(live)) return null;
+            if (World.IsBot(live!) != playerIsBot || (!playerIsBot && World.SteamId(live) != playerSteamId)) return null;
+            if (World.Team(live) != originalTeam) return null;
             return live;
         }
 
@@ -179,7 +181,7 @@ public sealed class BloodMagePhoenixHandler : ISkillHandler, IHandlesOwnChance
             if (services.Teleport.RespawnPlayer(live, deathOrigin))
             {
                 services.Effects.PrintCenter(live, "Resurrected by Phoenix!");
-                var reviveOrigin = SkillHelpers.CloneOrigin(live) ?? deathOrigin;
+                var reviveOrigin = World.CloneOrigin(live) ?? deathOrigin;
                 if (reviveOrigin != null)
                 {
                     Color flamePrimary = Color.FromArgb(245, 255, 95, 25);
