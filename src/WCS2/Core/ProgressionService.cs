@@ -408,8 +408,11 @@ public sealed class ProgressionService : ISessionProvider
         => session.LastLoadFailedAt == null || (DateTimeOffset.UtcNow - session.LastLoadFailedAt.Value) >= DbLoadRetryCooldown;
 
     public int GetRequiredXp(int currentLevel)
+        => RequiredXp(currentLevel, _config);
+
+    private static int RequiredXp(int currentLevel, WcsConfig config)
     {
-        int interval = Math.Max(WcsConfig.MinXpInterval, _config.XpInterval);
+        int interval = Math.Max(WcsConfig.MinXpInterval, config.XpInterval);
         return interval * Math.Max(1, currentLevel);
     }
 
@@ -916,53 +919,14 @@ public sealed class ProgressionService : ISessionProvider
         var race = _registry.GetRace(session.CurrentRaceKey);
         if (race == null) return 0;
 
-        int maxLevel = race.MaxLevel; // 0 = uncapped (per legacy entity.py)
-        var prog = session.CurrentProgress;
-        if (maxLevel > 0 && prog.Level >= maxLevel) return 0;
-
         float activeMult = applyEventMultiplier
             ? _xpMultiplier.GetEffectiveMultiplier(DateTimeOffset.UtcNow)
             : 1.0f;
         bool isFeatured = applyEventMultiplier && IsFeaturedRace(session.CurrentRaceKey);
-        var (scaledBaseXp, _, featuredApplied) = applyEventMultiplier
-            ? FeaturedRaceHelper.ScaleXp(baseXp, activeMult, isFeatured, _config.FeaturedRaceEnabled, _config.FeaturedRaceXpFactor)
-            : (baseXp, 1.0f, false);
-
-        // Draw down rested XP pool (flat base + percentage of remainder) for human players;
-        // rested XP is added after event scaling so the rested pool is not distorted by events.
-        int bonusRested = 0;
-        if (_config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
-        {
-            int r = session.RestedXp;
-            int basePart = Math.Min(_config.RestedXpGainedBase, r);
-            int pctPart = (int)Math.Floor(Math.Max(0, r - basePart) * _config.RestedXpGainedPercent);
-            bonusRested = Math.Min(r, Math.Max(1, basePart + pctPart));
-            session.RestedXp -= bonusRested;
-        }
-
-        int totalGain = scaledBaseXp + bonusRested;
-        int oldTotalLevel = session.TotalLevel;
-        prog.Xp += totalGain;
-        session.MarkRaceDirty(prog.RaceKey);
-
-        // Roll over surplus XP across multiple level-ups until below threshold or race cap is reached
-        int levelsGained = 0;
-        while (maxLevel == 0 || prog.Level < maxLevel)
-        {
-            int req = GetRequiredXp(prog.Level);
-            if (prog.Xp < req) break;
-            prog.Xp -= req;
-            prog.Level++;
-            prog.Unused++;
-            levelsGained++;
-        }
-
-        if (maxLevel > 0 && prog.Level >= maxLevel)
-            prog.Xp = 0;
-
-        // WCS-98: count XP/level-ups actually granted (post multiplier/rested/min-players)
-        if (!session.IsBot)
-            session.MapSession.RecordXpAward(totalGain, levelsGained);
+        var (totalGain, scaledBaseXp, bonusRested, featuredApplied, levelsGained, oldTotalLevel) =
+            ApplyXp(session, race.MaxLevel, baseXp, activeMult, isFeatured, _config);
+        if (totalGain == 0) return 0;
+        var prog = session.CurrentProgress;
 
         if (!session.IsBot)
         {
@@ -985,6 +949,53 @@ public sealed class ProgressionService : ISessionProvider
         return totalGain;
     }
 
+    internal static (int Total, int Scaled, int Rested, bool Featured, int Levels, int OldTotal)
+        ApplyXp(PlayerSession session, int maxLevel, int baseXp, float activeMult, bool isFeatured, WcsConfig config)
+    {
+        if (baseXp <= 0) return default;
+        var prog = session.CurrentProgress;
+        if (maxLevel > 0 && prog.Level >= maxLevel) return default;
+        var (scaledBaseXp, _, featuredApplied) = FeaturedRaceHelper.ScaleXp(baseXp, activeMult, isFeatured, config.FeaturedRaceEnabled, config.FeaturedRaceXpFactor);
+
+        // Draw down rested XP pool (flat base + percentage of remainder) for human players;
+        // rested XP is added after event scaling so the rested pool is not distorted by events.
+        int bonusRested = 0;
+        if (config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
+        {
+            int r = session.RestedXp;
+            int basePart = Math.Min(config.RestedXpGainedBase, r);
+            int pctPart = (int)Math.Floor(Math.Max(0, r - basePart) * config.RestedXpGainedPercent);
+            bonusRested = Math.Min(r, Math.Max(1, basePart + pctPart));
+            session.RestedXp -= bonusRested;
+        }
+
+        int totalGain = scaledBaseXp + bonusRested;
+        int oldTotalLevel = session.TotalLevel;
+        prog.Xp += totalGain;
+        session.MarkRaceDirty(prog.RaceKey);
+
+        // Roll over surplus XP across multiple level-ups until below threshold or race cap is reached
+        int levelsGained = 0;
+        while (maxLevel == 0 || prog.Level < maxLevel)
+        {
+            int req = RequiredXp(prog.Level, config);
+            if (prog.Xp < req) break;
+            prog.Xp -= req;
+            prog.Level++;
+            prog.Unused++;
+            levelsGained++;
+        }
+
+        if (maxLevel > 0 && prog.Level >= maxLevel)
+            prog.Xp = 0;
+
+        // WCS-98: count XP/level-ups actually granted (post multiplier/rested/min-players)
+        if (!session.IsBot)
+            session.MapSession.RecordXpAward(totalGain, levelsGained);
+
+        return (totalGain, scaledBaseXp, bonusRested, featuredApplied, levelsGained, oldTotalLevel);
+    }
+
     public void GiveLevels(CCSPlayerController player, int levels)
         => GiveLevelsInternal(player, levels, suppressVfx: false);
 
@@ -997,19 +1008,26 @@ public sealed class ProgressionService : ISessionProvider
         if (race == null) return;
 
         int oldTotal = session.TotalLevel;
-        var prog = session.CurrentProgress;
-        int maxLevel = race.MaxLevel; // 0 = uncapped
+        int applied = ApplyLevels(session, race.MaxLevel, levels);
+        if (levels > 0 && applied == 0) return;
+        if (applied > 0 && !session.IsBot)
+            OnLevelUp(player, session, race, applied, oldTotal, suppressVfx);
+        SaveSession(session);
+    }
 
+    internal static int ApplyLevels(PlayerSession session, int maxLevel, int levels)
+    {
+        if (levels == 0) return 0;
+        var prog = session.CurrentProgress;
+        int previous = prog.Level;
         if (levels > 0)
         {
             int add = maxLevel > 0 ? Math.Min(levels, Math.Max(0, maxLevel - prog.Level)) : levels;
-            if (add <= 0) return;
+            if (add <= 0) return 0;
             prog.Level += add;
             prog.Unused += add;
             if (maxLevel > 0 && prog.Level >= maxLevel) prog.Xp = 0;
             session.MarkRaceDirty(prog.RaceKey);
-            if (!session.IsBot)
-                OnLevelUp(player, session, race, add, oldTotal, suppressVfx);
         }
         else
         {
@@ -1030,7 +1048,7 @@ public sealed class ProgressionService : ISessionProvider
             session.MarkRaceDirty(prog.RaceKey);
         }
 
-        SaveSession(session);
+        return prog.Level - previous;
     }
 
     /// <summary>

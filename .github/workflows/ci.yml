@@ -35,8 +35,15 @@ jobs:
             --logger "trx;LogFileName=tests.trx" --results-directory results \
             --collect "Code Coverage;Format=Cobertura"
 
-      - name: Measure WCS2 line coverage and generate badges
-        run: python3 .github/badges.py results
+      - name: Read last published main coverage
+        uses: actions/checkout@v6
+        with:
+          ref: badges
+          path: coverage-base
+          persist-credentials: false
+
+      - name: Compare WCS2 coverage and generate badges
+        run: python3 .github/badges.py results coverage-base
 
       - uses: actions/upload-artifact@v6
         with:
@@ -45,6 +52,7 @@ jobs:
             results/tests.trx
             results/*/*.cobertura.xml
             results/badges/*.svg
+            results/badges/line-rate.txt
           retention-days: 14
           if-no-files-found: error
 
@@ -71,8 +79,8 @@ jobs:
           else
             git switch --orphan badges
           fi
-          cp results/badges/{tests,coverage}.svg .
-          git add tests.svg coverage.svg
+          cp results/badges/{tests.svg,coverage.svg,line-rate.txt} .
+          git add tests.svg coverage.svg line-rate.txt
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

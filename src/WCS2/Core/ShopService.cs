@@ -72,6 +72,20 @@ public sealed class ShopService
             return false;
         }
 
+        var money = player.InGameMoneyServices;
+        return TryPurchase(session, item, player.PawnIsAlive, isRebuy, money?.Account,
+            delta =>
+            {
+                money!.Account += delta;
+                Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
+            },
+            () => _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn),
+            out feedback);
+    }
+
+    internal bool TryPurchase(PlayerSession session, ItemDefinition item, bool isAlive, bool isRebuy,
+        int? balance, Action<int> changeBalance, Func<ItemActionResult> applyEffects, out string feedback)
+    {
         // Validate profile hydration, level gate, alive/dead buy mode, and per-item stack cap
         if (!session.IsBot && !session.IsLoaded)
         {
@@ -85,7 +99,6 @@ public sealed class ShopService
             return false;
         }
 
-        bool isAlive = player.PawnIsAlive;
         if (item.BuyMode == ItemBuyMode.AliveOnly && !isAlive)
         {
             feedback = $"You must be alive to buy {item.Name}.";
@@ -118,16 +131,14 @@ public sealed class ShopService
 
         // Verify funds and deduct purchase cost from CS2 economy state
         int cost = Math.Max(0, item.Cost);
-        var moneyServices = player.InGameMoneyServices;
-        if (moneyServices == null || moneyServices.Account < cost)
+        if (balance == null || balance < cost)
         {
-            int have = moneyServices?.Account ?? 0;
+            int have = balance ?? 0;
             feedback = $"Not enough money for {item.Name} (need ${cost}, have ${have}).";
             return false;
         }
 
-        moneyServices.Account -= cost;
-        Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
+        changeBalance(-cost);
         session.RecordRoundPurchase(item.Key);
 
         // Persist non-instant items in the session so spawn/passive hooks and expiry logic can track them
@@ -147,7 +158,7 @@ public sealed class ShopService
             ItemActionResult result;
             try
             {
-                result = _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+                result = applyEffects();
             }
             catch
             {
@@ -156,8 +167,7 @@ public sealed class ShopService
 
             if (result == ItemActionResult.TotalFailure)
             {
-                moneyServices.Account += cost;
-                Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
+                changeBalance(cost);
                 session.RevertRoundPurchase(item.Key);
                 if (addedToInventory)
                     session.AddItemCount(item.Key, -1);

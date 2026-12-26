@@ -40,6 +40,20 @@ out.mkdir(exist_ok=True)
 (out / "tests.svg").write_text(badge("tests", f"{passed} passed", "#26843b", 42, 84))
 (out / "coverage.svg").write_text(badge("coverage", f"{rate:.1%}", color, 67, 54))
 summary = f"**{passed} .NET tests passed** · **{rate:.1%} WCS2 line coverage**"
+# Preserve full precision even though the README rounds to one decimal.
+(out / "line-rate.txt").write_text(f"{rate}\n")
+if len(sys.argv) > 2:
+    baseline = Path(sys.argv[2]) / "line-rate.txt"
+    # First run after migration from SVG-only badges (main run 52013429731).
+    previous = float(baseline.read_text()) if baseline.exists() else 0.22114561444470388
+    if not 0 <= previous <= 1:
+        raise ValueError("Invalid previous line coverage")
+    delta = (rate - previous) * 100
+    comparison = f"Previous main: {previous:.4%} to {rate:.4%} ({delta:+.4f} percentage points)"
+    if rate < previous:
+        print(f"::warning title=WCS2 line coverage decreased::{comparison}")
+        comparison = "**Coverage decreased.** " + comparison
+    summary += "\n\n" + comparison
 print(summary)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as log:
