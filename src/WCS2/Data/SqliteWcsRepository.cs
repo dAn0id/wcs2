@@ -31,6 +31,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly ILogger _logger;
     private readonly Task _writerTask;
     private readonly object _queueGate = new();
+    // Only forgotten IDs need a nonzero generation. Access exclusively under _queueGate.
+    private readonly Dictionary<ulong, long> _forgetGeneration = new();
+    internal Action<Action>? ScheduleRecoveryForTest { get; set; }
     private readonly Queue<WriteJob> _writeQueue = new();
     private readonly Dictionary<ulong, PendingPlayerSave> _pendingPlayers = new();
     private Dictionary<string, RaceStatsRecord> _pendingRaceStats = new(StringComparer.OrdinalIgnoreCase);
@@ -56,6 +59,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         public required long Seq { get; init; }
         public ulong? PlayerSteamId { get; init; }
+        public long Generation { get; init; }
         public bool IsRaceStats { get; init; }
         public bool IsRaceStatsReset { get; init; }
         public AdminLogRecord? AdminLogEntry { get; init; }
@@ -78,6 +82,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         public List<RaceRecord> Races { get; } = new();
         public List<SkillRecord> Skills { get; } = new();
         public int RecoveryAttempt { get; set; }
+        public long Generation { get; init; }
     }
 
     /// <summary>
@@ -533,6 +538,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (IsDisposed) return false;
 
+        long generation;
+        lock (_queueGate)
+            generation = _forgetGeneration.GetValueOrDefault(player.SteamId);
+
         // Snapshot copies so caller mutations never race with async DB write
         var pCopy = new PlayerRecord
         {
@@ -580,19 +589,26 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Level = s.Level
         }).ToList();
 
-        return EnqueueSaveJob(pCopy, rCopy, sCopy, recoveryAttempt: 0);
+        return EnqueueSaveJob(pCopy, rCopy, sCopy, generation, recoveryAttempt: 0);
     }
 
     private bool EnqueueSaveJob(
         PlayerRecord pCopy,
         List<RaceRecord> rCopy,
         List<SkillRecord> sCopy,
+        long generation,
         int recoveryAttempt,
         bool mergeUnderExisting = false)
     {
         lock (_queueGate)
         {
             if (!_accepting || IsDisposed) return false;
+
+            if (generation != _forgetGeneration.GetValueOrDefault(pCopy.SteamId))
+            {
+                _logger.LogWarning("[WCS2] Discarded stale save after player deletion.");
+                return false;
+            }
 
             if (_pendingPlayers.TryGetValue(pCopy.SteamId, out var pending))
             {
@@ -612,11 +628,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 return false;
             }
 
-            var entry = new PendingPlayerSave { Player = pCopy, RecoveryAttempt = recoveryAttempt };
+            var entry = new PendingPlayerSave { Player = pCopy, Generation = generation, RecoveryAttempt = recoveryAttempt };
             entry.Races.AddRange(rCopy);
             entry.Skills.AddRange(sCopy);
             _pendingPlayers[pCopy.SteamId] = entry;
-            _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, PlayerSteamId = pCopy.SteamId });
+            _writeQueue.Enqueue(new WriteJob { Seq = ++_nextSeq, PlayerSteamId = pCopy.SteamId, Generation = generation });
         }
         _writeSignal.Release();
         return true;
@@ -657,6 +673,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 }
 
                 int nextAttempt = recoveryAttempt + 1;
+                void Retry() => EnqueueSaveJob(pCopy, rCopy, sCopy, save.Generation, nextAttempt, mergeUnderExisting: true);
+                if (ScheduleRecoveryForTest is { } schedule)
+                {
+                    schedule(Retry);
+                    return;
+                }
                 int delayMs = nextAttempt * 1500;
                 _logger.LogWarning(
                     "[WCS2] Player {SteamId} already disconnected; scheduling delayed save recovery {Attempt}/{Max} in {Delay}ms.",
@@ -671,7 +693,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         {
                             // Merge under any newer pending save so the stale recovery
                             // snapshot cannot overwrite fresher data for the same races.
-                            EnqueueSaveJob(pCopy, rCopy, sCopy, nextAttempt, mergeUnderExisting: true);
+                            Retry();
                         }
                     }
                     catch (OperationCanceledException)
@@ -1016,6 +1038,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 return Task.FromException<PlayerDataRowCounts>(new ObjectDisposedException(nameof(SqliteWcsRepository)));
 
             // Discard any queued save for this SteamID so stale data cannot be written after deletion.
+            _forgetGeneration[steamId] = _nextSeq + 1;
             _pendingPlayers.Remove(steamId);
             _writeQueue.Enqueue(new WriteJob
             {
@@ -1283,7 +1306,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         // Claim before executing: saves arriving during execution create a
                         // fresh pending entry that runs after this one (single writer), so
                         // an older snapshot can never overwrite a newer one.
-                        if (_pendingPlayers.Remove(steamId, out var claimed))
+                        if (job.Generation == _forgetGeneration.GetValueOrDefault(steamId) &&
+                            _pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
                     }
                     else if (job.ForgetPlayerSteamId is ulong forgetId && job.ForgetCompletion != null)
