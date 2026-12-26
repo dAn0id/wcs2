@@ -42,17 +42,19 @@ public sealed class ShopService
         Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
             .FirstOrDefault()?.GameRules?.WarmupPeriod == true;
 
+    private Skills.Primitives.SkillWorld World => _progression.World;
+
     public bool TryBuyItem(CCSPlayerController player, string itemKey, out string feedback, bool isRebuy = false)
     {
-        if (player == null || !player.IsValid)
+        if (player == null || !World.EntityValid(player))
         {
             feedback = "Invalid player.";
             return false;
         }
 
-        if (PurchasesBlocked()) { feedback = WarmupMessage; return false; }
+        if (World.Warmup) { feedback = WarmupMessage; return false; }
 
-        if (player.Team is CsTeam.Spectator or CsTeam.None)
+        if (World.Team(player) is CsTeam.Spectator or CsTeam.None)
         {
             feedback = "You must join a team before buying shop items.";
             return false;
@@ -72,13 +74,8 @@ public sealed class ShopService
             return false;
         }
 
-        var money = player.InGameMoneyServices;
-        return TryPurchase(session, item, player.PawnIsAlive, isRebuy, money?.Account,
-            delta =>
-            {
-                money!.Account += delta;
-                Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
-            },
+        return TryPurchase(session, item, World.PawnAlive(player), isRebuy, World.Account(player),
+            delta => World.AdjustCash(player, delta),
             () => _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn),
             out feedback);
     }
@@ -298,16 +295,16 @@ public sealed class ShopService
     /// </summary>
     public bool TryRebuy(CCSPlayerController player, bool isAutoBuy = false)
     {
-        if (player == null || !player.IsValid)
+        if (player == null || !World.EntityValid(player))
             return false;
 
-        if (PurchasesBlocked())
+        if (World.Warmup)
         {
             if (!isAutoBuy) _effects.PrintChat(player, WarmupMessage);
             return false;
         }
 
-        if (player.Team is CsTeam.Spectator or CsTeam.None)
+        if (World.Team(player) is CsTeam.Spectator or CsTeam.None)
         {
             if (!isAutoBuy)
                 _effects.PrintChat(player, "You must join a team before buying shop items.");
@@ -339,13 +336,13 @@ public sealed class ShopService
             return false;
         }
 
-        int availableMoney = player.InGameMoneyServices?.Account ?? 0;
+        int availableMoney = World.Account(player) ?? 0;
         var plan = PlanRebuy(
             session.LastPurchasedItems,
             _registry.GetItem,
             availableMoney,
             session.TotalLevel,
-            player.PawnIsAlive,
+            World.PawnAlive(player),
             session.GetItemCount,
             session.GetRoundPurchaseCount,
             MaxItems - session.EquippedCount);

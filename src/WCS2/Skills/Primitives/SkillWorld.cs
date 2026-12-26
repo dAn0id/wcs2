@@ -19,6 +19,7 @@ internal class SkillWorld
     public virtual Vector? CloneOrigin(CCSPlayerController? player) => SkillHelpers.CloneOrigin(player);
     public virtual int Slot(CCSPlayerController player) => player.Slot;
     public virtual ulong SteamId(CCSPlayerController player) => player.SteamID;
+    public virtual bool IsHltv(CCSPlayerController player) => player.IsHLTV;
     public virtual bool IsBot(CCSPlayerController player) => player.IsBot;
     public virtual CsTeam Team(CCSPlayerController player) => player.Team;
     public virtual string Name(CCSPlayerController player) => player.PlayerName;
@@ -92,7 +93,8 @@ internal class SkillWorld
         ctx.DamageInfo is { } hit && hit.Damage > 0 ? (DamageTypes_t)hit.BitsDamageType : 0;
     public virtual int? CurrentHealth(CCSPlayerController player) => player.PlayerPawn.Value?.Health;
     public virtual bool EntityValid(CCSPlayerController player) => player.IsValid;
-    public virtual bool AwardsEnabled => !ShopService.PurchasesBlocked() &&
+    public virtual bool Warmup => ShopService.PurchasesBlocked();
+    public virtual bool AwardsEnabled => !Warmup &&
         (ConVar<bool>.Find("mp_playercashawards")?.Value ?? true);
     public virtual int? Account(CCSPlayerController player) => player.InGameMoneyServices?.Account;
     public virtual int CashRoom(CCSPlayerController player) => ShopEconomy.Room(player);

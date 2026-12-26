@@ -1,6 +1,5 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
-using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Utils;
 using CS2MenuManager.API.Class;
 using CS2MenuManager.API.Enum;
@@ -126,29 +125,29 @@ public sealed class WcsMenuService
     }
 
     // Re-verifies a captured (slot, steamId, isBot) tuple on menu click/async return to guard against disconnects or slot reuse
-    private static CCSPlayerController? ResolveVerifiedTarget(int slot, ulong steamId, bool isBot)
+    private CCSPlayerController? ResolveVerifiedTarget(int slot, ulong steamId, bool isBot)
     {
-        var p = Utilities.GetPlayerFromSlot(slot);
-        if (p == null || !p.IsValid || p.Connected != PlayerConnectedState.Connected)
+        var p = World.Find(slot);
+        if (p == null || !World.EntityValid(p) || !World.Connected(p))
             return null;
-        if (p.IsBot != isBot)
+        if (World.IsBot(p) != isBot)
             return null;
-        if (!isBot && p.SteamID != steamId)
+        if (!isBot && World.SteamId(p) != steamId)
             return null;
         return p;
     }
 
     public bool IsWcsAdmin(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid || player.IsBot) return false;
-        if (_config.AdminSteamIds.Contains(player.SteamID)) return true;
-        return AdminManager.PlayerHasPermissions(player, "@css/root")
-            || AdminManager.PlayerHasPermissions(player, "@wcs/admin");
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
+        if (_config.AdminSteamIds.Contains(World.SteamId(player))) return true;
+        return Runtime.HasPermission(player, "@css/root")
+            || Runtime.HasPermission(player, "@wcs/admin");
     }
 
     internal Action<CCSPlayerController, PanoramaList> ShowList { get; set; } = null!;
     internal Func<int, bool> PanoramaAvailable { get; set; } = _ => false;
-    internal bool UsesPanorama(CCSPlayerController player) => PanoramaAvailable(player.Slot);
+    internal bool UsesPanorama(CCSPlayerController player) => PanoramaAvailable(World.Slot(player));
 
     internal void ShowClassicList(CCSPlayerController p, PanoramaList list)
     {
@@ -164,37 +163,16 @@ public sealed class WcsMenuService
         else menu.Display(p, 30);
     }
 
+    internal MenuRuntime Runtime { get; init; } = new();
+    private Skills.Primitives.SkillWorld World => _progression.World;
+
     private BaseMenu CreateMenu(CCSPlayerController player, string title, IMenu? prevMenu = null, bool classic = false, bool settings = false)
     {
         var session = _progression.GetTypedSession(player);
-        if (!classic && UsesPanorama(player))
-            return new PanoramaList(title, _plugin, ShowList) { PrevMenu = prevMenu, Settings = settings };
-        string pref = MenuPreference.Legacy(session?.MenuType ?? _config.DefaultMenuType);
-
-        BaseMenu menu;
-        switch (pref)
-        {
-            case "chat":
-                menu = new ChatMenu(title, _plugin);
-                break;
-            case "html":
-            case "centerhtml":
-                menu = new CenterHtmlMenu(title, _plugin);
-                break;
-            case "console":
-                menu = new ConsoleMenu(title, _plugin);
-                break;
-            default:
-            {
-                var wasd = new WcsDescriptionWasdMenu(title, _plugin);
-                // Per-player confirm key ("F" default to avoid opening the CS2 buy menu in spawn buyzones, or "E")
-                wasd.SetPlayerSelectKey(session?.MenuSelectKey);
-                menu = wasd;
-                break;
-            }
-        }
+        var menu = Runtime.Create(title, _plugin, session?.MenuType ?? _config.DefaultMenuType,
+            session?.MenuSelectKey, !classic && UsesPanorama(player) ? ShowList : null);
+        if (menu is PanoramaList panel) panel.Settings = settings;
         menu.PrevMenu = prevMenu;
-        menu.ExitButton = true;
         return menu;
     }
 
@@ -763,7 +741,7 @@ public sealed class WcsMenuService
 
     public void OpenMainMenu(CCSPlayerController player)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         string prestigeBadge = session != null && session.CurrentRacePrestige > 0 ? $" ★{session.CurrentRacePrestige}" : string.Empty;
@@ -807,7 +785,7 @@ public sealed class WcsMenuService
 
     public void OpenPrestigeMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
@@ -841,19 +819,19 @@ public sealed class WcsMenuService
                 if (curSession == null || !curSession.CurrentRaceKey.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
                 {
                     _effects.PrintChat(p, "Your active race changed. Reopen !prestige to confirm.");
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
                 if (!_progression.TryPrestigeCurrentRace(p, out string msg, out int newPrestige, out int bankAwarded))
                 {
                     _effects.PrintChat(p, msg);
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
                 _effects.PlayNotificationSound(p, "UI.XP.LevelUp");
-                if (_config.LevelUpEffect && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin is { } origin)
+                if (_config.LevelUpEffect && World.PawnAlive(p) && p.PlayerPawn.Value?.AbsOrigin is { } origin)
                 {
                     _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
                     _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
@@ -864,8 +842,8 @@ public sealed class WcsMenuService
 
                 _effects.PrintChat(p, msg);
                 Server.PrintToChatAll(
-                    $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{p.PlayerName}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
-                MenuManager.CloseActiveMenu(p);
+                    $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{World.Name(p)}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
+                Runtime.Close(p);
             });
             SetOptionDescription(
                 menu,
@@ -878,7 +856,7 @@ public sealed class WcsMenuService
                 if (prev != null && !UsesPanorama(p))
                     OpenMainMenu(p);
                 else
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
             });
         }
         else
@@ -907,7 +885,7 @@ public sealed class WcsMenuService
 
     public void OpenChangeRaceCategories(CCSPlayerController player, IMenu? prev = null, string? searchFilter = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
 
         // Direct query path (!cr <name>): switch immediately on a unique match, otherwise show a filtered list
         if (!string.IsNullOrWhiteSpace(searchFilter))
@@ -1044,7 +1022,7 @@ public sealed class WcsMenuService
 
     public void OpenSpendSkillsMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
@@ -1087,7 +1065,7 @@ public sealed class WcsMenuService
                 var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
                 if (curSession == null || curRace == null || !curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
@@ -1096,7 +1074,7 @@ public sealed class WcsMenuService
                     _effects.PrintChat(p, $"Spent {ChatColors.Green}{spent} pts{ChatColors.Default}: {summary}");
                 else
                     _effects.PrintChat(p, string.IsNullOrWhiteSpace(summary) ? "No skill points could be spent." : summary);
-                MenuManager.CloseActiveMenu(p);
+                Runtime.Close(p);
             });
             SetOptionDescription(menu, spendAllOpt, "Distributes all unspent skill points evenly across upgradable skills.");
         }
@@ -1125,7 +1103,7 @@ public sealed class WcsMenuService
                 var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
                 if (curSession == null || curRace == null)
                 {
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
@@ -1134,13 +1112,13 @@ public sealed class WcsMenuService
                     if (curSession.UnusedPoints > 0 && HasAnyUpgradableSkill(curRace, curSession))
                         OpenSpendSkillsMenu(p, prev);
                     else
-                        MenuManager.CloseActiveMenu(p);
+                        Runtime.Close(p);
                     return;
                 }
 
                 _progression.TrySpendSkill(p, sk.Key, out var feedback);
                 _effects.PrintChat(p, feedback);
-                _lastSpendSkillByPlayer[(p.SteamID, curRace.Key)] = sk.Key;
+                _lastSpendSkillByPlayer[(World.SteamId(p), curRace.Key)] = sk.Key;
 
                 var s2 = _progression.GetTypedSession(p);
                 var r2 = s2 != null ? _registry.GetRace(s2.CurrentRaceKey) : null;
@@ -1150,7 +1128,7 @@ public sealed class WcsMenuService
                     {
                         _effects.PrintChat(p, $"All skills for {ChatColors.Green}{r2.Name}{ChatColors.Default} are now maxed out!");
                     }
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
@@ -1161,7 +1139,7 @@ public sealed class WcsMenuService
                 }
 
                 // Keep WasdMenu open in-place so the cursor stays on the same skill (press F repeatedly without pressing S)
-                if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
+                if (Runtime.ActiveWasd(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
                     menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {r2.Name}";
                     if (spendAllOpt != null)
@@ -1185,7 +1163,7 @@ public sealed class WcsMenuService
                             int nextIdx = (itemIndex + step) % skillOptions.Count;
                             if (skillOptions[nextIdx].Option.DisableOption == DisableOption.None)
                             {
-                                _lastSpendSkillByPlayer[(p.SteamID, r2.Key)] = skillOptions[nextIdx].Skill.Key;
+                                _lastSpendSkillByPlayer[(World.SteamId(p), r2.Key)] = skillOptions[nextIdx].Skill.Key;
                                 MoveWasdCursor(activeWasd, itemIndex + skillOffset, nextIdx + skillOffset);
                                 break;
                             }
@@ -1217,12 +1195,12 @@ public sealed class WcsMenuService
         menu.Display(player, 30);
 
         // Position WasdMenu cursor on the last spent skill (if still upgradable) or leave at "Spend All Evenly" / first upgradable skill
-        if (MenuManager.GetActiveMenu(player) is WasdMenuInstance openedWasd
+        if (Runtime.ActiveWasd(player) is WasdMenuInstance openedWasd
             && ReferenceEquals(openedWasd.Menu, menu)
             && skillOptions.Count > 0)
         {
             int startIndex = -1;
-            if (_lastSpendSkillByPlayer.TryGetValue((player.SteamID, race.Key), out var lastKey))
+            if (_lastSpendSkillByPlayer.TryGetValue((World.SteamId(player), race.Key), out var lastKey))
             {
                 for (int i = 0; i < skillOptions.Count; i++)
                 {
@@ -1261,7 +1239,7 @@ public sealed class WcsMenuService
 
     public void OpenRefundSkillMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
@@ -1285,7 +1263,7 @@ public sealed class WcsMenuService
                 var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
                 if (curSession == null || curRace == null || !curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
@@ -1296,7 +1274,7 @@ public sealed class WcsMenuService
                 var r2 = s2 != null ? _registry.GetRace(s2.CurrentRaceKey) : null;
                 if (!refunded || s2 == null || r2 == null || !r2.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    MenuManager.CloseActiveMenu(p);
+                    Runtime.Close(p);
                     return;
                 }
 
@@ -1340,11 +1318,11 @@ public sealed class WcsMenuService
 
     private void OpenShopPage(CCSPlayerController player, IMenu? prev, int tab, int page, bool inCategory = false)
     {
-        if (!player.IsValid || player.IsBot) return;
-        int money = player.InGameMoneyServices?.Account ?? 0;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
+        int money = World.Account(player) ?? 0;
         var session = _progression.GetTypedSession(player);
 
-        bool warmup = ShopService.PurchasesBlocked();
+        bool warmup = World.Warmup;
         var menu = CreateMenu(player, warmup ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${money})", prev);
         var tabs = ShopMenuSorter.Categories(_registry.Items);
         if (tab < 0 || tab >= tabs.Length) tab = 0;
@@ -1395,7 +1373,7 @@ public sealed class WcsMenuService
             _progression.SetShopAutoBuyEnabled(p, next);
             _effects.PrintChat(p, $"Shop auto-buy on spawn: {ChatColors.Green}{(next ? "On" : "Off")}{ChatColors.Default}.");
 
-            if (MenuManager.GetActiveMenu(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu) && autoBuyOpt != null)
+            if (Runtime.ActiveWasd(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu) && autoBuyOpt != null)
             {
                 autoBuyOpt.Text = $"Auto-Buy on Spawn: {(next ? "On" : "Off")}";
                 activeWasd.Display();
@@ -1451,27 +1429,27 @@ public sealed class WcsMenuService
             panel.ItemOptions.Remove(empty);
             panel.BeforeRender = () =>
             {
-                if (Server.CurrentTime < refreshAfter) return;
-                refreshAfter = Server.CurrentTime + 0.5f;
+                if (World.Time < refreshAfter) return;
+                refreshAfter = World.Time + 0.5f;
                 var current = _progression.GetTypedSession(player);
                 if (panel.Rebuy != null)
                     panel.Rebuy.DisableOption = current?.LastPurchasedItems.Count > 0
                         ? DisableOption.None : DisableOption.DisableShowNumber;
-                int balance = player.InGameMoneyServices?.Account ?? 0;
-                warmup = ShopService.PurchasesBlocked();
+                int balance = World.Account(player) ?? 0;
+                warmup = World.Warmup;
                 menu.Title = warmup ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${balance})";
                 while (panel.ItemOptions.Count > headerOffset)
                     panel.ItemOptions.RemoveAt(panel.ItemOptions.Count - 1);
                 foreach (var (item, option) in shopOptions)
                 {
                     if (ShopMenuSorter.IsOwned(item, current?.GetItemCount(item.Key) ?? 0)) continue;
-                    (option.Text, option.DisableOption) = FormatShopOption(item, current, balance, player.PawnIsAlive);
+                    (option.Text, option.DisableOption) = FormatShopOption(item, current, balance, World.PawnAlive(player));
                     panel.ItemOptions.Add(option);
                 }
                 if (panel.ItemOptions.Count == headerOffset) panel.ItemOptions.Add(empty);
             };
         }
-        bool playerAlive = player.PawnIsAlive;
+        bool playerAlive = World.PawnAlive(player);
         int playerTotalLevel = session?.TotalLevel ?? 0;
         var orderedItems = ShopMenuSorter.SortForPlayer(
             tab == 0 ? _registry.Items : _registry.Items.Where(it =>
@@ -1650,7 +1628,7 @@ public sealed class WcsMenuService
 
     public void OpenRaceInfoCategories(CCSPlayerController player, IMenu? prev = null, string? raceQuery = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         if (!string.IsNullOrWhiteSpace(raceQuery))
         {
             var found = _registry.Races.FirstOrDefault(r =>
@@ -1677,7 +1655,7 @@ public sealed class WcsMenuService
 
     public void PrintRaceInfo(CCSPlayerController player, RaceDefinition race)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         int myPrestige = session?.GetRacePrestige(race.Key) ?? 0;
         string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
@@ -1708,7 +1686,7 @@ public sealed class WcsMenuService
 
     public void PrintMySkills(CCSPlayerController player)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
@@ -1732,7 +1710,7 @@ public sealed class WcsMenuService
             return;
         }
 
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         if (session == null) return;
 
@@ -1758,17 +1736,17 @@ public sealed class WcsMenuService
 
     public void OpenPlayerInfoMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var menu = CreateMenu(player, "Player Info", prev);
-        foreach (var p in Utilities.GetPlayers().Where(x => x != null && x.IsValid && x.Connected == PlayerConnectedState.Connected))
+        foreach (var p in World.Players().Where(x => x != null && World.EntityValid(x) && World.Connected(x)))
         {
-            int targetSlot = p.Slot;
-            ulong targetSteamId = p.SteamID;
-            bool targetIsBot = p.IsBot;
+            int targetSlot = World.Slot(p);
+            ulong targetSteamId = World.SteamId(p);
+            bool targetIsBot = World.IsBot(p);
             var ts = _progression.GetTypedSession(p);
             var tr = ts != null ? _registry.GetRace(ts.CurrentRaceKey) : null;
             string pTag = (ts?.CurrentRacePrestige ?? 0) > 0 ? $" ★{ts!.CurrentRacePrestige}" : string.Empty;
-            string label = $"{p.PlayerName} [{tr?.Name ?? "?"}{pTag} Lvl {ts?.RaceLevel ?? 0}]";
+            string label = $"{World.Name(p)} [{tr?.Name ?? "?"}{pTag} Lvl {ts?.RaceLevel ?? 0}]";
             menu.AddItem(label, (viewer, _) =>
             {
                 var target = ResolveVerifiedTarget(targetSlot, targetSteamId, targetIsBot);
@@ -1782,7 +1760,7 @@ public sealed class WcsMenuService
                 if (s == null || r == null) return;
                 string racePrestige = s.CurrentRacePrestige > 0 ? $" {ChatColors.Gold}★{s.CurrentRacePrestige}{ChatColors.Default}" : string.Empty;
                 string totalPrestige = s.TotalPrestige > 0 ? $", Total ★{s.TotalPrestige}" : string.Empty;
-                _effects.PrintChat(viewer, $"{ChatColors.Gold}{target.PlayerName}{ChatColors.Default} — Race: {ChatColors.Green}{r.Name}{racePrestige}{ChatColors.Default} (Lvl {s.RaceLevel}, Total Lvl {s.TotalLevel}{totalPrestige})");
+                _effects.PrintChat(viewer, $"{ChatColors.Gold}{World.Name(target)}{ChatColors.Default} — Race: {ChatColors.Green}{r.Name}{racePrestige}{ChatColors.Default} (Lvl {s.RaceLevel}, Total Lvl {s.TotalLevel}{totalPrestige})");
                 foreach (var sk in r.Skills)
                 {
                     _effects.PrintChat(viewer, $"  - {sk.Name}: {s.GetSkillLevel(sk.Key)}/{sk.MaxLevel}");
@@ -1794,7 +1772,7 @@ public sealed class WcsMenuService
 
     public void OpenLevelBankMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
@@ -1863,7 +1841,7 @@ public sealed class WcsMenuService
     // Persists per-player menu/bind/notification preferences immediately and reopens the menu to reflect updated labels
     public void OpenSettingsMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         if (session == null) return;
 
@@ -1973,9 +1951,9 @@ public sealed class WcsMenuService
 
         if (_config.DamageNumbersEnabled)
         {
-            var numbers = menu.AddItem($"Damage Numbers: {(Numbers.Visible(player.SteamID) ? "On" : "Off")}", (p, _) =>
+            var numbers = menu.AddItem($"Damage Numbers: {(Numbers.Visible(World.SteamId(player)) ? "On" : "Off")}", (p, _) =>
             {
-                if (_config.DamageNumbersEnabled) Numbers.Toggle(p.SteamID, p.Slot);
+                if (_config.DamageNumbersEnabled) Numbers.Toggle(World.SteamId(p), World.Slot(p));
                 OpenSettingsMenu(p, prev);
             });
             SetOptionDescription(menu, numbers, "Show your damage above targets until you turn it off. Resets on plugin restart.");
@@ -2251,7 +2229,7 @@ public sealed class WcsMenuService
 
         var menu = CreateMenu(admin, "WCS Admin — Select Option / Player", prev);
         // Root-only maintenance tools (GitHub updater and defaults/configs sync)
-        if (_updater.IsRootAdmin(admin))
+        if (Runtime.IsRoot(_updater, admin))
         {
             string UpdateLabel() => UpdateMenuText.Label(_updater.IsChecking, _updater.CachedResult);
             var updates = menu.AddItem(UpdateLabel(), (a, _) => OpenUpdatesMenu(a, menu));
@@ -2304,18 +2282,18 @@ public sealed class WcsMenuService
             OpenAdminMenu(a, prev, focusReload: true);
         });
 
-        var onlineHumans = Utilities.GetPlayers()
-            .Where(x => x != null && x.IsValid && !x.IsBot && x.Connected == PlayerConnectedState.Connected)
+        var onlineHumans = World.Players()
+            .Where(x => x != null && World.EntityValid(x) && !World.IsBot(x) && World.Connected(x))
             .ToList();
 
         menu.AddItem($"All Online Players ({onlineHumans.Count})", (a, _) => OpenAdminAllPlayersActions(a, menu));
 
         foreach (var p in onlineHumans)
         {
-            int targetSlot = p.Slot;
-            ulong targetSteamId = p.SteamID;
+            int targetSlot = World.Slot(p);
+            ulong targetSteamId = World.SteamId(p);
             var ts = _progression.GetTypedSession(p);
-            menu.AddItem($"{p.PlayerName} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
+            menu.AddItem($"{World.Name(p)} (Lvl {ts?.RaceLevel ?? 0})", (a, _) => OpenAdminPlayerActions(a, targetSlot, targetSteamId, menu));
         }
         DisplayAdminMenu(menu, admin, focusReload ? reloadIndex : null);
     }
@@ -2977,7 +2955,7 @@ public sealed class WcsMenuService
             OpenAdminMenu(admin, prev?.PrevMenu);
             return;
         }
-        var menu = CreateMenu(admin, $"Admin: {initialTarget.PlayerName}", prev);
+        var menu = CreateMenu(admin, $"Admin: {World.Name(initialTarget)}", prev);
 
         void AddPersistentTargetAction(string label, Action<CCSPlayerController, CCSPlayerController> action)
         {
@@ -3053,7 +3031,7 @@ public sealed class WcsMenuService
             return;
         }
 
-        var menu = CreateMenu(admin, $"Set Race for {initialTarget.PlayerName}", prev);
+        var menu = CreateMenu(admin, $"Set Race for {World.Name(initialTarget)}", prev);
         foreach (var race in _registry.Races)
         {
             var r = race;

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using WCS2.Config;
 using WCS2.Data;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 
 namespace WCS2.Core;
 
@@ -194,6 +195,7 @@ public sealed class XpMultiplierState
 // progression, level-bank withdrawals, skill spending/resets, and race-change validation.
 public sealed class ProgressionService : ISessionProvider
 {
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
     private static readonly TimeSpan DbLoadRetryCooldown = TimeSpan.FromSeconds(15);
 
     private readonly XpMultiplierState _xpMultiplier = new();
@@ -359,11 +361,12 @@ public sealed class ProgressionService : ISessionProvider
     // Resolves a player's session by slot (verifying identity) or falls back to SteamID and rebinds if the slot shifted
     public PlayerSession? GetTypedSession(CCSPlayerController? player)
     {
-        if (player == null || !player.IsValid) return null;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
+        if (player == null || !World.EntityValid(player)) return null;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player) || World.IsHltv(player) || steamId == 0;
 
-        if (_sessionsBySlot.TryGetValue(player.Slot, out var s))
+        if (_sessionsBySlot.TryGetValue(slot, out var s))
         {
             if (s.IsBot == isBot && (isBot || s.SteamId == steamId))
                 return s;
@@ -371,12 +374,12 @@ public sealed class ProgressionService : ISessionProvider
 
         if (!isBot && steamId > 0 && _sessionsBySteam.TryGetValue(steamId, out s))
         {
-            if (s.Slot != player.Slot && _sessionsBySlot.TryGetValue(s.Slot, out var oldSlotSession) && ReferenceEquals(oldSlotSession, s))
+            if (s.Slot != slot && _sessionsBySlot.TryGetValue(s.Slot, out var oldSlotSession) && ReferenceEquals(oldSlotSession, s))
             {
                 _sessionsBySlot.Remove(s.Slot);
             }
-            s.Slot = player.Slot;
-            _sessionsBySlot[player.Slot] = s;
+            s.Slot = slot;
+            _sessionsBySlot[slot] = s;
             return s;
         }
         return null;
@@ -1186,7 +1189,7 @@ public sealed class ProgressionService : ISessionProvider
     public int SpendAllSkillsEvenly(CCSPlayerController player, out string summary)
     {
         summary = string.Empty;
-        if (player == null || !player.IsValid)
+        if (player == null || !World.EntityValid(player))
         {
             summary = "Player session not loaded.";
             return 0;
@@ -1286,7 +1289,7 @@ public sealed class ProgressionService : ISessionProvider
         maxedSkills = 0;
         totalSkills = 0;
 
-        if (player == null || !player.IsValid)
+        if (player == null || !World.EntityValid(player))
         {
             reason = "Invalid player.";
             return false;
@@ -1573,7 +1576,7 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         bool loaded = session.IsBot || session.IsLoaded;
-        if (!CanRefundSkillNow(loaded, session.PendingSkillReset, _config.ResetskillsNextRound, player.PawnIsAlive, out string guardReason))
+        if (!CanRefundSkillNow(loaded, session.PendingSkillReset, _config.ResetskillsNextRound, World.PawnAlive(player), out string guardReason))
         {
             feedback = guardReason;
             return false;

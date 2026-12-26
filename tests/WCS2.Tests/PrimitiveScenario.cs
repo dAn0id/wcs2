@@ -112,7 +112,7 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
         Engine = new(this);
     }
 
-    private T Record<T>() where T : class
+    internal T Record<T>() where T : class
     {
         var proxy = DispatchProxy.Create<T, ServiceRecorder>();
         ((ServiceRecorder)(object)proxy).Scenario = this;
