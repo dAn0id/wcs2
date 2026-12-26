@@ -32,13 +32,12 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
         return ticks < 4 ? Landing.Waiting : Landing.Cancel;
     }
 
-    private static bool Grounded(CCSPlayerPawn pawn) => (pawn.Flags & (uint)PlayerFlags.FL_ONGROUND) != 0;
-
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
-        var pawn = SkillHelpers.GetAlivePawn(ctx.Owner);
+        var world = ctx.World;
+        var pawn = world.GetAlivePawn(ctx.Owner);
         var services = ctx.Services;
-        if (pawn == null || !rounds.IsRoundActive || !Grounded(pawn) || !SkillHelpers.IsPlayableTeam(ctx.Owner.Team))
+        if (pawn == null || !rounds.IsRoundActive || !world.Grounded(pawn) || !SkillHelpers.IsPlayableTeam(world.Team(ctx.Owner)))
         {
             ctx.Activated = false;
             if (pawn != null) services.Effects.PrintChat(ctx.Owner, "Stand on the ground to slam.");
@@ -57,9 +56,9 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
             return;
         }
 
-        int slot = ctx.Owner.Slot, round = rounds.CurrentRoundId;
-        var team = ctx.Owner.Team;
-        var pawnId = ctx.Owner.PlayerPawn.Raw;
+        int slot = world.Slot(ctx.Owner), round = rounds.CurrentRoundId;
+        var team = world.Team(ctx.Owner);
+        var pawnId = world.PawnId(ctx.Owner);
         var race = ctx.Race.Key;
         const string tag = "ground_slam";
         services.State.CancelPlayerTimersBySlot(slot, tag);
@@ -73,19 +72,19 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
         bool airborne = false;
         services.State.SchedulePlayerTimer(ctx.Owner, .05f, () =>
         {
-            var owner = Utilities.GetPlayerFromSlot(slot);
-            var live = SkillHelpers.GetAlivePawn(owner);
-            if (live == null || owner!.PlayerPawn.Raw != pawnId || owner.Team != team
+            var owner = world.Find(slot);
+            var live = world.GetAlivePawn(owner);
+            if (owner == null || live == null || world.PawnId(owner) != pawnId || world.Team(owner) != team
                 || rounds.CurrentRoundId != round || !rounds.IsRoundActive
                 || services.Sessions.GetSession(owner)?.CurrentRaceKey != race)
             {
                 services.State.CancelPlayerTimersBySlot(slot, tag);
                 return;
             }
-            var landing = CheckLanding(Grounded(live), ++ticks, ref airborne);
+            var landing = CheckLanding(world.Grounded(live), ++ticks, ref airborne);
             if (landing == Landing.Waiting) return;
             services.State.CancelPlayerTimersBySlot(slot, tag);
-            if (landing != Landing.Impact || SkillHelpers.CloneOrigin(owner) is not { } center) return;
+            if (landing != Landing.Impact || world.CloneOrigin(owner) is not { } center) return;
 
             services.Effects.PlaySkillFx(SkillFx.Slam, center, owner);
             services.Effects.DrawShockwave(center, 20, radius, Color.FromArgb(220, 223, 158, 85), 4, .08f, .22f, 4, 5);
@@ -93,10 +92,10 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
             int hits = 0;
             foreach (var target in services.Combat.GetPlayersInRadius(center, radius, enemies, owner))
             {
-                if (!SkillHelpers.IsPlayableTeam(target.Team) || SkillHelpers.CloneOrigin(target) is not { } pos) continue;
-                if (action.GetBool("respect_immunity", true) && SkillHelpers.IsUltimateImmune(services, target))
+                if (!SkillHelpers.IsPlayableTeam(world.Team(target)) || world.CloneOrigin(target) is not { } pos) continue;
+                if (action.GetBool("respect_immunity", true) && world.IsUltimateImmune(services, target))
                 {
-                    SkillHelpers.ImmunityFeedback(services, target, "Ultimate Immunity blocked Ground Slam!");
+                    world.ImmunityFeedback(services, target, "Ultimate Immunity blocked Ground Slam!");
                     continue;
                 }
                 float x = pos.X - center.X, y = pos.Y - center.Y, z = pos.Z - center.Z;
@@ -104,7 +103,7 @@ internal sealed class GroundSlamPrimitive(RoundTracker rounds) : ISkillPrimitive
                 if (amount <= 0 || !services.Combat.DealDamage(target, owner, amount, "hegrenade",
                         ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType())) continue;
                 hits++;
-                if (!SkillHelpers.IsAlive(target)) continue;
+                if (!world.IsAlive(target)) continue;
                 if (force > 0) services.Combat.PushDirection(target, center, force, force * .65f);
                 if (shake > 0) services.Effects.SendShake(target, 10, 14, shake);
             }

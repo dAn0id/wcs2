@@ -94,6 +94,7 @@ public interface IPlayerSession
 /// </summary>
 public sealed class SkillContext
 {
+    internal Primitives.SkillWorld World { get; init; } = Primitives.SkillWorld.Live;
     internal string? SpawnItemKey { get; init; }
     internal bool SameLifeReapply { get; init; }
     public required ISkillServices Services { get; init; }

@@ -243,18 +243,6 @@ internal static class SkillHelpers
         Pulse();
     }
 
-    internal static void ImmunityFeedback(ISkillServices services, CCSPlayerController target, string message)
-    {
-        services.Effects.PrintChat(target, message);
-        if (CloneOrigin(target) is { } point) services.Effects.PlaySkillFx(SkillFx.Immune, point, target);
-    }
-
-    public static bool IsUltimateImmune(ISkillServices services, CCSPlayerController target)
-    {
-        return IsValidPlayer(target)
-            && services.State.IsUltimateImmune(target.Slot);
-    }
-
     /// <summary>
     /// Default value for <c>respect_immunity</c>: true for active ultimate/ability triggers,
     /// false for passive spawns and on-hit/on-kill procs to preserve existing race balance.
@@ -401,9 +389,9 @@ internal static class SkillHelpers
         if (!template.Contains('{'))
             return template;
 
-        string ownerName = IsValidPlayer(ctx.Owner) ? ctx.Owner.PlayerName : string.Empty;
-        string attackerName = IsValidPlayer(ctx.Attacker) ? ctx.Attacker!.PlayerName : ownerName;
-        string resolvedVictim = victimName ?? (IsValidPlayer(ctx.Victim) ? ctx.Victim!.PlayerName : string.Empty);
+        string ownerName = ctx.World.IsValidPlayer(ctx.Owner) ? ctx.World.Name(ctx.Owner!) : string.Empty;
+        string attackerName = ctx.World.IsValidPlayer(ctx.Attacker) ? ctx.World.Name(ctx.Attacker!) : ownerName;
+        string resolvedVictim = victimName ?? (ctx.World.IsValidPlayer(ctx.Victim) ? ctx.World.Name(ctx.Victim!) : string.Empty);
 
         return FormatMessageNames(
             template,

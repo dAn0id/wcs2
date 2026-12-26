@@ -15,8 +15,9 @@ public sealed class HealthPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        var pawn = SkillHelpers.GetAlivePawn(target);
+        var pawn = world.GetAlivePawn(target);
         if (target == null || pawn == null) return;
 
         int amount = action.GetLevelInt("amount", ctx.SkillLevel, 0);
@@ -35,13 +36,13 @@ public sealed class HealthPrimitive : ISkillPrimitive
         }
         else
         {
-            if (amount > 0 && maxCap > 0 && pawn.Health >= maxCap)
+            if (amount > 0 && maxCap > 0 && world.HealthOf(pawn) >= maxCap)
                 return;
 
-            int desired = pawn.Health + amount;
+            int desired = world.HealthOf(pawn) + amount;
             if (maxCap > 0 && amount > 0) desired = Math.Min(desired, maxCap);
             desired = Math.Max(minHp, desired);
-            int delta = desired - pawn.Health;
+            int delta = desired - world.HealthOf(pawn);
             if (delta != 0)
             {
                 ctx.Services.State.SetHealth(target, desired, add: false, updateMaxHealth: updateMax);
@@ -82,8 +83,9 @@ public sealed class ArmorPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        var pawn = SkillHelpers.GetAlivePawn(target);
+        var pawn = world.GetAlivePawn(target);
         if (target == null || pawn == null) return;
 
         int amount = action.GetLevelInt("amount", ctx.SkillLevel, 0);
@@ -93,7 +95,7 @@ public sealed class ArmorPrimitive : ISkillPrimitive
         int maxCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 0);
         bool helmet = action.GetBool("helmet", false);
 
-        int newArmor = ResolveArmor(pawn.ArmorValue, amount, mode, maxCap);
+        int newArmor = ResolveArmor(world.ArmorOf(pawn), amount, mode, maxCap);
         ctx.Services.State.SetArmor(target, newArmor, add: false, giveHelmet: helmet);
 
         string msg = action.GetString("message");
@@ -114,8 +116,9 @@ public sealed class SpeedPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         string preventKey = action.GetString("prevent_stack_key");
         if (!string.IsNullOrEmpty(preventKey) && ctx.Services.State.GetCustomData<bool>(target!, preventKey))
@@ -152,9 +155,9 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(preventKey) && duration > 0f)
         {
             if (value < (additive ? 0 : 1)) SkillHelpers.TrackDebuff(ctx.Services.State, target!, preventKey);
-            int targetSlot = target!.Slot;
-            ulong targetSteamId = target.SteamID;
-            bool targetIsBot = target.IsBot;
+            int targetSlot = world.Slot(target!);
+            ulong targetSteamId = world.SteamId(target);
+            bool targetIsBot = world.IsBot(target);
             var services = ctx.Services;
             string guardTag = $"guard_{preventKey}";
 
@@ -162,10 +165,10 @@ public sealed class SpeedPrimitive : ISkillPrimitive
             services.State.SetCustomData(target, preventKey, true);
             services.State.SchedulePlayerTimer(target, duration, () =>
             {
-                var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
-                if (SkillHelpers.IsValidPlayer(liveTarget)
-                    && liveTarget!.IsBot == targetIsBot
-                    && (targetIsBot || liveTarget.SteamID == targetSteamId))
+                var liveTarget = world.Find(targetSlot);
+                if (world.IsValidPlayer(liveTarget)
+                    && world.IsBot(liveTarget!) == targetIsBot
+                    && (targetIsBot || world.SteamId(liveTarget) == targetSteamId))
                 {
                     services.State.SetCustomData(liveTarget, preventKey, false);
                 }
@@ -179,9 +182,9 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         string durStr = duration.ToString("0.#");
 
         string msg = action.GetString("message");
-        if (!string.IsNullOrEmpty(msg) && SkillHelpers.IsValidPlayer(ctx.Owner))
+        if (!string.IsNullOrEmpty(msg) && world.IsValidPlayer(ctx.Owner))
         {
-            if (target!.Slot == ctx.Owner.Slot)
+            if (world.Slot(target!) == world.Slot(ctx.Owner))
             {
                 if (!ctx.SuppressGenericSpawnChat)
                     ctx.Services.Effects.PrintChat(ctx.Owner, SkillHelpers.FormatMessage(msg, ctx, value: rawVal, pct: pctVal, duration: durStr));
@@ -193,7 +196,7 @@ public sealed class SpeedPrimitive : ISkillPrimitive
         }
 
         string victimMsg = action.GetString("victim_message");
-        if (!string.IsNullOrEmpty(victimMsg) && target!.Slot != ctx.Owner.Slot)
+        if (!string.IsNullOrEmpty(victimMsg) && world.Slot(target!) != world.Slot(ctx.Owner))
         {
             ctx.Services.Effects.PrintCenter(target, SkillHelpers.FormatMessage(victimMsg, ctx, value: rawVal, pct: pctVal, duration: durStr));
         }
@@ -207,8 +210,9 @@ public sealed class GravityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         float raw = action.GetLevelFloat("value", ctx.SkillLevel, 1.0f);
         string mode = action.GetString("mode", "set").ToLowerInvariant();
@@ -246,8 +250,9 @@ public sealed class LongjumpPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         float mult = action.GetLevelFloat("multiplier", ctx.SkillLevel, 1.0f);
         string mode = action.GetString("mode", "add").ToLowerInvariant();
@@ -272,8 +277,9 @@ public sealed class InvisibilityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         int alpha;
         if (SkillHelpers.HasKey(action, "alpha"))
@@ -325,8 +331,9 @@ public sealed class EvasionPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         float chance = Math.Clamp(action.GetLevelFloat("chance", ctx.SkillLevel, 0f), 0f, 100f);
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 0f);
@@ -336,7 +343,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         {
             // Passive spawn evasion (e.g. Night Elves Evasion or Talisman of Evasion)
             string evasionMode = action.GetString("mode", "set").ToLowerInvariant();
-            float existingBase = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
+            float existingBase = ctx.Services.State.GetBaseEvasionChance(world.Slot(target!));
             float newBase = evasionMode == "add"
                 ? Math.Clamp(existingBase + chance, 0f, 85f)
                 : chance;
@@ -345,8 +352,8 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             if (evasionMode != "add" || ctx.Skill != null)
                 ctx.Services.State.SetCustomData(target, SkillStateKeys.DodgeSource, ctx.Skill?.Key ?? "");
             ctx.Services.State.SetBaseEvasionChance(target, newBase);
-            float effectiveChance = ctx.Services.State.IsVoodooActive(target.Slot)
-                ? Math.Max(newBase, ctx.Services.State.GetVictimEvasionChance(target.Slot))
+            float effectiveChance = ctx.Services.State.IsVoodooActive(world.Slot(target))
+                ? Math.Max(newBase, ctx.Services.State.GetVictimEvasionChance(world.Slot(target)))
                 : newBase;
             ctx.Services.State.SetVictimEvasionChance(target, effectiveChance);
             if (evasionMode != "add")
@@ -370,7 +377,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         ctx.Services.State.CancelPlayerTimers(target!, "evasion_warn");
         ctx.Services.State.CancelPlayerTimers(target!, "evasion_end");
 
-        float baseChance = ctx.Services.State.GetBaseEvasionChance(target!.Slot);
+        float baseChance = ctx.Services.State.GetBaseEvasionChance(world.Slot(target!));
         ctx.Services.State.SetVictimEvasionChance(target, Math.Max(baseChance, chance));
         ctx.Services.State.SetCustomData(target, SkillStateKeys.TimedDodgeSource, ctx.Skill?.Key ?? "");
         ctx.Services.State.SetVoodooActive(target, true);
@@ -388,7 +395,7 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         bool hasExplicitRing = ctx.Skill?.Actions.Any(a => string.Equals(a.Type, "beam_ring", StringComparison.OrdinalIgnoreCase)) == true;
         if (!hasExplicitRing)
         {
-            var origin = SkillHelpers.CloneOrigin(target);
+            var origin = world.CloneOrigin(target);
             if (origin != null)
             {
                 ctx.Services.Effects.DrawBeamRing(origin, 150f, Color.FromArgb(255, 255, 255, 255), 3f, 0.75f, 16, 15f);
@@ -398,10 +405,10 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         // Schedule optional fade warning and expiry restore (reverting to passive base evasion on end)
         var services = ctx.Services;
         int capturedRound = _roundTracker.CurrentRoundId;
-        int targetSlot = target.Slot;
-        ulong targetSteamId = target.SteamID;
-        bool targetIsBot = target.IsBot;
-        string ownerName = SkillHelpers.IsValidPlayer(ctx.Owner) ? ctx.Owner.PlayerName : string.Empty;
+        int targetSlot = world.Slot(target);
+        ulong targetSteamId = world.SteamId(target);
+        bool targetIsBot = world.IsBot(target);
+        string ownerName = world.IsValidPlayer(ctx.Owner) ? world.Name(ctx.Owner) : string.Empty;
 
         string fadingMsg = action.GetString("fading_message");
         if (warnBeforeEnd > 0f && duration > warnBeforeEnd && !string.IsNullOrEmpty(fadingMsg))
@@ -409,10 +416,10 @@ public sealed class EvasionPrimitive : ISkillPrimitive
             services.State.SchedulePlayerTimer(target, duration - warnBeforeEnd, () =>
             {
                 if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-                var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
-                if (!SkillHelpers.IsAlive(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
+                var liveTarget = world.Find(targetSlot);
+                if (!world.IsAlive(liveTarget) || world.IsBot(liveTarget!) != targetIsBot || (!targetIsBot && world.SteamId(liveTarget) != targetSteamId))
                     return;
-                if (services.State.IsVoodooActive(liveTarget.Slot))
+                if (services.State.IsVoodooActive(world.Slot(liveTarget)))
                     services.Effects.PrintChat(liveTarget, fadingMsg);
             }, repeat: false, tag: "evasion_warn");
         }
@@ -421,16 +428,16 @@ public sealed class EvasionPrimitive : ISkillPrimitive
         services.State.SchedulePlayerTimer(target, duration, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-            var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
-            if (!SkillHelpers.IsValidPlayer(liveTarget) || liveTarget!.IsBot != targetIsBot || (!targetIsBot && liveTarget.SteamID != targetSteamId))
+            var liveTarget = world.Find(targetSlot);
+            if (!world.IsValidPlayer(liveTarget) || world.IsBot(liveTarget!) != targetIsBot || (!targetIsBot && world.SteamId(liveTarget) != targetSteamId))
                 return;
 
-            int evaded = services.State.GetVoodooEvadedCount(liveTarget.Slot);
-            float restoreChance = services.State.GetBaseEvasionChance(liveTarget.Slot);
+            int evaded = services.State.GetVoodooEvadedCount(world.Slot(liveTarget));
+            float restoreChance = services.State.GetBaseEvasionChance(world.Slot(liveTarget));
             services.State.SetVoodooActive(liveTarget, false);
             services.State.SetVictimEvasionChance(liveTarget, restoreChance);
 
-            if (!string.IsNullOrEmpty(endedMsg) && SkillHelpers.IsAlive(liveTarget))
+            if (!string.IsNullOrEmpty(endedMsg) && world.IsAlive(liveTarget))
             {
                 services.Effects.PrintChat(
                     liveTarget,
@@ -447,8 +454,9 @@ public sealed class DamageResistancePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
         var state = ctx.Services.State;
         var grants = state.GetCustomData<DamageResistances>(target!, DamageResistances.StateKey);
         if (grants == null)
@@ -457,7 +465,7 @@ public sealed class DamageResistancePrimitive : ISkillPrimitive
             state.SetCustomData(target!, DamageResistances.StateKey, grants);
         }
         grants.Add(action.ResolveDamageType(), action.GetLevelFloat("resistance", ctx.SkillLevel, 0f),
-            action.GetLevelFloat("duration", ctx.SkillLevel, 0f), Server.CurrentTime);
+            action.GetLevelFloat("duration", ctx.SkillLevel, 0f), world.Time);
     }
 }
 
@@ -469,22 +477,23 @@ public sealed class DamageAbsorbPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         float absorb = Math.Clamp(action.GetLevelFloat("absorb", ctx.SkillLevel, 0f), 0f, 0.95f);
         int mirrorMin = Math.Max(0, action.GetLevelInt("mirror_min", ctx.SkillLevel, 0));
         int mirrorMax = Math.Max(0, action.GetLevelInt("mirror_max", ctx.SkillLevel, 0));
         string reflectLabel = action.GetString("reflect_label", "Spiked Carapace");
 
-        float existingAbsorb = ctx.Services.State.GetVictimDamageAbsorb(target!.Slot);
+        float existingAbsorb = ctx.Services.State.GetVictimDamageAbsorb(world.Slot(target!));
         if (absorb > existingAbsorb)
         {
             ctx.Services.State.SetCustomData(target, SkillStateKeys.AbsorbSource, ctx.Skill?.Key ?? "");
             ctx.Services.State.SetVictimDamageAbsorb(target, absorb);
         }
 
-        ctx.Services.State.GetVictimMirror(target.Slot, out int existingMirrorMin, out int existingMirrorMax, out string existingLabel, out bool existingBypass, out string existingType);
+        ctx.Services.State.GetVictimMirror(world.Slot(target), out int existingMirrorMin, out int existingMirrorMax, out string existingLabel, out bool existingBypass, out string existingType);
         int mergedMin = Math.Max(existingMirrorMin, mirrorMin);
         int mergedMax = Math.Max(existingMirrorMax, mirrorMax);
         if (mergedMax > 0)
@@ -513,8 +522,9 @@ public sealed class UltimateImmunityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         ctx.Services.State.SetUltimateImmune(target!, true);
 
@@ -531,8 +541,9 @@ public sealed class BurnImmunityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         ctx.Services.State.SetBurnImmune(target!, true);
 
@@ -549,8 +560,9 @@ public sealed class FreezeImmunityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         ctx.Services.State.SetFreezeImmune(target!, true);
 
@@ -567,8 +579,9 @@ public sealed class SilentFootstepsPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         ctx.Services.State.SetSilentFootsteps(target!, true);
 
@@ -585,8 +598,9 @@ public sealed class FallDmgImmunityPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         ctx.Services.State.SetFallDamageImmune(target!, true);
 
@@ -613,8 +627,9 @@ public sealed class RegenPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        var pawn = SkillHelpers.GetAlivePawn(target);
+        var pawn = world.GetAlivePawn(target);
         if (target == null || pawn == null) return;
 
         int fixedAmount = action.GetLevelInt("amount", ctx.SkillLevel, 0);
@@ -632,10 +647,10 @@ public sealed class RegenPrimitive : ISkillPrimitive
 
         int configuredCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 0);
         // If max_cap == 0, capture current HP at activation time for self (matches Belt of Vitality +1.9s spawn capture!)
-        int selfMaxCap = configuredCap > 0 ? configuredCap : Math.Max(pawn.Health, pawn.MaxHealth);
+        int selfMaxCap = configuredCap > 0 ? configuredCap : Math.Max(world.HealthOf(pawn), world.MaxHealthOf(pawn));
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 0f);
         float duration = MathF.Max(0f, action.GetLevelFloat("duration", ctx.SkillLevel, 0f));
-        float endTime = duration > 0f ? Server.CurrentTime + duration + 0.05f : 0f;
+        float endTime = duration > 0f ? world.Time + duration + 0.05f : 0f;
         string tag = action.GetString("tag");
         if (string.IsNullOrEmpty(tag))
             tag = $"regen_{ctx.Skill?.Key ?? "item"}";
@@ -643,9 +658,9 @@ public sealed class RegenPrimitive : ISkillPrimitive
         bool healingFx = ctx.Skill?.Key is "field_dressing" or "healing_wave";
         var healStyle = ctx.Skill?.Key == "field_dressing" ? SkillFx.Dressing : SkillFx.Heal;
         int capturedRound = _roundTracker.CurrentRoundId;
-        int targetSlot = target.Slot;
-        ulong targetSteamId = target.SteamID;
-        bool targetIsBot = target.IsBot;
+        int targetSlot = world.Slot(target);
+        ulong targetSteamId = world.SteamId(target);
+        bool targetIsBot = world.IsBot(target);
         var services = ctx.Services;
 
         // Cancel any previous regen timer with the same tag on this player
@@ -654,13 +669,13 @@ public sealed class RegenPrimitive : ISkillPrimitive
         // Always use round-tracked timer so self-regen (including Belt of Vitality) stops cleanly on round end
         services.State.SchedulePlayerTimer(target, interval, () =>
         {
-            var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
+            var liveTarget = world.Find(targetSlot);
             if (capturedRound != _roundTracker.CurrentRoundId
                 || !_roundTracker.IsRoundActive
-                || (endTime > 0f && Server.CurrentTime >= endTime)
-                || !SkillHelpers.IsAlive(liveTarget)
-                || liveTarget!.IsBot != targetIsBot
-                || (!targetIsBot && liveTarget.SteamID != targetSteamId))
+                || (endTime > 0f && world.Time >= endTime)
+                || !world.IsAlive(liveTarget)
+                || world.IsBot(liveTarget!) != targetIsBot
+                || (!targetIsBot && world.SteamId(liveTarget) != targetSteamId))
             {
                 services.State.CancelPlayerTimersBySlot(targetSlot, tag);
                 return;
@@ -669,26 +684,26 @@ public sealed class RegenPrimitive : ISkillPrimitive
             int healAmt = SkillHelpers.RollInclusive(services.Rng, minHeal, maxHeal);
             if (radius <= 0f || services.Sessions.IsFriendlyFireAllowed())
             {
-                if (healingFx && healAmt > 0 && SkillHelpers.GetAlivePawn(liveTarget) is { } recipient &&
-                    recipient.Health < selfMaxCap && SkillHelpers.CloneOrigin(liveTarget) is { } pos)
+                if (healingFx && healAmt > 0 && world.GetAlivePawn(liveTarget) is { } recipient &&
+                    world.HealthOf(recipient) < selfMaxCap && world.CloneOrigin(liveTarget) is { } pos)
                     services.Effects.PlaySkillFx(healStyle, pos, liveTarget);
                 services.Combat.HealPlayer(liveTarget, healAmt, selfMaxCap);
                 return;
             }
 
-            var origin = SkillHelpers.CloneOrigin(liveTarget);
+            var origin = world.CloneOrigin(liveTarget);
             if (origin == null) return;
 
-            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: liveTarget.Team, exclude: null, aliveOnly: true);
+            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: world.Team(liveTarget), exclude: null, aliveOnly: true);
             bool healedAny = false;
             foreach (var ally in allies)
             {
-                var allyPawn = SkillHelpers.GetAlivePawn(ally);
+                var allyPawn = world.GetAlivePawn(ally);
                 if (allyPawn == null) continue;
                 int allyCap = configuredCap > 0
                     ? configuredCap
-                    : (ally.Slot == liveTarget.Slot ? selfMaxCap : WCS2.Services.CombatService.ResolveHealCap(allyPawn.MaxHealth));
-                if (allyPawn.Health < allyCap)
+                    : (world.Slot(ally) == world.Slot(liveTarget) ? selfMaxCap : WCS2.Services.CombatService.ResolveHealCap(world.MaxHealthOf(allyPawn)));
+                if (world.HealthOf(allyPawn) < allyCap)
                 {
                     services.Combat.HealPlayer(ally, healAmt, allyCap);
                     healedAny = true;
@@ -730,8 +745,9 @@ public sealed class GiveLevelsPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsValidPlayer(target)) return;
+        if (!world.IsValidPlayer(target)) return;
 
         int levels = action.GetLevelInt("levels", ctx.SkillLevel, 1);
         float bonusChance = action.GetLevelFloat("bonus_chance", ctx.SkillLevel, 0f);
@@ -758,8 +774,9 @@ public sealed class PlayerScalePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -788,8 +805,9 @@ public sealed class InfiniteAmmoPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -829,8 +847,9 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var caster = ctx.Owner;
-        if (!SkillHelpers.IsAlive(caster))
+        if (!world.IsAlive(caster))
         {
             ctx.Activated = false;
             return;
@@ -860,9 +879,9 @@ public sealed class AuraPrimitive : ISkillPrimitive
         float particleDuration = Math.Clamp(action.GetLevelFloat("particle_duration", ctx.SkillLevel, 2.5f), 0.2f, 15f);
 
         var services = ctx.Services;
-        int casterSlot = caster.Slot;
-        ulong casterSteamId = caster.SteamID;
-        bool casterIsBot = caster.IsBot;
+        int casterSlot = world.Slot(caster);
+        ulong casterSteamId = world.SteamId(caster);
+        bool casterIsBot = world.IsBot(caster);
         string casterRaceKey = ctx.OwnerSession.CurrentRaceKey;
         bool isRaceSkill = ctx.Skill != null;
         string skillKey = ctx.Skill?.Key ?? "item";
@@ -883,7 +902,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
             {
                 foreach (int oldSlot in priorSlots)
                 {
-                    var oldPlayer = Utilities.GetPlayerFromSlot(oldSlot);
+                    var oldPlayer = world.Find(oldSlot);
                     if (oldPlayer != null && oldPlayer.IsValid)
                         services.State.ClearSpeedMultiplier(oldPlayer, slowSourceKey);
                 }
@@ -905,10 +924,10 @@ public sealed class AuraPrimitive : ISkillPrimitive
         // Re-validates caster life, slot identity, and active race (for race skills) on every timer tick
         CCSPlayerController? ResolveLiveCaster()
         {
-            var live = Utilities.GetPlayerFromSlot(casterSlot);
-            if (!SkillHelpers.IsAlive(live)
-                || live!.IsBot != casterIsBot
-                || (!casterIsBot && live.SteamID != casterSteamId))
+            var live = world.Find(casterSlot);
+            if (!world.IsAlive(live)
+                || world.IsBot(live!) != casterIsBot
+                || (!casterIsBot && world.SteamId(live) != casterSteamId))
                 return null;
 
             if (isRaceSkill)
@@ -923,7 +942,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         // Visual ground ripple timer (independent of gameplay pulse interval)
         if (!string.IsNullOrWhiteSpace(particle) && particleInterval > 0f)
         {
-            var initialOrigin = SkillHelpers.CloneOrigin(caster);
+            var initialOrigin = world.CloneOrigin(caster);
             if (initialOrigin != null)
             {
                 services.Effects.SpawnParticle(initialOrigin, particle, particleDuration);
@@ -956,7 +975,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     return;
                 }
 
-                var liveOrigin = SkillHelpers.CloneOrigin(liveCaster);
+                var liveOrigin = world.CloneOrigin(liveCaster);
                 if (liveOrigin != null)
                 {
                     services.Effects.SpawnParticle(liveOrigin, particle, particleDuration);
@@ -985,7 +1004,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
             foreach (int slowedSlot in currentlySlowedSlots)
             {
-                var p = Utilities.GetPlayerFromSlot(slowedSlot);
+                var p = world.Find(slowedSlot);
                 if (p != null && p.IsValid)
                     services.State.ClearSpeedMultiplier(p, slowSourceKey);
             }
@@ -1019,7 +1038,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 return;
             }
 
-            var origin = SkillHelpers.CloneOrigin(liveCaster);
+            var origin = world.CloneOrigin(liveCaster);
             if (origin == null)
                 return;
 
@@ -1035,14 +1054,14 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
                 foreach (var t in targets)
                 {
-                    if (!SkillHelpers.IsAlive(t))
+                    if (!world.IsAlive(t))
                         continue;
                     if (SkillHelpers.ShouldBlockByUltimateImmunity(
                             respectImmunity,
-                            SkillHelpers.IsUltimateImmune(services, t),
-                            targetIsSelf: t.Slot == liveCaster.Slot))
+                            world.IsUltimateImmune(services, t),
+                            targetIsSelf: world.Slot(t) == world.Slot(liveCaster)))
                     {
-                        if (notifiedImmuneSlots.Add(t.Slot))
+                        if (notifiedImmuneSlots.Add(world.Slot(t)))
                             services.Effects.PrintChat(t, $"Your Ultimate Immunity blocked {immunityLabel}!");
                         continue;
                     }
@@ -1051,8 +1070,8 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
                     services.State.SetSpeedMultiplier(t, slowSourceKey, slowFactor, slowDuration);
                     services.Effects.SendFade(t, Color.FromArgb(40, 100, 170, 255), 300, 0);
-                    activeThisPulse.Add(t.Slot);
-                    currentlySlowedSlots.Add(t.Slot);
+                    activeThisPulse.Add(world.Slot(t));
+                    currentlySlowedSlots.Add(world.Slot(t));
                 }
 
                 // Immediately restore exact personal speed for players who left the aura (or failed proc)
@@ -1072,7 +1091,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     {
                         foreach (int slot in exited)
                         {
-                            var prevPlayer = Utilities.GetPlayerFromSlot(slot);
+                            var prevPlayer = world.Find(slot);
                             if (prevPlayer != null && prevPlayer.IsValid)
                                 services.State.ClearSpeedMultiplier(prevPlayer, slowSourceKey);
                             currentlySlowedSlots.Remove(slot);
@@ -1084,15 +1103,15 @@ public sealed class AuraPrimitive : ISkillPrimitive
             {
                 foreach (var t in targets)
                 {
-                    if (!SkillHelpers.IsAlive(t))
+                    if (!world.IsAlive(t))
                         continue;
                     if (SkillHelpers.ShouldBlockByUltimateImmunity(
                             respectImmunity,
-                            SkillHelpers.IsUltimateImmune(services, t),
-                            targetIsSelf: t.Slot == liveCaster.Slot,
+                            world.IsUltimateImmune(services, t),
+                            targetIsSelf: world.Slot(t) == world.Slot(liveCaster),
                             isBeneficialEffect: effect == "heal"))
                     {
-                        if (notifiedImmuneSlots.Add(t.Slot))
+                        if (notifiedImmuneSlots.Add(world.Slot(t)))
                             services.Effects.PrintChat(t, $"Your Ultimate Immunity blocked {immunityLabel}!");
                         continue;
                     }
@@ -1291,8 +1310,9 @@ public sealed class ArchonPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = world.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -1352,14 +1372,14 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         if (bonusHp > 0)
         {
             if (temporaryBonusHp)
-                state.SetHealth(owner, pawn.Health + bonusHp, add: false, updateMaxHealth: false);
+                state.SetHealth(owner, world.HealthOf(pawn) + bonusHp, add: false, updateMaxHealth: false);
             else
                 state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
         }
 
         bool fury = ctx.Skill?.Key == "ignore_pain";
         // Activation energy burst + optional AoE Archon blast
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = world.CloneOrigin(owner);
         if (origin != null)
         {
             if (fury || ctx.Skill?.Key == "archon_form")
@@ -1378,14 +1398,14 @@ public sealed class ArchonPrimitive : ISkillPrimitive
             if (blastDamage > 0f)
             {
                 bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-                CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+                CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
                 if (ffa || enemyTeam != null)
                 {
                     var enemies = ctx.Services.Combat.GetPlayersInRadius(origin, blastRadius, teamFilter: enemyTeam, exclude: owner, aliveOnly: true);
                     foreach (var enemy in enemies)
                     {
-                        if (!SkillHelpers.IsAlive(enemy)) continue;
-                        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy)) continue;
+                        if (!world.IsAlive(enemy)) continue;
+                        if (respectImmunity && world.IsUltimateImmune(ctx.Services, enemy)) continue;
                         ctx.Services.Combat.DealDamage(enemy, owner, blastDamage, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
                     }
                 }
@@ -1404,27 +1424,27 @@ public sealed class ArchonPrimitive : ISkillPrimitive
 
         // Periodic purple energy rings while transformed
         int capturedRound = _roundTracker.CurrentRoundId;
-        int ownerSlot = owner.Slot;
-        ulong ownerSteamId = owner.SteamID;
-        bool ownerIsBot = owner.IsBot;
+        int ownerSlot = world.Slot(owner);
+        ulong ownerSteamId = world.SteamId(owner);
+        bool ownerIsBot = world.IsBot(owner);
         float fxElapsed = 0f;
 
         state.SchedulePlayerTimer(owner, 1.0f, () =>
         {
             fxElapsed += 1.0f;
-            var live = Utilities.GetPlayerFromSlot(ownerSlot);
+            var live = world.Find(ownerSlot);
             if (capturedRound != _roundTracker.CurrentRoundId
                 || !_roundTracker.IsRoundActive
-                || !SkillHelpers.IsAlive(live)
-                || live!.IsBot != ownerIsBot
-                || (!ownerIsBot && live.SteamID != ownerSteamId)
+                || !world.IsAlive(live)
+                || world.IsBot(live!) != ownerIsBot
+                || (!ownerIsBot && world.SteamId(live) != ownerSteamId)
                 || fxElapsed >= duration - 0.1f)
             {
                 state.CancelPlayerTimersBySlot(ownerSlot, "archon_fx");
                 return;
             }
 
-            var liveOrigin = SkillHelpers.CloneOrigin(live);
+            var liveOrigin = world.CloneOrigin(live);
             if (liveOrigin != null)
             {
                 var timing = new SkillFxTiming(duration, fxElapsed);
@@ -1437,21 +1457,21 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         state.SchedulePlayerTimer(owner, duration, () =>
         {
             if (capturedRound != _roundTracker.CurrentRoundId) return;
-            var live = Utilities.GetPlayerFromSlot(ownerSlot);
-            if (!SkillHelpers.IsValidPlayer(live) || live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId))
+            var live = world.Find(ownerSlot);
+            if (!world.IsValidPlayer(live) || world.IsBot(live!) != ownerIsBot || (!ownerIsBot && world.SteamId(live) != ownerSteamId))
                 return;
 
             state.SetCustomData(live, SkillStateKeys.ArchonActive, false);
             state.CancelPlayerTimers(live, "archon_fx");
-            if (SkillHelpers.IsAlive(live))
+            if (world.IsAlive(live))
             {
                 if (temporaryBonusHp && bonusHp > 0)
                 {
                     // Subtract temporary bonus HP on expiry, clamped to >= 1 HP so fading out can never kill the caster
-                    var livePawn = SkillHelpers.GetAlivePawn(live);
+                    var livePawn = world.GetAlivePawn(live);
                     if (livePawn != null)
                     {
-                        int reducedHp = Math.Max(1, livePawn.Health - bonusHp);
+                        int reducedHp = Math.Max(1, world.HealthOf(livePawn) - bonusHp);
                         state.SetHealth(live, reducedHp, add: false, updateMaxHealth: false);
                     }
                 }
@@ -1472,8 +1492,9 @@ public sealed class AttackSpeedPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -1502,8 +1523,9 @@ public sealed class NoRecoilPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -1529,8 +1551,9 @@ public sealed class GiveXpPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsValidPlayer(target))
+        if (!world.IsValidPlayer(target))
         {
             ctx.Activated = false;
             return;
@@ -1559,8 +1582,9 @@ public sealed class HeadshotBlockPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;

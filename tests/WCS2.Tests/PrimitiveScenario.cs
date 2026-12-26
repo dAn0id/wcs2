@@ -1,0 +1,179 @@
+using CounterStrikeSharp.API.Modules.Entities.Constants;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Timers;
+using CounterStrikeSharp.API.Modules.Utils;
+using WCS2.Config;
+using WCS2.Core;
+using WCS2.Skills;
+using WCS2.Skills.Primitives;
+using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
+
+namespace WCS2.Tests;
+
+// Controllers and pawns are opaque identity tokens. All game reads are supplied
+// by this scenario. Service calls are recorded at the boundary with CS2.
+internal sealed class PrimitiveScenario : SkillWorld, ISkillServices
+{
+    private static T Token<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+    public readonly CCSPlayerController Owner = Token<CCSPlayerController>();
+    public readonly CCSPlayerController Victim = Token<CCSPlayerController>();
+    public readonly CCSPlayerController Second = Token<CCSPlayerController>();
+    private readonly CCSPlayerPawn[] pawns = [Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>()];
+    public readonly PlayerSession Session = new() { Slot = 1, IsLoaded = true, CurrentRaceKey = "test", CooldownClock = () => 10 };
+    public readonly RaceDefinition Race = new() { Key = "test", Name = "Test" };
+    public readonly SkillExecutionEngine Engine;
+    public bool Dead, Immune, FreeForAll, OnGround = true, Blocked, Disconnected;
+    public int Health = 60, Money = 500;
+    public float Now = 10;
+    public DamageTypes_t Hit;
+    public uint Life = 1;
+    public int Balance = 500, VictimBalance = 500;
+    public bool Reviving;
+    public float PassiveEvasion;
+    public bool BurnImmune;
+    public Action TimerFor(string tag) => (Action)Invocations("SchedulePlayerTimer")
+        .Single(a => Equals(a[4], tag))[2]!;
+    public override IEnumerable<CCSPlayerController> DeadPlayers() => [Victim, Second];
+    public override bool EntityValid(CCSPlayerController player) => IsValidPlayer(player);
+    public override DamageTypes_t HitType(SkillContext ctx) => Hit;
+    public override int? CurrentHealth(CCSPlayerController player) => Health;
+    public override bool AwardsEnabled => true;
+    public override int? Account(CCSPlayerController player) => Slot(player) == 1 ? Balance : VictimBalance;
+    public override int CashRoom(CCSPlayerController player) => 16000 - Balance;
+    public override void AdjustCash(CCSPlayerController player, int delta)
+    {
+        if (Slot(player) == 1) Balance += delta;
+        else VictimBalance += delta;
+    }
+    public override float AwardFactor => 1f;
+    public override int KillAward(CCSPlayerController player, bool grenade) => grenade ? 300 : 600;
+    public override float Time => Now;
+    public override int Slot(CCSPlayerController p) => ReferenceEquals(p, Owner) ? 1 : ReferenceEquals(p, Victim) ? 2 : 3;
+    public override ulong SteamId(CCSPlayerController p) => (ulong)Slot(p) + 100;
+    public override bool IsBot(CCSPlayerController p) => false;
+    public override CsTeam Team(CCSPlayerController p) => Slot(p) == 1 || (Reviving && Slot(p) == 3) ? CsTeam.Terrorist : CsTeam.CounterTerrorist;
+    public override bool IsEnemy(CCSPlayerController a, CCSPlayerController b, bool ffa) =>
+        SkillHelpers.IsEnemyPair(Slot(a), Team(a), Slot(b), Team(b), ffa);
+    public override string Name(CCSPlayerController p) => $"Player{Slot(p)}";
+    public override bool IsValidPlayer([NotNullWhen(true)] CCSPlayerController? p) => p is not null && !Disconnected;
+    public override bool IsAlive([NotNullWhen(true)] CCSPlayerController? p) => IsValidPlayer(p) && !Dead;
+    public override bool IsVisible(CCSPlayerController p) => true;
+    public override CCSPlayerController? Find(int slot) => Disconnected ? null : slot switch
+    {
+        1 => Owner, 2 => Victim, 3 => Second, _ => null
+    };
+    public override int HealthOf(CCSPlayerPawn pawn) => Health;
+    public override int MaxHealthOf(CCSPlayerPawn pawn) => 100;
+    public override int ArmorOf(CCSPlayerPawn pawn) => 25;
+    public override int GetCash(CCSPlayerController? p) => Money;
+    public override CCSPlayerPawn? GetAlivePawn(CCSPlayerController? p) => IsAlive(p) ? pawns[Slot(p) - 1] : null;
+    public override Vector? Origin(CCSPlayerPawn? pawn) => pawn is null ? null :
+        new(ReferenceEquals(pawn, pawns[0]) ? 0 : ReferenceEquals(pawn, pawns[1]) ? 100 : 150, 0, 0);
+    public override Vector? CloneOrigin(CCSPlayerController? p) => p is null ? null : Origin(pawns[Slot(p) - 1]);
+    public override Vector? AnyOrigin(CCSPlayerController p) => CloneOrigin(p);
+    public override QAngle Angles(CCSPlayerPawn pawn) => new(0, 0, 0);
+    public override float EyeHeight(CCSPlayerPawn pawn) => 36;
+    public override float VerticalSpeed(CCSPlayerPawn pawn) => 0;
+    public override bool Grounded(CCSPlayerPawn pawn) => OnGround;
+    public override uint PawnId(CCSPlayerController p) => (uint)Slot(p) + Life * 10;
+    public override void Move(CCSPlayerPawn pawn, Vector? destination, QAngle? angles, Vector velocity) =>
+        Calls.Add(("Move", [pawn, destination, angles, velocity]));
+
+    public readonly List<(string Method, object?[] Args)> Calls = [];
+    public IEnumerable<object?[]> Invocations(string name) => Calls.Where(c => c.Method == name).Select(c => c.Args);
+    public WcsConfig Config { get; } = new();
+    public Random Rng { get; } = new(7);
+    public IPlayerStateManager State { get; }
+    public ICombatService Combat { get; }
+    public IWeaponService Weapons { get; }
+    public IEffectsService Effects { get; }
+    public ITeleportService Teleport { get; }
+    public ISessionProvider Sessions { get; }
+    public Timer AddTimer(float delay, Action callback, TimerFlags? flags = null)
+    {
+        Calls.Add(("AddTimer", [delay, callback, flags]));
+        return null!;
+    }
+    public void RunNextFrame(Action action) => Calls.Add(("NextFrame", [action]));
+    public void LogWarning(string message) => throw new InvalidOperationException(message);
+
+    public PrimitiveScenario()
+    {
+        State = Record<IPlayerStateManager>();
+        Combat = Record<ICombatService>();
+        Weapons = Record<IWeaponService>();
+        Effects = Record<IEffectsService>();
+        Teleport = Record<ITeleportService>();
+        Sessions = Record<ISessionProvider>();
+        Engine = new(this);
+    }
+
+    private T Record<T>() where T : class
+    {
+        var proxy = DispatchProxy.Create<T, ServiceRecorder>();
+        ((ServiceRecorder)(object)proxy).Scenario = this;
+        return proxy;
+    }
+
+    public class ServiceRecorder : DispatchProxy
+    {
+        internal PrimitiveScenario Scenario = null!;
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var method = targetMethod!;
+            var a = args!;
+            var s = Scenario;
+            s.Calls.Add((method.Name, a));
+            switch (method.Name)
+            {
+                case "GetBaseEvasionChance": return s.PassiveEvasion;
+                case "IsBurnImmune": return s.BurnImmune;
+                case "GetAlivePlayers":
+                case "GetPlayersInRadius": return new List<CCSPlayerController> { s.Second, s.Victim };
+                case "GetSession": return s.Session;
+                case "IsUltimateImmune": return s.Immune;
+                case "IsFriendlyFireAllowed": return s.FreeForAll;
+                case "NormalizeWeaponName": return a[0];
+                case "GetVictimMirror":
+                    a[1] = a[2] = 0;
+                    a[3] = a[5] = "";
+                    a[4] = false;
+                    return null;
+                case "TryGetRewindSnapshot":
+                    a[2] = new RewindSnapshot(7, new Vector(50, 0, 0), new QAngle(0, 0, 0), 95);
+                    return true;
+                case "GetCrosshairPoint": return new Vector(200, 0, 0);
+                case "RespawnPlayer":
+                case "TeleportSafe":
+                case "TeleportToCrosshair":
+                case "HasLineOfSight":
+                case "DealDamage": return !s.Blocked;
+                case "ReduceSkillDamage": return a[1];
+            }
+            return method.ReturnType.IsValueType && method.ReturnType != typeof(void)
+                ? Activator.CreateInstance(method.ReturnType) : null;
+        }
+    }
+
+    public SkillContext Cast(string type, object? parameters = null, int level = 1, string target = "self",
+        SkillTrigger trigger = SkillTrigger.PlayerAbility, bool lethal = false, bool reapply = false, string weapon = "ak47",
+        Dictionary<string, List<double>>? values = null)
+    {
+        var action = new SkillActionConfig { Type = type, Target = target, LevelValues = values ?? new() };
+        if (parameters != null)
+            action.Params = JsonSerializer.SerializeToElement(parameters).Deserialize<Dictionary<string, JsonElement>>()!;
+        var ctx = new SkillContext
+        {
+            World = this, Services = this, Owner = Owner, OwnerSession = Session, Race = Race,
+            Skill = new() { Key = type == "freeze" ? "bash" : type, Name = type },
+            SkillLevel = level, Trigger = trigger, Attacker = Victim, Victim = Victim, DamageDealt = 40,
+            IsLethalSavePhase = lethal, SameLifeReapply = reapply, WeaponName = weapon
+        };
+        Engine.GetPrimitive(type).Execute(ctx, action);
+        return ctx;
+    }
+}

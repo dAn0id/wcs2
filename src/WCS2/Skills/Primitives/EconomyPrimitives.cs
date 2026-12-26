@@ -19,10 +19,9 @@ internal static class ShopEconomy
         (ownerTeam != victimTeam || allowSameTeam);
 
     internal static bool Eligible(SkillContext ctx, bool allowSameTeam = false) =>
-        !ctx.IsSkillDamage && ctx.Victim is { IsValid: true } victim &&
-        ValidPair(ctx.Owner.Slot, ctx.Owner.Team, victim.Slot, victim.Team, allowSameTeam) &&
-        !ShopService.PurchasesBlocked() &&
-        (ConVar<bool>.Find("mp_playercashawards")?.Value ?? true);
+        !ctx.IsSkillDamage && ctx.Victim is { } victim && ctx.World.EntityValid(victim) &&
+        ValidPair(ctx.World.Slot(ctx.Owner), ctx.World.Team(ctx.Owner),
+            ctx.World.Slot(victim), ctx.World.Team(victim), allowSameTeam) && ctx.World.AwardsEnabled;
 
     internal static int Room(CCSPlayerController player) =>
         player.InGameMoneyServices is { } money
@@ -52,15 +51,13 @@ internal sealed class BountyContractPrimitive : ISkillPrimitive
         if (ctx.Trigger != SkillTrigger.PlayerKill || !ShopEconomy.Eligible(ctx)) return;
         var name = ctx.WeaponName.Replace("weapon_", "", StringComparison.OrdinalIgnoreCase);
         if (name is "" or "world" or "worldspawn" or "trigger_hurt" or "planted_c4") return;
-        var weapon = ctx.Owner.PlayerPawn.Value?.WeaponServices?.ActiveWeapon.Value;
         // A grenade may detonate while an unrelated weapon is equipped.
-        int award = name is "hegrenade" or "inferno" or "molotov" or "incgrenade" or "flashbang" or "smokegrenade" or "decoy"
-            ? ConVar<int>.Find("cash_player_killed_enemy_default")?.Value ?? 300
-            : weapon is { IsValid: true } ? weapon.As<CCSWeaponBase>().VData?.KillAward ?? 0 : 0;
-        float factor = ConVar<float>.Find("cash_player_killed_enemy_factor")?.Value ?? 1f;
-        int bonus = Bonus(award, factor, action.GetLevelFloat("multiplier", ctx.SkillLevel, 2), ShopEconomy.Room(ctx.Owner));
+        bool grenade = name is "hegrenade" or "inferno" or "molotov" or "incgrenade" or "flashbang" or "smokegrenade" or "decoy";
+        var world = ctx.World;
+        int bonus = Bonus(world.KillAward(ctx.Owner, grenade), world.AwardFactor,
+            action.GetLevelFloat("multiplier", ctx.SkillLevel, 2), world.CashRoom(ctx.Owner));
         if (bonus <= 0) return;
-        ShopEconomy.Adjust(ctx.Owner, bonus);
+        world.AdjustCash(ctx.Owner, bonus);
         ctx.Services.Effects.PrintChat(ctx.Owner,
             $"Bounty Contract: {ChatColors.Green}+${bonus}{ChatColors.Default} kill bonus");
     }
@@ -91,23 +88,25 @@ internal sealed class PickpocketPrimitive : ISkillPrimitive
         return take;
     }
 
-    private static ulong Id(CCSPlayerController p) => p.IsBot ? (ulong)p.Slot + 1 : p.SteamID;
+    private static ulong Id(SkillWorld world, CCSPlayerController p) =>
+        world.IsBot(p) ? (ulong)world.Slot(p) + 1 : world.SteamId(p);
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
-        if (ctx.Trigger != SkillTrigger.PlayerAttacker || ctx.DamageInfo is not { } hit || hit.Damage <= 0 ||
-            ((DamageTypes_t)hit.BitsDamageType & (DamageTypes_t.DMG_BULLET | DamageTypes_t.DMG_SLASH)) == 0 ||
+        var world = ctx.World;
+        if (ctx.Trigger != SkillTrigger.PlayerAttacker ||
+            (world.HitType(ctx) & (DamageTypes_t.DMG_BULLET | DamageTypes_t.DMG_SLASH)) == 0 ||
             !ShopEconomy.Eligible(ctx, allowSameTeam: ctx.Services.Sessions.IsFriendlyFireAllowed()) ||
-            ctx.Victim!.InGameMoneyServices is not { } money) return;
-        int amount = Transfer(Id(ctx.Owner), Id(ctx.Victim), Server.CurrentTime, money.Account,
-            ShopEconomy.Room(ctx.Owner), action.GetLevelInt("amount", ctx.SkillLevel, 100),
+            world.Account(ctx.Victim!) is not { } cash) return;
+        int amount = Transfer(Id(world, ctx.Owner), Id(world, ctx.Victim!), world.Time, cash,
+            world.CashRoom(ctx.Owner), action.GetLevelInt("amount", ctx.SkillLevel, 100),
             action.GetLevelFloat("cooldown", ctx.SkillLevel, 2), action.GetLevelInt("victim_limit", ctx.SkillLevel, 300));
         if (amount <= 0) return;
-        ShopEconomy.Adjust(ctx.Victim, -amount);
-        ShopEconomy.Adjust(ctx.Owner, amount);
+        world.AdjustCash(ctx.Victim!, -amount);
+        world.AdjustCash(ctx.Owner, amount);
         ctx.Services.Effects.PrintChat(ctx.Owner,
-            $"Pickpocket: {ChatColors.Green}+${amount}{ChatColors.Default} from {ctx.Victim.PlayerName}");
-        ctx.Services.Effects.PrintChat(ctx.Victim,
-            $"Pickpocket: {ChatColors.Red}-${amount}{ChatColors.Default} stolen by {ctx.Owner.PlayerName}");
+            $"Pickpocket: {ChatColors.Green}+${amount}{ChatColors.Default} from {world.Name(ctx.Victim!)}");
+        ctx.Services.Effects.PrintChat(ctx.Victim!,
+            $"Pickpocket: {ChatColors.Red}-${amount}{ChatColors.Default} stolen by {world.Name(ctx.Owner)}");
     }
 }

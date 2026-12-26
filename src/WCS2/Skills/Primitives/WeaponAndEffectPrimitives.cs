@@ -14,10 +14,11 @@ public sealed class SkillEffectPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         if (!Services.SkillEffects.TrySelect(action.GetString("effect"), out var fx)) return;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (SkillHelpers.IsValidPlayer(target) && target!.PlayerPawn.Value?.Render.A >= 100 &&
-            SkillHelpers.CloneOrigin(target) is { } origin)
+        if (world.IsValidPlayer(target) && world.IsVisible(target!) &&
+            world.CloneOrigin(target) is { } origin)
             ctx.Services.Effects.PlaySkillFx(fx, origin, target);
     }
 }
@@ -31,8 +32,9 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         bool stripPrimary = action.GetBool("strip_primary", false);
         bool stripSecondary = action.GetBool("strip_secondary", false);
@@ -50,13 +52,13 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
             {
                 var services = ctx.Services;
                 var listCopy = weapons.ToList();
-                int targetSlot = target!.Slot;
-                ulong targetSteamId = target.SteamID;
-                bool targetIsBot = target.IsBot;
+                int targetSlot = world.Slot(target!);
+                ulong targetSteamId = world.SteamId(target);
+                bool targetIsBot = world.IsBot(target);
                 services.State.SchedulePlayerTimer(target, 0.3f, () =>
                 {
-                    var live = Utilities.GetPlayerFromSlot(targetSlot);
-                    if (!SkillHelpers.IsAlive(live) || live!.IsBot != targetIsBot || (!targetIsBot && live.SteamID != targetSteamId))
+                    var live = world.Find(targetSlot);
+                    if (!world.IsAlive(live) || world.IsBot(live!) != targetIsBot || (!targetIsBot && world.SteamId(live) != targetSteamId))
                         return;
                     foreach (var w in listCopy)
                         services.Weapons.GiveWeapon(live, w);
@@ -82,14 +84,15 @@ public sealed class DropWeaponPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(victim)) return;
+        if (!world.IsAlive(victim)) return;
 
         bool primaryOnly = action.GetBool("primary_only", true);
         ctx.Services.Weapons.DropWeapon(victim!, primaryOnly: primaryOnly);
 
         string attackerMsg = action.GetString("attacker_message");
-        if (!string.IsNullOrEmpty(attackerMsg) && SkillHelpers.IsValidPlayer(ctx.Owner))
+        if (!string.IsNullOrEmpty(attackerMsg) && world.IsValidPlayer(ctx.Owner))
             ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(attackerMsg, ctx));
 
         string victimMsg = action.GetString("victim_message");
@@ -106,8 +109,9 @@ public sealed class SetClipAmmoPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         string weapon = action.GetString("weapon", "secondary");
         float clipMult = SkillHelpers.HasKey(action, "clip_multiplier")
@@ -146,13 +150,14 @@ public sealed class BeamPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         string fromSel = action.GetString("from", "attacker");
         string toSel = action.GetString("to", "victim");
         var fromPlayer = ctx.ResolveSingleTarget(fromSel);
         var toPlayer = ctx.ResolveSingleTarget(toSel);
 
-        var start = SkillHelpers.CloneOrigin(fromPlayer);
-        var end = SkillHelpers.CloneOrigin(toPlayer);
+        var start = world.CloneOrigin(fromPlayer);
+        var end = world.CloneOrigin(toPlayer);
         if (start == null || end == null) return;
 
         float zOffset = action.GetLevelFloat("z_offset", ctx.SkillLevel, 25f);
@@ -184,8 +189,9 @@ public sealed class BeamRingPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        var origin = SkillHelpers.CloneOrigin(target);
+        var origin = world.CloneOrigin(target);
         if (origin == null) return;
 
         float radius = action.GetLevelFloat("radius", ctx.SkillLevel, 65f);
@@ -292,6 +298,7 @@ public sealed class SoundPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         string soundEvent = action.GetString("sound_event");
         if (string.IsNullOrEmpty(soundEvent)) return;
 
@@ -302,7 +309,7 @@ public sealed class SoundPrimitive : ISkillPrimitive
         }
 
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (SkillHelpers.IsValidPlayer(target))
+        if (world.IsValidPlayer(target))
             ctx.Services.Effects.PlaySound(target!, soundEvent);
     }
 }
@@ -314,11 +321,12 @@ public sealed class MessagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         string text = action.GetString("text");
         if (string.IsNullOrEmpty(text)) return;
 
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsValidPlayer(target)) return;
+        if (!world.IsValidPlayer(target)) return;
 
         string formatted = SkillHelpers.FormatMessage(text, ctx);
         if (action.GetBool("center", false))
@@ -345,8 +353,9 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsAlive(owner))
+        if (!world.IsAlive(owner))
         {
             ctx.Activated = false;
             return;
@@ -354,9 +363,9 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
 
         // Capture owner identity and race so repeating ticks self-cancel on disconnect, slot reuse, or race change
         var services = ctx.Services;
-        int ownerSlot = owner.Slot;
-        ulong ownerSteamId = owner.SteamID;
-        bool ownerIsBot = owner.IsBot;
+        int ownerSlot = world.Slot(owner);
+        ulong ownerSteamId = world.SteamId(owner);
+        bool ownerIsBot = world.IsBot(owner);
         string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
         bool isRaceSkill = ctx.Skill != null;
         string skillKey = ctx.Skill?.Key ?? "item";
@@ -381,10 +390,10 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         {
             var targets = SkillHelpers.ResolveTargets(services, liveOwner, targetSelector, radius);
             int granted = 0;
-            string liveOwnerName = SkillHelpers.IsValidPlayer(liveOwner) ? liveOwner.PlayerName : string.Empty;
+            string liveOwnerName = world.IsValidPlayer(liveOwner) ? world.Name(liveOwner) : string.Empty;
             foreach (var target in targets)
             {
-                if (!SkillHelpers.IsAlive(target))
+                if (!world.IsAlive(target))
                     continue;
                 if (onlyIfMissing && SkillHelpers.PlayerHasWeapon(target, services.Weapons, weapon))
                     continue;
@@ -440,10 +449,10 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                 return;
 
             elapsed += safeInterval;
-            var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
-            bool ownerValid = SkillHelpers.IsAlive(liveOwner)
-                && liveOwner!.IsBot == ownerIsBot
-                && (ownerIsBot || liveOwner.SteamID == ownerSteamId);
+            var liveOwner = world.Find(ownerSlot);
+            bool ownerValid = world.IsAlive(liveOwner)
+                && world.IsBot(liveOwner!) == ownerIsBot
+                && (ownerIsBot || world.SteamId(liveOwner) == ownerSteamId);
             if (ownerValid && isRaceSkill)
             {
                 var liveSession = services.Sessions.GetSession(liveOwner!);
@@ -490,8 +499,9 @@ public sealed class ExplosiveMolotovPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -546,8 +556,9 @@ public sealed class PoisonSmokePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -629,8 +640,9 @@ public sealed class DecoyTeleportPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;

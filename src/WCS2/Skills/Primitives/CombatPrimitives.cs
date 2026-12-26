@@ -16,10 +16,11 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         bool previousSuppression = ctx.SuppressPulse;
         ctx.SuppressPulse = true;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
+        if (!world.IsAlive(victim) || !world.IsAlive(ctx.Owner))
             return;
 
         float damage = ResolveDamage(ctx, action);
@@ -28,11 +29,11 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         bool ignoreArmor = action.IgnoresArmor();
         string weaponHint = action.GetString("weapon_hint", string.IsNullOrEmpty(ctx.WeaponName) ? "world" : ctx.WeaponName);
 
-        var critical = ctx.Skill?.Key is "critical_strike" or "critical_grenade" or "arcane_bolts" ? SkillHelpers.CloneOrigin(victim) : null;
+        var critical = ctx.Skill?.Key is "critical_strike" or "critical_grenade" or "arcane_bolts" ? world.CloneOrigin(victim) : null;
         bool applied = true;
         // If inside OnPlayerTakeDamagePre with DamageInfo, fold directly into BonusDamage if not ignoring armor,
         // otherwise apply clean skill damage so kill attribution and damage numbers work reliably.
-        if (ctx.DamageInfo != null && !ignoreArmor && victim!.Slot == ctx.Victim?.Slot)
+        if (ctx.DamageInfo != null && !ignoreArmor && world.Slot(victim!) == (ctx.Victim == null ? (int?)null : world.Slot(ctx.Victim)))
         {
             damage = ctx.Services.Combat.ReduceSkillDamage(victim, damage, action.ResolveDamageType());
             if (damage <= 0f) return;
@@ -46,7 +47,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
         ctx.SuppressPulse = previousSuppression || !applied;
         if (applied && critical != null)
         {
-            if (ctx.Skill?.Key == "arcane_bolts" && SkillHelpers.CloneOrigin(ctx.Owner) is { } caster)
+            if (ctx.Skill?.Key == "arcane_bolts" && world.CloneOrigin(ctx.Owner) is { } caster)
                 ctx.Services.Effects.PlaySkillFx(SkillFx.Bolt, caster, ctx.Owner, critical);
             else
             {
@@ -61,7 +62,7 @@ public sealed class BonusDamagePrimitive : ISkillPrimitive
             ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(centerMsg, ctx, dmgText));
 
         string victimMsg = action.GetString("victim_message");
-        if (!string.IsNullOrEmpty(victimMsg) && victim!.Slot != ctx.Owner.Slot)
+        if (!string.IsNullOrEmpty(victimMsg) && world.Slot(victim!) != world.Slot(ctx.Owner))
             ctx.Services.Effects.PrintChat(victim, SkillHelpers.FormatMessage(victimMsg, ctx, dmgText));
     }
 
@@ -91,10 +92,11 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var attacker = ctx.ResolveSingleTarget(action.Target == "self" ? "attacker" : action.Target);
-        if (!SkillHelpers.IsAlive(attacker) || !SkillHelpers.IsAlive(ctx.Owner))
+        if (!world.IsAlive(attacker) || !world.IsAlive(ctx.Owner))
             return;
-        if (attacker!.Slot == ctx.Owner.Slot)
+        if (world.Slot(attacker!) == world.Slot(ctx.Owner))
             return;
 
         float damage = BonusDamagePrimitive.ResolveDamage(ctx, action);
@@ -112,12 +114,12 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
         {
             var services = ctx.Services;
             int capturedRound = _roundTracker?.CurrentRoundId ?? 0;
-            int attackerSlot = attacker.Slot;
-            ulong attackerSteamId = attacker.SteamID;
-            bool attackerIsBot = attacker.IsBot;
-            int ownerSlot = ctx.Owner.Slot;
-            ulong ownerSteamId = ctx.Owner.SteamID;
-            bool ownerIsBot = ctx.Owner.IsBot;
+            int attackerSlot = world.Slot(attacker);
+            ulong attackerSteamId = world.SteamId(attacker);
+            bool attackerIsBot = world.IsBot(attacker);
+            int ownerSlot = world.Slot(ctx.Owner);
+            ulong ownerSteamId = world.SteamId(ctx.Owner);
+            bool ownerIsBot = world.IsBot(ctx.Owner);
 
             services.RunNextFrame(() =>
             {
@@ -126,27 +128,27 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
                     if (_roundTracker != null && (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive))
                         return;
 
-                    var liveAttacker = Utilities.GetPlayerFromSlot(attackerSlot);
-                    if (!SkillHelpers.IsAlive(liveAttacker)
-                        || liveAttacker!.IsBot != attackerIsBot
-                        || (!attackerIsBot && liveAttacker.SteamID != attackerSteamId))
+                    var liveAttacker = world.Find(attackerSlot);
+                    if (!world.IsAlive(liveAttacker)
+                        || world.IsBot(liveAttacker!) != attackerIsBot
+                        || (!attackerIsBot && world.SteamId(liveAttacker) != attackerSteamId))
                         return;
 
-                    var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
-                    if (!SkillHelpers.IsValidPlayer(liveOwner)
-                        || liveOwner!.IsBot != ownerIsBot
-                        || (!ownerIsBot && liveOwner.SteamID != ownerSteamId))
+                    var liveOwner = world.Find(ownerSlot);
+                    if (!world.IsValidPlayer(liveOwner)
+                        || world.IsBot(liveOwner!) != ownerIsBot
+                        || (!ownerIsBot && world.SteamId(liveOwner) != ownerSteamId))
                         return;
 
-                    if (!SkillHelpers.IsEnemy(liveOwner, liveAttacker, services.Sessions.IsFriendlyFireAllowed()))
+                    if (!world.IsEnemy(liveOwner, liveAttacker, services.Sessions.IsFriendlyFireAllowed()))
                         return;
 
                     if (!services.Combat.DealDamage(liveAttacker, liveOwner, damage, "world", ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType()))
                         return;
 
-                    if (SkillHelpers.CloneOrigin(liveOwner) is { } thorn)
+                    if (world.CloneOrigin(liveOwner) is { } thorn)
                         services.Effects.PlaySkillFx(SkillFx.Thorns, thorn, liveOwner);
-                    if (!string.IsNullOrEmpty(formattedCenter) && SkillHelpers.IsValidPlayer(liveOwner))
+                    if (!string.IsNullOrEmpty(formattedCenter) && world.IsValidPlayer(liveOwner))
                         services.Effects.PrintCenter(liveOwner, formattedCenter);
 
                     if (!string.IsNullOrEmpty(formattedAttacker))
@@ -161,7 +163,7 @@ public sealed class ReflectDamagePrimitive : ISkillPrimitive
         }
 
         if (ctx.Services.Combat.DealDamage(attacker, ctx.Owner, damage, "world", ignoreArmor: ignoreArmor, damageType: action.ResolveDamageType())
-            && SkillHelpers.CloneOrigin(ctx.Owner) is { } thornOrigin)
+            && world.CloneOrigin(ctx.Owner) is { } thornOrigin)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Thorns, thornOrigin, ctx.Owner);
 
         if (!string.IsNullOrEmpty(formattedCenter))
@@ -180,19 +182,20 @@ public sealed class VampiricPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         bool previousSuppression = ctx.SuppressPulse;
         ctx.SuppressPulse = true;
         if (ctx.IsSkillDamage && action.GetBool("weapon_only", false)) return;
 
         var owner = ctx.ResolveSingleTarget(action.Target);
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = world.GetAlivePawn(owner);
         if (owner == null || pawn == null) return;
 
         bool capToMaxHealth = action.GetBool("cap_to_max_health", false);
         int maxCap = capToMaxHealth
-            ? (pawn.MaxHealth > 0 ? pawn.MaxHealth : 100)
+            ? (world.MaxHealthOf(pawn) > 0 ? world.MaxHealthOf(pawn) : 100)
             : action.GetLevelInt("max_cap", ctx.SkillLevel, 260);
-        if (maxCap > 0 && pawn.Health >= maxCap)
+        if (maxCap > 0 && world.HealthOf(pawn) >= maxCap)
         {
             string capMsg = action.GetString("cap_message");
             if (!string.IsNullOrEmpty(capMsg))
@@ -222,17 +225,17 @@ public sealed class VampiricPrimitive : ISkillPrimitive
 
         if (heal <= 0) return;
 
-        int targetHp = maxCap > 0 ? Math.Min(pawn.Health + heal, maxCap) : pawn.Health + heal;
-        int actualHeal = targetHp - pawn.Health;
+        int targetHp = maxCap > 0 ? Math.Min(world.HealthOf(pawn) + heal, maxCap) : world.HealthOf(pawn) + heal;
+        int actualHeal = targetHp - world.HealthOf(pawn);
         if (actualHeal <= 0) return;
 
-        if (ctx.Victim != null && ctx.Victim.Slot != owner.Slot &&
-            SkillHelpers.CloneOrigin(ctx.Victim) is { } source && SkillHelpers.CloneOrigin(owner) is { } sink)
+        if (ctx.Victim != null && world.Slot(ctx.Victim) != world.Slot(owner) &&
+            world.CloneOrigin(ctx.Victim) is { } source && world.CloneOrigin(owner) is { } sink)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Blood, new Vector(source.X, source.Y, source.Z + 38),
                 destination: new Vector(sink.X, sink.Y, sink.Z + 38));
 
         ctx.SuppressPulse = previousSuppression;
-        ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > pawn.MaxHealth);
+        ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > world.MaxHealthOf(pawn));
         ctx.Services.Effects.ShowHealing(owner, actualHeal);
 
         string centerMsg = action.GetString("center_message");
@@ -251,12 +254,13 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         bool previousSuppression = ctx.SuppressPulse;
         ctx.SuppressPulse = true;
         string centerMode = action.GetString("center").ToLowerInvariant();
         bool centerOnVictim = (centerMode == "victim" || string.Equals(action.Target, "victim", StringComparison.OrdinalIgnoreCase)) && ctx.Victim != null;
         var centerPlayer = centerOnVictim ? ctx.Victim! : ctx.Owner;
-        var origin = SkillHelpers.CloneOrigin(centerPlayer);
+        var origin = world.CloneOrigin(centerPlayer);
         if (origin == null)
         {
             if (ShouldRefund(ctx, action)) ctx.Activated = false;
@@ -279,7 +283,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         string sound = action.GetString("sound");
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(ctx.Owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(ctx.Owner));
         if (!ffa && enemyTeam == null)
         {
             if (refundIfNone) ctx.Activated = false;
@@ -305,7 +309,7 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         for (int i = 0; i < candidates.Count; i++)
         {
             var cand = candidates[i];
-            var candOrig = SkillHelpers.GetAnyPawn(cand)?.AbsOrigin;
+            var candOrig = world.AnyOrigin(cand);
             float dSq = candOrig != null ? DistSq(origin, candOrig) : float.MaxValue;
             sortedCandidates.Add((cand, dSq));
         }
@@ -320,20 +324,20 @@ public sealed class AoEDamagePrimitive : ISkillPrimitive
         foreach (var (enemy, _) in sortedCandidates)
         {
             if (hitCount >= maxTargets) break;
-            if (centerOnVictim && enemy.Slot == centerPlayer.Slot) continue;
-            if (!SkillHelpers.IsAlive(enemy)) continue;
+            if (centerOnVictim && world.Slot(enemy) == world.Slot(centerPlayer)) continue;
+            if (!world.IsAlive(enemy)) continue;
 
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, enemy))
             {
                 immuneCount++;
-                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
+                world.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
                 continue;
             }
 
             float dmg = BonusDamagePrimitive.ResolveDamage(ctx, action);
             if (dmg <= 0f) continue;
 
-            var enemyPos = SkillHelpers.CloneOrigin(enemy);
+            var enemyPos = world.CloneOrigin(enemy);
             if (!ctx.Services.Combat.DealDamage(enemy, ctx.Owner, dmg, weaponHint, ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType()))
                 continue;
             hitCount++;
@@ -436,8 +440,9 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
+        if (!world.IsAlive(victim) || !world.IsAlive(ctx.Owner))
             return;
 
         bool ignoreBurnImmunity = action.GetBool("ignore_burn_immunity", false);
@@ -468,12 +473,12 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
         Color fxColor = SkillHelpers.ReadColor(action, "color", Color.FromArgb(255, 232, 111, 0));
 
         var services = ctx.Services;
-        int victimSlot = victim!.Slot;
-        ulong victimSteamId = victim.SteamID;
-        bool victimIsBot = victim.IsBot;
-        int attackerSlot = ctx.Owner.Slot;
-        ulong attackerSteamId = ctx.Owner.SteamID;
-        bool attackerIsBot = ctx.Owner.IsBot;
+        int victimSlot = world.Slot(victim!);
+        ulong victimSteamId = world.SteamId(victim);
+        bool victimIsBot = world.IsBot(victim);
+        int attackerSlot = world.Slot(ctx.Owner);
+        ulong attackerSteamId = world.SteamId(ctx.Owner);
+        bool attackerIsBot = world.IsBot(ctx.Owner);
 
         // Optional non-stacking guard: mark victim for duration and clear safely on expiry
         if (!string.IsNullOrEmpty(preventKey))
@@ -484,18 +489,18 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             SkillHelpers.TrackDebuff(services.State, victim, preventKey);
             services.State.SchedulePlayerTimer(victim, duration, () =>
             {
-                var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
-                if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
+                var liveVic = world.Find(victimSlot);
+                if (world.IsValidPlayer(liveVic) && world.IsBot(liveVic!) == victimIsBot && (victimIsBot || world.SteamId(liveVic) == victimSteamId))
                     services.State.SetCustomData(liveVic, preventKey, false);
             }, repeat: false, tag: guardTag);
         }
 
         // Visual beam from attacker to victim
-        var start = SkillHelpers.CloneOrigin(ctx.Owner);
-        var end = SkillHelpers.CloneOrigin(victim);
+        var start = world.CloneOrigin(ctx.Owner);
+        var end = world.CloneOrigin(victim);
         bool showFire = action.ResolveDamageType() is "fire" or "poison" || ctx.Skill?.Key == "warden_shadow_strike";
         SkillFx dotFx = action.ResolveDamageType() == "poison" || ctx.Skill?.Key == "warden_shadow_strike" ? SkillFx.Poison : SkillFx.Fire;
-        if (end != null && showFire && victim.PlayerPawn.Value?.Render.A >= 100)
+        if (end != null && showFire && world.IsVisible(victim))
             services.Effects.PlaySkillFx(dotFx, end, ctx.Owner, timing: new(duration));
         if (start != null && end != null)
         {
@@ -522,8 +527,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
                 return;
             }
 
-            var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
-            if (!SkillHelpers.IsAlive(liveVic) || liveVic!.IsBot != victimIsBot || (!victimIsBot && liveVic.SteamID != victimSteamId))
+            var liveVic = world.Find(victimSlot);
+            if (!world.IsAlive(liveVic) || world.IsBot(liveVic!) != victimIsBot || (!victimIsBot && world.SteamId(liveVic) != victimSteamId))
             {
                 services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
                 return;
@@ -532,22 +537,22 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             ticksRemaining--;
 
             CCSPlayerController? validAttacker = null;
-            var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
-            if (SkillHelpers.IsValidPlayer(candAtt) && candAtt!.IsBot == attackerIsBot && (attackerIsBot || candAtt.SteamID == attackerSteamId))
+            var candAtt = world.Find(attackerSlot);
+            if (world.IsValidPlayer(candAtt) && world.IsBot(candAtt!) == attackerIsBot && (attackerIsBot || world.SteamId(candAtt) == attackerSteamId))
                 validAttacker = candAtt;
 
             services.Combat.DealDamage(liveVic, validAttacker, damagePerTick, weaponHint, ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
 
-            var pos = SkillHelpers.CloneOrigin(liveVic);
-            if (pos != null && SkillHelpers.IsAlive(liveVic))
+            var pos = world.CloneOrigin(liveVic);
+            if (pos != null && world.IsAlive(liveVic))
             {
                 int tick = totalTicks - ticksRemaining;
-                if (showFire && ticksRemaining > 0 && tick % fireStride == 0 && liveVic.PlayerPawn.Value?.Render.A >= 100)
+                if (showFire && ticksRemaining > 0 && tick % fireStride == 0 && world.IsVisible(liveVic))
                     services.Effects.PlaySkillFx(dotFx, pos, timing: new(duration, tick * interval));
                 services.Effects.DrawBeamRing(pos, 32f, fxColor, 2.0f, 0.4f, 10, 15f);
             }
 
-            if (ticksRemaining <= 0 || !SkillHelpers.IsAlive(liveVic))
+            if (ticksRemaining <= 0 || !world.IsAlive(liveVic))
                 services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
         }, repeat: true, tag: dotTag);
 
@@ -570,27 +575,28 @@ public sealed class StealCashPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         bool previousSuppression = ctx.SuppressPulse;
         ctx.SuppressPulse = true;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(victim) || !SkillHelpers.IsAlive(ctx.Owner))
+        if (!world.IsAlive(victim) || !world.IsAlive(ctx.Owner))
             return;
 
         int requested = action.GetLevelInt("amount", ctx.SkillLevel, 50);
         if (requested <= 0) return;
 
-        int victimCash = SkillHelpers.GetCash(victim);
+        int victimCash = world.GetCash(victim);
         int stolen = Math.Min(requested, Math.Max(0, victimCash));
         if (stolen <= 0) return;
 
         ctx.SuppressPulse = previousSuppression;
         ctx.Services.State.SetCash(victim!, -stolen, add: true);
         ctx.Services.State.SetCash(ctx.Owner, stolen, add: true);
-        if (SkillHelpers.CloneOrigin(victim) is { } purse && SkillHelpers.CloneOrigin(ctx.Owner) is { } receiver)
+        if (world.CloneOrigin(victim) is { } purse && world.CloneOrigin(ctx.Owner) is { } receiver)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Mana, purse, ctx.Owner, receiver);
 
-        var start = SkillHelpers.CloneOrigin(ctx.Owner);
-        var end = SkillHelpers.CloneOrigin(victim);
+        var start = world.CloneOrigin(ctx.Owner);
+        var end = world.CloneOrigin(victim);
         if (start != null && end != null)
         {
             ctx.Services.Effects.DrawBeamPoints(
@@ -617,8 +623,9 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = world.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -635,14 +642,14 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
             return;
         }
 
-        if (pawn.Health > maxHpThreshold)
+        if (world.HealthOf(pawn) > maxHpThreshold)
         {
             ctx.Activated = false;
             ctx.Services.Effects.PrintChat(owner, $"You already have over {maxHpThreshold} HP!");
             return;
         }
 
-        int cash = SkillHelpers.GetCash(owner);
+        int cash = world.GetCash(owner);
         if (cash < cost)
         {
             ctx.Activated = false;
@@ -652,7 +659,7 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
 
         if (action.GetBool("cap_at_max_health", false))
         {
-            healAmount = Math.Min(healAmount, pawn.MaxHealth - pawn.Health);
+            healAmount = Math.Min(healAmount, world.MaxHealthOf(pawn) - world.HealthOf(pawn));
             if (healAmount <= 0)
             {
                 ctx.Activated = false;
@@ -662,14 +669,14 @@ public sealed class CashToHealthPrimitive : ISkillPrimitive
         }
         if (cost > 0)
             ctx.Services.State.SetCash(owner, -cost, add: true);
-        int newHp = pawn.Health + healAmount;
-        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+        int newHp = world.HealthOf(pawn) + healAmount;
+        ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > world.MaxHealthOf(pawn));
         ctx.Services.Effects.ShowHealing(owner, healAmount);
 
         string message = action.GetString("heal_message");
         if (message.Length > 0) ctx.Services.Effects.PrintChat(owner, message.Replace("{amount}", healAmount.ToString()));
         else ctx.Services.Effects.PrintCenter(owner, $"Curing Ritual healed you for +{healAmount} HP!");
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = world.CloneOrigin(owner);
         if (origin != null)
         {
             ctx.Services.Effects.PlaySkillFx(SkillFx.Heal, origin, owner);
@@ -688,8 +695,9 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = world.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -697,7 +705,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         }
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -705,7 +713,7 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         }
 
         var enemies = ctx.Services.Sessions.GetAlivePlayers(enemyTeam)
-            .Where(p => SkillHelpers.IsAlive(p) && p.Slot != owner.Slot)
+            .Where(p => world.IsAlive(p) && world.Slot(p) != world.Slot(owner))
             .ToList();
 
         if (enemies.Count == 0)
@@ -716,11 +724,11 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
         }
 
         var target = enemies[ctx.Services.Rng.Next(enemies.Count)];
-        if (SkillHelpers.IsUltimateImmune(ctx.Services, target))
+        if (world.IsUltimateImmune(ctx.Services, target))
         {
             // Keep ctx.Activated = true so cooldown applies and caster cannot spam until rolling a non-immune target
-            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Locust Swarm!");
-            ctx.Services.Effects.PrintChat(owner, $"{target.PlayerName} is immune to ultimates!");
+            world.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Locust Swarm!");
+            ctx.Services.Effects.PrintChat(owner, $"{world.Name(target)} is immune to ultimates!");
             return;
         }
 
@@ -732,22 +740,22 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
 
         if (!ctx.Services.Combat.DealDamage(target, owner, damage, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType()))
         {
-            ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm was blocked by {target.PlayerName}!");
+            ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm was blocked by {world.Name(target)}!");
             return;
         }
 
-        int oldHp = pawn.Health;
+        int oldHp = world.HealthOf(pawn);
         int newHp = Math.Min(oldHp + heal, healthCap);
         if (newHp > oldHp)
         {
-            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > pawn.MaxHealth);
+            ctx.Services.State.SetHealth(owner, newHp, add: false, updateMaxHealth: newHp > world.MaxHealthOf(pawn));
             ctx.Services.Effects.ShowHealing(owner, newHp - oldHp);
             ctx.Services.Effects.PrintChat(owner, newHp >= healthCap
                 ? $"Locust Swarm reached health cap ({healthCap} HP)."
                 : $"Locust Swarm drained +{newHp - oldHp} HP!");
         }
 
-        int currentArmor = pawn.ArmorValue;
+        int currentArmor = world.ArmorOf(pawn);
         int newArmor = Math.Min(currentArmor + armorBonus, armorCap);
         if (newArmor > currentArmor)
         {
@@ -757,12 +765,12 @@ public sealed class RandomEnemyDrainPrimitive : ISkillPrimitive
                 : $"Locust Swarm granted +{newArmor - currentArmor} armor!");
         }
 
-        if (SkillHelpers.CloneOrigin(target) is { } swarm && SkillHelpers.CloneOrigin(owner) is { } locustOwner)
+        if (world.CloneOrigin(target) is { } swarm && world.CloneOrigin(owner) is { } locustOwner)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Locust, swarm, owner, locustOwner);
-        ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm hit {target.PlayerName} for {(int)damage} damage!");
-        ctx.Services.Effects.PrintCenter(target, $"You were struck by {owner.PlayerName}'s Locust Swarm!");
+        ctx.Services.Effects.PrintCenter(owner, $"Locust Swarm hit {world.Name(target)} for {(int)damage} damage!");
+        ctx.Services.Effects.PrintCenter(target, $"You were struck by {world.Name(owner)}'s Locust Swarm!");
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = world.CloneOrigin(owner);
         if (origin != null)
         {
             ctx.Services.Effects.DrawHelix(
@@ -791,9 +799,10 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
-        if (pawn == null || (ctx.DamageInfo == null && !ctx.IsLethalSavePhase) || pawn.Health <= 0)
+        var pawn = world.GetAlivePawn(owner);
+        if (pawn == null || (ctx.DamageInfo == null && !ctx.IsLethalSavePhase) || world.HealthOf(pawn) <= 0)
         {
             ctx.Activated = false;
             return;
@@ -810,14 +819,14 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             ? ctx.DamageDealt
             : (ctx.DamageInfo != null ? ctx.DamageInfo.Damage : 0f);
         float scaledIncoming = incoming * MathF.Max(0f, ctx.DamageMultiplier);
-        if (scaledIncoming < pawn.Health)
+        if (scaledIncoming < world.HealthOf(pawn))
         {
             ctx.Activated = false;
             return;
         }
 
         int maxPerRound = action.GetLevelInt("max_per_round", ctx.SkillLevel, 1);
-        if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(owner.Slot, "cheat_death") >= maxPerRound)
+        if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(world.Slot(owner), "cheat_death") >= maxPerRound)
         {
             ctx.Activated = false;
             return;
@@ -834,13 +843,13 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
         }
 
         // Cancel the lethal blow, clamp HP to survive_hp, and apply brief invulnerability against same-tick follow-up hits
-        int surviveHp = Math.Clamp(action.GetLevelInt("survive_hp", ctx.SkillLevel, 1), 1, Math.Max(1, pawn.MaxHealth));
+        int surviveHp = Math.Clamp(action.GetLevelInt("survive_hp", ctx.SkillLevel, 1), 1, Math.Max(1, world.MaxHealthOf(pawn)));
         float invulnDuration = MathF.Max(0f, action.GetLevelFloat("invuln_duration", ctx.SkillLevel, 0.35f));
 
         ctx.CancelDamage = true;
-        int targetHp = ctx.IsLethalSavePhase || surviveHp >= pawn.Health
+        int targetHp = ctx.IsLethalSavePhase || surviveHp >= world.HealthOf(pawn)
             ? surviveHp
-            : pawn.Health;
+            : world.HealthOf(pawn);
         ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: false);
         if (invulnDuration > 0f)
         {
@@ -848,7 +857,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             SkillHelpers.FollowFx(ctx.Services, owner, SkillFx.Guard, invulnDuration);
         }
 
-        ctx.Services.State.IncrementRoundProcCount(owner.Slot, "cheat_death");
+        ctx.Services.State.IncrementRoundProcCount(world.Slot(owner), "cheat_death");
 
         string msg = action.GetString("message", "Cheat Death saved you with {value} HP!");
         if (!string.IsNullOrEmpty(msg))
@@ -857,7 +866,7 @@ public sealed class CheatDeathPrimitive : ISkillPrimitive
             ctx.Services.Effects.PrintCenter(owner, SkillHelpers.FormatMessage(msg, ctx, value: hpStr, amount: hpStr));
         }
 
-        var origin = SkillHelpers.CloneOrigin(owner);
+        var origin = world.CloneOrigin(owner);
         if (origin != null)
         {
             Color beaconColor = SkillHelpers.ReadColor(action, "color", Color.FromArgb(240, 255, 200, 70));
@@ -882,12 +891,13 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         bool previousSuppression = ctx.SuppressPulse;
         ctx.SuppressPulse = true;
-        if (ctx.IsSkillDamage || ctx.DamageDealt <= 0f || !SkillHelpers.IsAlive(ctx.Owner) || ctx.Victim == null)
+        if (ctx.IsSkillDamage || ctx.DamageDealt <= 0f || !world.IsAlive(ctx.Owner) || ctx.Victim == null)
             return;
 
-        var victimOrigin = SkillHelpers.CloneOrigin(ctx.Victim);
+        var victimOrigin = world.CloneOrigin(ctx.Victim);
         if (victimOrigin == null)
             return;
 
@@ -908,23 +918,23 @@ public sealed class SplashDamagePrimitive : ISkillPrimitive
         string weaponHint = action.GetString("weapon_hint", string.IsNullOrEmpty(ctx.WeaponName) ? "hegrenade" : ctx.WeaponName);
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(ctx.Owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(ctx.Owner));
         if (!ffa && enemyTeam == null)
             return;
 
         var candidates = ctx.Services.Combat.GetPlayersInRadius(victimOrigin, radius, teamFilter: enemyTeam, exclude: ctx.Owner, aliveOnly: true);
-        int primaryVictimSlot = ctx.Victim.Slot;
+        int primaryVictimSlot = world.Slot(ctx.Victim);
         int hitCount = 0;
 
         foreach (var enemy in candidates)
         {
-            if (!SkillHelpers.IsAlive(enemy) || enemy.Slot == primaryVictimSlot || enemy.Slot == ctx.Owner.Slot)
+            if (!world.IsAlive(enemy) || world.Slot(enemy) == primaryVictimSlot || world.Slot(enemy) == world.Slot(ctx.Owner))
                 continue;
 
             float dmg = baseSplash;
             if (falloff)
             {
-                var enemyPos = SkillHelpers.CloneOrigin(enemy);
+                var enemyPos = world.CloneOrigin(enemy);
                 if (enemyPos != null)
                 {
                     float dx = enemyPos.X - victimOrigin.X;
@@ -967,16 +977,17 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
-        if (pawn == null || pawn.AbsOrigin == null)
+        var pawn = world.GetAlivePawn(owner);
+        if (pawn == null || world.Origin(pawn) is not { } pawnOrigin)
         {
             ctx.Activated = false;
             return;
         }
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -992,10 +1003,10 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         bool respectImmunity = action.GetBool("respect_immunity", true);
 
         // Compute caster eye origin and unit forward vector for crosshair cone selection
-        float eyeZ = pawn.ViewOffset.Z > 1f ? pawn.ViewOffset.Z : 64f;
-        var eye = new Vector(pawn.AbsOrigin.X, pawn.AbsOrigin.Y, pawn.AbsOrigin.Z + eyeZ);
+        float eyeZ = world.EyeHeight(pawn);
+        var eye = new Vector(pawnOrigin.X, pawnOrigin.Y, pawnOrigin.Z + eyeZ);
 
-        var eyeAngles = pawn.EyeAngles;
+        var eyeAngles = world.Angles(pawn);
         float pitchRad = eyeAngles.X * (MathF.PI / 180f);
         float yawRad = eyeAngles.Y * (MathF.PI / 180f);
         float cosPitch = MathF.Cos(pitchRad);
@@ -1012,12 +1023,12 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
 
         foreach (var cand in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
         {
-            if (!SkillHelpers.IsAlive(cand) || cand.Slot == owner.Slot)
+            if (!world.IsAlive(cand) || world.Slot(cand) == world.Slot(owner))
                 continue;
-            if (!ffa && cand.Team == owner.Team)
+            if (!ffa && world.Team(cand) == world.Team(owner))
                 continue;
 
-            var candOrigin = SkillHelpers.CloneOrigin(cand);
+            var candOrigin = world.CloneOrigin(cand);
             if (candOrigin == null)
                 continue;
 
@@ -1039,7 +1050,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
                     continue;
             }
 
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, cand))
             {
                 sawImmuneInCrosshair = true;
                 continue;
@@ -1062,7 +1073,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
             return;
         }
 
-        var targetOrigin = SkillHelpers.CloneOrigin(bestTarget);
+        var targetOrigin = world.CloneOrigin(bestTarget);
         if (targetOrigin == null)
         {
             ctx.Activated = false;
@@ -1074,17 +1085,17 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
         int hitCount = 0;
         foreach (var enemy in enemies)
         {
-            if (!SkillHelpers.IsAlive(enemy) || enemy.Slot == owner.Slot)
+            if (!world.IsAlive(enemy) || world.Slot(enemy) == world.Slot(owner))
                 continue;
-            if (!ffa && enemy.Team == owner.Team)
+            if (!ffa && world.Team(enemy) == world.Team(owner))
                 continue;
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, enemy))
             {
-                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
+                world.ImmunityFeedback(ctx.Services, enemy, "Your Ultimate Immunity blocked an enemy ultimate!");
                 continue;
             }
 
-            var enemyOrigin = SkillHelpers.CloneOrigin(enemy);
+            var enemyOrigin = world.CloneOrigin(enemy);
             if (enemyOrigin == null)
                 continue;
 
@@ -1129,7 +1140,7 @@ public sealed class AimExplosionPrimitive : ISkillPrimitive
                 value: dmgStr,
                 damage: dmgStr,
                 count: hitCount.ToString(),
-                victimName: bestTarget.PlayerName));
+                victimName: world.Name(bestTarget)));
         }
 
         ctx.Activated = true;
@@ -1145,9 +1156,10 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
-        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        var ownerPawn = world.GetAlivePawn(owner);
+        var rawOwnerOrigin = world.Origin(ownerPawn);
         if (ownerPawn == null || rawOwnerOrigin == null)
         {
             ctx.Activated = false;
@@ -1171,7 +1183,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 80, 180, 255));
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -1187,17 +1199,17 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
 
         if (ctx.Victim != null)
         {
-            if (!SkillHelpers.IsAlive(ctx.Victim) || !SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+            if (!world.IsAlive(ctx.Victim) || !world.IsEnemy(owner, ctx.Victim, ffa))
             {
                 ctx.Activated = false;
                 return;
             }
 
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, ctx.Victim))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, ctx.Victim))
             {
-                SkillHelpers.ImmunityFeedback(ctx.Services, ctx.Victim, "Your Ultimate Immunity blocked Chain Lightning!");
+                world.ImmunityFeedback(ctx.Services, ctx.Victim, "Your Ultimate Immunity blocked Chain Lightning!");
                 if (isActiveTrigger)
-                    ctx.Services.Effects.PrintChat(owner, $"{ctx.Victim.PlayerName} is immune to ultimates!");
+                    ctx.Services.Effects.PrintChat(owner, $"{world.Name(ctx.Victim)} is immune to ultimates!");
                 ctx.Activated = false;
                 return;
             }
@@ -1206,11 +1218,14 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         }
         else
         {
-            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            float eyeZ = world.EyeHeight(ownerPawn);
             var eye = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + eyeZ);
 
-            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
-            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            var view = world.Angles(ownerPawn);
+
+            float pitchRad = view.X * (MathF.PI / 180f);
+
+            float yawRad = view.Y * (MathF.PI / 180f);
             float cosPitch = MathF.Cos(pitchRad);
             float fwdX = cosPitch * MathF.Cos(yawRad);
             float fwdY = cosPitch * MathF.Sin(yawRad);
@@ -1227,12 +1242,12 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
 
             foreach (var cand in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
             {
-                if (!SkillHelpers.IsAlive(cand) || cand.Slot == owner.Slot)
+                if (!world.IsAlive(cand) || world.Slot(cand) == world.Slot(owner))
                     continue;
-                if (!ffa && cand.Team == owner.Team)
+                if (!ffa && world.Team(cand) == world.Team(owner))
                     continue;
 
-                var candOrigin = SkillHelpers.CloneOrigin(cand);
+                var candOrigin = world.CloneOrigin(cand);
                 if (candOrigin == null)
                     continue;
 
@@ -1240,7 +1255,7 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
                 if (originDistSq > maxRangeSq)
                     continue;
 
-                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+                if (respectImmunity && world.IsUltimateImmune(ctx.Services, cand))
                 {
                     sawImmune = true;
                     continue;
@@ -1288,18 +1303,18 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
         }
 
         // Propagate lightning hop-to-hop, tracking visited slots so no enemy is struck twice
-        var visitedSlots = new HashSet<int> { owner.Slot };
+        var visitedSlots = new HashSet<int> { world.Slot(owner) };
         var prevBeamPos = new Vector(ownerOrigin.X, ownerOrigin.Y, ownerOrigin.Z + 45f);
         CCSPlayerController? currentTarget = initialTarget;
         float currentDamage = baseDamage;
         int hitCount = 0;
         int totalDamage = 0;
-        string firstTargetName = initialTarget.PlayerName;
+        string firstTargetName = world.Name(initialTarget);
 
         while (currentTarget != null && hitCount < maxJumps)
         {
-            visitedSlots.Add(currentTarget.Slot);
-            var targetOrigin = SkillHelpers.CloneOrigin(currentTarget);
+            visitedSlots.Add(world.Slot(currentTarget));
+            var targetOrigin = world.CloneOrigin(currentTarget);
 
             if (ctx.Services.Combat.DealDamage(
                     currentTarget,
@@ -1341,19 +1356,19 @@ public sealed class ChainLightningPrimitive : ISkillPrimitive
 
             foreach (var cand in nearby)
             {
-                if (!SkillHelpers.IsAlive(cand) || visitedSlots.Contains(cand.Slot))
+                if (!world.IsAlive(cand) || visitedSlots.Contains(world.Slot(cand)))
                     continue;
-                if (!ffa && cand.Team == owner.Team)
+                if (!ffa && world.Team(cand) == world.Team(owner))
                     continue;
 
-                if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+                if (respectImmunity && world.IsUltimateImmune(ctx.Services, cand))
                 {
-                    visitedSlots.Add(cand.Slot);
-                    SkillHelpers.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Chain Lightning!");
+                    visitedSlots.Add(world.Slot(cand));
+                    world.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Chain Lightning!");
                     continue;
                 }
 
-                var candPos = SkillHelpers.GetAnyPawn(cand)?.AbsOrigin;
+                var candPos = world.AnyOrigin(cand);
                 if (candPos == null)
                     continue;
 
@@ -1436,9 +1451,10 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var origin = SkillHelpers.CloneOrigin(owner);
-        if (!SkillHelpers.IsAlive(owner) || origin == null)
+        var origin = world.CloneOrigin(owner);
+        if (!world.IsAlive(owner) || origin == null)
         {
             ctx.Activated = false;
             return;
@@ -1457,7 +1473,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
         string sound = action.GetString("sound");
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -1470,21 +1486,21 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
 
         foreach (var cand in candidates)
         {
-            if (!SkillHelpers.IsAlive(cand) || cand.Slot == owner.Slot)
+            if (!world.IsAlive(cand) || world.Slot(cand) == world.Slot(owner))
                 continue;
-            if (!ffa && cand.Team == owner.Team)
+            if (!ffa && world.Team(cand) == world.Team(owner))
                 continue;
             if (ctx.Services.State.IsGodMode(cand))
                 continue;
 
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, cand))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, cand))
             {
                 immuneCount++;
-                SkillHelpers.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Soul Harvest!");
+                world.ImmunityFeedback(ctx.Services, cand, "Your Ultimate Immunity blocked Soul Harvest!");
                 continue;
             }
 
-            var candOrigin = SkillHelpers.GetAlivePawn(cand)?.AbsOrigin;
+            var candOrigin = world.Origin(world.GetAlivePawn(cand));
             if (candOrigin == null)
                 continue;
 
@@ -1508,7 +1524,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
         for (int i = 0; i < takeCount; i++)
         {
             var enemy = validEnemies[i].Enemy;
-            var enemyOrigin = SkillHelpers.CloneOrigin(enemy);
+            var enemyOrigin = world.CloneOrigin(enemy);
 
             if (damage > 0f)
             {
@@ -1546,7 +1562,7 @@ public sealed class SoulHarvestPrimitive : ISkillPrimitive
         }
 
         int totalBonusHp = stacks * hpPerStack;
-        if (SkillHelpers.IsAlive(owner))
+        if (world.IsAlive(owner))
         {
             if (totalBonusHp > 0)
                 ctx.Services.State.AddTemporaryHealth(owner, totalBonusHp, duration, "soul_harvest");

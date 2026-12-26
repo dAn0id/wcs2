@@ -26,18 +26,19 @@ public sealed class FreezePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var victim = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(victim)) return;
+        if (!world.IsAlive(victim)) return;
 
         bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
         if (SkillHelpers.ShouldBlockByUltimateImmunity(
                 respectImmunity,
-                SkillHelpers.IsUltimateImmune(ctx.Services, victim!),
-                targetIsSelf: victim!.Slot == ctx.Owner.Slot))
+                world.IsUltimateImmune(ctx.Services, victim!),
+                targetIsSelf: world.Slot(victim!) == world.Slot(ctx.Owner)))
         {
             ctx.Activated = false;
             string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Freeze");
-            SkillHelpers.ImmunityFeedback(ctx.Services, victim, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            world.ImmunityFeedback(ctx.Services, victim, $"Your Ultimate Immunity blocked {immunityLabel}!");
             return;
         }
 
@@ -56,30 +57,30 @@ public sealed class FreezePrimitive : ISkillPrimitive
 
         float duration = Math.Max(0.1f, action.GetLevelFloat("duration", ctx.SkillLevel, 1.0f));
         var services = ctx.Services;
-        int victimSlot = victim!.Slot;
-        ulong victimSteamId = victim.SteamID;
-        bool victimIsBot = victim.IsBot;
+        int victimSlot = world.Slot(victim!);
+        ulong victimSteamId = world.SteamId(victim);
+        bool victimIsBot = world.IsBot(victim);
 
         services.State.CancelPlayerTimersBySlot(victimSlot, "guard_is_frozen");
         services.State.SetCustomData(victim, SkillStateKeys.IsFrozen, true);
         services.State.SetFreeze(victim, true, duration);
         bool ice = ctx.Skill?.Key != "bash";
         if (ice) SkillHelpers.FollowFx(services, victim, SkillFx.Frozen, duration);
-        if (SkillHelpers.CloneOrigin(victim) is { } frozen)
+        if (world.CloneOrigin(victim) is { } frozen)
             services.Effects.PlaySkillFx(ctx.Skill?.Key == "bash" ? SkillFx.Bash : SkillFx.IceArmor, frozen, ctx.Owner, timing: new(duration));
 
         services.State.SchedulePlayerTimer(victim, duration, () =>
         {
-            var liveVic = Utilities.GetPlayerFromSlot(victimSlot);
-            if (SkillHelpers.IsValidPlayer(liveVic) && liveVic!.IsBot == victimIsBot && (victimIsBot || liveVic.SteamID == victimSteamId))
+            var liveVic = world.Find(victimSlot);
+            if (world.IsValidPlayer(liveVic) && world.IsBot(liveVic!) == victimIsBot && (victimIsBot || world.SteamId(liveVic) == victimSteamId))
             {
                 if (ice) Shatter(services, liveVic);
                 services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
             }
         }, repeat: false, tag: "guard_is_frozen");
 
-        var start = SkillHelpers.CloneOrigin(ctx.Owner);
-        var end = SkillHelpers.CloneOrigin(victim);
+        var start = world.CloneOrigin(ctx.Owner);
+        var end = world.CloneOrigin(victim);
         if (end != null)
         {
             Color fxColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(240, 130, 230, 255));
@@ -111,7 +112,8 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
-        var origin = SkillHelpers.CloneOrigin(ctx.Owner);
+        var world = ctx.World;
+        var origin = world.CloneOrigin(ctx.Owner);
         if (origin == null)
         {
             ctx.Activated = false;
@@ -138,7 +140,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         string casterMsgTemplate = action.GetString("message");
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(ctx.Owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(ctx.Owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -170,12 +172,12 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
         foreach (var enemy in enemies)
         {
             if (affected >= maxTargets) break;
-            if (!SkillHelpers.IsAlive(enemy)) continue;
+            if (!world.IsAlive(enemy)) continue;
 
-            if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, enemy))
+            if (respectImmunity && world.IsUltimateImmune(ctx.Services, enemy))
             {
                 immuneCount++;
-                SkillHelpers.ImmunityFeedback(ctx.Services, enemy, $"Your Ultimate Immunity blocked {immunityLabel}!");
+                world.ImmunityFeedback(ctx.Services, enemy, $"Your Ultimate Immunity blocked {immunityLabel}!");
                 continue;
             }
 
@@ -192,19 +194,19 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             {
                 freezeImmuneCount++;
             }
-            else if (SkillHelpers.IsAlive(enemy))
+            else if (world.IsAlive(enemy))
             {
                 if (ctx.Services.State.GetCustomData<bool>(enemy, SkillStateKeys.IsFrozen))
                 {
                     if (!didSomething)
-                        ctx.Services.Effects.PrintChat(ctx.Owner, $"{enemy.PlayerName} is already frozen.");
+                        ctx.Services.Effects.PrintChat(ctx.Owner, $"{world.Name(enemy)} is already frozen.");
                 }
                 else
                 {
                     var services = ctx.Services;
-                    int enemySlot = enemy.Slot;
-                    ulong enemySteamId = enemy.SteamID;
-                    bool enemyIsBot = enemy.IsBot;
+                    int enemySlot = world.Slot(enemy);
+                    ulong enemySteamId = world.SteamId(enemy);
+                    bool enemyIsBot = world.IsBot(enemy);
                     services.State.CancelPlayerTimersBySlot(enemySlot, "guard_is_frozen");
                     services.State.SetCustomData(enemy, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(enemy, true, duration);
@@ -212,8 +214,8 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
 
                     services.State.SchedulePlayerTimer(enemy, duration, () =>
                     {
-                        var liveEnemy = Utilities.GetPlayerFromSlot(enemySlot);
-                        if (SkillHelpers.IsValidPlayer(liveEnemy) && liveEnemy!.IsBot == enemyIsBot && (enemyIsBot || liveEnemy.SteamID == enemySteamId))
+                        var liveEnemy = world.Find(enemySlot);
+                        if (world.IsValidPlayer(liveEnemy) && world.IsBot(liveEnemy!) == enemyIsBot && (enemyIsBot || world.SteamId(liveEnemy) == enemySteamId))
                         {
                             if (style == SkillFx.Frost) FreezePrimitive.Shatter(services, liveEnemy);
                             services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
@@ -233,7 +235,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
             if (!string.IsNullOrEmpty(sound))
                 ctx.Services.Effects.PlaySound(enemy, sound);
 
-            var enemyPos = SkillHelpers.CloneOrigin(enemy);
+            var enemyPos = world.CloneOrigin(enemy);
             if (enemyPos != null)
             {
                 ctx.Services.Effects.DrawBeamPoints(casterPos, new Vector(enemyPos.X, enemyPos.Y, enemyPos.Z + 38f), beamColor, 2.5f, 0.8f);
@@ -289,18 +291,19 @@ public sealed class PushPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         bool respectImmunity = SkillHelpers.ShouldRespectImmunity(ctx, action);
         if (SkillHelpers.ShouldBlockByUltimateImmunity(
                 respectImmunity,
-                SkillHelpers.IsUltimateImmune(ctx.Services, target!),
-                targetIsSelf: target!.Slot == ctx.Owner.Slot))
+                world.IsUltimateImmune(ctx.Services, target!),
+                targetIsSelf: world.Slot(target!) == world.Slot(ctx.Owner)))
         {
             ctx.Activated = false;
             string immunityLabel = action.GetString("immunity_label", ctx.Skill?.Name ?? "Knockback");
-            SkillHelpers.ImmunityFeedback(ctx.Services, target, $"Your Ultimate Immunity blocked {immunityLabel}!");
+            world.ImmunityFeedback(ctx.Services, target, $"Your Ultimate Immunity blocked {immunityLabel}!");
             return;
         }
 
@@ -310,16 +313,16 @@ public sealed class PushPrimitive : ISkillPrimitive
         bool additive = action.GetBool("additive", true);
 
         float outward = action.GetLevelFloat("outward", ctx.SkillLevel, 0);
-        if (outward > 0 && SkillHelpers.CloneOrigin(ctx.Owner) is { } source)
+        if (outward > 0 && world.CloneOrigin(ctx.Owner) is { } source)
             ctx.Services.Combat.PushDirection(target!, source, outward, vz);
         else
             ctx.Services.Combat.PushPlayer(target!, new Vector(vx, vy, vz), additive: additive);
-        if (ctx.Skill?.Key == "belly_bounce" && SkillHelpers.CloneOrigin(ctx.Owner) is { } belly)
+        if (ctx.Skill?.Key == "belly_bounce" && world.CloneOrigin(ctx.Owner) is { } belly)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Bounce, belly, ctx.Owner);
-        if (ctx.Skill?.Key == "impale" && SkillHelpers.CloneOrigin(target) is { } point)
+        if (ctx.Skill?.Key == "impale" && world.CloneOrigin(target) is { } point)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Impale, point, ctx.Owner);
 
-        var pos = SkillHelpers.CloneOrigin(target);
+        var pos = world.CloneOrigin(target);
         if (pos != null)
         {
             ctx.Services.Effects.DrawBeamRing(pos, 75f, Color.FromArgb(200, 255, 40, 40), 3.0f, 0.5f, 14, 10f);
@@ -337,8 +340,9 @@ public sealed class TeleportPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsAlive(owner))
+        if (!world.IsAlive(owner))
         {
             ctx.Activated = false;
             return;
@@ -349,13 +353,13 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         bool rift = HumanRift.Selected(action, ctx.Race.Key, ctx.Skill?.Key);
         string sound = action.GetString("sound", rift ? HumanRift.Sound : "");
         Color fxColor = SwapPositionPrimitive.ParseColorParam(action, "color", Color.FromArgb(230, 150, 215, 255));
-        var fromOrigin = SkillHelpers.CloneOrigin(owner);
+        var fromOrigin = world.CloneOrigin(owner);
 
         bool success;
         if (mode == "push")
         {
             var dest = ctx.Services.Teleport.GetCrosshairPoint(owner, Math.Min(range, 3000f));
-            var origin = SkillHelpers.CloneOrigin(owner);
+            var origin = world.CloneOrigin(owner);
             if (dest != null && origin != null)
             {
                 float factor = action.GetLevelFloat("push_factor", ctx.SkillLevel, 1.8f);
@@ -395,7 +399,7 @@ public sealed class TeleportPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.EmitSound(owner, sound);
 
-        var landed = SkillHelpers.CloneOrigin(owner);
+        var landed = world.CloneOrigin(owner);
         if (landed != null)
         {
             if (rift && fromOrigin != null && ctx.Services.Effects.TryHumanRift(fromOrigin, landed)) return;
@@ -427,22 +431,23 @@ public sealed class TeleportDashPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
-        if (pawn == null || pawn.AbsOrigin == null)
+        var pawn = world.GetAlivePawn(owner);
+        if (pawn == null || world.Origin(pawn) is not { } pawnOrigin)
         {
             ctx.Activated = false;
             return;
         }
 
         // Capture launch origin before applying dash velocity
-        var origin = new Vector(pawn.AbsOrigin.X, pawn.AbsOrigin.Y, pawn.AbsOrigin.Z);
+        var origin = new Vector(pawnOrigin.X, pawnOrigin.Y, pawnOrigin.Z);
 
         float force = Math.Clamp(action.GetLevelFloat("force", ctx.SkillLevel, 1000f), 200f, 2500f);
         float zBoost = action.GetLevelFloat("z_boost", ctx.SkillLevel, 150f);
 
         // Source 2 AngleVectors forward calculation (negative pitch looks up)
-        var eyeAngles = pawn.EyeAngles;
+        var eyeAngles = world.Angles(pawn);
         float pitchRad = eyeAngles.X * (MathF.PI / 180f);
         float yawRad = eyeAngles.Y * (MathF.PI / 180f);
         float cosPitch = MathF.Cos(pitchRad);
@@ -451,10 +456,10 @@ public sealed class TeleportDashPrimitive : ISkillPrimitive
         float velY = cosPitch * MathF.Sin(yawRad) * force;
         float velZ = -MathF.Sin(pitchRad) * force;
 
-        float currentVelZ = pawn.AbsVelocity?.Z ?? 0f;
+        float currentVelZ = world.VerticalSpeed(pawn);
         var newVel = new Vector(velX, velY, MathF.Max(currentVelZ, velZ + zBoost));
 
-        pawn.Teleport(null, null, newVel);
+        world.Move(pawn, null, null, newVel);
         ctx.Services.Effects.DrawPlayerTrail(owner, Color.FromArgb(230, 160, 240, 255), duration: 0.55f, interval: 0.08f, segmentLife: 0.45f, width: 3.0f, zOffset: 36f);
 
         string sound = action.GetString("sound", DefaultSound);
@@ -502,8 +507,9 @@ public sealed class AirDashPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target);
-        if (!SkillHelpers.IsAlive(target))
+        if (!world.IsAlive(target))
         {
             ctx.Activated = false;
             return;
@@ -558,17 +564,18 @@ public sealed class RespawnPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsValidPlayer(owner) || !SkillHelpers.IsPlayableTeam(owner.Team) || !_roundTracker.IsRoundActive)
+        if (!world.IsValidPlayer(owner) || !SkillHelpers.IsPlayableTeam(world.Team(owner)) || !_roundTracker.IsRoundActive)
             return;
 
         // Prevent duplicate queued respawns (e.g. Phoenix + Reincarnation) using round-scoped tracker (survives ResetTransientState)
-        if (_roundTracker.IsPendingRespawn(owner.Slot))
+        if (_roundTracker.IsPendingRespawn(world.Slot(owner)))
             return;
 
         int maxPerRound = action.GetLevelInt("max_per_round", ctx.SkillLevel, 0);
         string procKey = $"respawn_{ctx.Skill?.Key ?? "item"}";
-        if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(owner.Slot, procKey) >= maxPerRound)
+        if (maxPerRound > 0 && ctx.Services.State.GetRoundProcCount(world.Slot(owner), procKey) >= maxPerRound)
             return;
 
         float rawDelay = action.GetLevelFloat("delay", ctx.SkillLevel, 3.0f);
@@ -580,11 +587,11 @@ public sealed class RespawnPrimitive : ISkillPrimitive
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(220, 255, 71, 36));
 
         // Snapshot player identity, team, death location, and weapon loadout before scheduling timers
-        int ownerSlot = owner.Slot;
-        ulong ownerSteamId = owner.SteamID;
-        bool ownerIsBot = owner.IsBot;
-        CsTeam originalTeam = owner.Team;
-        var deathOrigin = atDeathOrigin ? SkillHelpers.CloneOrigin(owner) : null;
+        int ownerSlot = world.Slot(owner);
+        ulong ownerSteamId = world.SteamId(owner);
+        bool ownerIsBot = world.IsBot(owner);
+        CsTeam originalTeam = world.Team(owner);
+        var deathOrigin = atDeathOrigin ? world.CloneOrigin(owner) : null;
         var savedWeapons = restoreWeapons ? ctx.Services.Weapons.SnapshotWeapons(owner) : null;
         int capturedRound = _roundTracker.CurrentRoundId;
         var services = ctx.Services;
@@ -619,9 +626,9 @@ public sealed class RespawnPrimitive : ISkillPrimitive
                     services.AddTimer(t, () =>
                     {
                         if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive) return;
-                        var live = Utilities.GetPlayerFromSlot(ownerSlot);
-                        if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live)) return;
-                        if (live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId) || live.Team != originalTeam) return;
+                        var live = world.Find(ownerSlot);
+                        if (!world.IsValidPlayer(live) || world.IsAlive(live)) return;
+                        if (world.IsBot(live!) != ownerIsBot || (!ownerIsBot && world.SteamId(live) != ownerSteamId) || world.Team(live) != originalTeam) return;
                         services.Effects.PrintCenter(live, $"Respawning in {rem}...");
                     }, TimerFlags.STOP_ON_MAPCHANGE);
                 }
@@ -636,16 +643,16 @@ public sealed class RespawnPrimitive : ISkillPrimitive
 
             _roundTracker.ClearPendingRespawn(ownerSlot);
 
-            var live = Utilities.GetPlayerFromSlot(ownerSlot);
-            if (!SkillHelpers.IsValidPlayer(live) || SkillHelpers.IsAlive(live))
+            var live = world.Find(ownerSlot);
+            if (!world.IsValidPlayer(live) || world.IsAlive(live))
                 return;
-            if (live!.IsBot != ownerIsBot || (!ownerIsBot && live.SteamID != ownerSteamId) || live.Team != originalTeam)
+            if (world.IsBot(live!) != ownerIsBot || (!ownerIsBot && world.SteamId(live) != ownerSteamId) || world.Team(live) != originalTeam)
                 return;
 
             if (services.Teleport.RespawnPlayer(live, deathOrigin, savedWeapons))
             {
                 services.Effects.PrintCenter(live, "You have been reincarnated!");
-                var spawnOrigin = SkillHelpers.CloneOrigin(live) ?? deathOrigin;
+                var spawnOrigin = world.CloneOrigin(live) ?? deathOrigin;
                 if (spawnOrigin != null)
                 {
                     services.Effects.PlaySkillFx(SkillFx.Revive, spawnOrigin, live);
@@ -673,8 +680,9 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsValidPlayer(owner) || !SkillHelpers.IsPlayableTeam(owner.Team) || !_roundTracker.IsRoundActive)
+        if (!world.IsValidPlayer(owner) || !SkillHelpers.IsPlayableTeam(world.Team(owner)) || !_roundTracker.IsRoundActive)
         {
             ctx.Activated = false;
             return;
@@ -687,13 +695,10 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             return;
         }
 
-        var deadMates = Utilities.GetPlayers()
-            .Where(p => p is { IsValid: true }
-                && p.Connected == PlayerConnectedState.Connected
-                && !p.PawnIsAlive
-                && p.Team == owner.Team
-                && p.Slot != owner.Slot
-                && !_roundTracker.IsPendingRespawn(p.Slot))
+        var deadMates = world.DeadPlayers()
+            .Where(p => world.Team(p) == world.Team(owner)
+                && world.Slot(p) != world.Slot(owner)
+                && !_roundTracker.IsPendingRespawn(world.Slot(p)))
             .ToList();
 
         if (deadMates.Count == 0)
@@ -706,7 +711,7 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
         int count = Math.Max(1, action.GetLevelInt("count", ctx.SkillLevel, 1));
         bool atCaster = action.GetBool("at_caster", false);
         int spawnHp = action.GetLevelInt("health", ctx.SkillLevel, 0);
-        Vector? casterOrigin = atCaster ? SkillHelpers.CloneOrigin(owner) : null;
+        Vector? casterOrigin = atCaster ? world.CloneOrigin(owner) : null;
 
         // Fisher-Yates shuffle for fair random selection
         var rng = ctx.Services.Rng;
@@ -730,30 +735,30 @@ public sealed class ReviveTeammatePrimitive : ISkillPrimitive
             if (spawnHp > 0)
             {
                 // Defer HP override by one frame so engine respawn initialization does not clobber it
-                int mateSlot = mate.Slot;
-                ulong mateSteamId = mate.SteamID;
-                bool mateIsBot = mate.IsBot;
+                int mateSlot = world.Slot(mate);
+                ulong mateSteamId = world.SteamId(mate);
+                bool mateIsBot = world.IsBot(mate);
                 int capturedRound = _roundTracker.CurrentRoundId;
                 services.RunNextFrame(() =>
                 {
                     if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                         return;
-                    var liveMate = Utilities.GetPlayerFromSlot(mateSlot);
-                    if (SkillHelpers.IsAlive(liveMate)
-                        && liveMate!.IsBot == mateIsBot
-                        && (mateIsBot || liveMate.SteamID == mateSteamId))
+                    var liveMate = world.Find(mateSlot);
+                    if (world.IsAlive(liveMate)
+                        && world.IsBot(liveMate!) == mateIsBot
+                        && (mateIsBot || world.SteamId(liveMate) == mateSteamId))
                     {
                         services.State.SetHealth(liveMate, spawnHp, add: false, updateMaxHealth: true);
                     }
                 });
             }
 
-            services.Effects.PrintChat(owner, $"Revived teammate {mate.PlayerName}!");
-            services.Effects.PrintChat(mate, $"You were revived by {owner.PlayerName}!");
-            services.Effects.PrintCenter(mate, $"Revived by {owner.PlayerName}!");
+            services.Effects.PrintChat(owner, $"Revived teammate {world.Name(mate)}!");
+            services.Effects.PrintChat(mate, $"You were revived by {world.Name(owner)}!");
+            services.Effects.PrintCenter(mate, $"Revived by {world.Name(owner)}!");
             services.NotifyTeammateRevived(owner, mate);
 
-            var fxOrigin = SkillHelpers.CloneOrigin(mate) ?? casterOrigin;
+            var fxOrigin = world.CloneOrigin(mate) ?? casterOrigin;
             if (fxOrigin != null)
             {
                 services.Effects.PlaySkillFx(ctx.Skill?.Key == "mass_resurrection" ? SkillFx.Sunbeam : SkillFx.Revive, fxOrigin, mate);
@@ -785,19 +790,20 @@ public sealed class ShakePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         float amplitude = action.GetLevelFloat("amplitude", ctx.SkillLevel, 15f);
         float frequency = action.GetLevelFloat("frequency", ctx.SkillLevel, 13f);
         float duration = action.GetLevelFloat("duration", ctx.SkillLevel, 3.0f);
 
         ctx.Services.Effects.SendShake(target!, amplitude, frequency, duration);
-        if (ctx.Skill?.Key == "earthquake" && SkillHelpers.CloneOrigin(target) is { } point)
+        if (ctx.Skill?.Key == "earthquake" && world.CloneOrigin(target) is { } point)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Quake, point, ctx.Owner, timing: new(duration));
 
         string attackerMsg = action.GetString("attacker_message");
-        if (!string.IsNullOrEmpty(attackerMsg) && SkillHelpers.IsValidPlayer(ctx.Owner))
+        if (!string.IsNullOrEmpty(attackerMsg) && world.IsValidPlayer(ctx.Owner))
             ctx.Services.Effects.PrintCenter(ctx.Owner, SkillHelpers.FormatMessage(attackerMsg, ctx, duration.ToString("0.#")));
 
         string victimMsg = action.GetString("victim_message");
@@ -813,8 +819,9 @@ public sealed class FadePrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var target = ctx.ResolveSingleTarget(action.Target == "self" ? "victim" : action.Target);
-        if (!SkillHelpers.IsAlive(target)) return;
+        if (!world.IsAlive(target)) return;
 
         Color color = SkillHelpers.ReadColor(action, "color", Color.FromArgb(175, 60, 200, 210));
         float duration = Math.Max(0.2f, action.GetLevelFloat("duration", ctx.SkillLevel, 1.5f));
@@ -823,7 +830,7 @@ public sealed class FadePrimitive : ISkillPrimitive
         int holdMs = (int)Math.Round(duration * holdRatio * 1000f);
         int fadeMs = (int)Math.Round(duration * (1f - holdRatio) * 1000f);
         ctx.Services.Effects.SendFade(target!, color, fadeMs, holdMs);
-        if (ctx.Skill?.Key is "banish" or "blinding_flash" && SkillHelpers.CloneOrigin(target) is { } point)
+        if (ctx.Skill?.Key is "banish" or "blinding_flash" && world.CloneOrigin(target) is { } point)
             ctx.Services.Effects.PlaySkillFx(ctx.Skill.Key == "banish" ? SkillFx.Banish : SkillFx.Flash, point, ctx.Owner);
 
         float shakeAmp = action.GetLevelFloat("shake_amplitude", ctx.SkillLevel, 0f);
@@ -834,7 +841,7 @@ public sealed class FadePrimitive : ISkillPrimitive
         }
 
         string attackerMsg = action.GetString("attacker_message");
-        if (!string.IsNullOrEmpty(attackerMsg) && SkillHelpers.IsValidPlayer(ctx.Owner))
+        if (!string.IsNullOrEmpty(attackerMsg) && world.IsValidPlayer(ctx.Owner))
             ctx.Services.Effects.PrintChat(ctx.Owner, SkillHelpers.FormatMessage(attackerMsg, ctx, duration.ToString("0.#")));
 
         string victimMsg = action.GetString("victim_message");
@@ -851,8 +858,9 @@ public sealed class RewindPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var pawn = SkillHelpers.GetAlivePawn(owner);
+        var pawn = world.GetAlivePawn(owner);
         if (pawn == null)
         {
             ctx.Activated = false;
@@ -874,7 +882,7 @@ public sealed class RewindPrimitive : ISkillPrimitive
             return;
         }
 
-        var fromOrigin = SkillHelpers.CloneOrigin(owner);
+        var fromOrigin = world.CloneOrigin(owner);
         if (!ctx.Services.Teleport.TeleportSafe(owner, snap.Origin, snap.Angles, Vector.Zero))
         {
             ctx.Activated = false;
@@ -886,7 +894,7 @@ public sealed class RewindPrimitive : ISkillPrimitive
         int healedHp = 0;
         if (restoreHealth && snap.Health > 0)
         {
-            int curHp = pawn.Health;
+            int curHp = world.HealthOf(pawn);
             int targetHp = onlyHigherHealth ? Math.Max(curHp, snap.Health) : snap.Health;
             if (maxHealthRestore > 0)
                 targetHp = Math.Min(targetHp, maxHealthRestore);
@@ -894,7 +902,7 @@ public sealed class RewindPrimitive : ISkillPrimitive
             if (targetHp != curHp)
             {
                 healedHp = Math.Max(0, targetHp - curHp);
-                ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: targetHp > pawn.MaxHealth);
+                ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: targetHp > world.MaxHealthOf(pawn));
             }
         }
 
@@ -956,8 +964,9 @@ public sealed class VortexPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsAlive(owner))
+        if (!world.IsAlive(owner))
         {
             ctx.Activated = false;
             return;
@@ -977,7 +986,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
         Color ringColor = SkillHelpers.ReadColor(action, "ring_color", Color.FromArgb(255, 160, 80, 255));
 
         Vector? center = mode == "self"
-            ? SkillHelpers.CloneOrigin(owner)
+            ? world.CloneOrigin(owner)
             : ctx.Services.Teleport.GetCrosshairPoint(owner, maxDistance);
 
         if (center == null)
@@ -988,7 +997,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
         }
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -996,9 +1005,9 @@ public sealed class VortexPrimitive : ISkillPrimitive
         }
 
         var services = ctx.Services;
-        int ownerSlot = owner.Slot;
-        ulong ownerSteamId = owner.SteamID;
-        bool ownerIsBot = owner.IsBot;
+        int ownerSlot = world.Slot(owner);
+        ulong ownerSteamId = world.SteamId(owner);
+        bool ownerIsBot = world.IsBot(owner);
         string ownerRaceKey = ctx.OwnerSession.CurrentRaceKey;
         bool isRaceSkill = ctx.Skill != null;
         var notifiedImmuneSlots = new HashSet<int>();
@@ -1011,16 +1020,16 @@ public sealed class VortexPrimitive : ISkillPrimitive
             int pulled = 0;
             foreach (var enemy in enemies)
             {
-                if (!SkillHelpers.IsAlive(enemy)) continue;
-                if (respectImmunity && SkillHelpers.IsUltimateImmune(services, enemy))
+                if (!world.IsAlive(enemy)) continue;
+                if (respectImmunity && world.IsUltimateImmune(services, enemy))
                 {
-                    if (notifiedImmuneSlots.Add(enemy.Slot))
+                    if (notifiedImmuneSlots.Add(world.Slot(enemy)))
                         services.Effects.PrintChat(enemy, "Your Ultimate Immunity blocked Vortex!");
                     continue;
                 }
 
-                var ePawn = SkillHelpers.GetAlivePawn(enemy);
-                var eOrigin = ePawn?.AbsOrigin;
+                var ePawn = world.GetAlivePawn(enemy);
+                var eOrigin = world.Origin(ePawn);
                 if (ePawn == null || eOrigin == null) continue;
 
                 float dx = pullCenter.X - eOrigin.X;
@@ -1035,10 +1044,10 @@ public sealed class VortexPrimitive : ISkillPrimitive
                         dx * inv * force * scale,
                         dy * inv * force * scale,
                         MathF.Max(dz * inv * force * 0.5f, zLift));
-                    ePawn.Teleport(null, null, pullVel);
+                    world.Move(ePawn, null, null, pullVel);
                 }
 
-                if (damagePerPulse > 0f && SkillHelpers.IsAlive(liveOwner))
+                if (damagePerPulse > 0f && world.IsAlive(liveOwner))
                 {
                     services.Combat.DealDamage(enemy, liveOwner, damagePerPulse, "world", ignoreArmor: action.IgnoresArmor(), damageType: action.ResolveDamageType());
                 }
@@ -1095,10 +1104,10 @@ public sealed class VortexPrimitive : ISkillPrimitive
                     return;
 
                 elapsed += interval;
-                var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
-                bool ownerValid = SkillHelpers.IsAlive(liveOwner)
-                    && liveOwner!.IsBot == ownerIsBot
-                    && (ownerIsBot || liveOwner.SteamID == ownerSteamId);
+                var liveOwner = world.Find(ownerSlot);
+                bool ownerValid = world.IsAlive(liveOwner)
+                    && world.IsBot(liveOwner!) == ownerIsBot
+                    && (ownerIsBot || world.SteamId(liveOwner) == ownerSteamId);
                 if (ownerValid && isRaceSkill)
                 {
                     var liveSession = services.Sessions.GetSession(liveOwner!);
@@ -1116,7 +1125,7 @@ public sealed class VortexPrimitive : ISkillPrimitive
                     return;
                 }
 
-                Vector liveCenter = mode == "self" ? (SkillHelpers.CloneOrigin(liveOwner) ?? fixedCenter) : fixedCenter;
+                Vector liveCenter = mode == "self" ? (world.CloneOrigin(liveOwner) ?? fixedCenter) : fixedCenter;
                 PullPulse(liveOwner!, liveCenter, elapsed);
 
                 if (elapsed >= duration)
@@ -1143,9 +1152,10 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
-        var ownerOrigin = ownerPawn?.AbsOrigin;
+        var ownerPawn = world.GetAlivePawn(owner);
+        var ownerOrigin = world.Origin(ownerPawn);
         if (ownerPawn == null || ownerOrigin == null)
         {
             ctx.Activated = false;
@@ -1161,7 +1171,7 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         Color beamColor = SkillHelpers.ReadColor(action, "beam_color", Color.FromArgb(255, 160, 60, 255));
 
         bool ffa = ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -1169,8 +1179,9 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         }
 
         // Compute caster aim forward unit vector
-        float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
-        float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+        var view = world.Angles(ownerPawn);
+        float pitchRad = view.X * (MathF.PI / 180f);
+        float yawRad = view.Y * (MathF.PI / 180f);
         float cosPitch = MathF.Cos(pitchRad);
         float fx = cosPitch * MathF.Cos(yawRad);
         float fy = cosPitch * MathF.Sin(yawRad);
@@ -1184,9 +1195,9 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
 
         foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
         {
-            if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate)) continue;
-            var cPawn = SkillHelpers.GetAlivePawn(candidate);
-            var cOrigin = cPawn?.AbsOrigin;
+            if (world.Slot(candidate) == world.Slot(owner) || !world.IsAlive(candidate)) continue;
+            var cPawn = world.GetAlivePawn(candidate);
+            var cOrigin = world.Origin(cPawn);
             if (cPawn == null || cOrigin == null) continue;
 
             var cCenter = new Vector(cOrigin.X, cOrigin.Y, cOrigin.Z + 40f);
@@ -1214,16 +1225,16 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
             return;
         }
 
-        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, bestTarget))
+        if (respectImmunity && world.IsUltimateImmune(ctx.Services, bestTarget))
         {
             ctx.Activated = false;
-            ctx.Services.Effects.PrintCenter(owner, $"{bestTarget.PlayerName} is immune to ultimates!");
-            SkillHelpers.ImmunityFeedback(ctx.Services, bestTarget, "Your Ultimate Immunity blocked Shadow Step!");
+            ctx.Services.Effects.PrintCenter(owner, $"{world.Name(bestTarget)} is immune to ultimates!");
+            world.ImmunityFeedback(ctx.Services, bestTarget, "Your Ultimate Immunity blocked Shadow Step!");
             return;
         }
 
-        var targetPawn = SkillHelpers.GetAlivePawn(bestTarget);
-        var targetOrigin = targetPawn?.AbsOrigin;
+        var targetPawn = world.GetAlivePawn(bestTarget);
+        var targetOrigin = world.Origin(targetPawn);
         if (targetPawn == null || targetOrigin == null)
         {
             ctx.Activated = false;
@@ -1231,7 +1242,7 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         }
 
         // Compute candidate positions behind enemy (and flank fallbacks if their back is against a wall)
-        float tYawRad = targetPawn.EyeAngles.Y * (MathF.PI / 180f);
+        float tYawRad = world.Angles(targetPawn).Y * (MathF.PI / 180f);
         float tFwdX = MathF.Cos(tYawRad);
         float tFwdY = MathF.Sin(tYawRad);
         float tRightX = tFwdY;
@@ -1278,7 +1289,7 @@ public sealed class ShadowStepPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(sound))
             ctx.Services.Effects.PlaySound(owner, sound);
 
-        string targetName = bestTarget.PlayerName;
+        string targetName = world.Name(bestTarget);
         string msg = action.GetString("message");
         ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
             ? SkillHelpers.FormatMessage(msg, ctx, victimName: targetName)
@@ -1298,9 +1309,10 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
-        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        var ownerPawn = world.GetAlivePawn(owner);
+        var rawOwnerOrigin = world.Origin(ownerPawn);
         if (ownerPawn == null || rawOwnerOrigin == null)
         {
             ctx.Activated = false;
@@ -1317,7 +1329,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         Color beamColor = ParseColorParam(action, "color", Color.FromArgb(255, 180, 100, 255));
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -1331,20 +1343,23 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         // Acquire target: direct victim on attack triggers, or enemy closest to crosshair within range on active casts
         if (ctx.Victim != null)
         {
-            if (SkillHelpers.IsAlive(ctx.Victim) && SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+            if (world.IsAlive(ctx.Victim) && world.IsEnemy(owner, ctx.Victim, ffa))
             {
-                var vOrigin = SkillHelpers.GetAlivePawn(ctx.Victim)?.AbsOrigin;
+                var vOrigin = world.Origin(world.GetAlivePawn(ctx.Victim));
                 if (vOrigin != null && DistSq(rawOwnerOrigin, vOrigin) <= maxDistSq)
                     target = ctx.Victim;
             }
         }
         else
         {
-            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            float eyeZ = world.EyeHeight(ownerPawn);
             var eyeOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + eyeZ);
 
-            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
-            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            var view = world.Angles(ownerPawn);
+
+            float pitchRad = view.X * (MathF.PI / 180f);
+
+            float yawRad = view.Y * (MathF.PI / 180f);
             float cosPitch = MathF.Cos(pitchRad);
             float fx = cosPitch * MathF.Cos(yawRad);
             float fy = cosPitch * MathF.Sin(yawRad);
@@ -1356,12 +1371,12 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
 
             foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
             {
-                if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate))
+                if (world.Slot(candidate) == world.Slot(owner) || !world.IsAlive(candidate))
                     continue;
-                if (!ffa && candidate.Team == owner.Team)
+                if (!ffa && world.Team(candidate) == world.Team(owner))
                     continue;
 
-                var cOrigin = SkillHelpers.GetAlivePawn(candidate)?.AbsOrigin;
+                var cOrigin = world.Origin(world.GetAlivePawn(candidate));
                 if (cOrigin == null)
                     continue;
 
@@ -1397,17 +1412,17 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             return;
         }
 
-        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, target))
+        if (respectImmunity && world.IsUltimateImmune(ctx.Services, target))
         {
             ctx.Activated = false;
             if (isActiveTrigger)
-                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
-            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Position Swap!");
+                ctx.Services.Effects.PrintCenter(owner, $"{world.Name(target)} is immune to ultimates!");
+            world.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Position Swap!");
             return;
         }
 
-        var targetPawn = SkillHelpers.GetAlivePawn(target);
-        var rawTargetOrigin = targetPawn?.AbsOrigin;
+        var targetPawn = world.GetAlivePawn(target);
+        var rawTargetOrigin = world.Origin(targetPawn);
         if (targetPawn == null || rawTargetOrigin == null)
         {
             ctx.Activated = false;
@@ -1416,9 +1431,11 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
 
         // Snapshot detached origins and angles before moving either player
         var ownerOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z);
-        var ownerAngles = new QAngle(ownerPawn.EyeAngles.X, ownerPawn.EyeAngles.Y, ownerPawn.EyeAngles.Z);
+        var ownerView = world.Angles(ownerPawn);
+        var ownerAngles = new QAngle(ownerView.X, ownerView.Y, ownerView.Z);
         var targetOrigin = new Vector(rawTargetOrigin.X, rawTargetOrigin.Y, rawTargetOrigin.Z);
-        var targetAngles = new QAngle(targetPawn.EyeAngles.X, targetPawn.EyeAngles.Y, targetPawn.EyeAngles.Z);
+        var targetView = world.Angles(targetPawn);
+        var targetAngles = new QAngle(targetView.X, targetView.Y, targetView.Z);
 
         QAngle? newOwnerAngles;
         QAngle? newTargetAngles;
@@ -1450,7 +1467,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             else
             {
                 if (!ctx.Services.Teleport.TeleportSafe(owner, ownerOrigin, ownerAngles, Vector.Zero))
-                    ownerPawn.Teleport(ownerOrigin, ownerAngles, Vector.Zero);
+                    world.Move(ownerPawn, ownerOrigin, ownerAngles, Vector.Zero);
             }
         }
         else if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero))
@@ -1462,7 +1479,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             else
             {
                 if (!ctx.Services.Teleport.TeleportSafe(target, targetOrigin, targetAngles, Vector.Zero))
-                    targetPawn.Teleport(targetOrigin, targetAngles, Vector.Zero);
+                    world.Move(targetPawn, targetOrigin, targetAngles, Vector.Zero);
             }
         }
 
@@ -1494,7 +1511,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             ctx.Services.Effects.PlaySound(target, sound);
         }
 
-        string targetName = target.PlayerName;
+        string targetName = world.Name(target);
         string msg = action.GetString("message");
         ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
             ? SkillHelpers.FormatMessage(msg, ctx, victimName: targetName)
@@ -1503,7 +1520,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
         string victimMsg = action.GetString("victim_message");
         ctx.Services.Effects.PrintCenter(target, !string.IsNullOrEmpty(victimMsg)
             ? SkillHelpers.FormatMessage(victimMsg, ctx, victimName: targetName)
-            : $"{owner.PlayerName} swapped positions with you!");
+            : $"{world.Name(owner)} swapped positions with you!");
 
         ctx.Activated = true;
     }
@@ -1568,9 +1585,10 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        var ownerPawn = SkillHelpers.GetAlivePawn(owner);
-        var rawOwnerOrigin = ownerPawn?.AbsOrigin;
+        var ownerPawn = world.GetAlivePawn(owner);
+        var rawOwnerOrigin = world.Origin(ownerPawn);
         if (ownerPawn == null || rawOwnerOrigin == null)
         {
             ctx.Activated = false;
@@ -1591,7 +1609,7 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         string sound = action.GetString("sound");
 
         bool ffa = ctx.Services.Config.FfaEnabled || ctx.Services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(owner.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(owner));
         if (!ffa && enemyTeam == null)
         {
             ctx.Activated = false;
@@ -1604,16 +1622,19 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         // Acquire target: direct victim on attack triggers, or nearest enemy to crosshair ray within range on active casts
         if (ctx.Victim != null)
         {
-            if (SkillHelpers.IsAlive(ctx.Victim) && SkillHelpers.IsEnemy(owner, ctx.Victim, ffa))
+            if (world.IsAlive(ctx.Victim) && world.IsEnemy(owner, ctx.Victim, ffa))
                 target = ctx.Victim;
         }
         else
         {
-            float eyeZ = ownerPawn.ViewOffset.Z > 1f ? ownerPawn.ViewOffset.Z : 64f;
+            float eyeZ = world.EyeHeight(ownerPawn);
             var eyeOrigin = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + eyeZ);
 
-            float pitchRad = ownerPawn.EyeAngles.X * (MathF.PI / 180f);
-            float yawRad = ownerPawn.EyeAngles.Y * (MathF.PI / 180f);
+            var view = world.Angles(ownerPawn);
+
+            float pitchRad = view.X * (MathF.PI / 180f);
+
+            float yawRad = view.Y * (MathF.PI / 180f);
             float cosPitch = MathF.Cos(pitchRad);
             float fx = cosPitch * MathF.Cos(yawRad);
             float fy = cosPitch * MathF.Sin(yawRad);
@@ -1626,12 +1647,12 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
 
             foreach (var candidate in ctx.Services.Sessions.GetAlivePlayers(enemyTeam))
             {
-                if (candidate.Slot == owner.Slot || !SkillHelpers.IsAlive(candidate))
+                if (world.Slot(candidate) == world.Slot(owner) || !world.IsAlive(candidate))
                     continue;
-                if (!ffa && candidate.Team == owner.Team)
+                if (!ffa && world.Team(candidate) == world.Team(owner))
                     continue;
 
-                var cOrigin = SkillHelpers.GetAlivePawn(candidate)?.AbsOrigin;
+                var cOrigin = world.Origin(world.GetAlivePawn(candidate));
                 if (cOrigin == null)
                     continue;
 
@@ -1667,27 +1688,27 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
             return;
         }
 
-        if (respectImmunity && SkillHelpers.IsUltimateImmune(ctx.Services, target))
+        if (respectImmunity && world.IsUltimateImmune(ctx.Services, target))
         {
             ctx.Activated = false;
             if (isActiveTrigger)
-                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is immune to ultimates!");
-            SkillHelpers.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Hex!");
+                ctx.Services.Effects.PrintCenter(owner, $"{world.Name(target)} is immune to ultimates!");
+            world.ImmunityFeedback(ctx.Services, target, "Your Ultimate Immunity blocked Hex!");
             return;
         }
 
-        if (ctx.Services.State.IsHexed(target.Slot))
+        if (ctx.Services.State.IsHexed(world.Slot(target)))
         {
             ctx.Activated = false;
             if (isActiveTrigger)
-                ctx.Services.Effects.PrintCenter(owner, $"{target.PlayerName} is already hexed!");
+                ctx.Services.Effects.PrintCenter(owner, $"{world.Name(target)} is already hexed!");
             return;
         }
 
         ctx.Services.State.SetHexChicken(target, duration, damageAmp, knifeOnly, model);
 
         var ownerStart = new Vector(rawOwnerOrigin.X, rawOwnerOrigin.Y, rawOwnerOrigin.Z + 40f);
-        var targetOrigin = SkillHelpers.CloneOrigin(target);
+        var targetOrigin = world.CloneOrigin(target);
         if (targetOrigin != null)
         {
             ctx.Services.Effects.PlaySkillFx(SkillFx.Hex, targetOrigin, SkillHelpers.HasKey(action, "sound") ? null : owner, timing: new(duration));
@@ -1698,21 +1719,21 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
             ctx.Services.Effects.DrawCage(targetOrigin, radius: 36f, height: 70f, color: beamColor, duration: MathF.Min(duration, 0.9f), pillars: 6, width: 2.4f);
             // Keep feathers at the moving chicken, without repeating the initial smoke or sound.
             var services = ctx.Services;
-            int slot = target.Slot;
+            int slot = world.Slot(target);
             services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
-            float started = Server.CurrentTime;
+            float started = world.Time;
             const float interval = 0.85f;
             if (duration > interval)
                 services.State.SchedulePlayerTimer(target, interval, () =>
                 {
-                    var current = Utilities.GetPlayerFromSlot(slot);
-                    var timing = new SkillFxTiming(duration, Server.CurrentTime - started);
-                    if (timing.Remaining < 0.2f || !services.State.IsHexed(slot) || !SkillHelpers.IsAlive(current))
+                    var current = world.Find(slot);
+                    var timing = new SkillFxTiming(duration, world.Time - started);
+                    if (timing.Remaining < 0.2f || !services.State.IsHexed(slot) || !world.IsAlive(current))
                     {
                         services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
                         return;
                     }
-                    if (SkillHelpers.CloneOrigin(current) is { } pos)
+                    if (world.CloneOrigin(current) is { } pos)
                         services.Effects.PlaySkillFx(SkillFx.Hex, pos, timing: timing);
                     if (timing.Remaining <= interval)
                         services.State.CancelPlayerTimersBySlot(slot, "hex_feathers");
@@ -1726,7 +1747,7 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         }
 
         string durStr = duration.ToString("0.#");
-        string targetName = target.PlayerName;
+        string targetName = world.Name(target);
         string msg = action.GetString("message");
         ctx.Services.Effects.PrintCenter(owner, !string.IsNullOrEmpty(msg)
             ? SkillHelpers.FormatMessage(msg, ctx, value: durStr, duration: durStr, victimName: targetName)
@@ -1735,7 +1756,7 @@ public sealed class HexChickenPrimitive : ISkillPrimitive
         string victimMsg = action.GetString("victim_message");
         ctx.Services.Effects.PrintCenter(target, !string.IsNullOrEmpty(victimMsg)
             ? SkillHelpers.FormatMessage(victimMsg, ctx, value: durStr, duration: durStr, victimName: targetName)
-            : $"{owner.PlayerName} hexed you into a chicken for {durStr}s!");
+            : $"{world.Name(owner)} hexed you into a chicken for {durStr}s!");
 
         ctx.Activated = true;
     }
@@ -1749,8 +1770,9 @@ public sealed class SpiritWalkPrimitive : ISkillPrimitive
 
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
+        var world = ctx.World;
         var owner = ctx.Owner;
-        if (!SkillHelpers.IsAlive(owner))
+        if (!world.IsAlive(owner))
         {
             ctx.Activated = false;
             return;
@@ -1766,7 +1788,7 @@ public sealed class SpiritWalkPrimitive : ISkillPrimitive
         ctx.Services.State.SetSpiritWalk(owner, duration, speedMult, alpha, breakOnAttack, tintColor);
         ctx.Services.Effects.SendFade(owner, Color.FromArgb(40, tintColor.R, tintColor.G, tintColor.B), 300, (int)MathF.Round(duration * 1000f));
         // Only mark the transition, never trace a phased player's route.
-        if (SkillHelpers.CloneOrigin(owner) is { } spiritOrigin)
+        if (world.CloneOrigin(owner) is { } spiritOrigin)
             ctx.Services.Effects.PlaySkillFx(SkillFx.Spirit, spiritOrigin, owner);
 
         if (!string.IsNullOrEmpty(sound))

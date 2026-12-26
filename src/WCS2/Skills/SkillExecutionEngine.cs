@@ -185,6 +185,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         RegisterHandler(_destructorHandler);
     }
 
+    internal ISkillPrimitive GetPrimitive(string type) => _primitives[type];
     public IReadOnlyCollection<string> RegisteredPrimitives => _primitives.Keys;
     public IReadOnlyCollection<string> RegisteredHandlers => _handlers.Keys;
 
