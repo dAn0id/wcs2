@@ -305,10 +305,12 @@ internal sealed class PlayerModels
         if (prop is not { IsValid: true }) throw new InvalidOperationException("Cannot create model probe");
         try
         {
-            prop.Render = System.Drawing.Color.Transparent;
-            prop.SetModel(path);
-            prop.DispatchSpawn();
+            // SetModel before spawn triggers CS2's EF_IN_STAGING_LIST assertion.
+            using var keys = new CEntityKeyValues();
+            keys.SetString("model", path);
+            prop.DispatchSpawn(keys);
             if (!prop.IsValid) return false;
+            prop.Render = System.Drawing.Color.Transparent;
             var state = prop.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState;
             return state != null && Matches(path, state.ModelName, state.Model.Value);
         }

@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.5] - 2026-12-26
+
+- Player model checks now pass each model path to CS2 during spawn. This avoids calling `SetModel` on a staged probe entity, which could trigger repeated `EF_IN_STAGING_LIST` assertions at map start. Both team variants still require a matching model path and a valid resource handle.
+- No Workshop or installer update is required.
+
 ## [3.6.4] - 2026-12-26
 
 - Equipped shop items appear as a single row of icons above the skill bar in both HUD positions. Empty inventories and hidden bars hide the row. Update Workshop item 3861001356 on the server and clients.

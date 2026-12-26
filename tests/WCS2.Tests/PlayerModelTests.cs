@@ -128,7 +128,9 @@ public class PlayerModelTests
         models.RegisterModels(file, paths.Add, log);
         Assert.Equal(12, paths.Distinct().Count());
         Assert.False(models.Ready);
-        models.CheckEngine(_ => false, log);
+        var probed = new List<string>();
+        models.CheckEngine(path => { probed.Add(path); return false; }, log);
+        Assert.Equal(paths.Order(), probed.Order());
         Assert.False(models.Ready);
         Assert.Contains("Restart", models.Advice);
         models.CheckEngine(p => !p.EndsWith("archon_sorcerer_ct.vmdl"), log);
