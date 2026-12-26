@@ -1,8 +1,10 @@
 """Only completed symbol comparisons should create issues, including cached failures."""
 import json
 import os
+import subprocess
 from pathlib import Path
 
+from gamedata_pr import propose
 from signatures import report
 
 TITLE = "[Binary Compatibility] Review CS2 Linux trace symbols"
@@ -28,7 +30,17 @@ def main():
         print(body, file=summary)
     if result["failed"]:
         if os.environ.get("PUBLISH_ALERT") == "true":
-            report(repo, body, title=TITLE)
+            try:
+                url = propose(repo, result["failed"])
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                print(f"Draft unavailable ({type(error).__name__}). See the check logs.")
+                url = None
+            if url:
+                print(f"Draft proposal: {url}")
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                    print(f"\n[Review proposed gamedata]({url})", file=summary)
+            else:
+                report(repo, body, title=TITLE)
         raise SystemExit("Review Linux trace symbols")
 
 

@@ -53,7 +53,7 @@ def css_patterns(data):
     return patterns
 
 
-def check(doc, name, expected):
+def linux_entry(doc, name):
     sections = re.split(r"(?m)^### ", doc)
     section, = [s for s in sections if s.splitlines()[:1] == [name]]
     rows = []
@@ -62,6 +62,11 @@ def check(doc, name, expected):
         if cells[1:3] == ["Linux", "server"]:
             rows.append(cells)
     (status, _, _, _, pattern), = rows
+    return status, pattern
+
+
+def check(doc, name, expected):
+    status, pattern = linux_entry(doc, name)
     if status.startswith("❌"):
         return "tracker reports no match"
     if status.startswith("⚠"):
@@ -91,14 +96,19 @@ def report(repo, body, *, title=TITLE):
         print(gh("issue", "create", "--repo", repo, "--title", title, "--body", body))
 
 
-def main():
-    request = Request(GAMEDATA, headers={"User-Agent": "WCS2-Signature-Health/1.0 (+https://github.com/dAn0id/wcs2)"})
-    expected = css_patterns(json.loads(download(request)))
-    expected["TraceShape"] = local_pattern()
+def tracker_revision():
     sha = gh("api", f"repos/{TRACKER}/commits/main", "--jq", ".sha")
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Missing tracker revision")
     print(f"Tracker revision {sha}")
+    return sha
+
+
+def main():
+    request = Request(GAMEDATA, headers={"User-Agent": "WCS2-Signature-Health/1.0 (+https://github.com/dAn0id/wcs2)"})
+    expected = css_patterns(json.loads(download(request)))
+    expected["TraceShape"] = local_pattern()
+    sha = tracker_revision()
     findings, errors = [], []
     for project, names in CHECKS.items():
         path = f".github/docs/{project}.md"

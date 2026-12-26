@@ -10,6 +10,9 @@ on:
       - .github/workflows/binary.yml
       - .github/binary-check/**
       - .github/binary_report.py
+      - .github/gamedata_pr.py
+      - .github/test_gamedata_pr.py
+      - .github/signatures.py
       - src/WCS2/configs/gamedata.json
       - src/WCS2/Config/GamedataConfig.cs
       - src/WCS2/Services/ElfSymbolResolver.cs
@@ -21,15 +24,22 @@ concurrency: cs2-binary-compatibility
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
-      contents: read
+      contents: write
+      pull-requests: write
       issues: write
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Test signature and draft PR safeguards
+        run: |
+          python3 .github/test_signatures.py
+          python3 .github/test_gamedata_pr.py
 
       - name: Identify the public Steam build and Linux manifest
         id: steam
@@ -68,13 +78,7 @@ jobs:
           test -s "depots/2347773/$BUILD/$library"
           dotnet run --project .github/binary-check -c Release -- "depots/2347773/$BUILD/$library" src/WCS2/configs/gamedata.json
 
-      - uses: actions/cache/save@v4
-        if: github.event_name != 'workflow_dispatch' && steps.previous.outputs.cache-hit != 'true'
-        with:
-          path: result.json
-          key: ${{ steps.previous.outputs.cache-primary-key }}
-
-      - name: Publish result and report confirmed discrepancies
+      - name: Report results and propose verified changes on main
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ steps.steam.outputs.build }}
@@ -82,3 +86,10 @@ jobs:
           CACHE_HIT: ${{ steps.previous.outputs.cache-hit }}
           PUBLISH_ALERT: ${{ github.ref == 'refs/heads/main' }}
         run: python3 .github/binary_report.py
+
+      # Recheck failures so a later tracker update can repair the same build.
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'workflow_dispatch' && steps.previous.outputs.cache-hit != 'true'
+        with:
+          path: result.json
+          key: ${{ steps.previous.outputs.cache-primary-key }}
