@@ -479,7 +479,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
     }
 
-    public ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false)
+    public ItemActionResult ExecuteItemActions(CCSPlayerController player, IPlayerSession session, ItemDefinition item, bool suppressChat = false, bool sameLife = false)
     {
         if (!SkillHelpers.IsValidPlayer(player))
             return ItemActionResult.TotalFailure;
@@ -502,6 +502,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             Skill = null,
             SkillLevel = 1,
             Trigger = item.Trigger,
+            SpawnItemKey = item.Trigger == SkillTrigger.PlayerSpawn ? item.Key : null,
+            SameLifeReapply = sameLife,
             SuppressGenericSpawnChat = suppressChat
         };
 
@@ -1164,6 +1166,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         foreach (var (capturedAction, capturedPrimitive) in pendingDelayed)
         {
             var capturedSkill = ctx.Skill;
+            var spawnItemKey = ctx.SpawnItemKey;
+            bool sameLife = ctx.SameLifeReapply;
             int capturedLevel = ctx.SkillLevel;
 
             void RunDelayed()
@@ -1231,6 +1235,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     OwnerSession = liveSession,
                     Race = capturedRace,
                     Skill = capturedSkill,
+                    SpawnItemKey = spawnItemKey,
+                    SameLifeReapply = sameLife,
                     SkillLevel = capturedLevel,
                     Trigger = capturedTrigger,
                     Attacker = liveAttacker,

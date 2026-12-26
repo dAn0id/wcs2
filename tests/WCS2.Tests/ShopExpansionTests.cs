@@ -9,6 +9,23 @@ namespace WCS2.Tests;
 
 public sealed class ShopExpansionTests
 {
+    [Theory]
+    [InlineData(30)]
+    [InlineData(40)]
+    public void SameLifeShopShieldRetainsDamageAndRegenClock(int damage)
+    {
+        var items = new Dictionary<string, int> { ["barrier"] = 1 };
+        var shield = new EnergyShield(40, 5, 10, 0, 0) { ItemKey = "barrier" };
+        shield.Absorb(damage, 0);
+        var restored = shield.ForSameLife(items)!.ForSameLife(items)!;
+        Assert.Equal(40 - damage, restored.Value(4));
+        Assert.Equal(50 - damage, restored.Value(6));
+        var ultimate = new EnergyShield(40, 5, 10, 0, 6);
+        Assert.Null(ultimate.ForSameLife(items));
+        items.Clear();
+        Assert.Null(shield.ForSameLife(items));
+    }
+
     private static string Source(string name)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

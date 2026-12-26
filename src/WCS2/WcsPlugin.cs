@@ -4728,12 +4728,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _state.SetRewindTracking(player.Slot, needsRewind);
     }
 
+    private void ResetWithinLife(CCSPlayerController player, PlayerSession session)
+    {
+        var shield = player.PawnIsAlive
+            ? _state.GetCustomData<EnergyShield>(player, EnergyShield.Key)?.ForSameLife(session.ActiveItems)
+            : null;
+        _engine.CleanupPlayer(player, session);
+        _state.ResetTransientState(player, isDisconnect: false);
+        if (shield != null)
+            _state.SetCustomData(player, EnergyShield.Key, shield);
+    }
+
     // Tears down the previous race's effects and immediately applies the new race if the player is currently alive
     private void HandleRaceChanged(CCSPlayerController player, PlayerSession session, RaceDefinition newRace)
     {
         if (!player.IsValid) return;
-        _engine.CleanupPlayer(player, session);
-        _state.ResetTransientState(player, isDisconnect: false);
+        ResetWithinLife(player, session);
         _weapons.ClearRestrictions(player);
 
         if (player.PawnIsAlive)
@@ -4759,7 +4769,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 SpawnSummaryEntries = spawnSkills
             };
             _engine.TriggerEvent(SkillTrigger.PlayerSpawn, ctx);
-            _shop.ReapplySpawnItems(player, session);
+            _shop.ReapplySpawnItems(player, session, sameLife: true);
             if (!session.IsBot)
                 ScheduleSpawnSummary(player, session, spawnSkills);
         }
@@ -4908,8 +4918,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private void HandleSkillsReset(CCSPlayerController player, PlayerSession session)
     {
         if (!player.IsValid) return;
-        _engine.CleanupPlayer(player, session);
-        _state.ResetTransientState(player, isDisconnect: false);
+        ResetWithinLife(player, session);
         _weapons.ClearRestrictions(player);
 
         if (player.PawnIsAlive)
@@ -4925,7 +4934,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 UpdateRewindTracking(player, session, race);
                 _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerSpawn, player, session, race);
             }
-            _shop.ReapplySpawnItems(player, session);
+            _shop.ReapplySpawnItems(player, session, sameLife: true);
         }
     }
 

@@ -9,6 +9,10 @@ namespace WCS2.Skills.Primitives;
 internal sealed class EnergyShield(int capacity, float delay, float rate, float duration, float now)
 {
     internal const string Key = "wcs2.energy_shield";
+    internal string? ItemKey { get; init; }
+
+    internal EnergyShield? ForSameLife(IReadOnlyDictionary<string, int> items)
+        => ItemKey != null && items.GetValueOrDefault(ItemKey) > 0 ? this : null;
     internal int Capacity { get; } = capacity;
     private readonly float _expires = duration > 0 ? now + duration : float.PositiveInfinity;
     private int _remaining = capacity;
@@ -42,8 +46,11 @@ public sealed class EnergyShieldPrimitive : ISkillPrimitive
             float value = action.GetLevelFloat(key, ctx.SkillLevel, fallback);
             return float.IsFinite(value) ? Math.Clamp(value, 0, max) : fallback;
         }
+        // The original item shield is restored separately, including zero/expired shields.
+        // Never recreate one that an ultimate has replaced.
+        if (ctx.SameLifeReapply) return;
         var shield = new EnergyShield((int)Read("capacity", 40, 10000), Read("regen_delay", 5, 600),
-            Read("regen_per_second", 0, 1000), Read("duration", 0, 3600), Server.CurrentTime);
+            Read("regen_per_second", 0, 1000), Read("duration", 0, 3600), Server.CurrentTime) { ItemKey = ctx.SpawnItemKey };
         if (shield.Capacity == 0) { ctx.Activated = false; return; }
         ctx.Services.State.SetCustomData(player!, EnergyShield.Key, shield);
     }
