@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.6.8";
+    public override string ModuleVersion => "3.6.9";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -2653,7 +2653,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             string action = info.ArgCount == 1 ? "status" : info.GetArg(1).ToLowerInvariant();
             if (info.ArgCount <= 2 && action is "status" or "fix")
             {
-                info.ReplyToCommand($"[WCS2] {WorkshopDownloads.Key}: {WorkshopDownloads.Check(action == "fix")}");
+                info.ReplyToCommand($"[WCS2] {WorkshopDownloads.Key}: {WorkshopDownloads.Check(ModuleDirectory, action == "fix")}");
                 return;
             }
             if (action == "reload" && info.ArgCount == 3 && info.GetArg(2) == "CONFIRM")

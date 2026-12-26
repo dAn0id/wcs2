@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.9] - 2026-12-26
+
+- Fixed Workshop configuration lookup on AMP and other installations where the engine reports a different game directory. The Workshop admin menu, `wcs_workshop`, config migration and updater now locate the CS2 instance using the installed WCS2 plugin path.
+- Missing configuration files and permission errors now have separate diagnostics. A missing file reports the attempted path in the server console.
+- No new Workshop package or installer update is required. After updating, run `wcs_workshop` to check the saved and live settings.
+
 ## [3.6.8] - 2026-12-26
 
 - Open **!wcsadmin → Workshop Downloads** or run `wcs_workshop` to compare the saved and live values of `mm_addon_mount_download`. This checks the download policy, not the installed Workshop revision.

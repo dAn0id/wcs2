@@ -58,7 +58,7 @@ public sealed class UpdateService : IDisposable
     };
 
     private readonly BasePlugin _plugin;
-    private readonly string _gameDirectory = Server.GameDirectory;
+    private readonly string _gameDirectory;
     private readonly ILogger _logger;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -78,6 +78,7 @@ public sealed class UpdateService : IDisposable
     public UpdateService(BasePlugin plugin, WcsConfig config, ILogger logger)
     {
         _plugin = plugin;
+        _gameDirectory = WorkshopMigration.GameRoot(Server.GameDirectory, plugin.ModuleDirectory);
         _config = config;
         _logger = logger;
         _disposeToken = _disposeCts.Token;

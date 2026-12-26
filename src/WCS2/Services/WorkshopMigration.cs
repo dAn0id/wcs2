@@ -11,6 +11,23 @@ internal static class WorkshopMigration
     private const string ClientKey = "mm_client_extra_addons";
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    // Anchor the shared config to this plugin installation, independent of the
+    // engine working directory and other AMP instances on the same host.
+    internal static string GameRoot(string game, string module)
+    {
+        if (Path.IsPathFullyQualified(module))
+        {
+            var plugins = new DirectoryInfo(module).Parent;
+            if (plugins?.Name == "plugins" && plugins.Parent?.Name == "counterstrikesharp" &&
+                plugins.Parent.Parent?.Name == "addons" && plugins.Parent.Parent.Parent is { } root)
+                return root.FullName;
+        }
+
+        // Nonstandard plugin layout. Some hosts supply game/ rather than game/csgo/.
+        string csgo = Path.Combine(game, "csgo");
+        return Directory.Exists(Path.Combine(csgo, "cfg")) ? csgo : game;
+    }
+
     // Human Rift requires a server mount from 3.1 onward.
     internal static bool RequiresServer(string version) =>
         UpdateService.TryParseSemVer(version, out var target)
@@ -59,11 +76,15 @@ internal static class WorkshopMigration
     {
         string dir = Path.Combine(game, "cfg", "multiaddonmanager");
         string path = Path.Combine(dir, "multiaddonmanager.cfg");
-        if (!File.Exists(path)) return null;
         if (new DirectoryInfo(Path.Combine(game, "cfg")).LinkTarget != null ||
             new DirectoryInfo(dir).LinkTarget != null || new FileInfo(path).LinkTarget != null)
             throw new IOException($"Refusing to edit linked configuration: {path}");
-        byte[] bytes = File.ReadAllBytes(path);
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
         bool bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         string before = Utf8.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
         string after = transform(before);
@@ -101,7 +122,7 @@ internal static class WorkshopMigration
             string configStamp = Path.Combine(module, "configs", ".wcs-config-version");
             if (File.Exists(stamp) && File.ReadAllText(stamp) == version &&
                 File.Exists(configStamp) && File.ReadAllText(configStamp) == version) return;
-            if (Stage(game, version) is { } change)
+            if (Stage(GameRoot(game, module), version) is { } change)
             {
                 try
                 {

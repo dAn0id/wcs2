@@ -2392,13 +2392,13 @@ public sealed class WcsMenuService
     {
         if (!IsWcsAdmin(admin)) return;
         var menu = CreateMenu(admin, "Workshop Downloads", prev);
-        string state = WorkshopDownloads.Check(false);
+        string state = WorkshopDownloads.Check(_plugin.ModuleDirectory, false);
         var status = menu.AddItem(state.Split(". ")[0], (a, _) => OpenWorkshopDownloads(a, prev));
         SetOptionDescription(menu, status, state);
         var fix = menu.AddItem("Enable downloads on mount", (a, _) =>
         {
             if (!IsWcsAdmin(a)) return;
-            _effects.PrintChat(a, WorkshopDownloads.Check(true));
+            _effects.PrintChat(a, WorkshopDownloads.Check(_plugin.ModuleDirectory, true));
             OpenWorkshopDownloads(a, prev);
         });
         SetOptionDescription(menu, fix, "Set mm_addon_mount_download to 1 for all add-ons. Does not reload the map.");

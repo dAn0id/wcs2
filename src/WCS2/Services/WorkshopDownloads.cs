@@ -39,7 +39,7 @@ internal static class WorkshopDownloads
             status = result.Status;
             return fix ? result.Updated : text;
         });
-        if (status == null) throw new FileNotFoundException("Missing multiaddonmanager.cfg. Check MultiAddonManager.");
+        if (status == null) throw new FileNotFoundException("Missing cfg/multiaddonmanager/multiaddonmanager.cfg.", Path.Combine(game, "cfg", "multiaddonmanager", "multiaddonmanager.cfg"));
         if (change == null) return status;
         try
         {
@@ -50,12 +50,12 @@ internal static class WorkshopDownloads
         finally { File.Delete(change.SrcFile); }
     }
 
-    internal static string Check(bool fix)
+    internal static string Check(string module, bool fix)
     {
         var live = ConVar<bool>.Find(Key);
         try
         {
-            string saved = Configure(Server.GameDirectory, fix);
+            string saved = Configure(WorkshopMigration.GameRoot(Server.GameDirectory, module), fix);
             if (live == null) return $"Config {saved}, live unavailable. Check MultiAddonManager and restart CS2.";
             if (fix && !live.Value)
                 Server.ExecuteCommand(Key + " 1");
@@ -65,10 +65,20 @@ internal static class WorkshopDownloads
             return status + (saved == "1" && enabled ? " Reload current map to request updates." : " Run wcs_workshop fix.");
         }
         catch (InvalidDataException ex) { return ex.Message; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (FileNotFoundException ex)
+        {
+            Server.PrintToConsole($"[WCS2] Workshop configuration not found at {ex.FileName}");
+            return "Workshop config missing. Check the path in the server console.";
+        }
+        catch (UnauthorizedAccessException ex)
         {
             Server.PrintToConsole($"[WCS2] {Key}: {ex.Message}");
-            return "Cannot access multiaddonmanager.cfg. Check server console and permissions.";
+            return "Access denied. Check game server permissions for multiaddonmanager.cfg.";
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException)
+        {
+            Server.PrintToConsole($"[WCS2] {Key}: {ex.Message}");
+            return "Workshop config error. Check server console.";
         }
     }
 

@@ -21,6 +21,50 @@ public sealed class WorkshopMigrationTests : IDisposable
 
     public void Dispose() => Directory.Delete(_game, true);
 
+    [Theory]
+    [InlineData("game")]
+    [InlineData("game/bin/linuxsteamrt64")]
+    [InlineData("game/csgo")]
+    public void AmpWorkshopCheckAndFixUseTheActivePluginInstance(string enginePath)
+    {
+        string instance = Path.Combine(_game, "CS2WCS01", "counter-strike2", "730");
+        string csgo = Path.Combine(instance, "game", "csgo");
+        string module = Path.Combine(csgo, "addons", "counterstrikesharp", "plugins", "WCS2");
+        Directory.CreateDirectory(module);
+        string dir = Directory.CreateDirectory(Path.Combine(csgo, "cfg", "multiaddonmanager")).FullName;
+        string config = Path.Combine(dir, "multiaddonmanager.cfg");
+        const string enabled = "mm_addon_mount_download\t\t\t1\t\t// Whether to download an addon upon mounting even if it's installed\n";
+        File.WriteAllText(config, enabled);
+        string root = WorkshopMigration.GameRoot(Path.Combine(instance, enginePath), module);
+        Assert.Equal(csgo, root);
+        Assert.Equal("1", WorkshopDownloads.Configure(root, false));
+        Assert.Equal("1", WorkshopDownloads.Configure(root, true));
+        Assert.Empty(Directory.GetFiles(dir, "*.bak"));
+        File.WriteAllText(config, enabled.Replace("1", "0"));
+        Assert.Equal("1", WorkshopDownloads.Configure(root, true));
+        Assert.Equal(enabled, File.ReadAllText(config));
+    }
+
+    [Fact]
+    public void MissingInstanceConfigDoesNotFallBackToAnotherServer()
+    {
+        File.WriteAllText(_path, "mm_addon_mount_download 0");
+        string module = Path.Combine(_game, "other", "csgo", "addons", "counterstrikesharp", "plugins", "WCS2");
+        string root = WorkshopMigration.GameRoot(_game, module);
+        var error = Assert.Throws<FileNotFoundException>(() => WorkshopDownloads.Configure(root, true));
+        Assert.Equal(Path.Combine(root, "cfg", "multiaddonmanager", "multiaddonmanager.cfg"), error.FileName);
+        Assert.Equal("mm_addon_mount_download 0", File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void NonstandardPluginLayoutAcceptsGameOrCsgoRoot()
+    {
+        string csgo = Path.Combine(_game, "game", "csgo");
+        Directory.CreateDirectory(Path.Combine(csgo, "cfg"));
+        Assert.Equal(csgo, WorkshopMigration.GameRoot(Path.Combine(_game, "game"), "custom"));
+        Assert.Equal(csgo, WorkshopMigration.GameRoot(csgo, "custom"));
+    }
+
     [Fact]
     public void MountCheckDoesNotWriteAndFixOnlyChangesTheSetting()
     {
