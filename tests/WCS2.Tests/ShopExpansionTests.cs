@@ -1,3 +1,4 @@
+using CounterStrikeSharp.API.Modules.Utils;
 using System.Text.Json;
 using System.Xml.Linq;
 using WCS2.Config;
@@ -127,5 +128,18 @@ public sealed class ShopExpansionTests
         Assert.Equal(15, shield.Value(14));
         Assert.Equal(0, shield.Absorb(20, 15));
         Assert.False(shield.Active(15));
+    }
+
+    [Fact]
+    public void OnlyFfaPickpocketAllowsSameTeamPairs()
+    {
+        const CsTeam t = CsTeam.Terrorist;
+        const CsTeam ct = CsTeam.CounterTerrorist;
+        Assert.False(ShopEconomy.ValidPair(1, t, 2, t)); // Bounty Contract
+        Assert.False(ShopEconomy.ValidPair(1, t, 2, t, allowSameTeam: false));
+        Assert.True(ShopEconomy.ValidPair(1, t, 2, t, allowSameTeam: true));
+        Assert.True(ShopEconomy.ValidPair(1, t, 2, ct));
+        Assert.False(ShopEconomy.ValidPair(1, t, 1, t, allowSameTeam: true));
+        Assert.False(ShopEconomy.ValidPair(1, t, 2, CsTeam.Spectator, allowSameTeam: true));
     }
 }
