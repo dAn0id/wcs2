@@ -1,22 +1,26 @@
 {
-  "key": "shadow_hunter",
-  "name": "Shadow Hunter",
-  "author": "Kryptonite & Manifest",
-  "description": "Will not rest until his prey has fallen",
-  "required_level": 0,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "shadow_hunter",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Shadow Hunter",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "Will not rest until his prey has fallen",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "custom_handler": "shadow_hunter_ward",
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "shadow_hunter_ward",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 80,
         "r": 120,
         "g": 190,
@@ -29,22 +33,27 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "healing_wave",
-      "name": "Healing Wave",
-      "description": "Heal yourself & allies within 250u (up to 175 HP).",
-      "trigger": "PlayerSpawn",
-      "max_level": 5,
-      "required_level": 0,
-      "actions": [
+      "key": "healing_wave",  // Keep this ID stable to preserve learned ranks.
+      "icon": "cross",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Healing Wave",  // Skill display name.
+      "description": "Heal yourself & allies within 250u (up to 175 HP).",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 5,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "regen",
-          "target": "self",
-          "level_values": {
+          "type": "regen",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "min_heal": [2, 3, 4, 5, 6]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "max_heal": 10,
             "min_interval": 5.0,
             "max_interval": 8.0,
@@ -56,22 +65,24 @@
       ]
     },
     {
-      "key": "hex",
-      "name": "Hex",
-      "description": "10% on hit: slow enemy to 85-65% for 1-3s.",
-      "trigger": "PlayerAttacker",
-      "max_level": 5,
-      "required_level": 0,
-      "chances": [10],
-      "actions": [
+      "key": "hex",  // Keep this ID stable to preserve learned ranks.
+      "icon": "mask",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Hex",  // Skill display name.
+      "description": "10% on hit: slow enemy to 85-65% for 1-3s.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 5,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [10],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "speed",
-          "target": "victim",
-          "level_values": {
+          "type": "speed",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "value": [0.85, 0.80, 0.75, 0.70, 0.65],
             "duration": [1.0, 1.5, 2.0, 2.5, 3.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "set",
             "source": "hex",
             "prevent_stack_key": "is_slowed",
@@ -80,9 +91,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 255,
@@ -94,9 +105,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "victim",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 50,
             "r": 255,
             "g": 255,
@@ -111,24 +122,26 @@
       ]
     },
     {
-      "key": "serpent_ward",
-      "name": "Serpent ward",
-      "description": "Place up to 3 wards: 10-20 DPS + slow ('ability' bind).",
-      "trigger": "PlayerAbility",
-      "max_level": 5,
-      "required_level": 0,
-      "cooldowns": [6, 5, 4, 3, 2],
-      "custom_handler": "shadow_hunter_ward",
-      "actions": [
+      "key": "serpent_ward",  // Keep this ID stable to preserve learned ranks.
+      "icon": "fang",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Serpent ward",  // Skill display name.
+      "description": "Place up to 3 wards: 10-20 DPS + slow ('ability' bind).",  // Skill description shown to players.
+      "trigger": "PlayerAbility",  // Event that activates the skill.
+      "max_level": 5,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "cooldowns": [6, 5, 4, 3, 2],  // Seconds per rank, starting at rank 1.
+      "custom_handler": "shadow_hunter_ward",  // Registered skill handler.
+      "actions": [  // Effects in execution order.
         {
-          "type": "message",
-          "target": "self",
-          "level_values": {
+          "type": "message",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [10, 12, 13, 14, 15],
             "damage": [10, 13, 16, 18, 20],
             "radius": [150, 155, 160, 165, 175]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "physical",
             "charges": 3
           }
@@ -136,21 +149,23 @@
       ]
     },
     {
-      "key": "big_bad_voodoo",
-      "name": "Big bad voodoo",
-      "description": "75% chance to dodge all attacks for 1-3s.",
-      "trigger": "PlayerUltimate",
-      "max_level": 5,
-      "required_level": 8,
-      "cooldowns": [30, 28, 27, 26, 25],
-      "actions": [
+      "key": "big_bad_voodoo",  // Keep this ID stable to preserve learned ranks.
+      "icon": "skull",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Big bad voodoo",  // Skill display name.
+      "description": "75% chance to dodge all attacks for 1-3s.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 5,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [30, 28, 27, 26, 25],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "evasion",
-          "target": "self",
-          "level_values": {
+          "type": "evasion",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [1.0, 1.5, 2.0, 2.5, 3.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "chance": 75,
             "warn_before_end": 1.0,
             "message": "Big bad voodoo - 75% chance to evade for {duration} seconds.",
@@ -160,9 +175,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "self",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 150,
             "r": 255,
             "g": 255,

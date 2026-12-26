@@ -1,20 +1,46 @@
 {
-  "author": "dAn!EL",
-  "categories": [
+  "key": "witch_doctor",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Witch Doctor",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Diablo 3 inspired voodoo caster — toxic smoke clouds, chicken hex, spirit walk escape and a soul-harvesting ultimate",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 50,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "description": "Diablo 3 inspired voodoo caster — toxic smoke clouds, chicken hex, spirit walk escape and a soul-harvesting ultimate",
-  "key": "witch_doctor",
-  "max_level": 0,
-  "name": "Witch Doctor",
-  "required_level": 50,
-  "restrict_team": 0,
-  "skills": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "actions": [
+      "params": {  // Fixed parameters.
+        "b": 60,
+        "count": 3,
+        "duration": 2.0,
+        "g": 220,
+        "r": 40,
+        "radius": 80,
+        "width": 6,
+        "z_offset": 10,
+        "z_step": 15
+      },
+      "target": "self",  // Who receives the effect.
+      "type": "beam_ring"  // Primitive to run.
+    }
+  ],
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
+    {
+      "actions": [  // Effects in execution order.
         {
-          "level_values": {
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [
               2,
               2.5,
@@ -46,7 +72,7 @@
               0.2
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "poison",
             "affect_self": false,
             "can_kill": true,
@@ -58,11 +84,11 @@
             "max_cloud_duration": 18,
             "message": "Toxic Cloud active ({damage} poison dmg/tick)."
           },
-          "target": "self",
-          "type": "poison_smoke"
+          "target": "self",  // Who receives the effect.
+          "type": "poison_smoke"  // Primitive to run.
         },
         {
-          "level_values": {
+          "level_values": {  // Values per rank, starting at rank 1.
             "interval": [
               14,
               13,
@@ -74,28 +100,30 @@
               7
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "duration": 0,
             "immediate": true,
             "max_grants": 0,
             "only_if_missing": true,
             "weapon": "weapon_smokegrenade"
           },
-          "target": "self",
-          "type": "instant_restock"
+          "target": "self",  // Who receives the effect.
+          "type": "instant_restock"  // Primitive to run.
         }
       ],
-      "description": "Smokes bloom into toxic clouds: 2-6 poison dmg/0.5s, 5-20% slow (130-200u). Smoke restocks every 14-7s.",
-      "key": "toxic_cloud",
-      "max_level": 8,
-      "name": "Toxic Cloud",
-      "required_level": 0,
-      "trigger": "PlayerSpawn"
+      "description": "Smokes bloom into toxic clouds: 2-6 poison dmg/0.5s, 5-20% slow (130-200u). Smoke restocks every 14-7s.",  // Skill description shown to players.
+      "key": "toxic_cloud",  // Keep this ID stable to preserve learned ranks.
+      "icon": "venom",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "max_level": 8,  // Maximum skill rank.
+      "name": "Toxic Cloud",  // Skill display name.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "trigger": "PlayerSpawn"  // Event that activates the skill.
     },
     {
-      "actions": [
+      "actions": [  // Effects in execution order.
         {
-          "level_values": {
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage_amp": [
               1.1,
               1.13,
@@ -127,18 +155,18 @@
               1100
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "color": "180,90,255",
             "knife_only": true,
             "model": "models/chicken/chicken.vmdl",
             "require_los": true,
             "respect_immunity": true
           },
-          "target": "victim",
-          "type": "hex_chicken"
+          "target": "victim",  // Who receives the effect.
+          "type": "hex_chicken"  // Primitive to run.
         }
       ],
-      "cooldowns": [
+      "cooldowns": [  // Seconds per rank, starting at rank 1.
         24,
         22,
         21,
@@ -148,17 +176,19 @@
         15,
         14
       ],
-      "description": "Aim at an enemy ('ability' bind): turn them into a knife-only chicken taking +10-30% damage for 1.2-2.6s.",
-      "key": "hex",
-      "max_level": 8,
-      "name": "Hex",
-      "required_level": 0,
-      "trigger": "PlayerAbility"
+      "description": "Aim at an enemy ('ability' bind): turn them into a knife-only chicken taking +10-30% damage for 1.2-2.6s.",  // Skill description shown to players.
+      "key": "hex",  // Keep this ID stable to preserve learned ranks.
+      "icon": "mask",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "max_level": 8,  // Maximum skill rank.
+      "name": "Hex",  // Skill display name.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "trigger": "PlayerAbility"  // Event that activates the skill.
     },
     {
-      "actions": [
+      "actions": [  // Effects in execution order.
         {
-          "level_values": {
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [
               1.2,
               1.4,
@@ -180,17 +210,17 @@
               1.45
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "alpha": 40,
             "break_on_attack": true,
             "color": "80,220,255",
             "message": "Spirit Walk! ({duration}s, +{pct}% speed)"
           },
-          "target": "self",
-          "type": "spirit_walk"
+          "target": "self",  // Who receives the effect.
+          "type": "spirit_walk"  // Primitive to run.
         }
       ],
-      "chances": [
+      "chances": [  // Chance in percent per rank, starting at rank 1.
         12,
         14,
         16,
@@ -200,7 +230,7 @@
         24,
         26
       ],
-      "cooldowns": [
+      "cooldowns": [  // Seconds per rank, starting at rank 1.
         20,
         19,
         18,
@@ -210,17 +240,19 @@
         13,
         12
       ],
-      "description": "12-26% when hit: phase into the spirit realm for 1.2-2.4s with +20-45% speed and near-invisibility.",
-      "key": "spirit_walk",
-      "max_level": 8,
-      "name": "Spirit Walk",
-      "required_level": 0,
-      "trigger": "PlayerVictim"
+      "description": "12-26% when hit: phase into the spirit realm for 1.2-2.4s with +20-45% speed and near-invisibility.",  // Skill description shown to players.
+      "key": "spirit_walk",  // Keep this ID stable to preserve learned ranks.
+      "icon": "wind",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "max_level": 8,  // Maximum skill rank.
+      "name": "Spirit Walk",  // Skill display name.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "trigger": "PlayerVictim"  // Event that activates the skill.
     },
     {
-      "actions": [
+      "actions": [  // Effects in execution order.
         {
-          "level_values": {
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [
               8,
               10,
@@ -272,7 +304,7 @@
               500
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "soul",
             "color": "140,255,100",
             "duration": 5.0,
@@ -280,11 +312,11 @@
             "respect_immunity": true,
             "speed_bonus_per_stack": 0.03
           },
-          "target": "self",
-          "type": "soul_harvest"
+          "target": "self",  // Who receives the effect.
+          "type": "soul_harvest"  // Primitive to run.
         }
       ],
-      "cooldowns": [
+      "cooldowns": [  // Seconds per rank, starting at rank 1.
         30,
         29,
         27,
@@ -294,30 +326,14 @@
         21,
         20
       ],
-      "description": "Drain up to 3-5 nearby enemies (325-500u) for 8-20 dmg each; gain temp HP and +3-7% damage per soul for 5s.",
-      "key": "soul_harvest",
-      "max_level": 8,
-      "name": "Soul Harvest (Ultimate)",
-      "required_level": 8,
-      "trigger": "PlayerUltimate"
+      "description": "Drain up to 3-5 nearby enemies (325-500u) for 8-20 dmg each; gain temp HP and +3-7% damage per soul for 5s.",  // Skill description shown to players.
+      "key": "soul_harvest",  // Keep this ID stable to preserve learned ranks.
+      "icon": "skull",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "max_level": 8,  // Maximum skill rank.
+      "name": "Soul Harvest (Ultimate)",  // Skill display name.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "trigger": "PlayerUltimate"  // Event that activates the skill.
     }
-  ],
-  "spawn_actions": [
-    {
-      "params": {
-        "b": 60,
-        "count": 3,
-        "duration": 2.0,
-        "g": 220,
-        "r": 40,
-        "radius": 80,
-        "width": 6,
-        "z_offset": 10,
-        "z_step": 15
-      },
-      "target": "self",
-      "type": "beam_ring"
-    }
-  ],
-  "team_limit": 0
+  ]
 }

@@ -87,7 +87,7 @@
     "name": "Rune of Wisdom",
     "description": "+1 level (33% chance for +2 levels).",
     "category": "Experience",
-    "cost": 9000,
+    "cost": 10000,
     "required_level": 0,
     "buy_mode": 2,
     "duration": 0,

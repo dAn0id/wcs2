@@ -11,7 +11,7 @@ internal static class WorkshopMigration
     private const string ClientKey = "mm_client_extra_addons";
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    // Human Rift shipped in 3.1.0-preview.1. Stable and Preview share this mount from 3.1 onward.
+    // Human Rift requires a server mount from 3.1 onward.
     internal static bool RequiresServer(string version) =>
         UpdateService.TryParseSemVer(version, out var target)
             ? target >= new Version(3, 1)
@@ -94,7 +94,7 @@ internal static class WorkshopMigration
         try
         {
             // A legacy downgrade only updates the older config stamp. Check both
-            // so reinstalling the same preview after a downgrade runs again.
+            // so reinstalling the same version after a downgrade runs again.
             string configStamp = Path.Combine(module, "configs", ".wcs-config-version");
             if (File.Exists(stamp) && File.ReadAllText(stamp) == version &&
                 File.Exists(configStamp) && File.ReadAllText(configStamp) == version) return;

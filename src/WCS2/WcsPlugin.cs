@@ -2723,10 +2723,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            var channel = info.ArgCount > 1 ? info.GetArg(1).ToLowerInvariant() : "";
-            if (info.ArgCount > 2 || channel is not ("" or "preview" or "stable"))
+            if (info.ArgCount > 2 || (info.ArgCount == 2 && !info.GetArg(1).Equals("stable", StringComparison.OrdinalIgnoreCase)))
             {
-                info.ReplyToCommand("Usage: wcs_update [stable|preview]");
+                info.ReplyToCommand("Usage: wcs_update [stable]");
                 return;
             }
             const string starting = "Starting WCS2 update check/install...";
@@ -2741,7 +2740,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 Server.PrintToConsole($"[WCS2] {starting}");
             }
 
-            _updater.TriggerInstallUpdate(p, channel == "" ? null : channel == "preview");
+            _updater.TriggerInstallUpdate(p);
         }
         AddCommand("wcs_update", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
         AddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);

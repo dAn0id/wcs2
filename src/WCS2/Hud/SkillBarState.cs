@@ -5,13 +5,13 @@ using WCS2.Skills;
 namespace WCS2.Hud;
 
 internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultimate, int SecondsLeft,
-    string Icon, bool Ability, int MaxLevel = 0)
+    string Icon, bool Ability, string IconColor, int MaxLevel = 0)
 {
     internal static SkillSlot Create(SkillDefinition skill, int level, int seconds)
     {
         var visual = SkillVisual.Resolve(skill);
-        return new(skill.Key, visual.Caption, level, skill.Trigger == SkillTrigger.PlayerUltimate,
-            seconds, visual.Icon, skill.Trigger == SkillTrigger.PlayerAbility, skill.MaxLevel);
+        return new(skill.Key, visual.Caption, level, SkillVisual.IsUltimateIcon(skill),
+            seconds, visual.Icon, skill.Trigger == SkillTrigger.PlayerAbility, SkillVisual.IconColor(skill), skill.MaxLevel);
     }
 }
 

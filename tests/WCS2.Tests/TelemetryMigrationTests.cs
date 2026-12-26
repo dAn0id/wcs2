@@ -29,7 +29,7 @@ public sealed class TelemetryMigrationTests
     }
 
     [Fact]
-    public void PreviewDowngradeAndReturnPreserveOptOutAndRollBackFailedInstall()
+    public void LegacyDowngradeAndReturnPreserveOptOutAndRollBackFailedInstall()
     {
         var dir = Directory.CreateTempSubdirectory();
         try

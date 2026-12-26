@@ -1,40 +1,50 @@
 {
-  "key": "cryomancer",
-  "name": "Cryomancer",
-  "author": "dAn!EL",
-  "description": "Master of frost — immune to freeze effects, chilling bullets, frost armor, permafrost slow aura, and Frost Nova",
-  "required_level": 60,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "cryomancer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Cryomancer",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Master of frost — immune to freeze effects, chilling bullets, frost armor, permafrost slow aura, and Frost Nova",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 60,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "freeze_immunity",
-      "target": "self"
+      "type": "freeze_immunity",  // Primitive to run.
+      "target": "self"  // Who receives the effect.
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "chilling_bullets",
-      "name": "Chilling Bullets",
-      "description": "18-46% on hit: slow enemy to 0.78-0.50x (1.5-2.9s).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [18, 22, 26, 30, 34, 38, 42, 46],
-      "actions": [
+      "key": "chilling_bullets",  // Keep this ID stable to preserve learned ranks.
+      "icon": "bullet",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Chilling Bullets",  // Skill display name.
+      "description": "18-46% on hit: slow enemy to 0.78-0.50x (1.5-2.9s).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [18, 22, 26, 30, 34, 38, 42, 46],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "speed",
-          "target": "victim",
-          "level_values": {
+          "type": "speed",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "value": [0.78, 0.74, 0.70, 0.66, 0.62, 0.58, 0.54, 0.50],
             "duration": [1.5, 1.7, 1.9, 2.1, 2.3, 2.5, 2.7, 2.9]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "multiply",
             "source": "cryo_chill",
             "message": "Chilled enemy ({value}x speed for {duration}s)!",
@@ -42,9 +52,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "color": [80, 200, 255],
@@ -54,9 +64,9 @@
           }
         },
         {
-          "type": "fade",
-          "target": "victim",
-          "params": {
+          "type": "fade",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "color": [100, 200, 255, 65],
             "duration": 0.5,
             "hold_ratio": 0.3
@@ -65,22 +75,24 @@
       ]
     },
     {
-      "key": "frost_armor",
-      "name": "Frost Armor",
-      "description": "Absorb 10-50% damage, reflect 1-5 to 20-30 cold dmg.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "frost_armor",  // Keep this ID stable to preserve learned ranks.
+      "icon": "guard",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Frost Armor",  // Skill display name.
+      "description": "Absorb 10-50% damage, reflect 1-5 to 20-30 cold dmg.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "damage_absorb",
-          "target": "self",
-          "level_values": {
+          "type": "damage_absorb",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "absorb": [0.10, 0.16, 0.22, 0.28, 0.34, 0.40, 0.45, 0.50],
             "mirror_min": [1, 2, 2, 3, 3, 4, 4, 5],
             "mirror_max": [20, 21, 23, 24, 26, 27, 29, 30]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "reflect_label": "Frost Armor",
             "message": "Frost Armor active — absorbing {value}% damage."
           }
@@ -88,21 +100,23 @@
       ]
     },
     {
-      "key": "permafrost_aura",
-      "name": "Permafrost Aura",
-      "description": "Aura (180-360u) slows nearby enemies to 0.85-0.60x.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "permafrost_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "crystal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Permafrost Aura",  // Skill display name.
+      "description": "Aura (180-360u) slows nearby enemies to 0.85-0.60x.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aura",
-          "target": "enemy",
-          "level_values": {
+          "type": "aura",  // Primitive to run.
+          "target": "enemy",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "radius": [180, 205, 230, 255, 280, 305, 330, 360],
             "value": [0.85, 0.82, 0.78, 0.75, 0.71, 0.68, 0.64, 0.60]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "effect": "slow",
             "interval": 1.0,
             "duration": 0,
@@ -115,23 +129,25 @@
       ]
     },
     {
-      "key": "frost_nova",
-      "name": "Frost Nova (Ultimate)",
-      "description": "AoE (220-350u): 1.0-2.0s freeze + 20-45 dmg (18-10s CD).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [18.0, 16.9, 15.7, 14.6, 13.4, 12.3, 11.1, 10.0],
-      "actions": [
+      "key": "frost_nova",  // Keep this ID stable to preserve learned ranks.
+      "icon": "snow",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Frost Nova (Ultimate)",  // Skill display name.
+      "description": "AoE (220-350u): 1.0-2.0s freeze + 20-45 dmg (18-10s CD).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [18.0, 16.9, 15.7, 14.6, 13.4, 12.3, 11.1, 10.0],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aoe_freeze",
-          "target": "self",
-          "level_values": {
+          "type": "aoe_freeze",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "radius": [220, 239, 257, 276, 294, 313, 331, 350],
             "duration": [1.0, 1.14, 1.29, 1.43, 1.57, 1.71, 1.86, 2.0],
             "damage": [20, 24, 27, 31, 34, 38, 41, 45]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "ice",
             "beam_color": [80, 200, 255],
             "ring_color": [120, 220, 255],

@@ -21,6 +21,49 @@ public class ItemHudTests
         Assert.False(config.ItemHudEnabled);
     }
 
+    [Theory]
+    [InlineData("rune_of_wisdom", 9000, 10000)]
+    [InlineData("rune_of_wisdom", 12000, 12000)]
+    [InlineData("other", 9000, 9000)]
+    public void MigrateOnlyOldRuneDefault(string key, int price, int expected)
+    {
+        var item = new ItemDefinition { Key = key, Cost = price };
+        item.ValidateAndSanitize();
+        Assert.Equal(expected, item.Cost);
+    }
+
+    [Fact]
+    public void DefaultShopAndEquippedBarUseTheSameDistinctIcons()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "hud", SkillHud.Layout))) root = root.Parent;
+        Assert.NotNull(root);
+        var hud = Path.Combine(root.FullName, "hud/panorama");
+        var shop = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_spend.css"));
+        var bar = File.ReadAllText(Path.Combine(hud, "styles/custom_game/wcs2_hud.css"));
+        var json = File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/items.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var items = doc.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(10000, items.Single(i => i.GetProperty("key").GetString() == "rune_of_wisdom").GetProperty("cost").GetInt32());
+        var drawings = new HashSet<string>();
+        foreach (var item in items)
+        {
+            string key = item.GetProperty("key").GetString()!;
+            string icon = ShopMenuSorter.Icon(key);
+            Assert.Equal("shop_" + key, icon);
+            string image = $"s2r://panorama/images/custom_game/wcs2_shop/{icon}.vsvg";
+            Assert.Contains(shop.Split('\n'), line => line.Contains($".ListItem.{icon} .ShopIcon ") && line.Contains(image));
+            Assert.Contains(bar.Split('\n'), line => line.Contains($".ItemIcon.{icon} ") && line.Contains(image));
+            var svg = XDocument.Load(Path.Combine(hud, "images/custom_game/wcs2_shop", icon + ".svg"));
+            Assert.NotEmpty(svg.Root!.Elements());
+            Assert.True(drawings.Add(svg.ToString()), key);
+            if (item.GetProperty("duration").GetInt32() == 0) continue;
+            var session = new PlayerSession();
+            session.AddItemCount(key);
+            Assert.Equal(icon, Assert.Single(SkillBarState.EquippedIcons(session, true)));
+        }
+    }
+
     [Fact]
     public void EquippedCopiesRespectBothSettingsAndExpiry()
     {

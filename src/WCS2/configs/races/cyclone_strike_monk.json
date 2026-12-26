@@ -1,46 +1,56 @@
 {
-  "key": "cyclone_strike_monk",
-  "name": "Cyclone Strike Monk",
-  "author": "dAn!EL",
-  "description": "Agile martial artist (+20% speed, silent steps) — Exploding Palm, Dashing Strike, Blinding Flash & Cyclone Strike",
-  "required_level": 70,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "cyclone_strike_monk",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Cyclone Strike Monk",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Agile martial artist (+20% speed, silent steps) — Exploding Palm, Dashing Strike, Blinding Flash & Cyclone Strike",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 70,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "speed",
-      "target": "self",
-      "params": {
+      "type": "speed",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "value": 1.20,
         "mode": "set"
       }
     },
     {
-      "type": "silent_footsteps",
-      "target": "self"
+      "type": "silent_footsteps",  // Primitive to run.
+      "target": "self"  // Who receives the effect.
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "exploding_palm",
-      "name": "Exploding Palm",
-      "description": "On kill: victim explodes for 25-65 AoE dmg (220u).",
-      "trigger": "PlayerKill",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "exploding_palm",  // Keep this ID stable to preserve learned ranks.
+      "icon": "burst",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Exploding Palm",  // Skill display name.
+      "description": "On kill: victim explodes for 25-65 AoE dmg (220u).",  // Skill description shown to players.
+      "trigger": "PlayerKill",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aoe_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "aoe_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [25, 30, 36, 42, 48, 54, 60, 65]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "center": "victim",
             "radius": 220,
@@ -56,21 +66,23 @@
       ]
     },
     {
-      "key": "dashing_strike",
-      "name": "Dashing Strike",
-      "description": "Double-jump air dash (650-950 force, 5-2s CD).",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "dashing_strike",  // Keep this ID stable to preserve learned ranks.
+      "icon": "dash",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Dashing Strike",  // Skill display name.
+      "description": "Double-jump air dash (650-950 force, 5-2s CD).",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "air_dash",
-          "target": "self",
-          "level_values": {
+          "type": "air_dash",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "force": [650, 700, 750, 800, 840, 880, 920, 950],
             "cooldown": [5.0, 4.6, 4.2, 3.8, 3.4, 2.9, 2.5, 2.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "min_z": 0.28,
             "sound": "Default.WalkJump",
             "sound_volume": 0.55
@@ -79,22 +91,24 @@
       ]
     },
     {
-      "key": "blinding_flash",
-      "name": "Blinding Flash",
-      "description": "14-42% when hit: blind attacker 0.9-2.0s (6-2.5s CD).",
-      "trigger": "PlayerVictim",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [14, 18, 22, 26, 30, 34, 38, 42],
-      "cooldowns": [6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5],
-      "actions": [
+      "key": "blinding_flash",  // Keep this ID stable to preserve learned ranks.
+      "icon": "spark",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Blinding Flash",  // Skill display name.
+      "description": "14-42% when hit: blind attacker 0.9-2.0s (6-2.5s CD).",  // Skill description shown to players.
+      "trigger": "PlayerVictim",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [14, 18, 22, 26, 30, 34, 38, 42],  // Chance in percent per rank, starting at rank 1.
+      "cooldowns": [6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "fade",
-          "target": "attacker",
-          "level_values": {
+          "type": "fade",  // Primitive to run.
+          "target": "attacker",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [0.9, 1.05, 1.2, 1.35, 1.5, 1.65, 1.8, 2.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "color": [255, 255, 235, 235],
             "hold_ratio": 0.6,
             "shake_amplitude": 4.0,
@@ -103,9 +117,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "self",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 65,
             "color": [255, 240, 140],
             "width": 3.0,
@@ -116,23 +130,25 @@
       ]
     },
     {
-      "key": "cyclone_strike",
-      "name": "Cyclone Strike (Ultimate)",
-      "description": "Pull enemies in 400u at crosshair (0.5-2s vortex).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [20.0, 18.5, 17.0, 15.5, 14.0, 12.5, 11.0, 10.0],
-      "actions": [
+      "key": "cyclone_strike",  // Keep this ID stable to preserve learned ranks.
+      "icon": "wind",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Cyclone Strike (Ultimate)",  // Skill display name.
+      "description": "Pull enemies in 400u at crosshair (0.5-2s vortex).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [20.0, 18.5, 17.0, 15.5, 14.0, 12.5, 11.0, 10.0],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "vortex",
-          "target": "self",
-          "level_values": {
+          "type": "vortex",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "force": [450, 495, 540, 585, 625, 665, 710, 750],
             "duration": [0.5, 0.75, 1.0, 1.25, 1.45, 1.65, 1.85, 2.0],
             "damage": [2, 2, 3, 3, 4, 4, 5, 5]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "physical",
             "mode": "crosshair",
             "radius": 400,

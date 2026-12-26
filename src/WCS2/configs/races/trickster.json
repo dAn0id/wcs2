@@ -1,23 +1,26 @@
 {
-  "key": "trickster",
-  "name": "Trickster",
-  "author": "dAn!EL",
-  "description": "Elusive illusionist — blinks to thrown decoys, steps behind targets on hit, fades into mirage stealth, and swaps places while locking onto the victim.",
-  "required_level": 75,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "trickster",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Trickster",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Elusive illusionist — blinks to thrown decoys, steps behind targets on hit, fades into mirage stealth, and swaps places while locking onto the victim.",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 75,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "allowed_weapons": [],
-  "restricted_weapons": [],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 65,
         "r": 180,
         "g": 100,
@@ -28,31 +31,36 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "decoy_blink",
-      "name": "Decoy Blink (Ability)",
-      "description": "Equips a Decoy Grenade and teleports you where it lands (900-2000u, 24-14s CD).",
-      "trigger": "PlayerAbility",
-      "max_level": 8,
-      "required_level": 0,
-      "cooldowns": [24.0, 22.6, 21.1, 19.7, 18.3, 16.9, 15.4, 14.0],
-      "actions": [
+      "key": "decoy_blink",  // Keep this ID stable to preserve learned ranks.
+      "icon": "portal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Decoy Blink (Ability)",  // Skill display name.
+      "description": "Equips a Decoy Grenade and teleports you where it lands (900-2000u, 24-14s CD).",  // Skill description shown to players.
+      "trigger": "PlayerAbility",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "cooldowns": [24.0, 22.6, 21.1, 19.7, 18.3, 16.9, 15.4, 14.0],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "give_weapon",
-          "target": "self",
-          "params": {
+          "type": "give_weapon",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "weapon": "weapon_decoy"
           }
         },
         {
-          "type": "decoy_teleport",
-          "target": "self",
-          "level_values": {
+          "type": "decoy_teleport",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "max_distance": [900, 1050, 1200, 1350, 1500, 1650, 1825, 2000],
             "duration": [10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 14.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "trigger_on": "land",
             "remove_decoy": true,
             "color": "160,100,255",
@@ -62,21 +70,23 @@
       ]
     },
     {
-      "key": "shadow_step",
-      "name": "Shadow Step",
-      "description": "8-22% chance on hit to step behind your aimed target (500-1050u, LOS required).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [8, 10, 12, 14, 16, 18, 20, 22],
-      "actions": [
+      "key": "shadow_step",  // Keep this ID stable to preserve learned ranks.
+      "icon": "moon",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Shadow Step",  // Skill display name.
+      "description": "8-22% chance on hit to step behind your aimed target (500-1050u, LOS required).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [8, 10, 12, 14, 16, 18, 20, 22],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "shadow_step",
-          "target": "self",
-          "level_values": {
+          "type": "shadow_step",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "max_distance": [500, 575, 650, 725, 800, 875, 950, 1050]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "back_distance": 64,
             "aim_cone_degrees": 15,
             "require_los": true,
@@ -89,42 +99,46 @@
       ]
     },
     {
-      "key": "mirage_veil",
-      "name": "Mirage Veil",
-      "description": "Cloaks you in partial stealth on spawn (alpha 230-125).",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "mirage_veil",  // Keep this ID stable to preserve learned ranks.
+      "icon": "eye",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Mirage Veil",  // Skill display name.
+      "description": "Cloaks you in partial stealth on spawn (alpha 230-125).",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "invisibility",
-          "target": "self",
-          "delay": 0.5,
-          "level_values": {
+          "type": "invisibility",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "delay": 0.5,  // Delay in seconds.
+          "level_values": {  // Values per rank, starting at rank 1.
             "alpha": [230, 215, 200, 185, 170, 155, 140, 125]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "message": "Mirage Veil — {pct}% invisible."
           }
         }
       ]
     },
     {
-      "key": "position_swap",
-      "name": "Position Swap (Ultimate)",
-      "description": "Swap places with the enemy in your crosshair (750-1450u, 26-12s CD) and face them immediately.",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 14.0, 12.0],
-      "actions": [
+      "key": "position_swap",  // Keep this ID stable to preserve learned ranks.
+      "icon": "swap",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Position Swap (Ultimate)",  // Skill display name.
+      "description": "Swap places with the enemy in your crosshair (750-1450u, 26-12s CD) and face them immediately.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 14.0, 12.0],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "swap_position",
-          "target": "victim",
-          "level_values": {
+          "type": "swap_position",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "range": [750, 850, 950, 1050, 1150, 1250, 1350, 1450]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "aim_cone_degrees": 15,
             "require_los": true,
             "respect_immunity": true,

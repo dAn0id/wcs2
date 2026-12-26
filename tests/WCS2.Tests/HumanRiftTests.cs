@@ -57,7 +57,8 @@ public class HumanRiftTests
         var text = File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/races/human_alliance.json"));
         using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         var teleport = doc.RootElement.GetProperty("skills").EnumerateArray().Single(s => s.GetProperty("key").GetString() == "teleport");
-        var action = teleport.GetProperty("actions")[0].Deserialize<SkillActionConfig>()!;
+        var action = teleport.GetProperty("actions")[0].Deserialize<SkillActionConfig>(
+            new JsonSerializerOptions { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!;
         Assert.Equal("human_rift", action.GetString("effect_preset"));
         Assert.Equal(HumanRift.Sound, action.GetString("sound"));
         Assert.True(EffectsService.IsValidSoundEvent(HumanRift.Sound));

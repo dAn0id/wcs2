@@ -1,22 +1,26 @@
 {
-  "key": "fat_guy",
-  "name": "Fat Guy",
-  "player_model": "models/wcs2/fat_guy/fat_guy.vmdl",
-  "author": "dAn!EL",
-  "description": "Fat Guy slow. Fat Guy cozy. +40 HP, 15% larger, 15% slower, 25% more gravity and no fall damage.",
-  "required_level": 100,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "fat_guy",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Fat Guy",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Fat Guy slow. Fat Guy cozy. +40 HP, 15% larger, 15% slower, 25% more gravity and no fall damage.",  // Short description shown to players.
+  "player_model": "models/wcs2/fat_guy/fat_guy.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 100,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "health",
-      "target": "self",
-      "params": {
+      "type": "health",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "amount": 40,
         "max_cap": 140,
         "mode": "add",
@@ -24,57 +28,61 @@
       }
     },
     {
-      "type": "speed",
-      "target": "self",
-      "params": {
+      "type": "speed",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "value": 0.85,
         "mode": "multiply",
         "source": "fat_guy"
       }
     },
     {
-      "type": "gravity",
-      "target": "self",
-      "params": {
+      "type": "gravity",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "value": 1.25,
         "mode": "multiply",
         "source": "fat_guy"
       }
     },
     {
-      "type": "player_scale",
-      "target": "self",
-      "params": {
+      "type": "player_scale",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "scale": 1.15
       }
     },
     {
-      "type": "fall_dmg_immunity",
-      "target": "self"
+      "type": "fall_dmg_immunity",  // Primitive to run.
+      "target": "self"  // Who receives the effect.
     },
     {
-      "type": "message",
-      "target": "self",
-      "params": {
+      "type": "message",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "text": "Fat Guy ready. Fat Guy hungry.",
         "spawn_chat": true
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "thick_skin",
-      "name": "Thick Skin",
-      "icon": "armor",
-      "description": "Spawn with a helmet and 25-100 extra armor, up to 200.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "thick_skin",  // Keep this ID stable to preserve learned ranks.
+      "name": "Thick Skin",  // Skill display name.
+      "icon": "armor",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "description": "Spawn with a helmet and 25-100 extra armor, up to 200.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "armor",
-          "target": "self",
-          "level_values": {
+          "type": "armor",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [
               25,
               35,
@@ -86,7 +94,7 @@
               100
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "add",
             "max_cap": 200,
             "helmet": true
@@ -95,18 +103,19 @@
       ]
     },
     {
-      "key": "comfort_food",
-      "name": "Comfort Food",
-      "icon": "heart",
-      "description": "Regenerate 2-8 HP every 3 seconds, up to 140 HP.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "comfort_food",  // Keep this ID stable to preserve learned ranks.
+      "name": "Comfort Food",  // Skill display name.
+      "icon": "heart",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "description": "Regenerate 2-8 HP every 3 seconds, up to 140 HP.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "regen",
-          "target": "self",
-          "level_values": {
+          "type": "regen",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [
               2,
               3,
@@ -128,7 +137,7 @@
               8
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "interval": 3,
             "max_cap": 140,
             "tag": "comfort_food"
@@ -137,18 +146,19 @@
       ]
     },
     {
-      "key": "belly_bounce",
-      "name": "Belly Bounce",
-      "icon": "burst",
-      "description": "10-30% chance to bounce your attacker away and reflect 5-20 damage.",
-      "trigger": "PlayerVictim",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "belly_bounce",  // Keep this ID stable to preserve learned ranks.
+      "name": "Belly Bounce",  // Skill display name.
+      "icon": "burst",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "description": "10-30% chance to bounce your attacker away and reflect 5-20 damage.",  // Skill description shown to players.
+      "trigger": "PlayerVictim",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "reflect_damage",
-          "target": "attacker",
-          "level_values": {
+          "type": "reflect_damage",  // Primitive to run.
+          "target": "attacker",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [
               5,
               7,
@@ -162,22 +172,22 @@
           }
         },
         {
-          "type": "push",
-          "target": "attacker",
-          "params": {
+          "type": "push",  // Primitive to run.
+          "target": "attacker",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "outward": 240,
             "vz": 135
           }
         },
         {
-          "type": "message",
-          "target": "self",
-          "params": {
+          "type": "message",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "text": "Boing!"
           }
         }
       ],
-      "chances": [
+      "chances": [  // Chance in percent per rank, starting at rank 1.
         10,
         13,
         16,
@@ -189,18 +199,19 @@
       ]
     },
     {
-      "key": "midnight_snack",
-      "name": "Midnight Snack",
-      "icon": "cross",
-      "description": "Spend $300 to recover 20-60 HP, up to your maximum health.",
-      "trigger": "PlayerAbility",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "midnight_snack",  // Keep this ID stable to preserve learned ranks.
+      "name": "Midnight Snack",  // Skill display name.
+      "icon": "cross",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "description": "Spend $300 to recover 20-60 HP, up to your maximum health.",  // Skill description shown to players.
+      "trigger": "PlayerAbility",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "cash_to_health",
-          "target": "self",
-          "level_values": {
+          "type": "cash_to_health",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [
               20,
               25,
@@ -212,7 +223,7 @@
               60
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "cost": 300,
             "cap_at_max_health": true,
             "broke_message": "Fat Guy broke. Fat Guy sad.",
@@ -220,7 +231,7 @@
           }
         }
       ],
-      "cooldowns": [
+      "cooldowns": [  // Seconds per rank, starting at rank 1.
         25,
         24,
         22,
@@ -232,18 +243,19 @@
       ]
     },
     {
-      "key": "belly_stomp",
-      "name": "Belly Stomp",
-      "icon": "quake",
-      "description": "Fat Guy jumps. Everyone else flies. Deal up to 25-65 damage within 250-450 units on landing. Damage falls with distance.",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "actions": [
+      "key": "belly_stomp",  // Keep this ID stable to preserve learned ranks.
+      "name": "Belly Stomp",  // Skill display name.
+      "icon": "quake",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "description": "Fat Guy jumps. Everyone else flies. Deal up to 25-65 damage within 250-450 units on landing. Damage falls with distance.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "ground_slam",
-          "target": "nearby_enemies",
-          "level_values": {
+          "type": "ground_slam",  // Primitive to run.
+          "target": "nearby_enemies",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "radius": [
               250,
               280,
@@ -285,14 +297,14 @@
               0.9
             ]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "cast_message": "FAT GUY SMASH!",
             "miss_message": "Fat Guy jumped for nothing.",
             "respect_immunity": true
           }
         }
       ],
-      "cooldowns": [
+      "cooldowns": [  // Seconds per rank, starting at rank 1.
         30,
         28,
         26,

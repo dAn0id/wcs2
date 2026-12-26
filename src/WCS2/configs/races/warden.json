@@ -1,30 +1,41 @@
 {
-  "key": "warden",
-  "name": "Warden",
-  "author": "Kryptonite & Manifest",
-  "description": "The main Warden and prison keeper of The Vault of the Wardens",
-  "required_level": 30,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "warden",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Warden",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "The main Warden and prison keeper of The Vault of the Wardens",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 30,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "skills": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [],  // Actions for this player on spawn. An empty list runs no actions.
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "fan_of_knives",
-      "name": "Fan of knives",
-      "description": "1-8% on hit: 8-19 AoE damage to enemies within 225u.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [1, 2, 3, 4, 5, 6, 7, 8],
-      "actions": [
+      "key": "fan_of_knives",  // Keep this ID stable to preserve learned ranks.
+      "icon": "claws",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Fan of knives",  // Skill display name.
+      "description": "1-8% on hit: 8-19 AoE damage to enemies within 225u.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [1, 2, 3, 4, 5, 6, 7, 8],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aoe_damage",
-          "target": "nearby_enemies",
-          "params": {
+          "type": "aoe_damage",  // Primitive to run.
+          "target": "nearby_enemies",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "damage_type": "physical",
             "radius": 225,
             "min_damage": 8,
@@ -41,36 +52,40 @@
       ]
     },
     {
-      "key": "resistance",
-      "name": "Resistance",
-      "description": "15-100% chance for enemy ultimate immunity.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [15, 30, 45, 60, 70, 80, 90, 100],
-      "actions": [
+      "key": "resistance",  // Keep this ID stable to preserve learned ranks.
+      "icon": "guard",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Resistance",  // Skill display name.
+      "description": "15-100% chance for enemy ultimate immunity.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [15, 30, 45, 60, 70, 80, 90, 100],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "ultimate_immunity",
-          "target": "self",
-          "params": {
+          "type": "ultimate_immunity",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "message": "Resistance - Renders you immune to enemy ultimates this round."
           }
         }
       ]
     },
     {
-      "key": "warden_shadow_strike",
-      "name": "Shadow strike",
-      "description": "5-15% on hit: poison target for 4 dmg/s over 4s.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [5, 7, 9, 11, 12, 13, 14, 15],
-      "actions": [
+      "key": "warden_shadow_strike",  // Keep this ID stable to preserve learned ranks.
+      "icon": "moon",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Shadow strike",  // Skill display name.
+      "description": "5-15% on hit: poison target for 4 dmg/s over 4s.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [5, 7, 9, 11, 12, 13, 14, 15],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "burn_dot",
-          "target": "victim",
-          "params": {
+          "type": "burn_dot",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "damage_type": "poison",
             "duration": 4.0,
             "damage_per_tick": 4,
@@ -84,9 +99,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 25,
@@ -100,14 +115,16 @@
       ]
     },
     {
-      "key": "restoration",
-      "name": "Restoration",
-      "description": "Restore health below 175 HP (stronger at low HP).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [35, 32, 30, 28, 26, 24, 22, 20],
-      "custom_handler": "warden_restoration"
+      "key": "restoration",  // Keep this ID stable to preserve learned ranks.
+      "icon": "cross",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Restoration",  // Skill display name.
+      "description": "Restore health below 175 HP (stronger at low HP).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [35, 32, 30, 28, 26, 24, 22, 20],  // Seconds per rank, starting at rank 1.
+      "custom_handler": "warden_restoration"  // Registered skill handler.
     }
   ]
 }

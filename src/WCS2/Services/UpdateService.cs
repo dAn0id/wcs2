@@ -96,25 +96,10 @@ public sealed class UpdateService : IDisposable
         };
     }
 
-    public bool IsPreview => CurrentVersion.Contains("-preview.", StringComparison.Ordinal);
-
-    internal static JsonElement SelectPreview(JsonElement releases)
-    {
-        JsonElement best = default;
-        Version? highest = null;
-        foreach (var release in releases.EnumerateArray())
-        {
-            if (release.GetProperty("draft").GetBoolean() || !release.GetProperty("prerelease").GetBoolean())
-                continue;
-            var tag = release.GetProperty("tag_name").GetString();
-            if (tag == null || !tag.Contains("-preview.", StringComparison.Ordinal)
-                || !TryParseSemVer(tag, out var version) || version <= highest)
-                continue;
-            highest = version;
-            best = release;
-        }
-        return best;
-    }
+    internal static bool IsStableRelease(JsonElement release) =>
+        release.ValueKind == JsonValueKind.Object &&
+        release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.False &&
+        release.TryGetProperty("prerelease", out var prerelease) && prerelease.ValueKind == JsonValueKind.False;
 
     public string CurrentVersion => _plugin.ModuleVersion;
     private int _manualChecks;
@@ -271,7 +256,7 @@ public sealed class UpdateService : IDisposable
         });
     }
 
-    public void TriggerInstallUpdate(CCSPlayerController? requester, bool? preview = null)
+    public void TriggerInstallUpdate(CCSPlayerController? requester)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         if (requester != null && !IsRootAdmin(requester))
@@ -284,7 +269,7 @@ public sealed class UpdateService : IDisposable
         int? slot = requester != null && requester.IsValid ? requester.Slot : null;
         ulong steamId = requester != null && requester.IsValid ? requester.SteamID : 0UL;
 
-        _ = Task.Run(() => InstallLatestUpdateCoreAsync(slot, steamId, preview));
+        _ = Task.Run(() => InstallLatestUpdateCoreAsync(slot, steamId));
     }
 
     public Task InstallLatestUpdateAsync(CCSPlayerController? requester)
@@ -305,19 +290,16 @@ public sealed class UpdateService : IDisposable
 
     // --- GitHub Release Lookup ---
 
-    public async Task<UpdateCheckResult> CheckLatestAsync(bool forceRefresh = false, bool? preview = null)
+    public async Task<UpdateCheckResult> CheckLatestAsync(bool forceRefresh = false)
     {
         var now = DateTimeOffset.UtcNow;
         var cfg = _config;
         int configGen;
-        bool targetPreview = preview ?? IsPreview;
-        bool switching = targetPreview != IsPreview;
-
         // Return cached lookup within CacheDuration unless caller explicitly forced a refresh.
         lock (_cacheLock)
         {
-            configGen = switching ? -1 : _configGeneration; // Never cache a cross-channel lookup.
-            if (!switching && !forceRefresh && _cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
+            configGen = _configGeneration;
+            if (!forceRefresh && _cachedResult != null && (now - _lastCheckUtc) < CacheDuration)
                 return _cachedResult;
         }
 
@@ -350,9 +332,7 @@ public sealed class UpdateService : IDisposable
             return MakeError("Update check cancelled (plugin unloading).", now);
         }
 
-        string url = targetPreview
-            ? $"https://api.github.com/repos/{repo}/releases?per_page=100"
-            : $"https://api.github.com/repos/{repo}/releases/latest";
+        string url = $"https://api.github.com/repos/{repo}/releases/latest";
 
         try
         {
@@ -399,9 +379,9 @@ public sealed class UpdateService : IDisposable
             // Parse release tag and locate the linux-x64 release zip plus required SHA256SUMS.txt asset.
             string json = await ReadContentAsStringBoundedAsync(resp.Content, MaxMetadataJsonBytes, "GitHub release metadata", cts.Token);
             using var doc = JsonDocument.Parse(json);
-            var root = targetPreview ? SelectPreview(doc.RootElement) : doc.RootElement;
-            if (root.ValueKind == JsonValueKind.Undefined)
-                return CacheResult(MakeError("No published WCS2 preview found.", now), configGen);
+            var root = doc.RootElement;
+            if (!IsStableRelease(root))
+                return CacheResult(MakeError("Expected a published stable WCS2 release.", now), configGen);
 
             string? tagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(tagName))
@@ -468,7 +448,7 @@ public sealed class UpdateService : IDisposable
                 apiAssetUrl = fallbackApiAssetUrl;
             }
 
-            bool updateAvailable = switching || latestVer > currentVer;
+            bool updateAvailable = latestVer > currentVer;
             string status = updateAvailable
                 ? $"Update available: v{CurrentVersion} -> v{normalizedLatest}" + (assetName != null ? $" ({assetName})" : " (no linux-x64 .zip asset found)")
                 : $"WCS2 is up to date (current v{CurrentVersion}, latest v{normalizedLatest}).";
@@ -510,7 +490,7 @@ public sealed class UpdateService : IDisposable
 
     // --- Atomic Update Installation Pipeline ---
 
-    private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId, bool? preview = null)
+    private async Task InstallLatestUpdateCoreAsync(int? requesterSlot, ulong requesterSteamId)
     {
         if (!TryAcquireOp())
             return;
@@ -530,7 +510,7 @@ public sealed class UpdateService : IDisposable
             UpdateCheckResult? check = null;
             lock (_cacheLock)
             {
-                if (preview == null && _cachedResult != null
+                if (_cachedResult != null
                     && (DateTimeOffset.UtcNow - _lastCheckUtc) < CacheDuration
                     && _cachedResult.Success
                     && _cachedResult.UpdateAvailable
@@ -548,7 +528,7 @@ public sealed class UpdateService : IDisposable
             if (check == null)
             {
                 NotifyRequester(requesterSlot, requesterSteamId, "Checking GitHub for the latest WCS2 release...");
-                check = await CheckLatestAsync(forceRefresh: true, preview: preview);
+                check = await CheckLatestAsync(forceRefresh: true);
             }
             else
             {
@@ -968,7 +948,7 @@ public sealed class UpdateService : IDisposable
         return extracted;
     }
 
-    // A previous preview cannot read the flat toggle. Translate our local file
+    // An older build cannot read the flat toggle. Translate our local file
     // only when the target ships the old schema, in the same rollback as the DLL.
     internal static WorkshopMigration.Change? StageLegacyConfig(string module, string extracted, string staging)
     {
@@ -1216,13 +1196,10 @@ public sealed class UpdateService : IDisposable
     internal static bool TryParseSemVer(string raw, out Version version)
     {
         version = new Version();
-        var match = Regex.Match(NormalizeVersionTag(raw), @"^([0-9]+\.[0-9]+\.[0-9]+)(?:-preview\.([1-9][0-9]*))?$");
-        if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var core))
+        string tag = NormalizeVersionTag(raw);
+        if (!Regex.IsMatch(tag, @"^[0-9]+\.[0-9]+\.[0-9]+$") || !Version.TryParse(tag, out var parsed))
             return false;
-        int revision = int.MaxValue;
-        if (match.Groups[2].Success && (!int.TryParse(match.Groups[2].Value, out revision) || revision == int.MaxValue))
-            return false;
-        version = new Version(core.Major, core.Minor, core.Build, revision);
+        version = parsed;
         return true;
     }
 

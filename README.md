@@ -99,7 +99,7 @@ Use the [manual server guide](MANUAL.md) if the host blocks helper processes or 
 <details>
 <summary><strong>Updating an existing server</strong></summary>
 
-Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before switching channels or upgrading from 2.x.
+Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before upgrading from 2.x.
 
 </details>
 

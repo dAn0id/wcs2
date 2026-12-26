@@ -319,6 +319,10 @@ public sealed class SkillDefinition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Icon { get; set; }
 
+    [JsonPropertyName("icon_color")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IconColor { get; set; }
+
     [JsonPropertyName("trigger")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SkillTrigger Trigger { get; set; } = SkillTrigger.PlayerSpawn;

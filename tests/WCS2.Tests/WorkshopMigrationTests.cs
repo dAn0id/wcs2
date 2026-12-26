@@ -23,7 +23,7 @@ public sealed class WorkshopMigrationTests : IDisposable
 
     [Theory]
     [InlineData("3.0.7", false)]
-    [InlineData("v3.1.0-preview.1", true)]
+    [InlineData("v3.1.1", true)]
     [InlineData("3.1.0", true)]
     [InlineData("3.10.0", true)]
     public void TargetVersionSelectsMount(string version, bool full)
@@ -48,9 +48,9 @@ public sealed class WorkshopMigrationTests : IDisposable
     }
 
     [Fact]
-    public void LegacyUpdaterAndRepeatedChannelSwitch()
+    public void LegacyUpdaterAndRepeatedVersionChange()
     {
-        const string version = "3.1.0-preview.2";
+        const string version = "3.1.2";
         string stamp = Path.Combine(_game, "configs", ".wcs-config-version");
         void Load() => WorkshopMigration.OnLoad(_game, _game, version, NullLogger.Instance);
         File.WriteAllText(_path, Old, System.Text.Encoding.UTF8);
@@ -72,12 +72,12 @@ public sealed class WorkshopMigrationTests : IDisposable
     }
 
     [Fact]
-    public void DirectUpgradeAndPreviewRoundTripKeepSingleServerMount()
+    public void DirectUpgradeAndVersionRoundTripKeepSingleServerMount()
     {
         File.WriteAllText(_path, Old);
         var configStamp = Path.Combine(_game, "configs", ".wcs-config-version");
         File.WriteAllText(configStamp, "3.0.7");
-        foreach (var target in new[] { "3.1.0", "3.1.0-preview.5", "3.1.0" })
+        foreach (var target in new[] { "3.1.0", "3.1.5", "3.1.0" })
         {
             WorkshopMigration.OnLoad(_game, _game, target, NullLogger.Instance);
             File.WriteAllText(configStamp, target);

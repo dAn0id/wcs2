@@ -22,8 +22,13 @@
 .Slot2 { margin-left: 164px; }
 .Slot3 { margin-left: 242px; }
 .Tile { width: 64px; height: 64px; border-radius: 6px; background-color: #55220eff; border: 2px solid #ff9847; }
-.Ultimate { background-color: #092846; border-color: #63beff; }
-.Art { width: 56px; height: 56px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.IconBlue { background-color: #092846; border-color: #63beff; }
+.IconBlue .Art { wash-color: #b9e3ff; }
+.IconRed { background-color: #501417; border-color: #ff6464; }
+.IconRed .Art { wash-color: #ffdddd; }
+.IconGold { background-color: #493108; border-color: #ffcc4b; }
+.IconGold .Art { wash-color: #fff2a8; }
+.Art { wash-color: #ffe5d1; width: 56px; height: 56px; horizontal-align: center; vertical-align: center; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .Art.quake { background-image: url("s2r://panorama/images/custom_game/wcs2/quake.vsvg"); }
 .Art.dash { background-image: url("s2r://panorama/images/custom_game/wcs2/dash.vsvg"); }
 .Art.crystal { background-image: url("s2r://panorama/images/custom_game/wcs2/crystal.vsvg"); }
@@ -61,6 +66,49 @@
 .Art.swap { background-image: url("s2r://panorama/images/custom_game/wcs2/swap.vsvg"); }
 .Art.venom { background-image: url("s2r://panorama/images/custom_game/wcs2/venom.vsvg"); }
 .Art.star { background-image: url("s2r://panorama/images/custom_game/wcs2/star.vsvg"); }
+.Art.aim_explosion { background-image: url("s2r://panorama/images/custom_game/wcs2/aim_explosion.vsvg"); }
+.Art.aoe_freeze { background-image: url("s2r://panorama/images/custom_game/wcs2/aoe_freeze.vsvg"); }
+.Art.archon { background-image: url("s2r://panorama/images/custom_game/wcs2/archon.vsvg"); }
+.Art.attack_speed { background-image: url("s2r://panorama/images/custom_game/wcs2/attack_speed.vsvg"); }
+.Art.beam { background-image: url("s2r://panorama/images/custom_game/wcs2/beam.vsvg"); }
+.Art.beam_ring { background-image: url("s2r://panorama/images/custom_game/wcs2/beam_ring.vsvg"); }
+.Art.bounty_contract { background-image: url("s2r://panorama/images/custom_game/wcs2/bounty_contract.vsvg"); }
+.Art.burn_immunity { background-image: url("s2r://panorama/images/custom_game/wcs2/burn_immunity.vsvg"); }
+.Art.cash_to_health { background-image: url("s2r://panorama/images/custom_game/wcs2/cash_to_health.vsvg"); }
+.Art.cheat_death { background-image: url("s2r://panorama/images/custom_game/wcs2/cheat_death.vsvg"); }
+.Art.damage_absorb { background-image: url("s2r://panorama/images/custom_game/wcs2/damage_absorb.vsvg"); }
+.Art.decoy_teleport { background-image: url("s2r://panorama/images/custom_game/wcs2/decoy_teleport.vsvg"); }
+.Art.drop_weapon { background-image: url("s2r://panorama/images/custom_game/wcs2/drop_weapon.vsvg"); }
+.Art.elemental_weapon { background-image: url("s2r://panorama/images/custom_game/wcs2/elemental_weapon.vsvg"); }
+.Art.energy_shield { background-image: url("s2r://panorama/images/custom_game/wcs2/energy_shield.vsvg"); }
+.Art.evasion { background-image: url("s2r://panorama/images/custom_game/wcs2/evasion.vsvg"); }
+.Art.explosive_molotov { background-image: url("s2r://panorama/images/custom_game/wcs2/explosive_molotov.vsvg"); }
+.Art.fade { background-image: url("s2r://panorama/images/custom_game/wcs2/fade.vsvg"); }
+.Art.fall_dmg_immunity { background-image: url("s2r://panorama/images/custom_game/wcs2/fall_dmg_immunity.vsvg"); }
+.Art.freeze_immunity { background-image: url("s2r://panorama/images/custom_game/wcs2/freeze_immunity.vsvg"); }
+.Art.give_levels { background-image: url("s2r://panorama/images/custom_game/wcs2/give_levels.vsvg"); }
+.Art.give_weapon { background-image: url("s2r://panorama/images/custom_game/wcs2/give_weapon.vsvg"); }
+.Art.headshot_block { background-image: url("s2r://panorama/images/custom_game/wcs2/headshot_block.vsvg"); }
+.Art.hex_chicken { background-image: url("s2r://panorama/images/custom_game/wcs2/hex_chicken.vsvg"); }
+.Art.infinite_ammo { background-image: url("s2r://panorama/images/custom_game/wcs2/infinite_ammo.vsvg"); }
+.Art.instant_restock { background-image: url("s2r://panorama/images/custom_game/wcs2/instant_restock.vsvg"); }
+.Art.longjump { background-image: url("s2r://panorama/images/custom_game/wcs2/longjump.vsvg"); }
+.Art.message { background-image: url("s2r://panorama/images/custom_game/wcs2/message.vsvg"); }
+.Art.pickpocket { background-image: url("s2r://panorama/images/custom_game/wcs2/pickpocket.vsvg"); }
+.Art.player_scale { background-image: url("s2r://panorama/images/custom_game/wcs2/player_scale.vsvg"); }
+.Art.random_enemy_drain { background-image: url("s2r://panorama/images/custom_game/wcs2/random_enemy_drain.vsvg"); }
+.Art.reflect_damage { background-image: url("s2r://panorama/images/custom_game/wcs2/reflect_damage.vsvg"); }
+.Art.regen { background-image: url("s2r://panorama/images/custom_game/wcs2/regen.vsvg"); }
+.Art.set_clip_ammo { background-image: url("s2r://panorama/images/custom_game/wcs2/set_clip_ammo.vsvg"); }
+.Art.shake { background-image: url("s2r://panorama/images/custom_game/wcs2/shake.vsvg"); }
+.Art.silent_footsteps { background-image: url("s2r://panorama/images/custom_game/wcs2/silent_footsteps.vsvg"); }
+.Art.sound { background-image: url("s2r://panorama/images/custom_game/wcs2/sound.vsvg"); }
+.Art.spirit_walk { background-image: url("s2r://panorama/images/custom_game/wcs2/spirit_walk.vsvg"); }
+.Art.splash_damage { background-image: url("s2r://panorama/images/custom_game/wcs2/splash_damage.vsvg"); }
+.Art.steal_cash { background-image: url("s2r://panorama/images/custom_game/wcs2/steal_cash.vsvg"); }
+.Art.teleport_dash { background-image: url("s2r://panorama/images/custom_game/wcs2/teleport_dash.vsvg"); }
+.Art.ultimate_immunity { background-image: url("s2r://panorama/images/custom_game/wcs2/ultimate_immunity.vsvg"); }
+.Art.vortex { background-image: url("s2r://panorama/images/custom_game/wcs2/vortex.vsvg"); }
 .Shade { width: 100%; height: 100%; background-color: #01060e99; visibility: collapse; }
 .cooling .Shade { visibility: visible; }
 .locked { background-color: #232323; border-color: #6b6b6b; saturation: 0; }
@@ -332,7 +380,7 @@
     animation-name: WcsReady;
     animation-duration: 0.46s;
     animation-iteration-count: 1;
-    border-color: #bbedff;
+    border-color: #fff2a8;
     box-shadow: inset #54ceffbb 0px 0px 15px 0px;
 }
 .WcsBar .Tile.pulse.justMastered

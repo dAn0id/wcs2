@@ -1,21 +1,26 @@
 {
-  "key": "blood_mage",
-  "name": "Blood Mage",
-  "author": "Kryptonite & Manifest",
-  "description": "A blood mage filled with magical powers",
-  "required_level": 30,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "blood_mage",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Blood Mage",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "A blood mage filled with magical powers",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 30,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 110,
         "r": 145,
         "g": 145,
@@ -28,33 +33,40 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "phoenix",
-      "name": "Phoenix",
-      "description": "15-90% chance to revive the first fallen teammate.",
-      "trigger": "PlayerSpawn",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [15, 30, 45, 60, 75, 90],
-      "custom_handler": "blood_mage_phoenix"
+      "key": "phoenix",  // Keep this ID stable to preserve learned ranks.
+      "icon": "wing",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Phoenix",  // Skill display name.
+      "description": "15-90% chance to revive the first fallen teammate.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [15, 30, 45, 60, 75, 90],  // Chance in percent per rank, starting at rank 1.
+      "custom_handler": "blood_mage_phoenix"  // Registered skill handler.
     },
     {
-      "key": "banish",
-      "name": "Banish",
-      "description": "10% chance on hit to blind/distort enemy for 1-3s.",
-      "trigger": "PlayerAttacker",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [10],
-      "actions": [
+      "key": "banish",  // Keep this ID stable to preserve learned ranks.
+      "icon": "portal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Banish",  // Skill display name.
+      "description": "10% chance on hit to blind/distort enemy for 1-3s.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [10],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "fade",
-          "target": "victim",
-          "level_values": {
+          "type": "fade",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [1.0, 1.4, 1.8, 2.2, 2.6, 3.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "r": 60,
             "g": 200,
             "b": 210,
@@ -67,9 +79,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 100,
@@ -83,29 +95,31 @@
       ]
     },
     {
-      "key": "siphon_mana",
-      "name": "Siphon mana",
-      "description": "8% chance on hit to steal $50-$175 from enemies.",
-      "trigger": "PlayerAttacker",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [8],
-      "actions": [
+      "key": "siphon_mana",  // Keep this ID stable to preserve learned ranks.
+      "icon": "drop",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Siphon mana",  // Skill display name.
+      "description": "8% chance on hit to steal $50-$175 from enemies.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [8],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "steal_cash",
-          "target": "victim",
-          "level_values": {
+          "type": "steal_cash",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [50, 75, 100, 125, 150, 175]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "attacker_message": "Siphon mana - You stole ${amount} from {victim}!",
             "victim_message": "Siphon mana - {attacker} stole ${amount} of your cash!"
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 100,
@@ -119,18 +133,20 @@
       ]
     },
     {
-      "key": "flame_strike",
-      "name": "Flame strike",
-      "description": "5-15% chance on hit to ignite enemy for 3s.",
-      "trigger": "PlayerAttacker",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [5, 7, 9, 11, 13, 15],
-      "actions": [
+      "key": "flame_strike",  // Keep this ID stable to preserve learned ranks.
+      "icon": "flame",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Flame strike",  // Skill display name.
+      "description": "5-15% chance on hit to ignite enemy for 3s.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [5, 7, 9, 11, 13, 15],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "burn_dot",
-          "target": "victim",
-          "params": {
+          "type": "burn_dot",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "damage_type": "fire",
             "duration": 3.0,
             "damage_per_tick": 4,
@@ -142,9 +158,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 232,
@@ -158,29 +174,31 @@
       ]
     },
     {
-      "key": "curing_ritual",
-      "name": "Curing ritual",
-      "description": "Spend $100 to heal 15-25 HP (usable <= 175 HP).",
-      "trigger": "PlayerUltimate",
-      "max_level": 6,
-      "required_level": 8,
-      "cooldowns": [15, 14, 13, 12, 11, 10],
-      "actions": [
+      "key": "curing_ritual",  // Keep this ID stable to preserve learned ranks.
+      "icon": "cross",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Curing ritual",  // Skill display name.
+      "description": "Spend $100 to heal 15-25 HP (usable <= 175 HP).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [15, 14, 13, 12, 11, 10],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "cash_to_health",
-          "target": "self",
-          "level_values": {
+          "type": "cash_to_health",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [15, 17, 19, 21, 23, 25]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "cost": 100,
             "max_hp_threshold": 175
           }
         },
         {
-          "type": "beam_ring",
-          "target": "self",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 55,
             "r": 255,
             "g": 235,

@@ -38,10 +38,10 @@ Type `!wcs` to open the main menu. From here you can change race, spend skill po
 
 ## Administration
 
-Open `!wcsadmin` to manage the server. Root admins can check for updates and switch release channels. The versions shown reflect the server at the time of capture.
+Open `!wcsadmin` to manage the server. Root admins can check for and install stable releases. The versions shown reflect the server at the time of capture.
 
-| Admin tools | In-game updater |
-| --- | --- |
-| [![Admin menu with configuration comparison, XP events and SQLite backups](assets/screenshots/admin.webp)](assets/screenshots/admin.webp) | [![Installed and available versions with Stable and Preview actions](assets/screenshots/updater.webp)](assets/screenshots/updater.webp) |
+| Admin tools |
+| --- |
+| [![Admin menu with configuration comparison, XP events and SQLite backups](assets/screenshots/admin.webp)](assets/screenshots/admin.webp) |
 
 [Configure admin access](MANUAL.md#3-configure-admins) · [Upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0)

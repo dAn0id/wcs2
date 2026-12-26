@@ -23,7 +23,7 @@ public class AllRaceHudTests
         session.SetSkillLevel("custom_jump", 2);
         var bar = Assert.IsType<SkillBarState>(SkillBarState.Capture(session, race, 80));
         Assert.Equal(new[] { "Speed", "Jump", "Build Barrel" }, bar.Slots.Select(s => s.Name));
-        Assert.Equal(new[] { "dash", "arrow", "blitz" }, bar.Slots.Select(s => s.Icon));
+        Assert.Equal(new[] { "dash", "arrow", "message" }, bar.Slots.Select(s => s.Icon));
         Assert.Equal(new[] { 0, 2, 0 }, bar.Slots.Select(s => s.Level));
         Assert.True(bar.Slots[2].Ultimate);
         Assert.Equal(12, SkillBarState.Demo(race, 12).Slots[2].SecondsLeft);
@@ -68,6 +68,36 @@ public class AllRaceHudTests
         Assert.Equal(expected, PanoramaMenus.Icon(skill));
     }
 
+    [Theory]
+    [InlineData(null, "beam_ring")]
+    [InlineData("invalid", "beam_ring")]
+    [InlineData("hammer", "hammer")]
+    public void ManualArtworkOverridesFirstRecognizedPrimitive(string? choice, string expected)
+    {
+        var skill = new SkillDefinition { Key = "custom", Icon = choice,
+            Actions = [new() { Type = "unknown" }, new() { Type = "Beam_Ring" }, new() { Type = "speed" }] };
+        Assert.Equal(expected, SkillSlot.Create(skill, 1, 0).Icon);
+        Assert.Equal(expected, PanoramaMenus.Icon(skill));
+    }
+
+    [Theory]
+    [InlineData("red", true, "red")]
+    [InlineData("gold", false, "gold")]
+    [InlineData("brown", true, "brown")]
+    [InlineData("Blue", false, "blue")]
+    [InlineData("invalid", true, "gold")]
+    [InlineData(null, false, "red")]
+    public void ColorIsIndependentOfMotifAndUltimateBehavior(string? color, bool ultimate, string expected)
+    {
+        var skill = new SkillDefinition { Key = "custom", Icon = "heart", IconColor = color,
+            Trigger = ultimate ? SkillTrigger.PlayerUltimate : SkillTrigger.PlayerAttacker,
+            Actions = [new() { Type = "speed", Target = "victim" }] };
+        var slot = SkillSlot.Create(skill, 1, 0);
+        Assert.Equal(expected, slot.IconColor);
+        Assert.Equal("heart", slot.Icon);
+        Assert.Equal(ultimate, slot.Ultimate);
+    }
+
     [Fact]
     public void AllBundledSkillsResolveToPackagedArtworkInBothViews()
     {
@@ -97,6 +127,16 @@ public class AllRaceHudTests
             var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(file), options)!;
             var sample = SkillBarState.Demo(race, 9);
             Assert.Equal(race.Skills.Select(s => s.Key), sample.Slots.Select(s => s.Key));
+            Assert.Single(sample.Slots, slot => slot.Ultimate);
+            Assert.All(sample.Slots, slot => Assert.Equal(slot.Ultimate, slot.IconColor == "gold"));
+            foreach (var skill in race.Skills)
+            {
+                Assert.False(string.IsNullOrEmpty(skill.Icon), skill.Key);
+                Assert.Contains(skill.IconColor, new[] { "red", "blue", "gold", "brown" });
+                Assert.Equal(skill.IconColor, SkillVisual.IconColor(skill));
+                Assert.Equal(skill.Icon, SkillVisual.Resolve(skill).Icon);
+                Assert.Equal(skill.Icon, PanoramaMenus.Icon(skill));
+            }
             foreach (var slot in sample.Slots)
             {
                 if (slot.Ability) Assert.Equal(9, slot.SecondsLeft);

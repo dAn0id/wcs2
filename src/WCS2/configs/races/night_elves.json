@@ -1,22 +1,27 @@
 {
-  "key": "night_elves",
-  "name": "Night Elf",
-  "author": "Kryptonite & Manifest",
-  "description": "An elf descendant from Teldrassil",
-  "required_level": 0,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "night_elves",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Night Elf",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "An elf descendant from Teldrassil",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "delay": 0.2,
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "delay": 0.2,  // Delay in seconds.
+      "params": {  // Fixed parameters.
         "radius": 110,
         "r": 175,
         "g": 175,
@@ -29,22 +34,27 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "evasion",
-      "name": "Evasion",
-      "description": "5-20% chance to evade incoming attacks.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "evasion",  // Keep this ID stable to preserve learned ranks.
+      "icon": "dash",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Evasion",  // Skill display name.
+      "description": "5-20% chance to evade incoming attacks.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "evasion",
-          "target": "self",
-          "level_values": {
+          "type": "evasion",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "chance": [5, 7, 9, 12, 15, 17, 19, 20]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "duration": 0,
             "message": "Evasion - You have {chance}% chance to dodge attacks."
           }
@@ -52,31 +62,33 @@
       ]
     },
     {
-      "key": "thorns_aura",
-      "name": "Thorns aura",
-      "description": "1-8% chance to reflect 5-8 to 12-15 dmg on hit.",
-      "trigger": "PlayerVictim",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [1, 2, 3, 4, 5, 6, 7, 8],
-      "actions": [
+      "key": "thorns_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "claws",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Thorns aura",  // Skill display name.
+      "description": "1-8% chance to reflect 5-8 to 12-15 dmg on hit.",  // Skill description shown to players.
+      "trigger": "PlayerVictim",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [1, 2, 3, 4, 5, 6, 7, 8],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "reflect_damage",
-          "target": "attacker",
-          "level_values": {
+          "type": "reflect_damage",  // Primitive to run.
+          "target": "attacker",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "min_damage": [5, 6, 7, 9, 9, 11, 11, 12],
             "max_damage": [8, 9, 10, 12, 13, 13, 14, 15]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "reflection",
             "center_message": "Thorns did {damage} damage to {attacker}!",
             "attacker_message": "Took {damage} mirror damage from {victim}'s thorns!"
           }
         },
         {
-          "type": "beam",
-          "target": "attacker",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "attacker",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "victim",
             "to": "attacker",
             "r": 175,
@@ -90,30 +102,32 @@
       ]
     },
     {
-      "key": "trueshot_aura",
-      "name": "Trueshot aura",
-      "description": "5-15% chance to deal 5-8 to 18-21 extra dmg.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [5, 7, 9, 11, 12, 13, 14, 15],
-      "actions": [
+      "key": "trueshot_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "target",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Trueshot aura",  // Skill display name.
+      "description": "5-15% chance to deal 5-8 to 18-21 extra dmg.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [5, 7, 9, 11, 12, 13, 14, 15],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "bonus_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "bonus_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "min_damage": [5, 7, 11, 12, 13, 15, 17, 18],
             "max_damage": [8, 11, 14, 15, 16, 18, 20, 21]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "critical",
             "center_message": "Trueshot aura did + {damage} damage!"
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 175,
@@ -125,9 +139,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "victim",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 40,
             "r": 175,
             "g": 175,
@@ -142,22 +156,24 @@
       ]
     },
     {
-      "key": "entangling_roots",
-      "name": "Entangling roots",
-      "description": "Freeze enemies within 225-400u for 2-3 seconds.",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [30],
-      "actions": [
+      "key": "entangling_roots",  // Keep this ID stable to preserve learned ranks.
+      "icon": "roots",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Entangling roots",  // Skill display name.
+      "description": "Freeze enemies within 225-400u for 2-3 seconds.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [30],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aoe_freeze",
-          "target": "nearby_enemies",
-          "level_values": {
+          "type": "aoe_freeze",  // Primitive to run.
+          "target": "nearby_enemies",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "radius": [225, 250, 275, 300, 325, 350, 375, 400],
             "duration": [2.0, 2.2, 2.35, 2.5, 2.6, 2.75, 2.9, 3.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "roots",
             "max_targets": 20,
             "respect_immunity": true,

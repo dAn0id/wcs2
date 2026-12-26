@@ -96,41 +96,127 @@ internal readonly record struct SkillVisual(string Caption, string Icon)
         ["soul_harvest"] = new("Souls", "skull"),
     };
 
-    private static readonly HashSet<string> Icons = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, (string Icon, string Color)> PrimitiveIcons = new(StringComparer.OrdinalIgnoreCase)
     {
-        "armor", "arrow", "aura", "axe", "blitz", "bullet", "burst",
-        "claws", "clock", "crit", "cross", "crystal", "dash", "drop",
-        "eye", "fang", "flame", "guard", "hammer", "heart", "mask",
-        "moon", "nade", "portal", "quake", "reinc", "rewind", "roots",
-        "skull", "snow", "spark", "star", "swap", "target", "venom",
-        "wind", "wing",
+        ["aim_explosion"] = ("aim_explosion", "red"),
+        ["air_dash"] = ("wing", "brown"),
+        ["aoe_damage"] = ("burst", "red"),
+        ["aoe_freeze"] = ("aoe_freeze", "red"),
+        ["archon"] = ("archon", "red"),
+        ["armor"] = ("armor", "blue"),
+        ["attack_speed"] = ("attack_speed", "red"),
+        ["aura"] = ("aura", "blue"),
+        ["beam"] = ("beam", "brown"),
+        ["beam_ring"] = ("beam_ring", "brown"),
+        ["bonus_damage"] = ("crit", "red"),
+        ["bounty_contract"] = ("bounty_contract", "red"),
+        ["burn_dot"] = ("flame", "red"),
+        ["burn_immunity"] = ("burn_immunity", "blue"),
+        ["cash_to_health"] = ("cash_to_health", "blue"),
+        ["chain_lightning"] = ("blitz", "red"),
+        ["cheat_death"] = ("cheat_death", "blue"),
+        ["cleanse"] = ("drop", "blue"),
+        ["damage_absorb"] = ("damage_absorb", "blue"),
+        ["damage_resistance"] = ("guard", "blue"),
+        ["decoy_teleport"] = ("decoy_teleport", "brown"),
+        ["drop_weapon"] = ("drop_weapon", "red"),
+        ["elemental_weapon"] = ("elemental_weapon", "red"),
+        ["energy_shield"] = ("energy_shield", "blue"),
+        ["evasion"] = ("evasion", "blue"),
+        ["explosive_molotov"] = ("explosive_molotov", "red"),
+        ["fade"] = ("fade", "red"),
+        ["fall_dmg_immunity"] = ("fall_dmg_immunity", "blue"),
+        ["freeze"] = ("snow", "red"),
+        ["freeze_immunity"] = ("freeze_immunity", "blue"),
+        ["give_levels"] = ("give_levels", "brown"),
+        ["give_weapon"] = ("give_weapon", "brown"),
+        ["give_xp"] = ("star", "brown"),
+        ["gravity"] = ("arrow", "brown"),
+        ["ground_slam"] = ("quake", "red"),
+        ["headshot_block"] = ("headshot_block", "blue"),
+        ["health"] = ("heart", "blue"),
+        ["hex_chicken"] = ("hex_chicken", "red"),
+        ["infinite_ammo"] = ("infinite_ammo", "red"),
+        ["instant_restock"] = ("instant_restock", "brown"),
+        ["invisibility"] = ("eye", "blue"),
+        ["longjump"] = ("longjump", "brown"),
+        ["message"] = ("message", "brown"),
+        ["no_recoil"] = ("target", "red"),
+        ["pickpocket"] = ("pickpocket", "red"),
+        ["player_scale"] = ("player_scale", "brown"),
+        ["poison_smoke"] = ("venom", "red"),
+        ["push"] = ("wind", "red"),
+        ["random_enemy_drain"] = ("random_enemy_drain", "red"),
+        ["reflect_damage"] = ("reflect_damage", "blue"),
+        ["regen"] = ("regen", "blue"),
+        ["respawn"] = ("reinc", "blue"),
+        ["revive_teammate"] = ("cross", "blue"),
+        ["rewind"] = ("rewind", "blue"),
+        ["set_clip_ammo"] = ("set_clip_ammo", "brown"),
+        ["set_ultimate_cooldown"] = ("clock", "brown"),
+        ["shadow_step"] = ("moon", "red"),
+        ["shake"] = ("shake", "red"),
+        ["silent_footsteps"] = ("silent_footsteps", "blue"),
+        ["skill_fx"] = ("spark", "brown"),
+        ["soul_harvest"] = ("skull", "red"),
+        ["sound"] = ("sound", "brown"),
+        ["speed"] = ("dash", "brown"),
+        ["spirit_walk"] = ("spirit_walk", "blue"),
+        ["splash_damage"] = ("splash_damage", "red"),
+        ["steal_cash"] = ("steal_cash", "red"),
+        ["swap_position"] = ("swap", "red"),
+        ["teleport"] = ("portal", "brown"),
+        ["teleport_dash"] = ("teleport_dash", "brown"),
+        ["ultimate_immunity"] = ("ultimate_immunity", "blue"),
+        ["vampiric"] = ("fang", "red"),
+        ["vortex"] = ("vortex", "red"),
     };
+
+    // Keep the remaining manual motifs available for custom and bundled skills.
+    private static readonly HashSet<string> Icons = new(PrimitiveIcons.Values.Select(x => x.Icon), StringComparer.Ordinal)
+    {
+        "axe", "bullet", "claws", "crystal", "hammer", "mask", "nade", "roots",
+    };
+
+    // Two bundled ultimates are passive death effects. Only their appearance changes.
+    internal static bool IsUltimateIcon(SkillDefinition skill) =>
+        skill.Trigger == SkillTrigger.PlayerUltimate ||
+        (skill.Trigger == SkillTrigger.PlayerDeath && skill.Key is "burning_inferno" or "suicide_bomber");
+
+    internal static string IconColor(SkillDefinition skill)
+    {
+        string? color = skill.IconColor?.Trim().ToLowerInvariant();
+        if (color is "red" or "blue" or "gold" or "brown") return color;
+        if (IsUltimateIcon(skill)) return "gold";
+
+        foreach (var action in skill.Actions)
+        {
+            if (action?.Type is not { } type || !PrimitiveIcons.TryGetValue(type.Trim(), out var primitive)) continue;
+            // Movement and aura effects can also be hostile debuffs.
+            if ((type.Trim().ToLowerInvariant() is "speed" or "aura") && (action.Target?.ToLowerInvariant() is "enemy" or "victim"))
+                return "red";
+            return primitive.Color;
+        }
+        return skill.Trigger switch
+        {
+            SkillTrigger.PlayerAttacker or SkillTrigger.PlayerKill => "red",
+            SkillTrigger.PlayerVictim => "blue",
+            _ => "brown"
+        };
+    }
 
     internal static SkillVisual Resolve(SkillDefinition skill)
     {
-        var visual = Automatic(skill);
+        bool known = Known.TryGetValue(skill.Key, out var visual);
+        string caption = known ? visual.Caption : string.IsNullOrWhiteSpace(skill.Name) ? skill.Key : skill.Name;
         string? icon = skill.Icon?.Trim().ToLowerInvariant();
-        return icon != null && Icons.Contains(icon) ? visual with { Icon = icon } : visual;
-    }
+        if (icon != null && Icons.Contains(icon)) return new(caption, icon);
 
-    private static SkillVisual Automatic(SkillDefinition skill)
-    {
-        if (Known.TryGetValue(skill.Key, out var visual)) return visual;
-        // Server-defined skills use their actual effect, then their trigger. No client asset names from JSON.
-        string icon = skill.Actions.FirstOrDefault()?.Type.ToLowerInvariant() switch
-        {
-            "ground_slam" => "quake",
-            "speed" => "dash",
-            "gravity" => "arrow",
-            "health" or "heal" => "cross",
-            "armor" => "armor",
-            "invisibility" => "eye",
-            "teleport" or "teleport_dash" => "portal",
-            "freeze" => "snow",
-            "burn" or "ignite" => "flame",
-            _ => TriggerIcon(skill.Trigger)
-        };
-        return new(string.IsNullOrWhiteSpace(skill.Name) ? skill.Key : skill.Name, icon);
+        foreach (var action in skill.Actions)
+            if (action?.Type is { } type && PrimitiveIcons.TryGetValue(type.Trim(), out var automatic))
+                return new(caption, automatic.Icon);
+
+        return known ? visual : new(caption, TriggerIcon(skill.Trigger));
     }
 
     private static string TriggerIcon(SkillTrigger trigger) => trigger switch

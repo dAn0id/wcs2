@@ -115,6 +115,11 @@ public sealed class ItemDefinition
     /// </summary>
     public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
+        // Existing servers retain items.json on update. Honor custom prices, but
+        // migrate the previous stock rune price for all shop and rebuy paths.
+        if (Cost == 9000 && string.Equals(Key, "rune_of_wisdom", StringComparison.OrdinalIgnoreCase))
+            Cost = 10000;
+
         if (Cost < 0)
         {
             logger?.LogWarning("[WCS2] Shop item '{Key}' has negative cost ({Cost}); clamping to 0.", Key, Cost);

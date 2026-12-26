@@ -6,26 +6,15 @@ namespace WCS2.Tests;
 
 public class UpdateChannelTests
 {
-    [Fact]
-    public void PicksHighestNumericPreviewIgnoringDraftStableAndBeta()
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void OnlyPublishedStableReleases(bool draft, bool prerelease, bool expected)
     {
-        using var json = JsonDocument.Parse("""
-        [
-          {"draft":false,"prerelease":true,"tag_name":"v3.0.0-preview.10"},
-          {"draft":false,"prerelease":true,"tag_name":"v3.0.0-preview.2"},
-          {"draft":true,"prerelease":true,"tag_name":"v3.0.0-preview.11"},
-          {"draft":false,"prerelease":false,"tag_name":"v4.0.0"},
-          {"draft":false,"prerelease":true,"tag_name":"v5.0.0-beta.1"}
-        ]
-        """);
-        Assert.Equal("v3.0.0-preview.10", UpdateService.SelectPreview(json.RootElement).GetProperty("tag_name").GetString());
-    }
-
-    [Fact]
-    public void StableIsNeverFallbackForMissingPreview()
-    {
-        using var json = JsonDocument.Parse("""[{"draft":false,"prerelease":false,"tag_name":"v2.1.0"}]""");
-        Assert.Equal(JsonValueKind.Undefined, UpdateService.SelectPreview(json.RootElement).ValueKind);
+        var release = JsonSerializer.SerializeToElement(new { draft, prerelease });
+        Assert.Equal(expected, UpdateService.IsStableRelease(release));
+        Assert.False(UpdateService.IsStableRelease(JsonSerializer.SerializeToElement(new { draft })));
     }
 
     [Theory]
@@ -36,10 +25,11 @@ public class UpdateChannelTests
     public void RejectsUnsupportedTags(string tag) => Assert.False(UpdateService.TryParseSemVer(tag, out _));
 
     [Fact]
-    public void FinalSortsAfterPreview()
+    public void StableVersionsSortNumerically()
     {
-        Assert.True(UpdateService.TryParseSemVer("3.0.0-preview.42", out var preview));
-        Assert.True(UpdateService.TryParseSemVer("v3.0.0", out var stable));
-        Assert.True(stable > preview);
+        Assert.False(UpdateService.TryParseSemVer("3.0.0-preview.42", out _));
+        Assert.True(UpdateService.TryParseSemVer("v3.10.0", out var newer));
+        Assert.True(UpdateService.TryParseSemVer("3.9.9", out var older));
+        Assert.True(newer > older);
     }
 }

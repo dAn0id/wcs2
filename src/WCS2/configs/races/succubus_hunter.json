@@ -1,53 +1,67 @@
 {
-  "key": "succubus_hunter",
-  "name": "Succubus Hunter",
-  "author": "Kryptonite & Manifest",
-  "description": "A hunter striving to catch succubi demons",
-  "required_level": 50,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "succubus_hunter",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Succubus Hunter",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "A hunter striving to catch succubi demons",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 50,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "custom_handler": "succubus_skulls",
-  "skills": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "succubus_skulls",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [],  // Actions for this player on spawn. An empty list runs no actions.
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "head_hunter",
-      "name": "Head hunter",
-      "description": "2-10% on hit: +9-15 bonus dmg & collect skull (max 5).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [2, 4, 5, 6, 7, 8, 9, 10],
-      "custom_handler": "succubus_skulls"
+      "key": "head_hunter",  // Keep this ID stable to preserve learned ranks.
+      "icon": "target",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Head hunter",  // Skill display name.
+      "description": "2-10% on hit: +9-15 bonus dmg & collect skull (max 5).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [2, 4, 5, 6, 7, 8, 9, 10],  // Chance in percent per rank, starting at rank 1.
+      "custom_handler": "succubus_skulls"  // Registered skill handler.
     },
     {
-      "key": "incantation",
-      "name": "Incantation",
-      "description": "15-100% on spawn: +10-50 HP & $150-$750 per skull.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [15, 30, 45, 60, 70, 80, 90, 100],
-      "custom_handler": "succubus_skulls"
+      "key": "incantation",  // Keep this ID stable to preserve learned ranks.
+      "icon": "crystal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Incantation",  // Skill display name.
+      "description": "15-100% on spawn: +10-50 HP & $150-$750 per skull.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [15, 30, 45, 60, 70, 80, 90, 100],  // Chance in percent per rank, starting at rank 1.
+      "custom_handler": "succubus_skulls"  // Registered skill handler.
     },
     {
-      "key": "tackle",
-      "name": "Tackle",
-      "description": "Increases your jumping length.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "tackle",  // Keep this ID stable to preserve learned ranks.
+      "icon": "dash",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Tackle",  // Skill display name.
+      "description": "Increases your jumping length.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "longjump",
-          "target": "self",
-          "level_values": {
+          "type": "longjump",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "multiplier": [0.5, 0.9, 1.3, 1.7, 2.1, 2.4, 2.7, 3.0]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "add",
             "message": "Tackle - Increased your jump length."
           }
@@ -55,14 +69,16 @@
       ]
     },
     {
-      "key": "transformation",
-      "name": "Transformation",
-      "description": "Spend 1 skull: +25% speed, +25 HP & 50% gravity.",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [30, 28, 25, 22, 19, 16, 13, 10],
-      "custom_handler": "succubus_skulls"
+      "key": "transformation",  // Keep this ID stable to preserve learned ranks.
+      "icon": "mask",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Transformation",  // Skill display name.
+      "description": "Spend 1 skull: +25% speed, +25 HP & 50% gravity.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [30, 28, 25, 22, 19, 16, 13, 10],  // Seconds per rank, starting at rank 1.
+      "custom_handler": "succubus_skulls"  // Registered skill handler.
     }
   ]
 }

@@ -65,6 +65,37 @@ public sealed class StrictConfigValidationTests : IDisposable
     }
 
     [Fact]
+    public void BundledRacesAndBuilderDocumentEveryGlobalSetting()
+    {
+        var dir = Path.Combine(FindBundledConfigDir(), "races");
+        var builder = File.ReadAllText(Path.Combine(dir, "wcs2-race-builder.html"));
+        const string marker = "const RACE_HELP = ";
+        int start = builder.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        start += marker.Length;
+        using var help = JsonDocument.Parse(builder[start..builder.IndexOf("};", start, StringComparison.Ordinal)] + "}");
+        var fields = typeof(RaceDefinition).GetProperties()
+            .Select(p => p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name)
+            .OfType<string>().Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(fields, help.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        foreach (var file in Directory.GetFiles(dir, "*.json"))
+        {
+            var text = File.ReadAllText(file).ReplaceLineEndings("\n");
+            using var doc = JsonDocument.Parse(text, JsonDocOpts);
+            var race = doc.RootElement;
+            Assert.Equal(0, race.GetProperty("max_level").GetInt32());
+            Assert.True(race.GetProperty("enabled").GetBoolean());
+            foreach (var name in fields)
+            {
+                Assert.True(race.TryGetProperty(name, out _), $"{file} lacks {name}");
+                var note = help.RootElement.GetProperty(name).GetString();
+                var line = Assert.Single(text.Split('\n'), l => l.StartsWith($"  \"{name}\":", StringComparison.Ordinal));
+                Assert.EndsWith($"  // {note}", line);
+            }
+        }
+    }
+
+    [Fact]
     public void FatGuy_UnlocksAt100WithSeparateAbilityAndUltimate()
     {
         string path = Path.Combine(FindBundledConfigDir(), "races", "fat_guy.json");
@@ -121,6 +152,23 @@ public sealed class StrictConfigValidationTests : IDisposable
 
         using var groups = ReadConstant("WIZARD_GROUPS");
         using var icons = ReadConstant("SKILL_ICONS");
+        using var mappings = ReadConstant("PRIMITIVE_ICONS");
+        using var colors = ReadConstant("PRIMITIVE_COLORS");
+        var artwork = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var primitive in catalog.RootElement.GetProperty("primitives").EnumerateArray())
+        {
+            var key = primitive.GetProperty("key").GetString()!;
+            var icon = mappings.RootElement.GetProperty(key).GetString()!;
+            Assert.True(artwork.Add(icon), $"Duplicate artwork for {key}");
+            Assert.True(icons.RootElement.TryGetProperty(icon, out _), key);
+            var skill = new SkillDefinition { Key = "custom", Actions = [new() { Type = key }] };
+            var slot = WCS2.Hud.SkillSlot.Create(skill, 1, 0);
+            Assert.Equal(icon, slot.Icon);
+            Assert.Equal(colors.RootElement.GetProperty(key).GetString(), slot.IconColor);
+            Assert.Equal(icon, WCS2.Hud.PanoramaMenus.Icon(skill));
+        }
+        Assert.Equal(artwork.Count, mappings.RootElement.EnumerateObject().Count());
+
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Assert.Equal(5, groups.RootElement.GetArrayLength());
         int index = 0;

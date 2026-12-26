@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><path fill="#e2a4ff" fill-rule="evenodd" d="M6 13Q23 9 34 19V61Q22 52 6 55Z M66 13Q49 9 38 19V61Q50 52 66 55Z"/><path fill="#fff5da" fill-rule="evenodd" d="M14 21L28 25V30L14 26Z M14 33L28 37V42L14 38Z M52 20L55 30L63 34L55 37L52 47L49 37L41 34L49 30Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
+  <path fill="#642bb5" d="M1 9Q21 5 36 15Q52 5 71 9V62Q51 57 36 68Q22 57 1 62Z"/>
+  <path fill="#eebb61" d="M4 7Q23 3 36 12Q50 3 68 7V57Q50 52 36 63Q22 53 4 57Z"/>
+  <path fill="#fff1bb" d="M6 4Q22 1 36 10Q51 1 66 4V52Q51 49 36 59Q21 49 6 52Z"/>
+  <path fill="#b987ff" d="M7 9Q21 6 34 14V55Q20 46 7 49ZM38 14Q50 6 65 9V49Q52 46 38 55Z"/>
+  <path fill="#54288f" d="M10 13L30 17V20L10 16ZM42 17L62 13V16L42 20Z"/>
+  <path fill="#371556" d="M1 21H71V49H1Z"/>
+  <path fill="#ffce58" d="M10 27H16V32H21V38H16V43H10V38H5V32H10Z"/>
+  <path fill="#fffbea" d="M23 24H30L35 31L39 24H46L39 35L46 46H39L34 39L30 46H23L30 35ZM48 24H63L68 29V36L63 40H54V46H48Z"/>
+  <path fill="#371556" d="M54 29V35H60L62 33V31L60 29Z"/>
+  <path fill="#ed4666" d="M47 51L55 49V66L51 62L47 67Z"/>
+</svg>

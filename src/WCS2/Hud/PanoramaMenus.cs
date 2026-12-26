@@ -284,7 +284,10 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
                 Flag($"spArt{row}", previous, false);
             Flag($"spArt{row}", icon, true);
             _icons[key] = icon;
-            Flag($"spRow{row}", "ultimate", sk.Trigger == SkillTrigger.PlayerUltimate);
+            string color = SkillVisual.IconColor(sk);
+            Flag($"spRow{row}", "IconRed", color == "red");
+            Flag($"spRow{row}", "IconBlue", color == "blue");
+            Flag($"spRow{row}", "IconGold", color == "gold");
             Text($"spName{row}", sk.Name);
             Text($"spDesc{row}", sk.Description);
             Text($"spRank{row}", $"{v.Ranks[index]} / {sk.MaxLevel}");

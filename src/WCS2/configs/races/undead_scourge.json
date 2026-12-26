@@ -1,22 +1,26 @@
 {
-  "key": "undead_scourge",
-  "player_model": "models/wcs2/undead_scourge/undead_scourge.vmdl",
-  "name": "Undead Scourge",
-  "author": "Kryptonite & Manifest",
-  "description": "An undead scourge from near Lordaeron area",
-  "required_level": 0,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "undead_scourge",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Undead Scourge",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "An undead scourge from near Lordaeron area",  // Short description shown to players.
+  "player_model": "models/wcs2/undead_scourge/undead_scourge.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 65,
         "r": 155,
         "g": 0,
@@ -29,20 +33,25 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "vampiric_aura",
-      "name": "Vampiric aura",
-      "description": "5-15% chance on hit to leech 12-20 HP (cap 260).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [5, 7, 9, 11, 12, 13, 14, 15],
-      "actions": [
+      "key": "vampiric_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "fang",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Vampiric aura",  // Skill display name.
+      "description": "5-15% chance on hit to leech 12-20 HP (cap 260).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [5, 7, 9, 11, 12, 13, 14, 15],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "vampiric",
-          "target": "self",
-          "params": {
+          "type": "vampiric",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "min_heal": 12,
             "max_heal": 20,
             "max_cap": 260,
@@ -51,9 +60,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 255,
@@ -67,20 +76,22 @@
       ]
     },
     {
-      "key": "unholy_aura",
-      "name": "Unholy Aura",
-      "description": "Run 10-45% faster on spawn.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "unholy_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "skull",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Unholy Aura",  // Skill display name.
+      "description": "Run 10-45% faster on spawn.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "speed",
-          "target": "self",
-          "level_values": {
+          "type": "speed",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "value": [1.10, 1.15, 1.20, 1.25, 1.30, 1.35, 1.40, 1.45]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "set",
             "source": "unholy_aura",
             "message": "Unholy Aura - Increased your speed by {pct}%."
@@ -89,21 +100,23 @@
       ]
     },
     {
-      "key": "levitation",
-      "name": "Levitation",
-      "description": "Reduce gravity to 92-35% for high jumps.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "levitation",  // Keep this ID stable to preserve learned ranks.
+      "icon": "wing",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Levitation",  // Skill display name.
+      "description": "Reduce gravity to 92-35% for high jumps.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "gravity",
-          "target": "self",
-          "delay": 0.2,
-          "level_values": {
+          "type": "gravity",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "delay": 0.2,  // Delay in seconds.
+          "level_values": {  // Values per rank, starting at rank 1.
             "value": [0.92, 0.84, 0.76, 0.68, 0.60, 0.52, 0.44, 0.35]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "set",
             "source": "levitation",
             "message": "Levitation - Reduced your gravity to {pct}%."
@@ -112,22 +125,24 @@
       ]
     },
     {
-      "key": "suicide_bomber",
-      "name": "Suicide bomber",
-      "description": "20-65% on death: explode for 80-130 dmg (120-250u).",
-      "trigger": "PlayerDeath",
-      "max_level": 8,
-      "required_level": 8,
-      "chances": [20, 30, 40, 45, 50, 55, 60, 65],
-      "actions": [
+      "key": "suicide_bomber",  // Keep this ID stable to preserve learned ranks.
+      "icon": "burst",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Suicide bomber",  // Skill display name.
+      "description": "20-65% on death: explode for 80-130 dmg (120-250u).",  // Skill description shown to players.
+      "trigger": "PlayerDeath",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "chances": [20, 30, 40, 45, 50, 55, 60, 65],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aoe_damage",
-          "target": "nearby_enemies",
-          "level_values": {
+          "type": "aoe_damage",  // Primitive to run.
+          "target": "nearby_enemies",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [80, 80, 90, 100, 110, 120, 120, 130],
             "radius": [120, 120, 140, 160, 175, 200, 225, 250]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "max_targets": 20,
             "respect_immunity": true,

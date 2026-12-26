@@ -177,6 +177,9 @@ internal sealed class SkillHud : IDisposable
             Variant($"wcsIcon{i}", skill.Icon);
             Text($"wcsCaption{i}", skill.Name);
             Flag($"wcsSlot{i}", "Ultimate", skill.Ultimate);
+            Flag($"wcsSlot{i}", "IconRed", skill.IconColor == "red");
+            Flag($"wcsSlot{i}", "IconBlue", skill.IconColor == "blue");
+            Flag($"wcsSlot{i}", "IconGold", skill.IconColor == "gold");
             Flag($"wcsSlot{i}", "Ability", skill.Ability);
             int rank = skill.Level;
             int seconds = skill.SecondsLeft;

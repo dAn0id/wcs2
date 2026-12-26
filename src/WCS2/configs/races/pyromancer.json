@@ -1,40 +1,49 @@
 {
-  "key": "pyromancer",
-  "player_model": "models/wcs2/pyromancer/pyromancer.vmdl",
-  "name": "Pyromancer",
-  "author": "dAn!EL",
-  "description": "Master of fire — immune to burn damage (including own fire), explosive throwables, burning bullets, and targeted fire blasts",
-  "required_level": 60,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "pyromancer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Pyromancer",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Master of fire — immune to burn damage (including own fire), explosive throwables, burning bullets, and targeted fire blasts",  // Short description shown to players.
+  "player_model": "models/wcs2/pyromancer/pyromancer.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 60,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "burn_immunity",
-      "target": "self"
+      "type": "burn_immunity",  // Primitive to run.
+      "target": "self"  // Who receives the effect.
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "explosive_throwables",
-      "name": "Explosive Throwables",
-      "description": "Molotovs/Incendiaries blast for 35-70 AoE (140-280u).",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "explosive_throwables",  // Keep this ID stable to preserve learned ranks.
+      "icon": "burst",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Explosive Throwables",  // Skill display name.
+      "description": "Molotovs/Incendiaries blast for 35-70 AoE (140-280u).",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "explosive_molotov",
-          "target": "self",
-          "level_values": {
+          "type": "explosive_molotov",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [35, 40, 45, 50, 55, 60, 65, 70],
             "radius": [140, 160, 180, 200, 220, 240, 260, 280]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "min_damage": 5,
             "speed": 1800,
@@ -47,20 +56,22 @@
       ]
     },
     {
-      "key": "restock_throwables",
-      "name": "Restock Throwables",
-      "description": "Auto-restocks your Molotov every 10-3s.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "restock_throwables",  // Keep this ID stable to preserve learned ranks.
+      "icon": "nade",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Restock Throwables",  // Skill display name.
+      "description": "Auto-restocks your Molotov every 10-3s.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "instant_restock",
-          "target": "self",
-          "level_values": {
+          "type": "instant_restock",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "interval": [10, 9, 8, 7, 6, 5, 4, 3]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "weapon": "weapon_molotov",
             "only_if_missing": true,
             "immediate": true,
@@ -71,22 +82,24 @@
       ]
     },
     {
-      "key": "ignite_enemies",
-      "name": "Ignite Enemies",
-      "description": "18-46% on hit: burn enemy 2-5.5s (2-9 dmg/tick).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [18, 22, 26, 30, 34, 38, 42, 46],
-      "actions": [
+      "key": "ignite_enemies",  // Keep this ID stable to preserve learned ranks.
+      "icon": "flame",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Ignite Enemies",  // Skill display name.
+      "description": "18-46% on hit: burn enemy 2-5.5s (2-9 dmg/tick).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [18, 22, 26, 30, 34, 38, 42, 46],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "burn_dot",
-          "target": "victim",
-          "level_values": {
+          "type": "burn_dot",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5],
             "damage_per_tick": [2, 3, 4, 5, 6, 7, 8, 9]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "fire",
             "interval": 0.75,
             "prevent_stack_key": "pyro_ignite",
@@ -98,22 +111,24 @@
       ]
     },
     {
-      "key": "pyro_detonation",
-      "name": "Solar Detonation (Ultimate)",
-      "description": "Blast enemy under crosshair: 35-70 AoE dmg (160-300u).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [20, 18, 16, 14, 12, 10, 8, 6],
-      "actions": [
+      "key": "pyro_detonation",  // Keep this ID stable to preserve learned ranks.
+      "icon": "skull",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Solar Detonation (Ultimate)",  // Skill display name.
+      "description": "Blast enemy under crosshair: 35-70 AoE dmg (160-300u).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [20, 18, 16, 14, 12, 10, 8, 6],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "aim_explosion",
-          "target": "self",
-          "level_values": {
+          "type": "aim_explosion",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [35, 40, 45, 50, 55, 60, 65, 70],
             "radius": [160, 180, 200, 220, 240, 260, 280, 300]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "max_distance": 1500,
             "min_damage": 10,

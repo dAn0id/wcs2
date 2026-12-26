@@ -1,29 +1,33 @@
 {
-  "key": "human_alliance",
-  "player_model": "models/wcs2/metro_cop/metro_cop.vmdl",
-  "name": "Human Alliance",
-  "author": "Kryptonite & Manifest",
-  "description": "A human from the alliance stronghold Stormwind",
-  "required_level": 0,
-  "max_level": 1200,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "human_alliance",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Human Alliance",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "A human from the alliance stronghold Stormwind",  // Short description shown to players.
+  "player_model": "models/wcs2/metro_cop/metro_cop.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "set_ultimate_cooldown",
-      "target": "self",
-      "params": {
+      "type": "set_ultimate_cooldown",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "seconds": 5.0
       }
     },
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 80,
         "r": 255,
         "g": 255,
@@ -36,23 +40,28 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "invisibility",
-      "name": "Invisibility",
-      "description": "Become 10-45% invisible on spawn.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "invisibility",  // Keep this ID stable to preserve learned ranks.
+      "icon": "eye",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Invisibility",  // Skill display name.
+      "description": "Become 10-45% invisible on spawn.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "invisibility",
-          "target": "self",
-          "delay": 0.5,
-          "level_values": {
+          "type": "invisibility",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "delay": 0.5,  // Delay in seconds.
+          "level_values": {  // Values per rank, starting at rank 1.
             "alpha": [230, 217, 204, 191, 179, 166, 153, 140]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "r": 255,
             "g": 255,
             "b": 255,
@@ -62,20 +71,22 @@
       ]
     },
     {
-      "key": "devotion_aura",
-      "name": "Devotion aura",
-      "description": "Gain +15-50 bonus health on spawn.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "devotion_aura",  // Keep this ID stable to preserve learned ranks.
+      "icon": "heart",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Devotion aura",  // Skill display name.
+      "description": "Gain +15-50 bonus health on spawn.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "health",
-          "target": "self",
-          "level_values": {
+          "type": "health",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [15, 20, 25, 30, 35, 40, 45, 50]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "add",
             "update_max_health": true,
             "message": "Devotion aura - Increased your health by {amount}."
@@ -84,18 +95,20 @@
       ]
     },
     {
-      "key": "bash",
-      "name": "Bash",
-      "description": "5-15% chance on hit to freeze enemy for 1s.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [5, 7, 9, 11, 12, 13, 14, 15],
-      "actions": [
+      "key": "bash",  // Keep this ID stable to preserve learned ranks.
+      "icon": "hammer",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Bash",  // Skill display name.
+      "description": "5-15% chance on hit to freeze enemy for 1s.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [5, 7, 9, 11, 12, 13, 14, 15],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "freeze",
-          "target": "victim",
-          "params": {
+          "type": "freeze",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "duration": 1.0,
             "prevent_stack": true,
             "center_message": "Bash immobilized {victim} for 1 second!",
@@ -103,9 +116,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 255,
@@ -117,9 +130,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "victim",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 45,
             "r": 255,
             "g": 255,
@@ -132,21 +145,23 @@
       ]
     },
     {
-      "key": "teleport",
-      "name": "Teleport",
-      "description": "Teleport to your crosshair (6-2.5s cooldown).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5],
-      "actions": [
+      "key": "teleport",  // Keep this ID stable to preserve learned ranks.
+      "icon": "portal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Teleport",  // Skill display name.
+      "description": "Teleport to your crosshair (6-2.5s cooldown).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "teleport",
-          "target": "self",
-          "level_values": {
+          "type": "teleport",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "range": [2000, 2200, 2500, 3000, 3500, 4000, 4500, 5000]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "safe",
             "effect_preset": "human_rift",
             "sound": "Player.GhostKnifeSwish",

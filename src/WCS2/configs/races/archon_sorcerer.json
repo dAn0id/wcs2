@@ -1,57 +1,66 @@
 {
-  "key": "archon_sorcerer",
-  "player_model": "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl",
-  "name": "Archon Sorcerer",
-  "author": "dAn!EL",
-  "description": "Glass-cannon mage (50 base HP) — fall immunity, arcane bolts, energy armor, splash bursts & Archon Form",
-  "required_level": 80,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "archon_sorcerer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Archon Sorcerer",  // Display name in menus and the HUD.
+  "author": "dAn!EL",  // Credit for the race creator.
+  "description": "Glass-cannon mage (50 base HP) — fall immunity, arcane bolts, energy armor, splash bursts & Archon Form",  // Short description shown to players.
+  "player_model": "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 80,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "health",
-      "target": "self",
-      "params": {
+      "type": "health",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "amount": 50,
         "mode": "set",
         "update_max_health": true
       }
     },
     {
-      "type": "fall_dmg_immunity",
-      "target": "self"
+      "type": "fall_dmg_immunity",  // Primitive to run.
+      "target": "self"  // Who receives the effect.
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "arcane_bolts",
-      "name": "Arcane Bolts",
-      "description": "15-36% on hit: +6-20 arcane bonus damage.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [15, 18, 21, 24, 27, 30, 33, 36],
-      "actions": [
+      "key": "arcane_bolts",  // Keep this ID stable to preserve learned ranks.
+      "icon": "blitz",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Arcane Bolts",  // Skill display name.
+      "description": "15-36% on hit: +6-20 arcane bonus damage.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [15, 18, 21, 24, 27, 30, 33, 36],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "bonus_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "bonus_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "damage": [6, 8, 10, 12, 14, 16, 18, 20]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "physical",
             "center_message": "Arcane Bolt dealt +{value} damage!"
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "color": [170, 60, 255],
@@ -63,33 +72,35 @@
       ]
     },
     {
-      "key": "energy_armor",
-      "name": "Energy Armor",
-      "description": "Absorb 8-22% dmg, reflect 2-8 dmg & +10-45 bonus HP.",
-      "trigger": "PlayerSpawn",
-      "max_level": 8,
-      "required_level": 0,
-      "actions": [
+      "key": "energy_armor",  // Keep this ID stable to preserve learned ranks.
+      "icon": "armor",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Energy Armor",  // Skill display name.
+      "description": "Absorb 8-22% dmg, reflect 2-8 dmg & +10-45 bonus HP.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "damage_absorb",
-          "target": "self",
-          "level_values": {
+          "type": "damage_absorb",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "absorb": [0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22],
             "mirror_min": [2, 2, 3, 3, 4, 4, 5, 5],
             "mirror_max": [4, 5, 5, 6, 6, 7, 7, 8]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "reflect_label": "Energy Armor",
             "message": "Energy Armor active — absorbing {value}% damage."
           }
         },
         {
-          "type": "health",
-          "target": "self",
-          "level_values": {
+          "type": "health",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "amount": [10, 15, 20, 25, 30, 35, 40, 45]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "add",
             "update_max_health": true
           }
@@ -97,21 +108,23 @@
       ]
     },
     {
-      "key": "arcane_splash",
-      "name": "Arcane Splash",
-      "description": "16-44% on hit: 25-50% AoE splash damage (180u).",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [16, 20, 24, 28, 32, 36, 40, 44],
-      "actions": [
+      "key": "arcane_splash",  // Keep this ID stable to preserve learned ranks.
+      "icon": "burst",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Arcane Splash",  // Skill display name.
+      "description": "16-44% on hit: 25-50% AoE splash damage (180u).",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [16, 20, 24, 28, 32, 36, 40, 44],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "splash_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "splash_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "percent": [25, 29, 32, 36, 39, 43, 46, 50]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "radius": 180,
             "min_damage": 4,
@@ -123,18 +136,20 @@
       ]
     },
     {
-      "key": "archon_form",
-      "name": "Archon Form (Ultimate)",
-      "description": "4-7.5s Archon: +20-45% dmg, +15-30% spd, +10-50 temp HP.",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [28.0, 26.0, 24.5, 23.0, 21.0, 19.5, 18.0, 16.0],
-      "actions": [
+      "key": "archon_form",  // Keep this ID stable to preserve learned ranks.
+      "icon": "aura",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Archon Form (Ultimate)",  // Skill display name.
+      "description": "4-7.5s Archon: +20-45% dmg, +15-30% spd, +10-50 temp HP.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [28.0, 26.0, 24.5, 23.0, 21.0, 19.5, 18.0, 16.0],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "archon",
-          "target": "self",
-          "level_values": {
+          "type": "archon",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "duration": [4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5],
             "damage_multiplier": [1.20, 1.24, 1.28, 1.31, 1.35, 1.38, 1.42, 1.45],
             "speed_multiplier": [1.15, 1.17, 1.19, 1.21, 1.23, 1.25, 1.28, 1.30],
@@ -143,7 +158,7 @@
             "bonus_hp": [10, 15, 20, 26, 32, 38, 44, 50],
             "blast_damage": [15, 19, 23, 27, 30, 33, 37, 40]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "temporary_bonus_hp": true,
             "infinite_ammo_chance": 100,

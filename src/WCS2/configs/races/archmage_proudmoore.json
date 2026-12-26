@@ -1,21 +1,26 @@
 {
-  "key": "archmage_proudmoore",
-  "name": "Archmage Proudmoore",
-  "author": "Fast.Food & Manifest",
-  "description": "A powerful archmage of the Proudmoore family",
-  "required_level": 0,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "archmage_proudmoore",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Archmage Proudmoore",  // Display name in menus and the HUD.
+  "author": "Fast.Food & Manifest",  // Credit for the race creator.
+  "description": "A powerful archmage of the Proudmoore family",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 90,
         "r": 255,
         "g": 235,
@@ -28,20 +33,25 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "earthquake",
-      "name": "Earthquake",
-      "description": "2-10% chance on hit to shake the enemy's view.",
-      "trigger": "PlayerAttacker",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [2, 4, 6, 8, 9, 10],
-      "actions": [
+      "key": "earthquake",  // Keep this ID stable to preserve learned ranks.
+      "icon": "quake",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Earthquake",  // Skill display name.
+      "description": "2-10% chance on hit to shake the enemy's view.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [2, 4, 6, 8, 9, 10],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "shake",
-          "target": "victim",
-          "params": {
+          "type": "shake",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "amplitude": 15,
             "frequency": 13,
             "duration": 3.0,
@@ -50,9 +60,9 @@
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 251,
@@ -66,20 +76,22 @@
       ]
     },
     {
-      "key": "broom_of_velocity",
-      "name": "Broom of velocity",
-      "description": "Grants 10-35% faster movement & fly speed.",
-      "trigger": "PlayerSpawn",
-      "max_level": 6,
-      "required_level": 0,
-      "actions": [
+      "key": "broom_of_velocity",  // Keep this ID stable to preserve learned ranks.
+      "icon": "dash",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Broom of velocity",  // Skill display name.
+      "description": "Grants 10-35% faster movement & fly speed.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "actions": [  // Effects in execution order.
         {
-          "type": "speed",
-          "target": "self",
-          "level_values": {
+          "type": "speed",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "value": [1.10, 1.15, 1.20, 1.25, 1.30, 1.35]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "mode": "set",
             "source": "broom_of_velocity",
             "message": "Broom of velocity - Granted you {pct}% increased movement speed."
@@ -88,19 +100,21 @@
       ]
     },
     {
-      "key": "weapon_of_the_sorcerer",
-      "name": "Weapon of the sorcerer",
-      "description": "30-60% chance on spawn for Deagle + M4A1-S.",
-      "trigger": "PlayerSpawn",
-      "max_level": 6,
-      "required_level": 0,
-      "chances": [30, 40, 45, 50, 55, 60],
-      "actions": [
+      "key": "weapon_of_the_sorcerer",  // Keep this ID stable to preserve learned ranks.
+      "icon": "crystal",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "brown",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Weapon of the sorcerer",  // Skill display name.
+      "description": "30-60% chance on spawn for Deagle + M4A1-S.",  // Skill description shown to players.
+      "trigger": "PlayerSpawn",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [30, 40, 45, 50, 55, 60],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "give_weapon",
-          "target": "self",
-          "delay": 0.25,
-          "params": {
+          "type": "give_weapon",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "delay": 0.25,  // Delay in seconds.
+          "params": {  // Fixed parameters.
             "weapons": ["weapon_deagle", "weapon_m4a1_silencer"],
             "strip_primary": true,
             "strip_secondary": true,
@@ -110,19 +124,21 @@
       ]
     },
     {
-      "key": "lift_off",
-      "name": "Lift off",
-      "description": "Toggle flight and gain +5-20 HP while flying.",
-      "trigger": "PlayerUltimate",
-      "max_level": 6,
-      "required_level": 8,
-      "cooldowns": [6, 5, 4, 3, 2, 1],
-      "custom_handler": "archmage_lift_off",
-      "actions": [
+      "key": "lift_off",  // Keep this ID stable to preserve learned ranks.
+      "icon": "arrow",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Lift off",  // Skill display name.
+      "description": "Toggle flight and gain +5-20 HP while flying.",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 6,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [6, 5, 4, 3, 2, 1],  // Seconds per rank, starting at rank 1.
+      "custom_handler": "archmage_lift_off",  // Registered skill handler.
+      "actions": [  // Effects in execution order.
         {
-          "type": "health",
-          "target": "self",
-          "level_values": {
+          "type": "health",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "bonus_hp": [5, 9, 12, 15, 18, 20]
           }
         }

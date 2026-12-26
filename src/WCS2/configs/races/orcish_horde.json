@@ -1,29 +1,34 @@
 {
-  "key": "orcish_horde",
-  "name": "Orcish Horde",
-  "author": "Kryptonite & Manifest",
-  "description": "Fighting for survival in their adopted world",
-  "required_level": 0,
-  "max_level": 0,
-  "team_limit": 0,
-  "restrict_team": 0,
-  "categories": [
+  "key": "orcish_horde",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
+  "enabled": true,  // Set false to disable this race without deleting the file.
+  "name": "Orcish Horde",  // Display name in menus and the HUD.
+  "author": "Kryptonite & Manifest",  // Credit for the race creator.
+  "description": "Fighting for survival in their adopted world",  // Short description shown to players.
+  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "required_level": 0,  // Minimum total level across races to select this race. 0 unlocks it immediately.
+  "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
+  "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
+  "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",
     "All races"
   ],
-  "spawn_actions": [
+  "allowed_weapons": [],  // Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.
+  "restricted_weapons": [],  // Block these weapons only when allowed_weapons is empty.
+  "custom_handler": "",  // Registered race handler for special mechanics. Leave empty for none.
+  "spawn_actions": [  // Actions for this player on spawn. An empty list runs no actions.
     {
-      "type": "give_weapon",
-      "target": "self",
-      "delay": 0.1,
-      "params": {
+      "type": "give_weapon",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "delay": 0.1,  // Delay in seconds.
+      "params": {  // Fixed parameters.
         "weapon": "weapon_hegrenade"
       }
     },
     {
-      "type": "beam_ring",
-      "target": "self",
-      "params": {
+      "type": "beam_ring",  // Primitive to run.
+      "target": "self",  // Who receives the effect.
+      "params": {  // Fixed parameters.
         "radius": 70,
         "r": 252,
         "g": 70,
@@ -36,32 +41,37 @@
       }
     }
   ],
-  "skills": [
+  "death_actions": [],  // Actions when this player dies.
+  "round_start_actions": [],  // Actions for this player at round start.
+  "round_end_actions": [],  // Actions for this player at round end.
+  "skills": [  // Skills in display order.
     {
-      "key": "critical_strike",
-      "name": "Critical strike",
-      "description": "10% chance on hit for 5-8 to 20-25 bonus dmg.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [10],
-      "actions": [
+      "key": "critical_strike",  // Keep this ID stable to preserve learned ranks.
+      "icon": "crit",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Critical strike",  // Skill display name.
+      "description": "10% chance on hit for 5-8 to 20-25 bonus dmg.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [10],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "bonus_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "bonus_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "min_damage": [5, 8, 11, 14, 17, 19, 20, 20],
             "max_damage": [8, 11, 14, 17, 20, 22, 23, 25]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "critical",
             "center_message": "Critical strike did + {damage} damage!"
           }
         },
         {
-          "type": "beam",
-          "target": "victim",
-          "params": {
+          "type": "beam",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "from": "attacker",
             "to": "victim",
             "r": 255,
@@ -75,22 +85,24 @@
       ]
     },
     {
-      "key": "critical_grenade",
-      "name": "Critical grenade",
-      "description": "HE grenades deal +10-20 to 45-55 extra damage.",
-      "trigger": "PlayerAttacker",
-      "max_level": 8,
-      "required_level": 0,
-      "weapons": ["weapon_hegrenade"],
-      "actions": [
+      "key": "critical_grenade",  // Keep this ID stable to preserve learned ranks.
+      "icon": "nade",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Critical grenade",  // Skill display name.
+      "description": "HE grenades deal +10-20 to 45-55 extra damage.",  // Skill description shown to players.
+      "trigger": "PlayerAttacker",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "weapons": ["weapon_hegrenade"],  // Weapon filter for combat events.
+      "actions": [  // Effects in execution order.
         {
-          "type": "bonus_damage",
-          "target": "victim",
-          "level_values": {
+          "type": "bonus_damage",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "min_damage": [10, 15, 20, 25, 30, 35, 40, 45],
             "max_damage": [20, 25, 30, 35, 40, 45, 50, 55]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "explosion",
             "weapon_hint": "hegrenade",
             "center_message": "Critical grenade dealt + {damage} damage!",
@@ -98,9 +110,9 @@
           }
         },
         {
-          "type": "beam_ring",
-          "target": "victim",
-          "params": {
+          "type": "beam_ring",  // Primitive to run.
+          "target": "victim",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "radius": 35,
             "r": 255,
             "g": 71,
@@ -115,18 +127,20 @@
       ]
     },
     {
-      "key": "reincarnation",
-      "name": "Reincarnation",
-      "description": "15-35% chance to respawn where you died.",
-      "trigger": "PlayerDeath",
-      "max_level": 8,
-      "required_level": 0,
-      "chances": [15, 20, 24, 27, 30, 32, 34, 35],
-      "actions": [
+      "key": "reincarnation",  // Keep this ID stable to preserve learned ranks.
+      "icon": "reinc",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Reincarnation",  // Skill display name.
+      "description": "15-35% chance to respawn where you died.",  // Skill description shown to players.
+      "trigger": "PlayerDeath",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 0,  // Race level needed to unlock this skill.
+      "chances": [15, 20, 24, 27, 30, 32, 34, 35],  // Chance in percent per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "respawn",
-          "target": "self",
-          "params": {
+          "type": "respawn",  // Primitive to run.
+          "target": "self",  // Who receives the effect.
+          "params": {  // Fixed parameters.
             "delay": 3.0,
             "at_death_origin": true,
             "restore_weapons": false,
@@ -137,23 +151,25 @@
       ]
     },
     {
-      "key": "chain_lightning",
-      "name": "Chain lightning",
-      "description": "Chain lightning zaps 2-4 enemies (450-800u range, 280-420u jump) for 38 dmg (-15% per jump).",
-      "trigger": "PlayerUltimate",
-      "max_level": 8,
-      "required_level": 8,
-      "cooldowns": [15],
-      "actions": [
+      "key": "chain_lightning",  // Keep this ID stable to preserve learned ranks.
+      "icon": "blitz",  // Shared icon ID. Omit for automatic selection.
+      "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
+      "name": "Chain lightning",  // Skill display name.
+      "description": "Chain lightning zaps 2-4 enemies (450-800u range, 280-420u jump) for 38 dmg (-15% per jump).",  // Skill description shown to players.
+      "trigger": "PlayerUltimate",  // Event that activates the skill.
+      "max_level": 8,  // Maximum skill rank.
+      "required_level": 8,  // Race level needed to unlock this skill.
+      "cooldowns": [15],  // Seconds per rank, starting at rank 1.
+      "actions": [  // Effects in execution order.
         {
-          "type": "chain_lightning",
-          "target": "enemy",
-          "level_values": {
+          "type": "chain_lightning",  // Primitive to run.
+          "target": "enemy",  // Who receives the effect.
+          "level_values": {  // Values per rank, starting at rank 1.
             "range": [450, 500, 550, 600, 650, 700, 750, 800],
             "jump_radius": [280, 300, 320, 340, 360, 380, 400, 420],
             "max_jumps": [2, 2, 2, 3, 3, 3, 4, 4]
           },
-          "params": {
+          "params": {  // Fixed parameters.
             "damage_type": "lightning",
             "damage": 38,
             "damage_decay": 0.85,
