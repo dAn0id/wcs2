@@ -7,6 +7,7 @@ using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 
 namespace WCS2.Core;
 
@@ -190,6 +191,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
     private const float RewindSampleInterval = 0.25f;
 
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
     private readonly BasePlugin _plugin;
     private readonly Dictionary<int, TransientPlayerState> _states = new();
     private readonly Dictionary<int, RewindRingBuffer> _rewindBuffers = new();
@@ -268,7 +270,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             foreach (var entry in state.Timers)
             {
-                try { entry.Timer.Kill(); } catch { }
+                try { World.Cancel(entry.Timer); } catch { }
             }
             state.Timers.Clear();
             state.SpawnedEntities.Clear();
@@ -293,7 +295,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         if (!_states.TryGetValue(slot, out var state)) return;
         foreach (var entry in state.Timers)
         {
-            try { entry.Timer.Kill(); } catch { }
+            try { World.Cancel(entry.Timer); } catch { }
         }
         state.Timers.Clear();
 
@@ -318,15 +320,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
     {
-        if (player == null || !player.IsValid) return;
-        int slot = player.Slot;
+        if (player == null || !World.EntityValid(player)) return;
+        int slot = World.Slot(player);
         _rewindBuffers.Remove(slot);
         if (!_states.TryGetValue(slot, out var state)) return;
 
         // 1. Kill all player-scoped timers
         foreach (var entry in state.Timers)
         {
-            try { entry.Timer.Kill(); } catch { }
+            try { World.Cancel(entry.Timer); } catch { }
         }
         state.Timers.Clear();
 
@@ -348,7 +350,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         ClearSilentFootstepsInternal(state);
 
         // 4. Reset modified properties only on valid (and for pawn properties, alive) pawns
-        if (!isDisconnect && player.IsValid)
+        if (!isDisconnect && World.EntityValid(player))
         {
             if (state.HasCustomFov)
             {
@@ -356,7 +358,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 Utilities.SetStateChanged(player, "CBasePlayerController", "m_iDesiredFOV");
             }
 
-            if (player.PlayerPawn?.Value is { IsValid: true } pawn
+            if (World.Pawn(player) is { IsValid: true } pawn
                 && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE)
             {
                 if (state.HasCustomSpeed)
@@ -414,7 +416,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         else
         {
-            ResetModifiers(state, TryGetAlivePawn(player, out _));
+            ResetModifiers(state, World.TryLivePawn(player, out _));
         }
     }
 
@@ -528,24 +530,18 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        int newHp = add ? pawn.Health + value : value;
-        newHp = Math.Max(1, newHp);
-        pawn.Health = newHp;
-        if (updateMaxHealth && (newHp > pawn.MaxHealth || (allowLowerMaxHealth && newHp != pawn.MaxHealth)))
-        {
-            pawn.MaxHealth = newHp;
-            Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");
-        }
-        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        int newHp = Math.Max(1, add ? World.HealthOf(pawn) + value : value);
+        bool setMax = updateMaxHealth && (newHp > World.MaxHealthOf(pawn)
+            || (allowLowerMaxHealth && newHp != World.MaxHealthOf(pawn)));
+        World.WriteHealth(pawn, newHp, setMax);
     }
 
     public void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        int newArmor = add ? pawn.ArmorValue + value : value;
-        pawn.ArmorValue = Math.Clamp(newArmor, 0, 250);
-        Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_ArmorValue");
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        int newArmor = add ? World.ArmorOf(pawn) + value : value;
+        World.WriteArmor(pawn, Math.Clamp(newArmor, 0, 250));
 
         if (giveHelmet && pawn.ItemServices != null)
         {
@@ -913,12 +909,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetTimedDamageMultiplier(CCSPlayerController player, float multiplier, float duration)
     {
-        if (player == null || !player.IsValid || duration <= 0f) return;
-        var state = GetOrCreate(player.Slot);
+        if (player == null || !World.EntityValid(player) || duration <= 0f) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "dmg_mult_temp");
         state.TimedDamageMultiplier = Math.Clamp(multiplier, 0.25f, 3.0f);
 
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         SchedulePlayerTimer(player, duration, () =>
         {
             if (_states.TryGetValue(slot, out var st))
@@ -927,18 +923,18 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     public float GetDamageMultiplier(CCSPlayerController player)
-        => player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st)
+        => player != null && World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st)
             ? st.TimedDamageMultiplier
             : 1.0f;
 
     public void SetTimedDamageAbsorb(CCSPlayerController player, float absorb, float duration)
     {
-        if (player == null || !player.IsValid || duration <= 0f) return;
-        var state = GetOrCreate(player.Slot);
+        if (player == null || !World.EntityValid(player) || duration <= 0f) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "dmg_absorb_temp");
         state.TimedDamageAbsorb = Math.Clamp(absorb, 0f, 0.85f);
 
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         SchedulePlayerTimer(player, duration, () =>
         {
             if (_states.TryGetValue(slot, out var st))
@@ -947,7 +943,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     public float GetTimedDamageAbsorb(CCSPlayerController player)
-        => player != null && player.IsValid && _states.TryGetValue(player.Slot, out var st)
+        => player != null && World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st)
             ? st.TimedDamageAbsorb
             : 0f;
 
@@ -1072,14 +1068,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetGodMode(CCSPlayerController player, bool enabled, float duration = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "godmode_temp");
         state.IsGodMode = enabled;
 
         if (enabled && duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
@@ -1089,7 +1085,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     public bool IsGodMode(CCSPlayerController player)
-        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.IsGodMode;
+        => World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st) && st.IsGodMode;
 
     public void SetJetpack(CCSPlayerController player, bool enabled, float thrust = 320f, float duration = 0f)
     {
@@ -1192,12 +1188,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetBurnImmune(CCSPlayerController player, bool immune)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).BurnImmune = immune;
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).BurnImmune = immune;
     }
 
     public bool IsBurnImmune(CCSPlayerController player)
-        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.BurnImmune;
+        => World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st) && st.BurnImmune;
 
     public void SetFreezeImmune(CCSPlayerController player, bool immune)
     {
@@ -1880,10 +1876,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // having to re-implement the check.
     public void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null)
     {
-        if (!player.IsValid || delaySeconds <= 0f) return;
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        if (!World.EntityValid(player) || delaySeconds <= 0f) return;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         var state = GetOrCreate(slot);
 
         if (!state.HasOwner)
@@ -1905,19 +1901,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
         TimerFlags flags = repeat ? (TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE) : TimerFlags.STOP_ON_MAPCHANGE;
 
         CounterStrikeSharp.API.Modules.Timers.Timer? created = null;
-        created = _plugin.AddTimer(delaySeconds, () =>
+        created = World.Schedule(_plugin, delaySeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
+            var live = World.Find(slot);
             bool stillOwner = _states.TryGetValue(slot, out var current)
                 && ReferenceEquals(current, state)
                 && state.Generation == generation
-                && live != null && live.IsValid
-                && IsSamePlayerIdentity(steamId, isBot, live.SteamID, live.IsBot);
+                && live != null && World.EntityValid(live)
+                && IsSamePlayerIdentity(steamId, isBot, World.SteamId(live), World.IsBot(live));
             if (!stillOwner)
             {
                 // Slot reused (or state replaced): never run against the new occupant.
                 state.Timers.RemoveAll(t => ReferenceEquals(t.Timer, created));
-                try { created?.Kill(); } catch { }
+                try { if (created != null) World.Cancel(created); } catch { }
                 return;
             }
 
@@ -1933,8 +1929,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void CancelPlayerTimers(CCSPlayerController player, string? tag = null)
     {
-        if (!player.IsValid) return;
-        CancelPlayerTimersBySlot(player.Slot, tag, player.SteamID, player.IsBot);
+        if (!World.EntityValid(player)) return;
+        CancelPlayerTimersBySlot(World.Slot(player), tag, World.SteamId(player), World.IsBot(player));
     }
 
     // Cancels timers of the slot's current occupant only. A stale callback that tries to cancel
@@ -1943,9 +1939,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // empty, all matching entries are orphans and are cancelled as cleanup.
     public void CancelPlayerTimersBySlot(int slot, string? tag = null)
     {
-        var live = Utilities.GetPlayerFromSlot(slot);
-        if (live != null && live.IsValid)
-            CancelPlayerTimersBySlot(slot, tag, live.SteamID, live.IsBot);
+        var live = World.Find(slot);
+        if (live != null && World.EntityValid(live))
+            CancelPlayerTimersBySlot(slot, tag, World.SteamId(live), World.IsBot(live));
         else
             CancelPlayerTimersBySlot(slot, tag, steamId: null, isBot: null);
     }
@@ -1966,15 +1962,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (steamId.HasValue && isBot.HasValue
                 && !IsSamePlayerIdentity(entry.SteamId, entry.IsBot, steamId.Value, isBot.Value))
                 continue;
-            try { entry.Timer.Kill(); } catch { }
+            try { World.Cancel(entry.Timer); } catch { }
             state.Timers.RemoveAt(i);
         }
     }
 
     public void SetCustomData<T>(CCSPlayerController player, string key, T value)
     {
-        if (!player.IsValid) return;
-        var st = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var st = GetOrCreate(World.Slot(player));
         st.CustomData[key] = value;
         if (string.Equals(key, "evasion_chance", StringComparison.OrdinalIgnoreCase)
             || string.Equals(key, "damage_absorb", StringComparison.OrdinalIgnoreCase)
@@ -1986,8 +1982,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public T? GetCustomData<T>(CCSPlayerController player, string key, T? defaultValue = default)
     {
-        if (!player.IsValid) return defaultValue;
-        if (_states.TryGetValue(player.Slot, out var st) && st.CustomData.TryGetValue(key, out var val) && val is T typed)
+        if (!World.EntityValid(player)) return defaultValue;
+        if (_states.TryGetValue(World.Slot(player), out var st) && st.CustomData.TryGetValue(key, out var val) && val is T typed)
             return typed;
         return defaultValue;
     }

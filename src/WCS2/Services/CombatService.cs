@@ -1,5 +1,4 @@
 using System.Drawing;
-using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
@@ -21,6 +20,7 @@ public sealed class CombatService : ICombatService
         string WeaponHint,
         float CreatedAt);
 
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
     private readonly IPlayerStateManager _state;
     private readonly IEffectsService _effects;
     private readonly ISessionProvider _sessions;
@@ -56,7 +56,7 @@ public sealed class CombatService : ICombatService
         if (_pendingSkillKills.Remove(victimSlot, out kill))
         {
             // Reject stale entries older than 1s just in case
-            if (Server.CurrentTime - kill.CreatedAt <= 1.0f)
+            if (World.Time - kill.CreatedAt <= 1.0f)
                 return true;
         }
         kill = default;
@@ -73,18 +73,18 @@ public sealed class CombatService : ICombatService
     {
         var shield = _state.GetCustomData<EnergyShield>(victim, EnergyShield.Key);
         if (shield == null) return 0;
-        float now = Server.CurrentTime;
+        float now = World.Time;
         int absorbed = shield.Absorb(damage, now);
         if (absorbed == 0) return 0;
-        if (attacker is { IsValid: true }) OnShieldHit?.Invoke(attacker, victim, absorbed);
-        if (victim.PlayerPawn.Value?.AbsOrigin is { } pos)
+        if (attacker != null && World.EntityValid(attacker)) OnShieldHit?.Invoke(attacker, victim, absorbed);
+        if (World.PlayerOrigin(victim) is { } pos)
             _effects.PlaySkillFx(shield.Value(now) == 0 ? SkillFx.Fracture : SkillFx.Shield, pos, victim);
         return absorbed;
     }
 
     public float ReduceSkillDamage(CCSPlayerController victim, float damage, string damageType)
         => _state.GetCustomData<DamageResistances>(victim, DamageResistances.StateKey)
-            ?.Reduce(damageType, damage, Server.CurrentTime) ?? damage;
+            ?.Reduce(damageType, damage, World.Time) ?? damage;
 
     public bool DealDamage(
         CCSPlayerController victim,
@@ -97,7 +97,7 @@ public sealed class CombatService : ICombatService
         string damageType = "physical")
     {
         if (!float.IsFinite(damage) || damage <= 0f) return false;
-        if (!PlayerStateManager.TryGetAlivePawn(victim, out var victimPawn)) return false;
+        if (!World.TryLivePawn(victim, out var victimPawn)) return false;
         if (_state.IsGodMode(victim)) return false;
         if (_state.IsBurnImmune(victim)
             && (weaponHint.Equals("inferno", StringComparison.OrdinalIgnoreCase)
@@ -107,8 +107,8 @@ public sealed class CombatService : ICombatService
             return false;
         }
 
-        if (!allowFriendlyFire && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot
-            && !_sessions.IsFriendlyFireAllowed() && attacker.Team == victim.Team)
+        if (!allowFriendlyFire && attacker != null && World.EntityValid(attacker) && World.Slot(attacker) != World.Slot(victim)
+            && !_sessions.IsFriendlyFireAllowed() && World.Team(attacker) == World.Team(victim))
         {
             return false;
         }
@@ -127,41 +127,39 @@ public sealed class CombatService : ICombatService
         }
 
         // Optional simple armor absorption when not ignoring armor
-        if (!ignoreArmor && victimPawn.ArmorValue > 0)
+        if (!ignoreArmor && World.ArmorOf(victimPawn) > 0)
         {
-            int armorAbsorb = Math.Min(victimPawn.ArmorValue, dmgInt / 4);
-            victimPawn.ArmorValue -= armorAbsorb;
-            Utilities.SetStateChanged(victimPawn, "CCSPlayerPawn", "m_ArmorValue");
+            int armorAbsorb = Math.Min(World.ArmorOf(victimPawn), dmgInt / 4);
+            World.WriteArmor(victimPawn, World.ArmorOf(victimPawn) - armorAbsorb);
             dmgInt = Math.Max(1, dmgInt - armorAbsorb);
         }
 
         int applied = dmgInt;
-        if (isSkillDamage && attacker != null && attacker.IsValid && attacker.Slot != victim.Slot && applied > 0)
+        if (isSkillDamage && attacker != null && World.EntityValid(attacker) && World.Slot(attacker) != World.Slot(victim) && applied > 0)
         {
-            _state.RecordTotalDamageDealt(victim.Slot, attacker.Slot, applied);
-            _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, applied, weaponHint);
+            _state.RecordTotalDamageDealt(World.Slot(victim), World.Slot(attacker), applied);
+            _state.RecordWcsDamageDealt(World.Slot(victim), World.Slot(attacker), applied, weaponHint);
         }
 
         // Non-lethal hits subtract health directly and replicate m_iHealth.
-        int health = victimPawn.Health;
+        int health = World.HealthOf(victimPawn);
         int remainingHp = health - dmgInt;
         void ShowHit()
         {
-            if (isSkillDamage && attacker is { IsValid: true } && attacker.Slot != victim.Slot)
+            if (isSkillDamage && attacker != null && World.EntityValid(attacker) && World.Slot(attacker) != World.Slot(victim))
                 OnSkillHit?.Invoke(attacker, victim, Math.Min(health, dmgInt));
         }
 
         if (remainingHp > 0)
         {
-            victimPawn.Health = remainingHp;
-            Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
+            World.WriteHealth(victimPawn, remainingHp);
             ShowHit();
             return true;
         }
 
         // Cheat Death may cancel lethal skill damage (per-round limit lives in the primitive).
         // Non-lethal skill damage and weapon evasion/absorb are unaffected.
-        if (IsLethalSkillDamage(isSkillDamage, victimPawn.Health, dmgInt)
+        if (IsLethalSkillDamage(isSkillDamage, World.HealthOf(victimPawn), dmgInt)
             && LethalSaveHandler?.Invoke(victim, attacker, dmgInt, weaponHint) == true)
         {
             return true;
@@ -171,24 +169,22 @@ public sealed class CombatService : ICombatService
 
         // Lethal skill damage: record pending attribution BEFORE CommitSuicide so HookMode.Pre
         // EventPlayerDeath rewrites attacker/weapon once instead of firing a duplicate EventPlayerDeath.
-        int victimSlot = victim.Slot;
-        bool hasExternalAttacker = attacker != null && attacker.IsValid && attacker.Slot != victimSlot;
-        if (hasExternalAttacker)
+        int victimSlot = World.Slot(victim);
+        if (attacker != null && World.EntityValid(attacker) && World.Slot(attacker) != victimSlot)
         {
             _pendingSkillKills[victimSlot] = new PendingSkillKill(
-                attacker!.Slot,
-                attacker.SteamID,
-                attacker.IsBot,
+                World.Slot(attacker),
+                World.SteamId(attacker),
+                World.IsBot(attacker),
                 string.IsNullOrWhiteSpace(weaponHint) ? "world" : weaponHint,
-                Server.CurrentTime);
+                World.Time);
         }
 
         if (isSkillDamage) _skillDamageDepth++;
         try
         {
-            victimPawn.Health = 0;
-            Utilities.SetStateChanged(victimPawn, "CBaseEntity", "m_iHealth");
-            victim.CommitSuicide(false, true);
+            World.WriteHealth(victimPawn, 0);
+            World.CommitDeath(victim);
         }
         finally
         {
@@ -209,7 +205,7 @@ public sealed class CombatService : ICombatService
         string weaponHint = "hegrenade",
         Action<CCSPlayerController>? onHit = null)
     {
-        if (!float.IsFinite(radius) || !float.IsFinite(damage) || radius <= 0f || damage <= 0f || !attacker.IsValid) return 0;
+        if (!float.IsFinite(radius) || !float.IsFinite(damage) || radius <= 0f || damage <= 0f || !World.EntityValid(attacker)) return 0;
 
         // Restrict AoE targets to the opposing team unless friendly fire or explicit ally-hit is enabled.
         CsTeam? teamFilter;
@@ -217,11 +213,11 @@ public sealed class CombatService : ICombatService
         {
             teamFilter = null;
         }
-        else if (attacker.Team == CsTeam.Terrorist)
+        else if (World.Team(attacker) == CsTeam.Terrorist)
         {
             teamFilter = CsTeam.CounterTerrorist;
         }
-        else if (attacker.Team == CsTeam.CounterTerrorist)
+        else if (World.Team(attacker) == CsTeam.CounterTerrorist)
         {
             teamFilter = CsTeam.Terrorist;
         }
@@ -252,18 +248,18 @@ public sealed class CombatService : ICombatService
         float damagePerTick = 5f,
         float interval = 0.5f)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(victim, out _)) return;
+        if (!World.TryLivePawn(victim, out _)) return;
         if (_state.IsBurnImmune(victim)) return;
         if (!float.IsFinite(duration) || !float.IsFinite(damagePerTick) || !float.IsFinite(interval)
             || duration <= 0f || damagePerTick <= 0f || interval <= 0.1f) return;
 
         // Snapshot slot/SteamID/bot identity so repeating ticks safely cancel if a slot is reused.
-        int victimSlot = victim.Slot;
-        ulong victimSteamId = victim.SteamID;
-        bool victimIsBot = victim.IsBot;
-        int attackerSlot = attacker.IsValid ? attacker.Slot : -1;
-        ulong attackerSteamId = attacker.IsValid ? attacker.SteamID : 0UL;
-        bool attackerIsBot = attacker.IsValid && attacker.IsBot;
+        int victimSlot = World.Slot(victim);
+        ulong victimSteamId = World.SteamId(victim);
+        bool victimIsBot = World.IsBot(victim);
+        int attackerSlot = World.EntityValid(attacker) ? World.Slot(attacker) : -1;
+        ulong attackerSteamId = World.EntityValid(attacker) ? World.SteamId(attacker) : 0UL;
+        bool attackerIsBot = World.EntityValid(attacker) && World.IsBot(attacker);
         int totalTicks = Math.Max(1, (int)Math.Ceiling(duration / interval));
         int tickCount = 0;
         string tag = $"burn_tick_{attackerSlot}";
@@ -271,10 +267,10 @@ public sealed class CombatService : ICombatService
         _state.CancelPlayerTimers(victim, tag);
         _state.SchedulePlayerTimer(victim, interval, () =>
         {
-            var v = Utilities.GetPlayerFromSlot(victimSlot);
-            if (!PlayerStateManager.TryGetAlivePawn(v, out var vPawn)
-                || v!.IsBot != victimIsBot
-                || (!victimIsBot && v.SteamID != victimSteamId))
+            var v = World.Find(victimSlot);
+            if (!World.TryLivePawn(v, out _)
+                || World.IsBot(v) != victimIsBot
+                || (!victimIsBot && World.SteamId(v) != victimSteamId))
             {
                 _state.CancelPlayerTimersBySlot(victimSlot, tag);
                 return;
@@ -284,17 +280,17 @@ public sealed class CombatService : ICombatService
             CCSPlayerController? att = null;
             if (attackerSlot >= 0)
             {
-                var cand = Utilities.GetPlayerFromSlot(attackerSlot);
-                if (cand != null && cand.IsValid && cand.IsBot == attackerIsBot && (attackerIsBot || cand.SteamID == attackerSteamId))
+                var cand = World.Find(attackerSlot);
+                if (cand != null && World.EntityValid(cand) && World.IsBot(cand) == attackerIsBot && (attackerIsBot || World.SteamId(cand) == attackerSteamId))
                     att = cand;
             }
 
             DealDamage(v, att, damagePerTick, "inferno", ignoreArmor: true, isSkillDamage: true, damageType: "fire");
 
-            if (PlayerStateManager.TryGetAlivePawn(v, out var postPawn))
+            if (World.TryLivePawn(v, out var postPawn))
             {
                 _effects.SendFade(v, Color.FromArgb(65, 255, 90, 0), 150, 150);
-                if (postPawn.AbsOrigin is { } pos)
+                if (World.Origin(postPawn) is { } pos)
                     _effects.DrawBeamRing(pos, 26f, Color.OrangeRed, 2f, 0.35f, 10, 20f);
             }
             else
@@ -316,28 +312,28 @@ public sealed class CombatService : ICombatService
         float duration = 0f,
         string? tag = null)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
+        if (!World.TryLivePawn(player, out _)) return;
         if (healPerTick <= 0 || interval <= 0.1f) return;
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         string timerTag = tag ?? "regen";
-        float endTime = duration > 0f ? Server.CurrentTime + duration : float.MaxValue;
+        float endTime = duration > 0f ? World.Time + duration : float.MaxValue;
 
         // Replace any existing regen timer under the same tag; ticks stop on death, slot change, or duration expiry.
         _state.CancelPlayerTimers(player, timerTag);
         _state.SchedulePlayerTimer(player, interval, () =>
         {
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (!PlayerStateManager.TryGetAlivePawn(p, out _)
-                || p!.IsBot != isBot
-                || (!isBot && p.SteamID != steamId))
+            var p = World.Find(slot);
+            if (!World.TryLivePawn(p, out _)
+                || World.IsBot(p) != isBot
+                || (!isBot && World.SteamId(p) != steamId))
             {
                 _state.CancelPlayerTimersBySlot(slot, timerTag);
                 return;
             }
-            if (Server.CurrentTime >= endTime)
+            if (World.Time >= endTime)
             {
                 _state.CancelPlayerTimersBySlot(slot, timerTag);
                 return;
@@ -359,32 +355,33 @@ public sealed class CombatService : ICombatService
 
     public void HealPlayer(CCSPlayerController player, int amount, int maxHealthCap = 0)
     {
-        if (amount <= 0 || !PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
-        int cap = ResolveHealCap(pawn.MaxHealth, maxHealthCap);
-        if (pawn.Health >= cap) return;
-        int previous = pawn.Health;
-        pawn.Health = Math.Min(cap, pawn.Health + amount);
-        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
-        _effects.ShowHealing(player, pawn.Health - previous);
+        if (amount <= 0 || !World.TryLivePawn(player, out var pawn)) return;
+        int cap = ResolveHealCap(World.MaxHealthOf(pawn), maxHealthCap);
+        if (World.HealthOf(pawn) >= cap) return;
+        int previous = World.HealthOf(pawn);
+        World.WriteHealth(pawn, Math.Min(cap, previous + amount));
+        _effects.ShowHealing(player, World.HealthOf(pawn) - previous);
     }
 
     // --- Knockback & Spatial Queries ---
 
     public void PushPlayer(CCSPlayerController target, Vector velocity, bool additive = false)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(target, out var pawn)) return;
-        var finalVel = additive
-            ? new Vector(pawn.AbsVelocity.X + velocity.X, pawn.AbsVelocity.Y + velocity.Y, pawn.AbsVelocity.Z + velocity.Z)
-            : velocity;
-        pawn.Teleport(null, null, finalVel);
+        if (!World.TryLivePawn(target, out var pawn)) return;
+        if (additive)
+        {
+            var current = World.Velocity(pawn);
+            velocity = new Vector(current.X + velocity.X, current.Y + velocity.Y, current.Z + velocity.Z);
+        }
+        World.Move(pawn, null, null, velocity);
     }
 
     public void PushDirection(CCSPlayerController target, Vector fromOrigin, float force, float upwardBoost = 100f, bool pull = false)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(target, out var pawn) || pawn.AbsOrigin == null) return;
-        float dx = pawn.AbsOrigin.X - fromOrigin.X;
-        float dy = pawn.AbsOrigin.Y - fromOrigin.Y;
-        float dz = pawn.AbsOrigin.Z - fromOrigin.Z;
+        if (!World.TryLivePawn(target, out var pawn) || World.Origin(pawn) is not { } origin) return;
+        float dx = origin.X - fromOrigin.X;
+        float dy = origin.Y - fromOrigin.Y;
+        float dz = origin.Z - fromOrigin.Z;
         float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (len < 0.001f) len = 1f;
 
@@ -394,7 +391,7 @@ public sealed class CombatService : ICombatService
             (dx / len) * force * sign,
             (dy / len) * force * sign,
             MathF.Max(upwardBoost, (dz / len) * force * sign + upwardBoost));
-        pawn.Teleport(null, null, vel);
+        World.Move(pawn, null, null, vel);
     }
 
     public List<CCSPlayerController> GetPlayersInRadius(
@@ -407,13 +404,13 @@ public sealed class CombatService : ICombatService
         var result = new List<CCSPlayerController>();
         if (!float.IsFinite(radius) || radius < 0f) return result;
         float r2 = radius * radius;
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.Connected != PlayerConnectedState.Connected) continue;
-            if (exclude != null && p.Slot == exclude.Slot) continue;
-            if (aliveOnly && !p.PawnIsAlive) continue;
-            if (teamFilter.HasValue && p.Team != teamFilter.Value) continue;
-            var pos = p.PlayerPawn?.Value?.AbsOrigin;
+            if (p == null || !World.EntityValid(p) || !World.Connected(p)) continue;
+            if (exclude != null && World.Slot(p) == World.Slot(exclude)) continue;
+            if (aliveOnly && !World.PawnAlive(p)) continue;
+            if (teamFilter.HasValue && World.Team(p) != teamFilter.Value) continue;
+            var pos = World.PlayerOrigin(p);
             if (pos == null) continue;
 
             float dx = pos.X - origin.X;

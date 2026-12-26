@@ -5,6 +5,8 @@ using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Entities.Constants;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
+using CounterStrikeSharp.API.Modules.Timers;
+using GameTimer = CounterStrikeSharp.API.Modules.Timers.Timer;
 
 namespace WCS2.Skills.Primitives;
 
@@ -26,6 +28,34 @@ internal class SkillWorld
     public virtual bool IsVisible(CCSPlayerController player) => player.PlayerPawn.Value?.Render.A >= 100;
     public virtual CCSPlayerPawn? GetAlivePawn(CCSPlayerController? player) => SkillHelpers.GetAlivePawn(player);
 
+    // Combat and state resets use the original pawn checks, including during disconnect.
+    public virtual bool TryLivePawn([NotNullWhen(true)] CCSPlayerController? player, out CCSPlayerPawn pawn)
+        => PlayerStateManager.TryGetAlivePawn(player, out pawn);
+    public virtual CCSPlayerPawn? Pawn(CCSPlayerController player) => player.PlayerPawn?.Value;
+    public virtual Vector? PlayerOrigin(CCSPlayerController player) => Pawn(player)?.AbsOrigin;
+    public virtual IEnumerable<CCSPlayerController> Players() => Utilities.GetPlayers();
+    public virtual bool Connected(CCSPlayerController player) => player.Connected == PlayerConnectedState.Connected;
+    public virtual bool PawnAlive(CCSPlayerController player) => player.PawnIsAlive;
+    public virtual GameTimer Schedule(BasePlugin plugin, float seconds, Action callback, TimerFlags flags)
+        => plugin.AddTimer(seconds, callback, flags);
+    public virtual void Cancel(GameTimer timer) => timer.Kill();
+    public virtual void CommitDeath(CCSPlayerController player) => player.CommitSuicide(false, true);
+    public virtual void WriteHealth(CCSPlayerPawn pawn, int value, bool setMax = false)
+    {
+        pawn.Health = value;
+        if (setMax)
+        {
+            pawn.MaxHealth = value;
+            Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");
+        }
+        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+    }
+    public virtual void WriteArmor(CCSPlayerPawn pawn, int value)
+    {
+        pawn.ArmorValue = value;
+        Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_ArmorValue");
+    }
+
     public virtual int HealthOf(CCSPlayerPawn pawn) => pawn.Health;
     public virtual int MaxHealthOf(CCSPlayerPawn pawn) => pawn.MaxHealth;
     public virtual int ArmorOf(CCSPlayerPawn pawn) => pawn.ArmorValue;
@@ -46,6 +76,7 @@ internal class SkillWorld
     public virtual Vector? AnyOrigin(CCSPlayerController player) => SkillHelpers.GetAnyPawn(player)?.AbsOrigin;
     public virtual QAngle Angles(CCSPlayerPawn pawn) => pawn.EyeAngles;
     public virtual float EyeHeight(CCSPlayerPawn pawn) => pawn.ViewOffset.Z > 1f ? pawn.ViewOffset.Z : 64f;
+    public virtual Vector Velocity(CCSPlayerPawn pawn) => pawn.AbsVelocity;
     public virtual float VerticalSpeed(CCSPlayerPawn pawn) => pawn.AbsVelocity?.Z ?? 0f;
     public virtual void Move(CCSPlayerPawn pawn, Vector? destination, QAngle? angles, Vector velocity) =>
         pawn.Teleport(destination, angles, velocity);

@@ -16,13 +16,13 @@ namespace WCS2.Tests;
 
 // Controllers and pawns are opaque identity tokens. All game reads are supplied
 // by this scenario. Service calls are recorded at the boundary with CS2.
-internal sealed class PrimitiveScenario : SkillWorld, ISkillServices
+internal class PrimitiveScenario : SkillWorld, ISkillServices
 {
     private static T Token<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
     public readonly CCSPlayerController Owner = Token<CCSPlayerController>();
     public readonly CCSPlayerController Victim = Token<CCSPlayerController>();
     public readonly CCSPlayerController Second = Token<CCSPlayerController>();
-    private readonly CCSPlayerPawn[] pawns = [Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>()];
+    protected readonly CCSPlayerPawn[] pawns = [Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>(), Token<CCSPlayerPawn>()];
     public readonly PlayerSession Session = new() { Slot = 1, IsLoaded = true, CurrentRaceKey = "test", CooldownClock = () => 10 };
     public readonly RaceDefinition Race = new() { Key = "test", Name = "Test" };
     public readonly SkillExecutionEngine Engine;
@@ -101,14 +101,14 @@ internal sealed class PrimitiveScenario : SkillWorld, ISkillServices
     public void RunNextFrame(Action action) => Calls.Add(("NextFrame", [action]));
     public void LogWarning(string message) => throw new InvalidOperationException(message);
 
-    public PrimitiveScenario()
+    public PrimitiveScenario(bool simulateCombat = false)
     {
-        State = Record<IPlayerStateManager>();
-        Combat = Record<ICombatService>();
         Weapons = Record<IWeaponService>();
         Effects = Record<IEffectsService>();
         Teleport = Record<ITeleportService>();
         Sessions = Record<ISessionProvider>();
+        State = simulateCombat ? new PlayerStateManager(null!, Effects) { World = this } : Record<IPlayerStateManager>();
+        Combat = simulateCombat ? new Services.CombatService(State, Effects, Sessions) { World = this } : Record<ICombatService>();
         Engine = new(this);
     }
 
@@ -161,7 +161,7 @@ internal sealed class PrimitiveScenario : SkillWorld, ISkillServices
 
     public SkillContext Cast(string type, object? parameters = null, int level = 1, string target = "self",
         SkillTrigger trigger = SkillTrigger.PlayerAbility, bool lethal = false, bool reapply = false, string weapon = "ak47",
-        Dictionary<string, List<double>>? values = null)
+        Dictionary<string, List<double>>? values = null, int damageDealt = 40)
     {
         var action = new SkillActionConfig { Type = type, Target = target, LevelValues = values ?? new() };
         if (parameters != null)
@@ -170,7 +170,7 @@ internal sealed class PrimitiveScenario : SkillWorld, ISkillServices
         {
             World = this, Services = this, Owner = Owner, OwnerSession = Session, Race = Race,
             Skill = new() { Key = type == "freeze" ? "bash" : type, Name = type },
-            SkillLevel = level, Trigger = trigger, Attacker = Victim, Victim = Victim, DamageDealt = 40,
+            SkillLevel = level, Trigger = trigger, Attacker = Victim, Victim = Victim, DamageDealt = damageDealt,
             IsLethalSavePhase = lethal, SameLifeReapply = reapply, WeaponName = weapon
         };
         Engine.GetPrimitive(type).Execute(ctx, action);
