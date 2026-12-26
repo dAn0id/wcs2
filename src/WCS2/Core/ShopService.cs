@@ -658,15 +658,28 @@ public sealed class ShopService
             return false;
         }
 
-        int cost = Math.Max(0, item!.Cost);
-        if (moneyServices.Account < cost)
+        return CompleteGift(recSession, item!, payer.SteamID, payer.PlayerName, recipient.PlayerName,
+            recipient.PawnIsAlive, moneyServices.Account, delta =>
+            {
+                moneyServices.Account += delta;
+                Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
+            }, () => _engine.ExecuteItemActions(recipient, recSession, item!,
+                suppressChat: item!.Trigger == SkillTrigger.PlayerSpawn), out payerMessage, out recipientMessage);
+    }
+
+    internal bool CompleteGift(PlayerSession recSession, ItemDefinition item, ulong payerId,
+        string payerName, string recipientName, bool alive, int cash, Action<int> changeCash,
+        Func<ItemActionResult> apply, out string payerMessage, out string? recipientMessage)
+    {
+        recipientMessage = null;
+        int cost = Math.Max(0, item.Cost);
+        if (cash < cost)
         {
-            payerMessage = $"Not enough money to gift {item.Name} (need ${cost}, have ${moneyServices.Account}).";
+            payerMessage = $"Not enough money to gift {item.Name} (need ${cost}, have ${cash}).";
             return false;
         }
 
-        moneyServices.Account -= cost;
-        Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
+        changeCash(-cost);
         recSession.RecordRoundPurchase(item.Key);
 
         bool addedToInventory = item.Duration != ItemDuration.Instant;
@@ -677,12 +690,12 @@ public sealed class ShopService
         // and reverts the recipient's round limit/inventory; partial failure
         // keeps the gift and is reported to the payer.
         bool partiallyApplied = false;
-        if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && recipient.PawnIsAlive))
+        if (item.Trigger == SkillTrigger.PlayerBuy || (item.Trigger == SkillTrigger.PlayerSpawn && alive))
         {
             ItemActionResult result;
             try
             {
-                result = _engine.ExecuteItemActions(recipient, recSession, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn);
+                result = apply();
             }
             catch
             {
@@ -691,8 +704,7 @@ public sealed class ShopService
 
             if (result == ItemActionResult.TotalFailure)
             {
-                moneyServices.Account += cost;
-                Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
+                changeCash(cost);
                 recSession.RevertRoundPurchase(item.Key);
                 if (addedToInventory)
                     recSession.AddItemCount(item.Key, -1);
@@ -703,11 +715,11 @@ public sealed class ShopService
             partiallyApplied = result == ItemActionResult.PartialFailure;
         }
 
-        _giftTracker.MarkGifted(payer.SteamID);
+        _giftTracker.MarkGifted(payerId);
         payerMessage = partiallyApplied
-            ? $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}), but part of its effect could not be applied."
-            : $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipient.PlayerName}{ChatColors.Default} (${cost}).";
-        recipientMessage = $"{ChatColors.LightBlue}{payer.PlayerName}{ChatColors.Default} gifted you {ChatColors.Gold}{item.Name}{ChatColors.Default}!";
+            ? $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipientName}{ChatColors.Default} (${cost}), but part of its effect could not be applied."
+            : $"Gifted {ChatColors.Gold}{item.Name}{ChatColors.Default} to {ChatColors.LightBlue}{recipientName}{ChatColors.Default} (${cost}).";
+        recipientMessage = $"{ChatColors.LightBlue}{payerName}{ChatColors.Default} gifted you {ChatColors.Gold}{item.Name}{ChatColors.Default}!";
         return true;
     }
 }

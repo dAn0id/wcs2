@@ -15,14 +15,14 @@ namespace WCS2.Core;
 // tick-level CS2 physics and movement invariants on the 64Hz server tick.
 public sealed class PlayerStateManager : IPlayerStateManager
 {
-    private readonly record struct InternalRewindSample(
+    internal readonly record struct InternalRewindSample(
         float Timestamp,
         System.Numerics.Vector3 Origin,
         System.Numerics.Vector3 Angles,
         int Health);
 
     // Fixed-capacity circular buffer holding up to 12s of 0.25s position/angle/HP samples per player
-    private sealed class RewindRingBuffer
+    internal sealed class RewindRingBuffer
     {
         private readonly InternalRewindSample[] _buffer = new InternalRewindSample[MaxRewindSnapshots];
         private int _head;
@@ -67,7 +67,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     // A player-scoped timer plus the identity that scheduled it, so slot reuse can never let
     // an old timer act on (or cancel) the new occupant's timers.
-    private readonly record struct PlayerTimerEntry(
+    internal readonly record struct PlayerTimerEntry(
         string? Tag,
         CounterStrikeSharp.API.Modules.Timers.Timer Timer,
         ulong SteamId,
@@ -75,7 +75,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         long Generation);
 
     // Per-slot mutable container for all active buffs, overrides, immunities, and tracked resources
-    private sealed class TransientPlayerState
+    internal sealed class TransientPlayerState
     {
         // Layered speed, gravity, and jump overrides
         public float BaseSpeed { get; set; } = 1.0f;
@@ -215,7 +215,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     // --- State Access & Lifecycle Resets ---
 
-    private TransientPlayerState GetOrCreate(int slot)
+    internal TransientPlayerState GetOrCreate(int slot)
     {
         if (!_states.TryGetValue(slot, out var s))
         {
@@ -414,95 +414,100 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         else
         {
-            // Reset fields in place to reuse the slot's TransientPlayerState and its collections
-            state.HasOwner = false;
-            state.BaseSpeed = 1.0f;
-            state.AdditiveSpeed = 0f;
-            state.EffectiveSpeed = 1.0f;
-            state.HasCustomSpeed = false;
-            state.TimedSpeedEffects.Clear();
-            state.SpeedMultipliers.Clear();
-            state.BaseGravity = 1.0f;
-            state.HasCustomGravity = false;
-            state.TimedGravityOverrides.Clear();
-            state.GravityMultipliers.Clear();
-            state.TargetGravity = 1.0f;
-            state.WasOnLadder = false;
-            state.LongjumpMultiplier = 1.0f;
-            state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
-            state.TimedRenderOverrides.Clear();
-            state.RenderColor = Color.FromArgb(255, 255, 255, 255);
-            state.HasCustomRender = false;
-            state.HasCustomInvisibility = false;
-            state.IsGlowing = false;
-            state.HasCustomFov = false;
-            state.HasCustomScale = false;
-            state.HasCustomMoveType = false;
-            state.TimedDamageMultiplier = 1.0f;
-            state.TimedDamageAbsorb = 0f;
-            state.IsFrozen = false;
-            state.IsGodMode = false;
-            state.FallDamageImmune = false;
-            state.HeadshotImmune = false;
-            state.HeadshotBlockCharges = 0;
-            state.BurnImmune = false;
-            state.FreezeImmune = false;
-            state.JetpackEnabled = false;
-            state.NoBlockEnabled = false;
-            state.BaseAttackSpeedMultiplier = 1.0f;
-            state.TimedAttackSpeedMultiplier = null;
-            state.NoRecoilEnabled = false;
-            state.CachedNoRecoilWeaponHandle = 0;
-            state.CachedNoRecoilWeapon = null;
-            state.CachedMovementServicesHandle = 0;
-            state.CachedMovementServices = null;
-            state.Scale = 1.0f;
-            state.BaseScale = 1.0f;
-            state.PassiveInfiniteAmmoChance = 0f;
-            state.TimedInfiniteAmmoChance = 0f;
-            state.PassiveExplosiveMolotov = null;
-            state.TimedExplosiveMolotov = null;
-            state.PassivePoisonSmoke = null;
-            state.TimedPoisonSmoke = null;
-            state.PassiveDecoyTeleport = null;
-            state.TimedDecoyTeleport = null;
-            state.IsHexed = false;
-            state.HexKnifeOnly = false;
-            state.HexIncomingDamageMultiplier = 1.0f;
-            state.IsSpiritWalking = false;
-            state.SpiritWalkBreakOnAttack = false;
-            state.TempHealthBonuses.Clear();
-            state.PassiveAirDash = null;
-            state.TimedAirDash = null;
-            state.AirDashPrevButtons = 0UL;
-            state.AirDashJumpedOff = false;
-            state.AirDashAirSince = -1f;
-            state.AirDashArmedAt = 0f;
-            state.AirDashNextReadyAt = 0f;
-            state.BaseEvasionChance = 0f;
-            state.VictimEvasionChance = 0f;
-            state.VictimEvasionCount = 0;
-            state.VoodooActive = false;
-            state.VoodooEvadedCount = 0;
-            state.VictimDamageAbsorb = 0f;
-            state.VictimMirrorType = "reflection";
-            state.VictimMirrorBypass = false;
-            state.VictimMirrorMin = 0;
-            state.VictimMirrorMax = 0;
-            state.VictimMirrorLabel = "Spiked Carapace";
-            state.UltimateImmune = false;
-            state.HasLegacyVictimPassive = false;
-            state.ClipMultiplier = 1.0f;
-            state.LastAmmoByWeaponHandle.Clear();
-            state.PendingShots.Clear();
-            state.CustomData.Clear();
-            // Clear kill-recap damage history on alive resets (spawn/race-change/skill-reset) while
-            // preserving it across death resets so OnPlayerDeath can read and clear it cleanly.
-            if (TryGetAlivePawn(player, out _))
-                state.WcsDamageByAttacker.Clear();
-            // Intentionally preserve state.RoundProcCounts across non-disconnect resets (revives/race-change/skill-reset);
-            // RoundProcCounts is cleared at EventRoundStart (ClearAllRoundProcCounts), map change, and disconnect.
+            ResetModifiers(state, TryGetAlivePawn(player, out _));
         }
+    }
+
+    internal static void ResetModifiers(TransientPlayerState state, bool alive)
+    {
+        // Reset fields in place to reuse the slot's TransientPlayerState and its collections
+        state.HasOwner = false;
+        state.BaseSpeed = 1.0f;
+        state.AdditiveSpeed = 0f;
+        state.EffectiveSpeed = 1.0f;
+        state.HasCustomSpeed = false;
+        state.TimedSpeedEffects.Clear();
+        state.SpeedMultipliers.Clear();
+        state.BaseGravity = 1.0f;
+        state.HasCustomGravity = false;
+        state.TimedGravityOverrides.Clear();
+        state.GravityMultipliers.Clear();
+        state.TargetGravity = 1.0f;
+        state.WasOnLadder = false;
+        state.LongjumpMultiplier = 1.0f;
+        state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
+        state.TimedRenderOverrides.Clear();
+        state.RenderColor = Color.FromArgb(255, 255, 255, 255);
+        state.HasCustomRender = false;
+        state.HasCustomInvisibility = false;
+        state.IsGlowing = false;
+        state.HasCustomFov = false;
+        state.HasCustomScale = false;
+        state.HasCustomMoveType = false;
+        state.TimedDamageMultiplier = 1.0f;
+        state.TimedDamageAbsorb = 0f;
+        state.IsFrozen = false;
+        state.IsGodMode = false;
+        state.FallDamageImmune = false;
+        state.HeadshotImmune = false;
+        state.HeadshotBlockCharges = 0;
+        state.BurnImmune = false;
+        state.FreezeImmune = false;
+        state.JetpackEnabled = false;
+        state.NoBlockEnabled = false;
+        state.BaseAttackSpeedMultiplier = 1.0f;
+        state.TimedAttackSpeedMultiplier = null;
+        state.NoRecoilEnabled = false;
+        state.CachedNoRecoilWeaponHandle = 0;
+        state.CachedNoRecoilWeapon = null;
+        state.CachedMovementServicesHandle = 0;
+        state.CachedMovementServices = null;
+        state.Scale = 1.0f;
+        state.BaseScale = 1.0f;
+        state.PassiveInfiniteAmmoChance = 0f;
+        state.TimedInfiniteAmmoChance = 0f;
+        state.PassiveExplosiveMolotov = null;
+        state.TimedExplosiveMolotov = null;
+        state.PassivePoisonSmoke = null;
+        state.TimedPoisonSmoke = null;
+        state.PassiveDecoyTeleport = null;
+        state.TimedDecoyTeleport = null;
+        state.IsHexed = false;
+        state.HexKnifeOnly = false;
+        state.HexIncomingDamageMultiplier = 1.0f;
+        state.IsSpiritWalking = false;
+        state.SpiritWalkBreakOnAttack = false;
+        state.TempHealthBonuses.Clear();
+        state.PassiveAirDash = null;
+        state.TimedAirDash = null;
+        state.AirDashPrevButtons = 0UL;
+        state.AirDashJumpedOff = false;
+        state.AirDashAirSince = -1f;
+        state.AirDashArmedAt = 0f;
+        state.AirDashNextReadyAt = 0f;
+        state.BaseEvasionChance = 0f;
+        state.VictimEvasionChance = 0f;
+        state.VictimEvasionCount = 0;
+        state.VoodooActive = false;
+        state.VoodooEvadedCount = 0;
+        state.VictimDamageAbsorb = 0f;
+        state.VictimMirrorType = "reflection";
+        state.VictimMirrorBypass = false;
+        state.VictimMirrorMin = 0;
+        state.VictimMirrorMax = 0;
+        state.VictimMirrorLabel = "Spiked Carapace";
+        state.UltimateImmune = false;
+        state.HasLegacyVictimPassive = false;
+        state.ClipMultiplier = 1.0f;
+        state.LastAmmoByWeaponHandle.Clear();
+        state.PendingShots.Clear();
+        state.CustomData.Clear();
+        // Clear kill-recap damage history on alive resets (spawn/race-change/skill-reset) while
+        // preserving it across death resets so OnPlayerDeath can read and clear it cleanly.
+        if (alive)
+            state.WcsDamageByAttacker.Clear();
+        // Intentionally preserve state.RoundProcCounts across non-disconnect resets (revives/race-change/skill-reset);
+        // RoundProcCounts is cleared at EventRoundStart (ClearAllRoundProcCounts), map change, and disconnect.
     }
 
     private void RemoveAttackerFromDamageRecaps(int attackerSlot)
@@ -622,7 +627,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     // Resolves layered speed: (lowest timed absolute set OR base+additive) + timed additives, then all named multipliers
-    private static float ComputeEffectiveSpeed(TransientPlayerState state)
+    internal static float ComputeEffectiveSpeed(TransientPlayerState state)
     {
         float speed = state.BaseSpeed + state.AdditiveSpeed;
         float? lowestSet = null;
@@ -663,6 +668,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // Resolves layered gravity: lowest active timed override (or BaseGravity) scaled by all named multipliers
     private static void RecomputeAndApplyGravity(CCSPlayerPawn pawn, TransientPlayerState state)
     {
+        state.TargetGravity = ComputeGravity(state);
+        state.HasCustomGravity = true;
+        ApplyGravity(pawn, state.TargetGravity);
+    }
+
+    internal static float ComputeGravity(TransientPlayerState state)
+    {
         float effective = state.BaseGravity;
         if (state.TimedGravityOverrides.Count > 0)
         {
@@ -670,9 +682,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         foreach (float mult in state.GravityMultipliers.Values)
             effective *= mult;
-        state.TargetGravity = Math.Clamp(effective, 0.05f, 4.0f);
-        state.HasCustomGravity = true;
-        ApplyGravity(pawn, state.TargetGravity);
+        return Math.Clamp(effective, 0.05f, 4.0f);
     }
 
     public void SetGravityMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f)
@@ -782,7 +792,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     // Combines the lowest alpha (strongest invisibility) with the RGB tint of the most recent timed override
-    private static Color ComputeEffectiveRenderColor(TransientPlayerState state)
+    internal static Color ComputeEffectiveRenderColor(TransientPlayerState state)
     {
         int minAlpha = state.BaseRenderColor.A;
         Color tint = state.BaseRenderColor;

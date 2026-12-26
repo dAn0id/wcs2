@@ -426,6 +426,13 @@ public sealed class ProgressionService : ISessionProvider
         ulong steamId = player.SteamID;
         bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
 
+        AttachSession(slot, steamId, isBot, player.PlayerName, player.PawnIsAlive,
+            session => LoadHumanFromDb(player, session, attempt: 0));
+    }
+
+    internal void AttachSession(int slot, ulong steamId, bool isBot, string? name, bool alive,
+        Action<PlayerSession> load)
+    {
         if (!isBot && _forgottenSessions.IsForgotten(steamId))
             return;
 
@@ -433,11 +440,11 @@ public sealed class ProgressionService : ISessionProvider
         {
             if (existing.IsBot == isBot && (isBot || existing.SteamId == steamId))
             {
-                existing.PlayerName = player.PlayerName ?? existing.PlayerName;
+                existing.PlayerName = name ?? existing.PlayerName;
                 if (!isBot && !existing.IsLoaded && !existing.IsLoadingFromDb && CanRetryDbLoad(existing))
                 {
-                    existing.SpawnedBeforeDbLoad |= player.PawnIsAlive;
-                    LoadHumanFromDb(player, existing, attempt: 0);
+                    existing.SpawnedBeforeDbLoad |= alive;
+                    load(existing);
                 }
                 return;
             }
@@ -460,7 +467,7 @@ public sealed class ProgressionService : ISessionProvider
             if (slotChanged && _sessionsBySlot.TryGetValue(existingSteam.Slot, out var oldRef) && ReferenceEquals(oldRef, existingSteam))
                 _sessionsBySlot.Remove(existingSteam.Slot);
             existingSteam.Slot = slot;
-            existingSteam.PlayerName = player.PlayerName ?? existingSteam.PlayerName;
+            existingSteam.PlayerName = name ?? existingSteam.PlayerName;
             _sessionsBySlot[slot] = existingSteam;
 
             // Restart DB hydration if still unloaded and either the slot changed (invalidating any in-flight load)
@@ -469,8 +476,8 @@ public sealed class ProgressionService : ISessionProvider
             {
                 if (slotChanged)
                     existingSteam.LastLoadFailedAt = null;
-                existingSteam.SpawnedBeforeDbLoad |= player.PawnIsAlive;
-                LoadHumanFromDb(player, existingSteam, attempt: 0);
+                existingSteam.SpawnedBeforeDbLoad |= alive;
+                load(existingSteam);
             }
             return;
         }
@@ -481,12 +488,12 @@ public sealed class ProgressionService : ISessionProvider
         {
             SteamId = steamId,
             Slot = slot,
-            PlayerName = player.PlayerName ?? "Player",
+            PlayerName = name ?? "Player",
             IsBot = isBot,
             CurrentRaceKey = defaultRace,
             MenuType = _config.DefaultMenuType,
             LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            SpawnedBeforeDbLoad = !isBot && player.PawnIsAlive
+            SpawnedBeforeDbLoad = !isBot && alive
         };
         session.GetOrCreateRaceProgress(defaultRace);
 
@@ -494,12 +501,87 @@ public sealed class ProgressionService : ISessionProvider
         if (!isBot && steamId > 0)
         {
             _sessionsBySteam[steamId] = session;
-            LoadHumanFromDb(player, session, attempt: 0);
+            load(session);
         }
         else
         {
             session.IsLoaded = true;
         }
+    }
+
+    internal bool RestoreProfile(PlayerSession cur, LoadedPlayerData data, long now)
+    {
+        ArgumentNullException.ThrowIfNull(data.Player);
+        // Returning player: hydrate preferences, race levels, and skill allocations from DB records
+        var validRace = _registry.GetRace(data.Player.CurrentRace)?.Key
+                        ?? _registry.GetDefaultRace(_config.DefaultRace)?.Key
+                        ?? _config.DefaultRace;
+        cur.ClearRaces();
+        cur.CurrentRaceKey = validRace;
+        cur.BankLevel = data.Player.BankLevel;
+        cur.RestedXp = data.Player.RestedXp;
+        cur.MenuType = string.IsNullOrWhiteSpace(data.Player.MenuType) ? _config.DefaultMenuType : data.Player.MenuType;
+        cur.MenuSelectKey = string.Equals(data.Player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
+        cur.InspectUltimate = data.Player.InspectUltimate;
+        cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
+        cur.UltimateSounds = data.Player.UltimateSounds;
+        cur.SkillSounds = data.Player.SkillSounds;
+        cur.SkillSoundVolume = data.Player.SkillSoundVolume;
+        cur.EffectQuality = data.Player.EffectQuality;
+        cur.KillRecapEnabled = data.Player.KillRecapEnabled;
+        cur.KillRecapSeconds = data.Player.KillRecapSeconds;
+        cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
+        cur.ItemHudEnabled = data.Player.ItemHudEnabled;
+        cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
+        cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
+        cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
+        cur.DailyQuest = DailyQuestProgress.Parse(data.Player.QuestDate, data.Player.QuestProgress);
+        cur.RecordRecentRace(cur.CurrentRaceKey);
+        cur.LastConnect = data.Player.LastConnect;
+
+        foreach (var r in data.Races)
+        {
+            var rp = cur.GetOrCreateRaceProgress(r.RaceKey, initializeAtLevelOne: false);
+            rp.Xp = r.Xp;
+            rp.Level = r.Level;
+            rp.Unused = r.Unused;
+            rp.Prestige = r.Prestige;
+            rp.PrestigeGranted = r.PrestigeGranted;
+            rp.PrestigeLevels = r.PrestigeLevels;
+            rp.MasteryKills = Math.Max(0, r.MasteryKills);
+            rp.MasteryTier = Math.Max(0, r.MasteryTier);
+        }
+        foreach (var s in data.Skills)
+        {
+            var rp = cur.GetOrCreateRaceProgress(s.RaceKey, initializeAtLevelOne: false);
+            rp.Skills[s.SkillKey] = s.Level;
+        }
+        bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
+        cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
+
+        // Offline Rested XP accrual (up to 7 days)
+        if (_config.RestedXpEnabled && cur.LastConnect > 0 && _config.RestedXpOfflineIntervalSeconds > 0)
+        {
+            long elapsed = Math.Clamp(now - cur.LastConnect, 0, _config.RestedXpOfflineMaxSeconds);
+            int gained = (int)(elapsed / _config.RestedXpOfflineIntervalSeconds);
+            int capped = ApplyRestedXpAccrual(cur.RestedXp, gained, _config.RestedXpPoolCap);
+            if (capped != cur.RestedXp)
+            {
+                cur.RestedXp = capped;
+                cur.IsDirty = true;
+            }
+        }
+
+        cur.LastConnect = now;
+        cur.IsLoaded = true;
+        cur.IsLoadingFromDb = false;
+        cur.LastLoadFailedAt = null;
+        if (createdCurrentRace)
+            cur.MarkRaceDirty(cur.CurrentRaceKey);
+
+        bool spawnedBeforeLoad = cur.SpawnedBeforeDbLoad;
+        cur.SpawnedBeforeDbLoad = false;
+        return spawnedBeforeLoad;
     }
 
     // Loads a human player's profile asynchronously, hydrates the live session on the game thread, and retries once on failure
@@ -560,76 +642,7 @@ public sealed class ProgressionService : ISessionProvider
                     }
                     else
                     {
-                        // Returning player: hydrate preferences, race levels, and skill allocations from DB records
-                        var validRace = _registry.GetRace(data.Player.CurrentRace)?.Key
-                                        ?? _registry.GetDefaultRace(_config.DefaultRace)?.Key
-                                        ?? _config.DefaultRace;
-                        cur.ClearRaces();
-                        cur.CurrentRaceKey = validRace;
-                        cur.BankLevel = data.Player.BankLevel;
-                        cur.RestedXp = data.Player.RestedXp;
-                        cur.MenuType = string.IsNullOrWhiteSpace(data.Player.MenuType) ? _config.DefaultMenuType : data.Player.MenuType;
-                        cur.MenuSelectKey = string.Equals(data.Player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
-                        cur.InspectUltimate = data.Player.InspectUltimate;
-                        cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
-                        cur.UltimateSounds = data.Player.UltimateSounds;
-                        cur.SkillSounds = data.Player.SkillSounds;
-                        cur.SkillSoundVolume = data.Player.SkillSoundVolume;
-                        cur.EffectQuality = data.Player.EffectQuality;
-                        cur.KillRecapEnabled = data.Player.KillRecapEnabled;
-                        cur.KillRecapSeconds = data.Player.KillRecapSeconds;
-                        cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
-                        cur.ItemHudEnabled = data.Player.ItemHudEnabled;
-                        cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
-                        cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
-                        cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
-                        cur.DailyQuest = DailyQuestProgress.Parse(data.Player.QuestDate, data.Player.QuestProgress);
-                        cur.RecordRecentRace(cur.CurrentRaceKey);
-                        cur.LastConnect = data.Player.LastConnect;
-
-                        foreach (var r in data.Races)
-                        {
-                            var rp = cur.GetOrCreateRaceProgress(r.RaceKey, initializeAtLevelOne: false);
-                            rp.Xp = r.Xp;
-                            rp.Level = r.Level;
-                            rp.Unused = r.Unused;
-                            rp.Prestige = r.Prestige;
-                            rp.PrestigeGranted = r.PrestigeGranted;
-                            rp.PrestigeLevels = r.PrestigeLevels;
-                            rp.MasteryKills = Math.Max(0, r.MasteryKills);
-                            rp.MasteryTier = Math.Max(0, r.MasteryTier);
-                        }
-                        foreach (var s in data.Skills)
-                        {
-                            var rp = cur.GetOrCreateRaceProgress(s.RaceKey, initializeAtLevelOne: false);
-                            rp.Skills[s.SkillKey] = s.Level;
-                        }
-                        bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
-                        cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
-
-                        // Offline Rested XP accrual (up to 7 days)
-                        if (_config.RestedXpEnabled && cur.LastConnect > 0 && _config.RestedXpOfflineIntervalSeconds > 0)
-                        {
-                            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                            long elapsed = Math.Clamp(now - cur.LastConnect, 0, _config.RestedXpOfflineMaxSeconds);
-                            int gained = (int)(elapsed / _config.RestedXpOfflineIntervalSeconds);
-                            int capped = ApplyRestedXpAccrual(cur.RestedXp, gained, _config.RestedXpPoolCap);
-                            if (capped != cur.RestedXp)
-                            {
-                                cur.RestedXp = capped;
-                                cur.IsDirty = true;
-                            }
-                        }
-
-                        cur.LastConnect = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                        cur.IsLoaded = true;
-                        cur.IsLoadingFromDb = false;
-                        cur.LastLoadFailedAt = null;
-                        if (createdCurrentRace)
-                            cur.MarkRaceDirty(cur.CurrentRaceKey);
-
-                        bool spawnedBeforeLoad = cur.SpawnedBeforeDbLoad;
-                        cur.SpawnedBeforeDbLoad = false;
+                        bool spawnedBeforeLoad = RestoreProfile(cur, data, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
                         // If the player spawned before DB hydration finished (even if their saved race equals the default race),
                         // re-apply their real race skills, lifecycle actions, and shop items now.
@@ -1760,6 +1773,13 @@ public sealed class ProgressionService : ISessionProvider
             return false;
         }
 
+        return WithdrawLevels(session, race, amount,
+            levels => GiveLevelsInternal(player, levels, suppressVfx: true), out feedback);
+    }
+
+    internal static bool WithdrawLevels(PlayerSession session, RaceDefinition race, int amount,
+        Action<int> grant, out string feedback)
+    {
         if (amount <= 0 || session.BankLevel < amount)
         {
             feedback = $"Not enough levels in bank (available: {session.BankLevel}).";
@@ -1776,7 +1796,7 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         session.BankLevel -= actual;
-        GiveLevelsInternal(player, actual, suppressVfx: true);
+        grant(actual);
         feedback = $"Withdrew {actual} level(s) into {race.Name}. Bank remaining: {session.BankLevel}.";
         return true;
     }
@@ -1850,16 +1870,10 @@ public sealed class ProgressionService : ISessionProvider
     }
 
     // Computes base kill/bot XP plus knife, headshot, and level-difference underdog bonuses
-    public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
+    internal (int Xp, List<string> Parts, int LevelBonus) CalculateKillXp(
+        bool bot, string weapon, bool headshot, int attackerLevel, int victimLevel)
     {
-        if (!attacker.IsValid || !victim.IsValid || attacker.Slot == victim.Slot) return;
-        if (!_config.FfaEnabled && attacker.Team == victim.Team) return;
-
-        var attSession = GetTypedSession(attacker);
-        var vicSession = GetTypedSession(victim);
-        if (attSession == null) return;
-
-        int xp = victim.IsBot ? _config.KillBotXp : _config.KillXp;
+        int xp = bot ? _config.KillBotXp : _config.KillXp;
         var parts = new List<string> { "a kill" };
         int levelBonus = 0;
 
@@ -1873,9 +1887,9 @@ public sealed class ProgressionService : ISessionProvider
             xp += _config.HeadshotXp;
             parts.Add("headshot");
         }
-        if (vicSession != null && vicSession.RaceLevel > attSession.RaceLevel && _config.BonusXpPerLevelDiff > 0)
+        if (victimLevel > attackerLevel && _config.BonusXpPerLevelDiff > 0)
         {
-            int diff = Math.Min(vicSession.RaceLevel - attSession.RaceLevel, _config.BonusXpLevelCap);
+            int diff = Math.Min(victimLevel - attackerLevel, _config.BonusXpLevelCap);
             int bonus = diff * _config.BonusXpPerLevelDiff;
             if (bonus > 0)
             {
@@ -1883,6 +1897,21 @@ public sealed class ProgressionService : ISessionProvider
                 levelBonus = bonus;
             }
         }
+
+        return (xp, parts, levelBonus);
+    }
+
+    public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
+    {
+        if (!attacker.IsValid || !victim.IsValid || attacker.Slot == victim.Slot) return;
+        if (!_config.FfaEnabled && attacker.Team == victim.Team) return;
+
+        var attSession = GetTypedSession(attacker);
+        var vicSession = GetTypedSession(victim);
+        if (attSession == null) return;
+
+        var (xp, parts, levelBonus) = CalculateKillXp(victim.IsBot, weapon, headshot,
+            attSession.RaceLevel, vicSession?.RaceLevel ?? 0);
 
         // Nemesis bounty (WCS-53): human-vs-human only; bots never build or pay a bounty.
         // nemesis_kills <= 0 disables tracking entirely inside the tracker.

@@ -14,7 +14,7 @@ namespace WCS2.Tests;
 
 // Exercise the real dispatcher after native player validation. The probes only
 // record calls and mutate managed context fields, never dereference a CS2 handle.
-public sealed class SkillExecutionEngineTests
+public sealed partial class SkillExecutionEngineTests
 {
     private sealed class FixedRoll : Random
     {
@@ -40,9 +40,16 @@ public sealed class SkillExecutionEngineTests
         public IWeaponService Weapons => throw new NotSupportedException();
         public IEffectsService Effects => throw new NotSupportedException();
         public ITeleportService Teleport => throw new NotSupportedException();
-        public Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null) => throw new NotSupportedException();
+        public Action? DeathTimer { get; private set; }
+        public Timer AddTimer(float delaySeconds, Action callback, TimerFlags? flags = null)
+        {
+            Assert.Equal(TimerFlags.STOP_ON_MAPCHANGE, flags);
+            DeathTimer = callback;
+            return null!;
+        }
         public void RunNextFrame(Action action) => throw new NotSupportedException();
-        public IPlayerSession? GetSession(CCSPlayerController player) => throw new NotSupportedException();
+        public IPlayerSession? LiveSession { get; set; }
+        public IPlayerSession? GetSession(CCSPlayerController player) => LiveSession;
         public IReadOnlyList<CCSPlayerController> GetAlivePlayers(CsTeam? team = null) => throw new NotSupportedException();
         public void GiveLevels(CCSPlayerController player, int levels) => throw new NotSupportedException();
         public int GiveXp(CCSPlayerController player, int xp, string? reason = null) => throw new NotSupportedException();

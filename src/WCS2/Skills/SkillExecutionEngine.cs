@@ -58,8 +58,40 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
     // --- Registration & Initialization ---
 
-    public SkillExecutionEngine(ISkillServices services)
+    // Native operations used at the two ends of a delayed action. Only identities
+    // are retained across frames, never a controller from the original event.
+    internal readonly record struct Identity(int Slot, ulong SteamId, bool IsBot);
+
+    internal class DelayedPlayers(ISkillServices services)
     {
+        public virtual Identity Capture(CCSPlayerController player) =>
+            new(player.Slot, player.SteamID, player.IsBot);
+
+        public virtual CCSPlayerController? Find(int slot) => Utilities.GetPlayerFromSlot(slot);
+        public virtual bool Valid(CCSPlayerController player) => SkillHelpers.IsValidPlayer(player);
+        public virtual bool Alive(CCSPlayerController player) => SkillHelpers.IsAlive(player);
+        public virtual bool Enemies(CCSPlayerController owner, CCSPlayerController target) =>
+            SkillHelpers.IsEnemy(owner, target, services.Sessions.IsFriendlyFireAllowed());
+
+        public virtual void Schedule(CCSPlayerController owner, float delay, Action run, string tag) =>
+            services.State.SchedulePlayerTimer(owner, delay, run, repeat: false, tag: tag);
+
+        public CCSPlayerController? Resolve(Identity id)
+        {
+            var player = Find(id.Slot);
+            if (player == null || !Valid(player)) return null;
+            var live = Capture(player);
+            return live.IsBot == id.IsBot && (id.IsBot || live.SteamId == id.SteamId) ? player : null;
+        }
+    }
+
+    private readonly DelayedPlayers _delayed;
+
+    public SkillExecutionEngine(ISkillServices services) : this(services, new DelayedPlayers(services)) { }
+
+    internal SkillExecutionEngine(ISkillServices services, DelayedPlayers delayed)
+    {
+        _delayed = delayed;
         _services = services;
 
         // Register all composable Phase 1 skill primitives
@@ -1154,9 +1186,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         succeeded += pendingDelayed.Count;
 
         // Capture value-type identities so delayed callbacks re-resolve live player handles safely
-        int ownerSlot = ctx.Owner.Slot;
-        ulong ownerSteamId = ctx.Owner.SteamID;
-        bool ownerIsBot = ctx.Owner.IsBot;
+        var owner = _delayed.Capture(ctx.Owner);
         string capturedRaceKey = ctx.OwnerSession.CurrentRaceKey;
         var capturedServices = ctx.Services;
         var capturedRace = ctx.Race;
@@ -1167,15 +1197,11 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         bool capturedIsSkillDamage = ctx.IsSkillDamage;
         bool capturedSuppressChat = ctx.SuppressGenericSpawnChat;
 
-        bool hasAttacker = ctx.Attacker != null && SkillHelpers.IsValidPlayer(ctx.Attacker);
-        int attackerSlot = hasAttacker ? ctx.Attacker!.Slot : -1;
-        ulong attackerSteamId = hasAttacker ? ctx.Attacker!.SteamID : 0;
-        bool attackerIsBot = hasAttacker && ctx.Attacker!.IsBot;
+        Identity? CaptureTarget(CCSPlayerController? player) =>
+            player != null && _delayed.Valid(player) ? _delayed.Capture(player) : null;
 
-        bool hasVictim = ctx.Victim != null && SkillHelpers.IsValidPlayer(ctx.Victim);
-        int victimSlot = hasVictim ? ctx.Victim!.Slot : -1;
-        ulong victimSteamId = hasVictim ? ctx.Victim!.SteamID : 0;
-        bool victimIsBot = hasVictim && ctx.Victim!.IsBot;
+        var attacker = CaptureTarget(ctx.Attacker);
+        var victim = CaptureTarget(ctx.Victim);
 
         bool isOffensiveTrigger = capturedTrigger is SkillTrigger.PlayerAttacker
             or SkillTrigger.PlayerVictim
@@ -1196,13 +1222,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                     return;
 
-                var liveOwner = Utilities.GetPlayerFromSlot(ownerSlot);
-                if (!SkillHelpers.IsValidPlayer(liveOwner)
-                    || liveOwner!.IsBot != ownerIsBot
-                    || (!ownerIsBot && liveOwner.SteamID != ownerSteamId))
-                    return;
-
-                if (capturedTrigger != SkillTrigger.PlayerDeath && !SkillHelpers.IsAlive(liveOwner))
+                var liveOwner = _delayed.Resolve(owner);
+                if (liveOwner == null || (capturedTrigger != SkillTrigger.PlayerDeath && !_delayed.Alive(liveOwner)))
                     return;
 
                 var liveSession = _services.Sessions.GetSession(liveOwner);
@@ -1213,41 +1234,22 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 if (!liveSession.CurrentRaceKey.Equals(capturedRaceKey, StringComparison.OrdinalIgnoreCase))
                     return;
 
-                CCSPlayerController? liveAttacker = null;
-                if (hasAttacker)
+                bool ResolveTarget(Identity? id, out CCSPlayerController? target)
                 {
-                    var candAtt = Utilities.GetPlayerFromSlot(attackerSlot);
-                    if (SkillHelpers.IsValidPlayer(candAtt)
-                        && candAtt!.IsBot == attackerIsBot
-                        && (attackerIsBot || candAtt.SteamID == attackerSteamId))
-                    {
-                        bool isSelf = candAtt.Slot == liveOwner.Slot;
-                        if (!isOffensiveTrigger || (SkillHelpers.IsAlive(candAtt) && (isSelf || IsValidCombatPair(liveOwner, candAtt))))
-                            liveAttacker = candAtt;
-                    }
+                    target = null;
+                    if (id is not { } identity) return true;
+                    var candidate = _delayed.Resolve(identity);
+                    bool self = identity.Slot == owner.Slot;
+                    if (candidate != null && (!isOffensiveTrigger ||
+                        (_delayed.Alive(candidate) && (self || _delayed.Enemies(liveOwner, candidate)))))
+                        target = candidate;
 
-                    // For offensive triggers with a non-self attacker, abort if target died or switched teams
-                    if (isOffensiveTrigger && attackerSlot != ownerSlot && liveAttacker == null)
-                        return;
+                    // Noncombat actions can still run without the original opponent.
+                    return !isOffensiveTrigger || self || target != null;
                 }
 
-                CCSPlayerController? liveVictim = null;
-                if (hasVictim)
-                {
-                    var candVic = Utilities.GetPlayerFromSlot(victimSlot);
-                    if (SkillHelpers.IsValidPlayer(candVic)
-                        && candVic!.IsBot == victimIsBot
-                        && (victimIsBot || candVic.SteamID == victimSteamId))
-                    {
-                        bool isSelf = candVic.Slot == liveOwner.Slot;
-                        if (!isOffensiveTrigger || (SkillHelpers.IsAlive(candVic) && (isSelf || IsValidCombatPair(liveOwner, candVic))))
-                            liveVictim = candVic;
-                    }
-
-                    // For offensive triggers with a non-self victim, abort if target died or switched teams
-                    if (isOffensiveTrigger && victimSlot != ownerSlot && liveVictim == null)
-                        return;
-                }
+                if (!ResolveTarget(attacker, out var liveAttacker) || !ResolveTarget(victim, out var liveVictim))
+                    return;
 
                 var delayedCtx = new SkillContext
                 {
@@ -1286,8 +1288,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             }
             else
             {
-                _services.State.SchedulePlayerTimer(scheduleOwner, capturedAction.Delay, RunDelayed,
-                    repeat: false, tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
+                _delayed.Schedule(scheduleOwner, capturedAction.Delay, RunDelayed,
+                    tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }
 
