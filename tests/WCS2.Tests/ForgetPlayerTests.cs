@@ -66,6 +66,45 @@ public sealed class ForgetPlayerTests
         Assert.False(tombstone.IsForgotten(0UL));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedRecoveryCannotResurrectForgottenSnapshot(bool reconnect)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(dir.FullName, "forget.sqlite");
+            using var repo = new SqliteWcsRepository(path, NullLogger.Instance);
+            await repo.InitializeAsync();
+            var retry = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+            repo.ScheduleRecoveryForTest = action => retry.TrySetResult(action);
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+            await db.OpenAsync();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "CREATE TRIGGER fail BEFORE INSERT ON players BEGIN SELECT RAISE(ABORT, 'fixture'); END;";
+            await cmd.ExecuteNonQueryAsync();
+            var player = new PlayerRecord { SteamId = PlayerA, Name = "old" };
+            Assert.True(repo.EnqueueSavePlayer(player, [new RaceRecord { RaceKey = "old" }], []));
+            var recover = await retry.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cmd.CommandText = "DROP TRIGGER fail";
+            await cmd.ExecuteNonQueryAsync();
+            await repo.ForgetPlayerAsync(PlayerA);
+            if (reconnect)
+            {
+                player.Name = "new";
+                Assert.True(repo.EnqueueSavePlayer(player, [new RaceRecord { RaceKey = "new" }], []));
+            }
+            recover();
+            Assert.True(await repo.FlushAsync());
+            if (reconnect)
+                Assert.Equal("new", Assert.Single((await repo.LoadPlayerAsync(PlayerA)).Races).RaceKey);
+            else
+                Assert.Equal(0, (await repo.CountPlayerDataAsync(PlayerA)).Total);
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Fact]
     public async Task ForgetPlayerAsync_DeletesOnlyTargetPlayerTransactionally_AndDropsPendingSave()
     {
