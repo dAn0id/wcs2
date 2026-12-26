@@ -1,5 +1,7 @@
 """Run with python3 test_setup.py on Linux."""
 from pathlib import Path
+import json
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,6 +17,44 @@ class SetupTests(unittest.TestCase):
         self.root.mkdir()
         self.stage = Path(tmp.name) / "stage"
         self.stage.mkdir()
+
+    def test_stable_release_metadata(self):
+        filename = "WCS2-v9.10.11-linux-x64.zip"
+        url = "https://github.com/dAn0id/wcs2/releases/download/v9.10.11/" + filename
+        asset = dict(name=filename, browser_download_url=url, state="uploaded",
+                     size=100, digest="sha256:" + "a" * 64)
+        release = dict(tag_name="v9.10.11", draft=False, prerelease=False, assets=[asset])
+        with patch("setup.subprocess.run") as request:
+            request.return_value.stdout = json.dumps(release).encode()
+            self.assertEqual(setup.latest_wcs2(), (url, "a" * 64, setup.CSS + "plugins/"))
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[0][-1], setup.LATEST_URL)
+        for bad in [dict(draft=True), dict(prerelease=True), dict(tag_name="v9.10.11-beta"),
+                    dict(assets=[]), dict(assets=[asset, asset]), dict(assets=None)]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                setup.stable_package({**release, **bad})
+        for bad in [dict(digest=None), dict(digest="sha256:abc"), dict(state="new"),
+                    dict(size=0), dict(size=129 << 20), dict(browser_download_url=url + "?other")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                setup.stable_package({**release, "assets": [{**asset, **bad}]})
+
+    @patch("setup.subprocess.run")
+    def test_release_lookup_failure_stops_before_download(self, request):
+        request.side_effect = subprocess.CalledProcessError(22, "curl")
+        with self.assertRaisesRegex(ValueError, "api.github.com"):
+            setup.unpack(setup.WCS2, self.stage)
+        request.assert_called_once()
+        self.assertFalse(list(self.stage.iterdir()))
+
+    @patch("setup.latest_wcs2")
+    @patch("setup.subprocess.run")
+    def test_wcs2_hash_checked_before_extraction(self, download, latest):
+        latest.return_value = ("https://github.com/test.zip", "0" * 64, setup.CSS + "plugins/")
+        (self.stage.parent / "download").write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            setup.unpack(setup.WCS2, self.stage)
+        latest.assert_called_once()
+        self.assertFalse(list(self.stage.iterdir()))
 
     def test_registration(self):
         text = "\tGame_LowViolence csgo_lv\r\n\tGame csgo\r\n"

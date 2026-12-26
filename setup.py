@@ -2,6 +2,7 @@
 """Interactive WCS2 installation for Linux x86-64. No third-party Python modules."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -18,7 +19,9 @@ CSS = "addons/counterstrikesharp/"
 CFG = "cfg/multiaddonmanager/multiaddonmanager.cfg"
 ITEM = "3861001356"
 GH = "https://github.com/"
-# Review package layout and update hashes together when changing versions.
+LATEST_URL = "https://api.github.com/repos/dAn0id/wcs2/releases/latest"
+WCS2 = "WCS2 (latest stable)"
+# Only dependencies are pinned. Resolve WCS2 once when its download is selected.
 PACKAGES = {
     "Metamod:Source 2.0 build 1494": (
         "https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1494-linux.tar.gz",
@@ -32,9 +35,7 @@ PACKAGES = {
     "MultiAddonManager 1.7.5 (SteamRT3)": (
         GH + "Source2ZE/MultiAddonManager/releases/download/v1.7.5/MultiAddonManager-v1.7.5-steamrt3.tar.gz",
         "e6e6ff6470153b4579f7d668871c3562184ef325d9934bdfb6566c34cae274b3", ""),
-    "WCS2 3.6.6": (
-        GH + "dAn0id/wcs2/releases/download/v3.6.6/WCS2-v3.6.6-linux-x64.zip",
-        "93180bbdf1f6b5cbc0f90a07914dafbd626f5118c07637d0fde38b0e13274e40", CSS + "plugins/"),
+    WCS2: None,
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "MultiAddonManager / WCS2 " + ITEM]
 
@@ -576,9 +577,46 @@ def prepare(root, stage, name, states):
         shutil.rmtree(candidate)
 
 
+def stable_package(release):
+    if (not isinstance(release, dict) or release.get("draft") is not False
+            or release.get("prerelease") is not False
+            or not isinstance(release.get("assets"), list)):
+        raise ValueError("Expected a stable WCS2 GitHub release.")
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
+        raise ValueError("Invalid stable WCS2 release tag.")
+    filename = f"WCS2-{tag}-linux-x64.zip"
+    url = f"{GH}dAn0id/wcs2/releases/download/{tag}/{filename}"
+    matches = [a for a in release["assets"] if isinstance(a, dict) and a.get("name") == filename]
+    if len(matches) != 1:
+        raise ValueError(f"Expected exactly one {filename}. Retry after the release finishes.")
+    asset = matches[0]
+    digest = asset.get("digest")
+    size = asset.get("size")
+    if (asset.get("browser_download_url") != url or asset.get("state") != "uploaded"
+            or type(size) is not int or not 0 < size <= 128 << 20
+            or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        raise ValueError(f"Invalid WCS2 archive metadata or SHA-256 for {filename}.")
+    return url, digest.removeprefix("sha256:"), CSS + "plugins/"
+
+
+def latest_wcs2():
+    print("Looking up the latest stable WCS2 Linux release ...", flush=True)
+    try:
+        data = subprocess.run(["curl", "-q", "-fsS", "--proto", "=https", "--retry", "2",
+                               "--connect-timeout", "10", "--max-time", "20",
+                               "--max-filesize", "1048576", LATEST_URL], check=True,
+                              stdout=subprocess.PIPE).stdout
+        release = json.loads(data)
+    except (subprocess.CalledProcessError, ValueError) as error:
+        raise ValueError("Cannot read the latest WCS2 release. Check api.github.com access "
+                         "and GitHub rate limits, then retry.") from error
+    return stable_package(release)
+
+
 def unpack(name, stage):
-    url, digest, prefix = PACKAGES[name]
-    print("Downloading and verifying", name, flush=True)
+    url, digest, prefix = latest_wcs2() if name == WCS2 else PACKAGES[name]
+    print("Downloading and verifying", url.rsplit("/", 1)[-1] if name == WCS2 else name, flush=True)
     package = stage.parent / "download"
     subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
                     "--connect-timeout", "15", "--max-time", "300", "-o", str(package), url], check=True)
