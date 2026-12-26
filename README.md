@@ -29,7 +29,7 @@ WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) b
 
 Back up your server. If your host already installed Metamod, run `meta version` in the **server console**. If it reports a current 2.0 build, skip to **Install WCS2**.
 
-1. Stop CS2. On the [official Metamod:Source Dev Builds page](https://www.metamodsource.net/downloads.php?branch=master), select **Linux** under the latest **2.0** build. [Build 1494 for Linux](https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1494-linux.tar.gz) was current when this guide was updated. If a newer build is listed, use it.
+1. Stop your CS2 server. On the [official Metamod:Source Dev Builds page](https://www.metamodsource.net/downloads.php?branch=master), select **Linux** under the latest **2.0** build. [Build 1494 for Linux](https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1494-linux.tar.gz) was current when this guide was updated. If a newer build is listed, use it.
 2. Extract the `.tar.gz` archive. Copy the entire `addons` folder into `game/csgo/`, merging any existing folders. Check that these two files are present.
 
 ```text
