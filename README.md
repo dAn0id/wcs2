@@ -4,6 +4,14 @@
 
 # WCS2 for Counter-Strike 2
 
+[![Build and tests](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/dAn0id/wcs2)](https://github.com/dAn0id/wcs2/releases/latest)
+[![Release downloads](https://img.shields.io/github/downloads/dAn0id/wcs2/total)](https://github.com/dAn0id/wcs2/releases)
+[![Passed .NET tests](https://raw.githubusercontent.com/dAn0id/wcs2/badges/tests.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+[![WCS2 line coverage](https://raw.githubusercontent.com/dAn0id/wcs2/badges/coverage.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/platform-Linux%20x64-orange)
+![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
+
 Choose a race, earn XP and build your skills across matches. WCS2 brings 21 playable races, a shop, prestige ranks and custom abilities to **Linux x64 CS2 dedicated servers**. Players spend skill points in Panorama and track cooldowns on a live skill bar.
 
 WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) by [ThaPwned](https://github.com/ThaPwned). That work inspired the progression system at the heart of WCS2. Today, WCS2 is developed independently on CounterStrikeSharp, with its own skill engine, race builder and Workshop effects.

@@ -6,28 +6,75 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: Build & Test (.NET 10)
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Test SSH installer on Linux
         run: python3 test_setup.py
 
-      - name: Setup .NET 10.0 SDK
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
       - name: Build solution
         run: dotnet build src/WCS2.sln -c Release --no-incremental
 
-      - name: Strict config & Race Builder validation
-        run: dotnet test src/WCS2.sln -c Release --no-build --filter "Category=ConfigValidation" --verbosity normal
+      - name: Run all tests including strict config and Race Builder validation
+        run: |
+          dotnet test src/WCS2.sln -c Release --no-build \
+            --logger "trx;LogFileName=tests.trx" --results-directory results \
+            --collect "Code Coverage;Format=Cobertura"
 
-      - name: Run tests
-        run: dotnet test src/WCS2.sln -c Release --no-build --filter "Category!=ConfigValidation"
+      - name: Measure WCS2 line coverage and generate badges
+        run: python3 .github/badges.py results
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-results
+          path: |
+            results/tests.trx
+            results/*/*.cobertura.xml
+            results/badges/*.svg
+          retention-days: 14
+          if-no-files-found: error
+
+  badges:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-badges
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-results
+          path: results
+      - name: Publish badges for the latest main commit
+        run: |
+          git fetch origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then exit 0; fi
+          if git ls-remote --exit-code --heads origin badges >/dev/null; then
+            git fetch origin badges
+            git switch -c badges FETCH_HEAD
+          else
+            git switch --orphan badges
+          fi
+          cp results/badges/{tests,coverage}.svg .
+          git add tests.svg coverage.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update test badges for $GITHUB_SHA"
+          git push origin HEAD:badges
