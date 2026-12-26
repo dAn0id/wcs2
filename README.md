@@ -54,7 +54,7 @@ SearchPaths
 
 **Check ownership before setup.** The Linux user running CS2 must own `game/csgo/addons/metamod/` and be able to write to it. Check with `ls -ld game/csgo/addons/metamod` after uploading the files. If the owner differs, reset ownership in your hosting panel or ask your host to assign the directory to the game server user.
 
-1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
+1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip?v=1.0.1) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
 2. Start a map and follow **[WCS2 Setup]** in the server console. Wait for the restart instruction. Restart CS2, load a map and run `wcs_install_status`. Join and test `!wcs`.
 
 The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2-installer#readme).
