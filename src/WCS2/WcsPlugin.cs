@@ -123,6 +123,27 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     }
 
     private WcsConfig _config = new();
+    private MultikillTracker? _multikills;
+
+    private void TrackMultikill(CCSPlayerController? attacker, CCSPlayerController victim)
+    {
+        if (_multikills == null) return;
+        if (Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+            .FirstOrDefault()?.GameRules?.WarmupPeriod != false) return;
+        bool valid = attacker is { IsValid: true, IsBot: false, IsHLTV: false };
+        var (bonus, label) = _multikills.Death(victim.Slot, valid ? attacker!.Slot : -1,
+            valid && (_config.FfaEnabled || attacker!.Team != victim.Team), victim.IsBot,
+            _config.FfaEnabled, Server.CurrentTime, _config.MultikillXp,
+            _config.MultikillWindowSeconds, _config.MultikillCountBots);
+        if (label == null || attacker == null) return;
+        if (bonus > 0)
+            _progression.GiveXp(attacker, bonus, label, applyEventMultiplier: false, enforceMinPlayers: true);
+        foreach (var p in Utilities.GetPlayers())
+            if (p.IsValid && !p.IsBot && !p.IsHLTV &&
+                (p.Slot == attacker.Slot || (!_config.FfaEnabled && p.Team == attacker.Team)))
+                _effects.PrintChat(p, $"{attacker.PlayerName}: {label}!");
+    }
+
     private RaceRegistry _registry = null!;
     private SqliteWcsRepository _repo = null!;
     private PlayerStateManager _state = null!;
@@ -637,6 +658,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _shop.OnMapChange();
             _menus.ClearAllTransientState();
             _effects.OnMapStart();
+            _multikills = null;
             _engine.OnRoundEnd();
             _updater.OnMapStart();
             foreach (var delay in new[] { 2f, 10f, 30f, 90f })
@@ -654,6 +676,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
             _teleportedDecoys.Clear();
+            _multikills = null;
             _engine.OnRoundEnd();
             _combat.ClearPendingSkillKills();
             _state.ResetAllOnMapChange();
@@ -685,6 +708,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _menus.ClearPlayerState(steamId);
                 _shop.OnPlayerDisconnect(steamId);
             }
+            _multikills?.Leave(slot);
             _state.ResetTransientStateBySlot(slot);
             _weapons.ClearRestrictionsBySlot(slot);
             _progression.OnPlayerDisconnectBySlot(slot);
@@ -709,6 +733,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var player = ev.Userid;
             if (player != null && player.IsValid)
             {
+                _multikills?.Leave(player.Slot);
                 _activeFireballThrows.Remove(player.Slot);
                 var session = _progression.GetTypedSession(player);
                 ulong steamId = session?.SteamId ?? player.SteamID;
@@ -734,6 +759,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (session != null) _engine.CleanupPlayer(player, session);
                 _state.ResetTransientState(player, isDisconnect: false);
                 _weapons.ClearRestrictions(player);
+                _multikills?.Leave(player.Slot);
                 _progression.OnReviveContractPlayerLeft(player);
 
                 // Notify root admins of pending GitHub updates once they settle onto a playing team
@@ -760,6 +786,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (player.Team != CsTeam.Terrorist && player.Team != CsTeam.CounterTerrorist)
                 return HookResult.Continue;
 
+            if (!player.IsBot && !player.IsHLTV) _multikills?.Join(player.Slot, player.Team);
             ScheduleTraceProbe();
             _progression.EnsureSession(player);
             int slot = player.Slot;
@@ -982,6 +1009,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
+            if (victim is { IsValid: true }) TrackMultikill(attacker, victim);
+
             // Killer XP and on-kill skill triggers (respecting FFA toggle and excluding suicides)
             if (attacker != null && attacker.IsValid && victim != null && victim.IsValid
                 && attacker.Slot != victim.Slot
@@ -1198,6 +1227,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _roundGeneration++;
             _skillHud.ClearToasts();
             _progression.OnRoundStart();
+            _multikills = _config.MultikillXp > 0 ? new MultikillTracker() : null;
+            if (_multikills != null)
+                foreach (var p in Utilities.GetPlayers())
+                    if (p.IsValid && !p.IsBot && !p.IsHLTV && p.Team is CsTeam.Terrorist or CsTeam.CounterTerrorist)
+                        _multikills.Join(p.Slot, p.Team);
             _processedFireballs.Clear();
             _activeFireballThrows.Clear();
             ClearAllPoisonSmokes();
@@ -1256,6 +1290,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             _damageNumbers.Clear();
             _roundGeneration++;
+            _multikills = null;
             _engine.OnRoundEnd();
             CsTeam winner = (CsTeam)ev.Winner;
             bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
@@ -4536,6 +4571,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir, fallback: _config);
+        if (_config.MultikillXp == 0) _multikills = null;
         _log.SetMinimumLevel(_config.LogLevel);
         _updater.UpdateConfig(_config);
         _telemetry.UpdateConfig(_config);
