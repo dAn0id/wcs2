@@ -7,6 +7,18 @@ namespace WCS2.Tests;
 
 public class AdminGivePrestigeTests
 {
+    [Fact]
+    public void DefaultCapCountsOnlySixtyEarnedRanksPerRace()
+    {
+        int cap = new WCS2.Config.WcsConfig().PrestigeMax;
+        Assert.Equal(60, cap);
+        var race = new RaceProgress { Prestige = 59, PrestigeGranted = 60 };
+        Assert.False(race.AtPrestigeCap(cap));
+        race.Prestige++;
+        Assert.True(race.AtPrestigeCap(cap));
+        Assert.False(race.AtPrestigeCap(0));
+    }
+
     [Theory]
     [InlineData("-1", -1)]
     [InlineData("+12", 12)]

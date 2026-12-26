@@ -193,9 +193,9 @@ public sealed class WcsConfig
     [JsonPropertyName("prestige_bank_bonus")]
     public int PrestigeBankBonus { get; set; } = 10;
 
-    // Maximum prestige tier per race (0 = unlimited)
+    // Maximum earned prestige tier per race (0 = unlimited)
     [JsonPropertyName("prestige_max")]
-    public int PrestigeMax { get; set; } = 0;
+    public int PrestigeMax { get; set; } = 60;
 
     // --- Race Mastery (WCS-57) ---
 
