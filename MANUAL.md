@@ -200,7 +200,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
   - `wcs_export_player <steamid64>` — Exports a player's stored profile, races, and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_export_race <race_key>` — Exports the loaded race definition (active or `[DISABLED]`, incl. skills/actions after seed/sync/reload) as JSON between BEGIN/END markers to the console (read-only; WCS Admin / Root Admin / server console / RCON). Output over the 64k-char cap is reported as an error instead of being truncated.
   - `wcs_dump_player <name|steamid64>` — Dumps an online player's live session as JSON (current race, level/XP/prestige, invested skills with full definitions, active shop items with full item definitions) for troubleshooting a race + item combination (read-only; WCS Admin / Root Admin / server console / RCON; offline players: `wcs_export_player`).
-  - `wcs_admin_log [n]` — Displays the latest `n` entries from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_admin_log [action] [count]` — Displays the latest entries (default 20, range 1-200), optionally filtered by exact action ignoring case (e.g. `wcs_admin_log set_level 10` or `wcs_admin_log 25`) from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_update preview` / `wcs_update stable` - Switch channels, including a downgrade to the latest stable release. Root admins can also confirm the switch in **!wcsadmin > WCS2 Updates**. Without an argument the installed version determines the channel. Back up your plugin folder before testing previews.
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
   - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest release on the installed channel (`@css/root` / `admin_steam_ids` / server console / RCON).
@@ -296,7 +296,7 @@ bind c ability
 - `wcs_export_player <steamid64>` — Export one player's stored profile, races and skills as JSON to the console (read-only; `@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_export_race <race_key>` — Export the loaded race definition (incl. skills/actions) as JSON to the console (read-only; WCS Admin / Root Admin / server console / RCON).
 - `wcs_dump_player <name|steamid64>` — Dump an online player's live race, invested skills and active shop items as JSON (read-only; WCS Admin / Root Admin / server console / RCON).
-- `wcs_admin_log [n]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
+- `wcs_admin_log [action] [count]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---

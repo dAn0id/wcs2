@@ -3022,7 +3022,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Admin audit log viewer (server console or Root Admin); local SQLite data only
-        AddCommand("wcs_admin_log", "Show recent admin audit log entries: wcs_admin_log [n] (console/root-admin only)", (p, info) =>
+        AddCommand("wcs_admin_log", "Show recent admin audit log entries: wcs_admin_log [action] [count] (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -3030,8 +3030,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            string rawLimit = info.ArgCount > 1 ? info.GetArg(1) : string.Empty;
-            int limit = SqliteWcsRepository.ParseAdminLogLimit(rawLimit, defaultLimit: 20);
+            var (actionFilter, limit) = SqliteWcsRepository.ParseAdminLogArgs(
+                info.ArgCount > 1 ? info.GetArg(1) : null,
+                info.ArgCount > 2 ? info.GetArg(2) : null);
+            string emptyMessage = actionFilter == null
+                ? "No admin audit log entries recorded yet."
+                : "No entries for this action. Check the action name with wcs_admin_log.";
             int slot = p?.Slot ?? -1;
             ulong steamId = p?.SteamID ?? 0UL;
 
@@ -3040,7 +3044,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 try
                 {
                     await _repo.FlushAsync();
-                    var rows = await _repo.GetRecentAdminLogsAsync(limit);
+                    var rows = await _repo.GetRecentAdminLogsAsync(limit, actionFilter);
                     var lines = SqliteWcsRepository.FormatAdminLogLines(rows);
                     Server.NextWorldUpdate(() =>
                     {
@@ -3052,7 +3056,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                                 return;
                             if (lines.Count == 0)
                             {
-                                _effects.PrintChat(player, "No admin audit log entries recorded yet.");
+                                _effects.PrintChat(player, emptyMessage);
                                 return;
                             }
                             _effects.PrintChat(player, $"[WCS2] Showing last {lines.Count} admin log entry(s) in your console.");
@@ -3063,7 +3067,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         {
                             if (lines.Count == 0)
                             {
-                                Server.PrintToConsole("[WCS2] No admin audit log entries recorded yet.");
+                                Server.PrintToConsole($"[WCS2] {emptyMessage}");
                                 return;
                             }
                             Server.PrintToConsole($"[WCS2] Last {lines.Count} admin audit log entry(s):");

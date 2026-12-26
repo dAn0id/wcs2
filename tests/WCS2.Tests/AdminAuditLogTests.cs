@@ -34,6 +34,19 @@ public sealed class AdminAuditLogTests : IDisposable
         Assert.Equal(expected, SqliteWcsRepository.ParseAdminLogLimit(raw, defaultLimit: 20));
     }
 
+    [Theory]
+    [InlineData(null, null, null, 20)]
+    [InlineData("25", null, null, 25)]
+    [InlineData("-5", null, null, 1)]
+    [InlineData(" set_level ", null, "set_level", 20)]
+    [InlineData("reload", "5", "reload", 5)]
+    [InlineData("reload", "invalid", "reload", 20)]
+    [InlineData("reload", "500", "reload", 200)]
+    public void ParseArgs(string? first, string? second, string? action, int count)
+    {
+        Assert.Equal((action, count), SqliteWcsRepository.ParseAdminLogArgs(first, second));
+    }
+
     [Fact]
     public void FormatAdminLogLines_FormatsConsoleAndPlayerEntries()
     {
@@ -100,5 +113,11 @@ public sealed class AdminAuditLogTests : IDisposable
         Assert.Equal(5, all.Count);
         Assert.Equal(0UL, all[^1].AdminSteamId);
         Assert.Equal("CONSOLE", all[^1].AdminName);
+
+        var match = Assert.Single(await repo.GetRecentAdminLogsAsync(1, "ACT_2"));
+        Assert.Equal("act_2", match.Action);
+        Assert.Empty(await repo.GetRecentAdminLogsAsync(20, "act_%"));
+        Assert.Empty(await repo.GetRecentAdminLogsAsync(20, "unknown"));
+        Assert.Empty(await repo.GetRecentAdminLogsAsync(20, "' OR 1=1 --"));
     }
 }
