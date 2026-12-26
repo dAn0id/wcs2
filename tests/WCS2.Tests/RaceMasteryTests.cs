@@ -89,6 +89,27 @@ public sealed class RaceMasteryTests : IDisposable
     }
 
     [Fact]
+    public void SanitizeKeepsOriginalRewardPairsAndDoesNotPayTwice()
+    {
+        var config = new WcsConfig
+        {
+            MasteryKillThresholds = [500, 0, 100, 100],
+            MasteryBankRewards = [5, 9, 1, 7]
+        };
+        config.ValidateAndSanitize();
+        var thresholds = config.MasteryKillThresholds;
+        var rewards = config.MasteryBankRewards;
+        Assert.Equal([100, 500], thresholds);
+        Assert.Equal([1, 5], rewards);
+        Assert.Equal((1, 1), MasteryTiers.Evaluate(100, 0, thresholds, rewards));
+        Assert.Equal((2, 5), MasteryTiers.Evaluate(500, 1, thresholds, rewards));
+        Assert.Equal((2, 0), MasteryTiers.Evaluate(500, 2, thresholds, rewards));
+        var warnings = new List<string>();
+        config.ValidateAndSanitize(onWarning: (key, _) => warnings.Add(key));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
     public void Config_DefaultsAndSanitize()
     {
         var config = new WcsConfig();
