@@ -1864,6 +1864,16 @@
     };
   }
 
+  const builtInModels = new Map([
+    ["fat_guy", "models/wcs2/fat_guy/fat_guy.vmdl"],
+    ["human_alliance", "models/wcs2/metro_cop/metro_cop.vmdl"],
+    ["pyromancer", "models/wcs2/pyromancer/pyromancer.vmdl"],
+    ["barbarian", "models/wcs2/barbarian/barbarian.vmdl"],
+    ["archon_sorcerer", "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl"],
+    ["undead_scourge", "models/wcs2/undead_scourge/undead_scourge.vmdl"],
+    ["field_medic", "models/wcs2/metro_cop/metro_cop.vmdl"],
+  ]);
+
   function normalizeRace(raw) {
     const cleanCategories = sanitizeStringArray(raw?.categories);
     const r = {
@@ -1871,7 +1881,8 @@
       name: String(raw?.name || "Custom Race"),
       author: String(raw?.author || ""),
       description: String(raw?.description || ""),
-      player_model: String(raw?.player_model ?? (raw?.key === "fat_guy" ? "models/wcs2/fat_guy/fat_guy.vmdl" : ["human_alliance", "field_medic"].includes(raw?.key) ? "models/wcs2/metro_cop/metro_cop.vmdl" : raw?.key === "pyromancer" ? "models/wcs2/pyromancer/pyromancer.vmdl" : raw?.key === "barbarian" ? "models/wcs2/barbarian/barbarian.vmdl" : raw?.key === "archon_sorcerer" ? "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl" : raw?.key === "undead_scourge" ? "models/wcs2/undead_scourge/undead_scourge.vmdl" : "")),
+      enabled: raw?.enabled !== false,
+      player_model: String(raw?.player_model ?? builtInModels.get(raw?.key) ?? ""),
       required_level: Math.max(0, Math.min(100000, parseInt(raw?.required_level ?? 0, 10) || 0)),
       max_level: Math.max(0, Math.min(10000, parseInt(raw?.max_level ?? 0, 10) || 0)),
       team_limit: Math.max(0, Math.min(100, parseInt(raw?.team_limit ?? 0, 10) || 0)),
@@ -1935,7 +1946,8 @@
       name: race.name,
       author: race.author,
       description: race.description,
-      ...((race.player_model || ["fat_guy", "human_alliance", "field_medic", "pyromancer", "undead_scourge"].includes(race.key)) ? {player_model: race.player_model || ""} : {}),
+      ...(race.enabled === false ? {enabled: false} : {}),
+      ...((race.player_model || builtInModels.has(race.key)) ? {player_model: race.player_model || ""} : {}),
       required_level: parseInt(race.required_level, 10) || 0,
       max_level: Math.max(0, Math.min(10000, parseInt(race.max_level, 10) || 0)),
       team_limit: parseInt(race.team_limit, 10) || 0,
@@ -2346,6 +2358,7 @@
             </div>
           </div>
           <div class="field" style="margin-bottom:12px">
+            <label class="field-label"><input id="meta-enabled" type="checkbox" ${r.enabled !== false ? "checked" : ""}> Race enabled</label>
             <label for="meta-model" class="field-label">Player model</label>
             <select id="meta-model">
               <option value="">Default CS2 agent</option>
@@ -2475,6 +2488,7 @@
     });
     container.querySelector("#meta-author").addEventListener("input", e => { r.author = e.target.value; updatePreview(); });
     container.querySelector("#meta-desc").addEventListener("input", e => { r.description = e.target.value; updatePreview(); });
+    container.querySelector("#meta-enabled").addEventListener("change", e => { r.enabled = e.target.checked; updatePreview(); });
     container.querySelector("#meta-model").addEventListener("change", e => { r.player_model = e.target.value; updatePreview(); });
     container.querySelector("#meta-req-lvl").addEventListener("input", e => { r.required_level = parseInt(e.target.value, 10) || 0; updatePreview(); });
     container.querySelector("#meta-max-lvl").addEventListener("input", e => { r.max_level = Math.max(0, Math.min(10000, parseInt(e.target.value, 10) || 0)); updatePreview(); });
