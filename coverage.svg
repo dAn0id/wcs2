@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="121" height="20" role="img" aria-label="coverage: 27.8%">
-  <title>coverage: 27.8%</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="121" height="20" role="img" aria-label="coverage: 30.3%">
+  <title>coverage: 30.3%</title>
   <clipPath id="round"><rect width="121" height="20" rx="3"/></clipPath>
   <g clip-path="url(#round)">
     <path fill="#555" d="M0 0h67v20H0z"/>
@@ -7,6 +7,6 @@
   </g>
   <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
     <text x="33.5" y="14">coverage</text>
-    <text x="94.0" y="14">27.8%</text>
+    <text x="94.0" y="14">30.3%</text>
   </g>
 </svg>
