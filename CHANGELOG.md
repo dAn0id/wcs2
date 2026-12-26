@@ -4,6 +4,14 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.7] - 2026-12-26
+
+- All 72 skill primitives now have distinct icons. The skill bar and skill point menu use red for offense, blue for defense, brown for utility and gold for ultimates. Race authors can override the icon and color independently.
+- All 88 skills across the 21 bundled races specify their artwork and colors. The Race Builder offers 80 reusable icons, documents global settings and exports inline comments or strict JSON.
+- Refreshed shop and equipped-item artwork. Rune of Wisdom now costs $10,000 by default. Existing $9,000 entries use the new price at runtime.
+- Removed the preview update channel from the updater and admin menu. The SSH installer resolves the latest stable Linux ZIP and verifies its GitHub SHA-256 digest.
+- Update Workshop item 3861001356 for the new artwork and colors. Existing server configurations are preserved. Compare custom races with the bundled defaults to adopt the explicit icon assignments.
+
 ## [3.6.6] - 2026-12-26
 
 - Custom player models now wait at least one second after spawn before switching. WCS2 avoids repeated switches to the same target to reduce client instability during spawn.
