@@ -10,12 +10,18 @@ namespace WCS2.Skills.Primitives;
 
 internal static class ShopEconomy
 {
-    internal static bool Eligible(SkillContext ctx) =>
+    // Only Pickpocket follows FFA. Bounty Contract still needs a native enemy kill award.
+    internal static bool ValidPair(int ownerSlot, CsTeam ownerTeam, int victimSlot, CsTeam victimTeam,
+        bool allowSameTeam = false) =>
+        ownerSlot != victimSlot &&
+        ownerTeam is CsTeam.Terrorist or CsTeam.CounterTerrorist &&
+        victimTeam is CsTeam.Terrorist or CsTeam.CounterTerrorist &&
+        (ownerTeam != victimTeam || allowSameTeam);
+
+    internal static bool Eligible(SkillContext ctx, bool allowSameTeam = false) =>
         !ctx.IsSkillDamage && ctx.Victim is { IsValid: true } victim &&
-        ctx.Owner.Slot != victim.Slot &&
-        ctx.Owner.Team is CsTeam.Terrorist or CsTeam.CounterTerrorist &&
-        victim.Team is CsTeam.Terrorist or CsTeam.CounterTerrorist &&
-        ctx.Owner.Team != victim.Team && !ShopService.PurchasesBlocked() &&
+        ValidPair(ctx.Owner.Slot, ctx.Owner.Team, victim.Slot, victim.Team, allowSameTeam) &&
+        !ShopService.PurchasesBlocked() &&
         (ConVar<bool>.Find("mp_playercashawards")?.Value ?? true);
 
     internal static int Room(CCSPlayerController player) =>
@@ -88,7 +94,8 @@ internal sealed class PickpocketPrimitive : ISkillPrimitive
     {
         if (ctx.Trigger != SkillTrigger.PlayerAttacker || ctx.DamageInfo is not { } hit || hit.Damage <= 0 ||
             ((DamageTypes_t)hit.BitsDamageType & (DamageTypes_t.DMG_BULLET | DamageTypes_t.DMG_SLASH)) == 0 ||
-            !ShopEconomy.Eligible(ctx) || ctx.Victim!.InGameMoneyServices is not { } money) return;
+            !ShopEconomy.Eligible(ctx, allowSameTeam: ctx.Services.Sessions.IsFriendlyFireAllowed()) ||
+            ctx.Victim!.InGameMoneyServices is not { } money) return;
         int amount = Transfer(Id(ctx.Owner), Id(ctx.Victim), Server.CurrentTime, money.Account,
             ShopEconomy.Room(ctx.Owner), action.GetLevelInt("amount", ctx.SkillLevel, 100),
             action.GetLevelFloat("cooldown", ctx.SkillLevel, 2), action.GetLevelInt("victim_limit", ctx.SkillLevel, 300));
