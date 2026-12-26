@@ -88,6 +88,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool KillRecapEnabled { get; set; } = true;
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
+    public bool ItemHudEnabled { get; set; } = true;
     public bool SpawnTextEnabled { get; set; } = true;
     public bool SpectatorInfoEnabled { get; set; } = true;
 
@@ -167,6 +168,7 @@ public sealed class PlayerSession : IPlayerSession
     public IReadOnlyDictionary<string, RaceProgress> AllRaces => _races;
     public IReadOnlyDictionary<string, int> ActiveItems => _activeItems;
     public bool HasActiveItems => _activeItemsList.Count > 0;
+    internal int EquippedCount => _activeItemsList.Sum(entry => entry.Count);
     public int ActiveItemCount => _activeItemsList.Count;
     public (string ItemKey, int Count) GetActiveItemAt(int index) => _activeItemsList[index];
 
@@ -388,6 +390,7 @@ public sealed class PlayerSession : IPlayerSession
             KillRecapEnabled = KillRecapEnabled,
             KillRecapSeconds = KillRecapSeconds,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
+            ItemHudEnabled = ItemHudEnabled,
             SpawnTextEnabled = SpawnTextEnabled,
             SpectatorInfoEnabled = SpectatorInfoEnabled,
             FavoriteRaces = SerializeFavoriteRaceKeys(),

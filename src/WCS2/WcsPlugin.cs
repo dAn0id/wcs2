@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.6.3";
+    public override string ModuleVersion => "3.6.4";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -108,7 +108,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
                 else if (Hud.SkillHud.ShowLiveBar(_matchPanelVisible, p.PawnIsAlive, preview) && _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } session
                     && _registry.GetRace(session.CurrentRaceKey) is { } race)
-                    bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel));
+                    bar = Hud.SkillBarState.Capture(session, race, _progression.GetRequiredXp(session.RaceLevel), _config.ItemHudEnabled);
                 var shield = _state.GetCustomData<EnergyShield>(p, EnergyShield.Key);
                 _skillHud.Draw(p, bar, hideToasts: preview || !_menus.UsesPanorama(p),
                     shield: shield != null && shield.Active(Server.CurrentTime)
@@ -271,7 +271,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var gamedata = GamedataConfig.Load(configDir, _log);
         _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
         _teleport = new TeleportService(_weapons, _tracer, _rng);
-        _shop = new ShopService(_registry, _progression, _effects);
+        _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
         _updater = new UpdateService(this, _config, _log);
@@ -4581,6 +4581,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _effects.UpdateConfig(_config);
         _bots.UpdateConfig(_config);
         _menus.UpdateConfig(_config);
+        _shop.MaxItems = _config.ShopMaxItems;
         _registry.LoadAll(configDir);
         _progression.ValidateSessionRacesAfterReload();
         _engine.OnConfigReloaded();
@@ -4841,7 +4842,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _effects.PrintChat(live, $"{ChatColors.Gold}{featuredNote}");
             if (skillsSnapshot.Count > 0)
                 _effects.PrintChat(live, $"{ChatColors.White}Skills:{ChatColors.Default} {string.Join(", ", skillsSnapshot)}");
-            if (itemsSnapshot.Count > 0)
+            if (itemsSnapshot.Count > 0 && !(_config.ItemHudEnabled && session.ItemHudEnabled && !_hudFailed && _skillHud.Ready
+                && _registry.GetRace(session.CurrentRaceKey) is { Skills.Count: > 0 }))
                 _effects.PrintChat(live, $"{ChatColors.White}Items:{ChatColors.Default} {string.Join(", ", itemsSnapshot)}");
         }, repeat: false, tag: "spawn_summary");
     }

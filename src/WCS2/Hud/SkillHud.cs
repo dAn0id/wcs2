@@ -8,6 +8,9 @@ internal sealed class SkillHud : IDisposable
 {
     internal const string Layout = "panorama/layout/custom_game/wcs2_hud.xml";
     internal const int Capacity = 6;
+    // Leave room for the rounded ends. Panorama uses a single horizontal flow.
+    internal static int ItemStep(int count, bool centered)
+        => (centered ? 304 : 272) / Math.Max(8, count);
     // Re-evaluate the live pawn every draw, including mid-round revivals.
     internal static bool ShowLiveBar(bool matchPanel, bool alive, bool preview)
         => !matchPanel && (alive || preview);
@@ -134,7 +137,23 @@ internal sealed class SkillHud : IDisposable
         Flag("wcsBar", "hasPoints", bar.Unspent > 0);
         if (bar.Unspent > 0) Text("wcsPoints", $"+{bar.Unspent} SP");
         Variant("wcsBar", $"size{count}");
-        Flag("wcsBar", "centered", Centered(player.SteamID));
+        bool centered = Centered(player.SteamID);
+        Flag("wcsBar", "centered", centered);
+        int itemCount = bar.Items.Count;
+        int.TryParse(values.GetValueOrDefault("itemCount"), out int previousCount);
+        if (itemCount > 0)
+        {
+            Variant("wcsItemRow", $"step{ItemStep(itemCount, centered)}");
+            for (int i = 0; i < itemCount; i++)
+            {
+                string id = $"wcsItem{i}";
+                Variant(id, bar.Items[i]);
+                if (i >= previousCount) Flag(id, "active", true);
+            }
+        }
+        for (int i = itemCount; i < previousCount; i++) Flag($"wcsItem{i}", "active", false);
+        values["itemCount"] = itemCount.ToString();
+        Flag("wcsItems", "shown", itemCount > 0);
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Lvl. {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
         Flag("wcsShieldTrack", "charged", shield >= 0);

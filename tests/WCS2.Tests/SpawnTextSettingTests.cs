@@ -77,6 +77,7 @@ public sealed class SpawnTextSettingTests : IDisposable
             await repo.InitializeAsync();
             var loaded = await repo.LoadPlayerAsync(76561198000000017UL);
             Assert.NotNull(loaded.Player);
+            Assert.True(loaded.Player!.ItemHudEnabled);
             Assert.True(loaded.Player!.SpawnTextEnabled);
 
             // Player explicitly opts out in !settings
@@ -87,6 +88,7 @@ public sealed class SpawnTextSettingTests : IDisposable
             loaded.Player.SkillSounds = false;
             loaded.Player.SkillSoundVolume = 40;
             loaded.Player.UltimateSounds = false;
+            loaded.Player.ItemHudEnabled = false;
             loaded.Player.SpawnTextEnabled = false;
             Assert.True(repo.EnqueueSavePlayer(loaded.Player, Array.Empty<RaceRecord>(), Array.Empty<SkillRecord>()));
             await repo.FlushAsync();
@@ -102,6 +104,7 @@ public sealed class SpawnTextSettingTests : IDisposable
             Assert.Equal(1, reloaded.Player.EffectQuality);
             Assert.Equal(40, reloaded.Player.SkillSoundVolume);
             Assert.False(reloaded.Player.UltimateSounds);
+            Assert.False(reloaded.Player!.ItemHudEnabled);
             Assert.False(reloaded.Player!.SpawnTextEnabled);
 
             reloaded.Player.SkillSoundVolume = null;

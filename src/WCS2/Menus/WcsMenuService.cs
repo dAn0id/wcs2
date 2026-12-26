@@ -1338,6 +1338,8 @@ public sealed class WcsMenuService
 
         (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
         {
+            if (s != null && _shop.InventoryFull(s, it))
+                return ($"{it.Name} ([FULL])", DisableOption.DisableShowNumber);
             int owned = s?.GetItemCount(it.Key) ?? 0;
             int roundCount = s?.GetRoundPurchaseCount(it.Key) ?? 0;
             int totalLvl = s?.TotalLevel ?? 0;
@@ -1984,6 +1986,18 @@ public sealed class WcsMenuService
             OpenSettingsMenu(p, prev);
         });
         SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
+
+        if (_config.ItemHudEnabled)
+        {
+            var itemHudOpt = menu.AddItem($"Item HUD: {(session.ItemHudEnabled ? "On" : "Off")}", (p, _) =>
+            {
+                var s = _progression.GetTypedSession(p);
+                if (s == null || (!s.IsBot && !s.IsLoaded)) return;
+                _progression.SetItemHudEnabled(p, !s.ItemHudEnabled);
+                OpenSettingsMenu(p, prev);
+            });
+            SetOptionDescription(menu, itemHudOpt, "Show equipped shop icons above your skill bar. Turn off for the spawn chat list.");
+        }
 
         var spawnTextOpt = menu.AddItem($"Spawn Text: {(session.SpawnTextEnabled ? "On" : "Off")}", (p, _) =>
         {

@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.4] - 2026-12-26
+
+- Equipped shop items appear as a single row of icons above the skill bar in both HUD positions. Empty inventories and hidden bars hide the row. Update Workshop item 3861001356 on the server and clients.
+- Players can switch back to the spawn chat list in `!settings` under **Item HUD**. The server-wide `item_hud_enabled` switch defaults to `true`.
+- `shop_max_items` in `wcs.json` defaults to 8 equipped copies per player (1–64). Purchases, gifts, rebuy and auto-buy respect available space. Instant items need no space.
+
 ## [3.6.3] - 2026-12-26
 
 - Track the actual levels spent on prestige. Admins can use `wcs_give_prestige` with positive or negative amounts to grant or revoke ranks separately from earned prestige. New configurations default to 60 earned ranks per race. An existing `prestige_max` of 0 remains unlimited.

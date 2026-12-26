@@ -72,6 +72,7 @@ public static class PlayerExport
                 ["kill_recap_enabled"] = player.KillRecapEnabled,
                 ["kill_recap_seconds"] = player.KillRecapSeconds,
                 ["shop_auto_buy_enabled"] = player.ShopAutoBuyEnabled,
+                ["item_hud_enabled"] = player.ItemHudEnabled,
                 ["spawn_text_enabled"] = player.SpawnTextEnabled,
                 ["spectator_info_enabled"] = player.SpectatorInfoEnabled,
                 ["favorite_races"] = player.FavoriteRaces,

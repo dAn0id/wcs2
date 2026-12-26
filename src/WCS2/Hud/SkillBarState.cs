@@ -18,8 +18,24 @@ internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultima
 internal sealed record SkillBarState(string RaceKey, string RaceName, int Level, int Prestige, int Xp,
     int RequiredXp, bool Disabled, IReadOnlyList<SkillSlot> Slots, int Unspent)
 {
+    internal IReadOnlyList<string> Items { get; init; } = Array.Empty<string>();
+
+    internal static IReadOnlyList<string> EquippedIcons(PlayerSession session, bool enabled)
+    {
+        if (!enabled || !session.ItemHudEnabled || !session.HasActiveItems) return Array.Empty<string>();
+        var icons = new List<string>(Math.Min(session.EquippedCount, WcsConfig.ItemHudCapacity));
+        for (int i = 0; i < session.ActiveItemCount && icons.Count < WcsConfig.ItemHudCapacity; i++)
+        {
+            var (key, count) = session.GetActiveItemAt(i);
+            string icon = ShopMenuSorter.Icon(key);
+            for (int j = 0; j < count && icons.Count < WcsConfig.ItemHudCapacity; j++)
+                icons.Add(icon);
+        }
+        return icons;
+    }
+
     // Capture on the game thread. A queued race change must not expose the next race early.
-    public static SkillBarState? Capture(PlayerSession session, RaceDefinition race, int requiredXp)
+    public static SkillBarState? Capture(PlayerSession session, RaceDefinition race, int requiredXp, bool itemHudEnabled = true)
     {
         if (!string.Equals(session.CurrentRaceKey, race.Key, StringComparison.OrdinalIgnoreCase))
             return null;
@@ -33,7 +49,8 @@ internal sealed record SkillBarState(string RaceKey, string RaceName, int Level,
                 ? Countdown(remaining) : 0;
             slots.Add(SkillSlot.Create(skill, level, seconds));
         }
-        return new(race.Key, race.Name, progress.Level, progress.DisplayPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, Math.Max(0, progress.Unused));
+        return new(race.Key, race.Name, progress.Level, progress.DisplayPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, Math.Max(0, progress.Unused))
+        { Items = EquippedIcons(session, itemHudEnabled) };
     }
 
     internal static SkillBarState Demo(RaceDefinition race, int seconds)

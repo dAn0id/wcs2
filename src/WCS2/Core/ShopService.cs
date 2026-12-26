@@ -23,6 +23,10 @@ public sealed class ShopService
     private readonly IEffectsService _effects;
     private readonly ShopGiftTracker _giftTracker = new();
     private ISkillExecutionEngine? _engine;
+    internal int MaxItems { get; set; } = 8;
+
+    internal bool InventoryFull(PlayerSession session, ItemDefinition item)
+        => item.Duration != ItemDuration.Instant && session.EquippedCount >= MaxItems;
 
     public ShopService(RaceRegistry registry, ProgressionService progression, IEffectsService effects)
     {
@@ -90,6 +94,12 @@ public sealed class ShopService
         if (item.BuyMode == ItemBuyMode.DeadOnly && isAlive)
         {
             feedback = $"You must be dead to buy {item.Name}.";
+            return false;
+        }
+
+        if (InventoryFull(session, item))
+        {
+            feedback = $"You can equip up to {MaxItems} shop items.";
             return false;
         }
 
@@ -182,7 +192,8 @@ public sealed class ShopService
         int totalLevel,
         bool isAlive,
         Func<string, int> getOwnedCount,
-        Func<string, int> getRoundPurchaseCount)
+        Func<string, int> getRoundPurchaseCount,
+        int freeSlots = int.MaxValue)
     {
         var toBuy = new List<ItemDefinition>();
         var skipped = new List<(string Name, string Reason)>();
@@ -244,6 +255,12 @@ public sealed class ShopService
             if (item.BuyMode == ItemBuyMode.DeadOnly && isAlive)
             {
                 skipped.Add((item.Name, "must be dead"));
+                continue;
+            }
+
+            if (toBuy.Count >= freeSlots)
+            {
+                skipped.Add((item.Name, "inventory full"));
                 continue;
             }
 
@@ -320,7 +337,8 @@ public sealed class ShopService
             session.TotalLevel,
             player.PawnIsAlive,
             session.GetItemCount,
-            session.GetRoundPurchaseCount);
+            session.GetRoundPurchaseCount,
+            MaxItems - session.EquippedCount);
 
         var boughtItems = new List<ItemDefinition>(plan.ToBuy.Count);
         var skipped = new List<(string Name, string Reason)>(plan.Skipped);
@@ -562,6 +580,16 @@ public sealed class ShopService
 
         var recSession = _progression.GetTypedSession(recipient);
         int payerCash = payer.InGameMoneyServices?.Account ?? 0;
+        if (item == null)
+        {
+            error = "Item not found.";
+            return false;
+        }
+        if (recSession != null && InventoryFull(recSession, item))
+        {
+            error = $"Recipient already has the maximum of {MaxItems} shop items.";
+            return false;
+        }
         return ShopGiftHelper.Validate(
             featureEnabled: featureEnabled,
             payerIsBot: payer.IsBot,

@@ -10,68 +10,138 @@
       <Label id="wcsNoticeBody" class="ToastBody" text="{s:text}" hittest="false" />
     </Panel>
     <Panel id="wcsBar" class="WcsBar" hittest="false">
-      <Label id="wcsRace" class="Race" text="{s:text}" />
-      <Panel class="LevelInfo" hittest="false">
-        <Label id="wcsLevel" class="Level" text="{s:text}" />
-        <Panel class="SkillPoints" hittest="false">
-          <Label id="wcsPoints" text="{s:text}" hittest="false" />
+      <Panel id="wcsItems" class="Equipped" hittest="false">
+        <Panel id="wcsItemRow" class="ItemRow" hittest="false">
+          <Panel id="wcsItem0" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem1" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem2" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem3" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem4" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem5" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem6" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem7" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem8" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem9" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem10" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem11" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem12" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem13" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem14" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem15" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem16" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem17" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem18" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem19" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem20" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem21" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem22" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem23" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem24" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem25" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem26" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem27" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem28" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem29" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem30" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem31" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem32" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem33" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem34" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem35" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem36" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem37" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem38" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem39" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem40" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem41" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem42" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem43" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem44" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem45" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem46" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem47" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem48" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem49" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem50" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem51" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem52" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem53" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem54" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem55" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem56" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem57" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem58" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem59" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem60" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem61" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem62" class="ItemIcon" hittest="false" />
+          <Panel id="wcsItem63" class="ItemIcon" hittest="false" />
         </Panel>
       </Panel>
-      <Panel id="wcsShieldTrack" class="Track ShieldTrack"><Panel id="wcsShield" class="Progress" /></Panel>
-      <Panel class="Track"><Panel id="wcsXp" class="Progress" /></Panel>
-      <Panel id="wcsCell0" class="Cell Slot0">
-        <Panel id="wcsSlot0" class="Tile">
-          <Panel id="wcsIcon0" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime0" class="Time" text="{s:text}" />
-          <Label id="wcsRank0" class="Rank" text="{s:text}" />
+      <Panel class="SkillBody" hittest="false">
+        <Label id="wcsRace" class="Race" text="{s:text}" />
+        <Panel class="LevelInfo" hittest="false">
+          <Label id="wcsLevel" class="Level" text="{s:text}" />
+          <Panel class="SkillPoints" hittest="false">
+            <Label id="wcsPoints" text="{s:text}" hittest="false" />
+          </Panel>
         </Panel>
-        <Label id="wcsCaption0" class="Caption" text="{s:text}" />
-      </Panel>
-      <Panel id="wcsCell1" class="Cell Slot1">
-        <Panel id="wcsSlot1" class="Tile">
-          <Panel id="wcsIcon1" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime1" class="Time" text="{s:text}" />
-          <Label id="wcsRank1" class="Rank" text="{s:text}" />
+        <Panel id="wcsShieldTrack" class="Track ShieldTrack"><Panel id="wcsShield" class="Progress" /></Panel>
+        <Panel class="Track"><Panel id="wcsXp" class="Progress" /></Panel>
+        <Panel id="wcsCell0" class="Cell Slot0">
+          <Panel id="wcsSlot0" class="Tile">
+            <Panel id="wcsIcon0" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime0" class="Time" text="{s:text}" />
+            <Label id="wcsRank0" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption0" class="Caption" text="{s:text}" />
         </Panel>
-        <Label id="wcsCaption1" class="Caption" text="{s:text}" />
-      </Panel>
-      <Panel id="wcsCell2" class="Cell Slot2">
-        <Panel id="wcsSlot2" class="Tile">
-          <Panel id="wcsIcon2" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime2" class="Time" text="{s:text}" />
-          <Label id="wcsRank2" class="Rank" text="{s:text}" />
+        <Panel id="wcsCell1" class="Cell Slot1">
+          <Panel id="wcsSlot1" class="Tile">
+            <Panel id="wcsIcon1" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime1" class="Time" text="{s:text}" />
+            <Label id="wcsRank1" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption1" class="Caption" text="{s:text}" />
         </Panel>
-        <Label id="wcsCaption2" class="Caption" text="{s:text}" />
-      </Panel>
-      <Panel id="wcsCell3" class="Cell Slot3">
-        <Panel id="wcsSlot3" class="Tile">
-          <Panel id="wcsIcon3" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime3" class="Time" text="{s:text}" />
-          <Label id="wcsRank3" class="Rank" text="{s:text}" />
+        <Panel id="wcsCell2" class="Cell Slot2">
+          <Panel id="wcsSlot2" class="Tile">
+            <Panel id="wcsIcon2" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime2" class="Time" text="{s:text}" />
+            <Label id="wcsRank2" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption2" class="Caption" text="{s:text}" />
         </Panel>
-        <Label id="wcsCaption3" class="Caption" text="{s:text}" />
-      </Panel>
-      <Panel id="wcsCell4" class="Cell Slot4">
-        <Panel id="wcsSlot4" class="Tile">
-          <Panel id="wcsIcon4" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime4" class="Time" text="{s:text}" />
-          <Label id="wcsRank4" class="Rank" text="{s:text}" />
+        <Panel id="wcsCell3" class="Cell Slot3">
+          <Panel id="wcsSlot3" class="Tile">
+            <Panel id="wcsIcon3" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime3" class="Time" text="{s:text}" />
+            <Label id="wcsRank3" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption3" class="Caption" text="{s:text}" />
         </Panel>
-        <Label id="wcsCaption4" class="Caption" text="{s:text}" />
-      </Panel>
-      <Panel id="wcsCell5" class="Cell Slot5">
-        <Panel id="wcsSlot5" class="Tile">
-          <Panel id="wcsIcon5" class="Art" />
-          <Panel class="Shade" />
-          <Label id="wcsTime5" class="Time" text="{s:text}" />
-          <Label id="wcsRank5" class="Rank" text="{s:text}" />
+        <Panel id="wcsCell4" class="Cell Slot4">
+          <Panel id="wcsSlot4" class="Tile">
+            <Panel id="wcsIcon4" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime4" class="Time" text="{s:text}" />
+            <Label id="wcsRank4" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption4" class="Caption" text="{s:text}" />
         </Panel>
-        <Label id="wcsCaption5" class="Caption" text="{s:text}" />
+        <Panel id="wcsCell5" class="Cell Slot5">
+          <Panel id="wcsSlot5" class="Tile">
+            <Panel id="wcsIcon5" class="Art" />
+            <Panel class="Shade" />
+            <Label id="wcsTime5" class="Time" text="{s:text}" />
+            <Label id="wcsRank5" class="Rank" text="{s:text}" />
+          </Panel>
+          <Label id="wcsCaption5" class="Caption" text="{s:text}" />
+        </Panel>
       </Panel>
     </Panel>
   </Panel>

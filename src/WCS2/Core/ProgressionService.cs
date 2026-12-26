@@ -576,6 +576,7 @@ public sealed class ProgressionService : ISessionProvider
                         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
                         cur.KillRecapSeconds = data.Player.KillRecapSeconds;
                         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
+                        cur.ItemHudEnabled = data.Player.ItemHudEnabled;
                         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
                         cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
                         cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
@@ -1346,6 +1347,15 @@ public sealed class ProgressionService : ISessionProvider
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return;
         session.ShopAutoBuyEnabled = enabled;
+        session.IsDirty = true;
+        SaveSession(session);
+    }
+
+    public void SetItemHudEnabled(CCSPlayerController player, bool enabled)
+    {
+        var session = GetTypedSession(player);
+        if (session == null || (!session.IsBot && !session.IsLoaded)) return;
+        session.ItemHudEnabled = enabled;
         session.IsDirty = true;
         SaveSession(session);
     }

@@ -228,6 +228,14 @@ public sealed class WcsConfig
     [JsonPropertyName("changerace_next_round")]
     public bool ChangeraceNextRound { get; set; } = false;
 
+    public const int ItemHudCapacity = 64;
+
+    [JsonPropertyName("shop_max_items")]
+    public int ShopMaxItems { get; set; } = 8;
+
+    [JsonPropertyName("item_hud_enabled")]
+    public bool ItemHudEnabled { get; set; } = true;
+
     // Opt-in shop gifting (WCS-100, !gift): false = disabled (exact previous behavior).
     [JsonPropertyName("shop_gift_enabled")]
     public bool ShopGiftEnabled { get; set; } = false;
@@ -369,6 +377,7 @@ public sealed class WcsConfig
             DatabaseFile = "wcs2.sqlite";
         }
 
+        ShopMaxItems = Math.Clamp(ShopMaxItems, 1, ItemHudCapacity);
         SkillSoundVolume = Math.Clamp(SkillSoundVolume, 0, 100);
         if (!float.IsFinite(DamageNumbersSize) || DamageNumbersSize is < 1 or > 250)
         {
