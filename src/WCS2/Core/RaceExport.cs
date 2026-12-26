@@ -129,6 +129,7 @@ public static class RaceExport
                 ["xp"] = progress.Xp,
                 ["unused_points"] = progress.Unused,
                 ["prestige"] = progress.Prestige,
+                ["prestige_granted"] = progress.PrestigeGranted,
                 ["mastery_kills"] = progress.MasteryKills,
                 ["mastery_tier"] = progress.MasteryTier,
                 ["skills"] = skills,

@@ -802,7 +802,7 @@ public sealed class WcsMenuService
 
         if (canPrestige)
         {
-            int nextPrestige = curPrestige + 1;
+            long nextPrestige = (long)curPrestige + 1;
             var infoOpt = menu.AddItem(
                 $"Reset to Lv.0 -> ★{nextPrestige} + {_config.PrestigeBankBonus} Bank Lvls",
                 (_, _) => { },
@@ -864,7 +864,7 @@ public sealed class WcsMenuService
             SetOptionDescription(menu, statusOpt, reason);
 
             var rewardOpt = menu.AddItem(
-                $"Reward: ★{curPrestige + 1} Badge + {_config.PrestigeBankBonus} Bank Lvls",
+                $"Reward: ★{(long)curPrestige + 1} Badge + {_config.PrestigeBankBonus} Bank Lvls",
                 (_, _) => { },
                 DisableOption.DisableShowNumber);
             SetOptionDescription(menu, rewardOpt, "Resets current race to Lv.0 while keeping all unlocked races.");
@@ -1684,14 +1684,8 @@ public sealed class WcsMenuService
         if (session == null || race == null) return;
 
         int reqXp = _progression.GetRequiredXp(session.RaceLevel);
-        string maxLvlSuffix = race.MaxLevel > 0 ? $"/{race.MaxLevel}" : "";
-        string prestigeTag = session.CurrentRacePrestige > 0 ? $" ★{session.CurrentRacePrestige}" : string.Empty;
-        _effects.PrintChat(player, $"{ChatColors.Gold}{race.Name}{prestigeTag}{ChatColors.Default} | Lvl {ChatColors.Green}{session.RaceLevel}{maxLvlSuffix}{ChatColors.Default} | XP: {session.RaceXp}/{reqXp} | Unused: {session.UnusedPoints} | Total Lvl: {session.TotalLevel}");
-        foreach (var sk in race.Skills)
-        {
-            int lvl = session.GetSkillLevel(sk.Key);
-            _effects.PrintChat(player, $"  - {ChatColors.Green}{sk.Name}{ChatColors.Default}: {lvl}/{sk.MaxLevel}");
-        }
+        foreach (string line in MyInfoFormatter.FormatLines(race, session.CurrentProgress, reqXp, session.TotalLevel))
+            _effects.PrintChat(player, line);
     }
 
     /// <summary>

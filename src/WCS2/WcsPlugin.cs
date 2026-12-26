@@ -2636,7 +2636,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
         AddCommand("wcs_reset_skills", "Immediately reset an online player's skills (admin override, ignores resetskills_next_round): wcs_reset_skills <name|steamid64> (WCS admin/console/RCON)", HandleAdminResetSkillsCommand);
         AddCommand("wcs_set_level", "Set an online player's active-race level exactly (clamped to the race cap, XP reset to 0): wcs_set_level <name|steamid64> <level> (WCS admin/console/RCON)", HandleAdminSetLevelCommand);
-        AddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", HandleAdminSetBankCommand);
+        AddCommand("wcs_give_prestige", "Grant or revoke prestige for an online player's active race", (caller, info) => HandleAdminSetValue(caller, info, prestige: true));
+        AddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (caller, info) => HandleAdminSetValue(caller, info, prestige: false));
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
         AddCommand("wcs_update_check", "Check GitHub for WCS2 updates (console/root-admin only)", (p, _) =>
@@ -3176,8 +3177,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             foreach (string line in PlayerInfo.FormatPlayerInfo(
                                 steamId, rec.Name, online: false, raceName,
                                 raceRec?.Level ?? 0, raceRec?.Xp ?? 0, raceRec?.Unused ?? 0,
-                                rec.TotalLevel, raceRec?.Prestige ?? 0,
-                                data.Races.Sum(r => r.Prestige), rec.BankLevel))
+                                rec.TotalLevel, raceRec == null ? 0 : (int)Math.Min(int.MaxValue, (long)raceRec.Prestige + raceRec.PrestigeGranted),
+                                (int)Math.Min(int.MaxValue, data.Races.Sum(r => (long)r.Prestige + r.PrestigeGranted)), rec.BankLevel))
                                 ReplyAsync(line);
                         });
                     }
@@ -4404,11 +4405,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _effects.PrintChat(target, $"An admin set your {raceName} level to {ChatColors.Green}{newLevel}{ChatColors.Default} (was {oldLevel}){trimNote}. Spend points with !spendskills.");
     }
 
-    // wcs_set_bank (WCS-97): console/RCON or WCS admin only; resolves an online
-    // human target (offline players are rejected, like wcs_give_bank) and sets
-    // the level-bank balance exactly, including reductions. Saves immediately,
-    // audits old -> new and notifies the target.
-    private void HandleAdminSetBankCommand(CCSPlayerController? caller, CommandInfo info)
+    // Shared online target lookup and authorization for bank and prestige adjustments.
+    private void HandleAdminSetValue(CCSPlayerController? caller, CommandInfo info, bool prestige)
     {
         void Reply(string message)
         {
@@ -4416,9 +4414,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else Server.PrintToConsole($"[WCS2] {message}");
         }
 
-        if (caller != null && !_menus.IsWcsAdmin(caller))
+        if (!AdminGivePrestigeCommand.CanRun(caller == null, caller != null && _menus.IsWcsAdmin(caller)))
         {
-            Reply("Only WCS Admins (@wcs/admin) or the server console can run wcs_set_bank.");
+            string command = prestige ? "wcs_give_prestige" : "wcs_set_bank";
+            Reply($"Only WCS Admins (@wcs/admin) or the server console can run {command}.");
             return;
         }
 
@@ -4426,7 +4425,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         for (int i = 1; i < info.ArgCount; i++)
             args.Add(info.GetArg(i));
 
-        if (!AdminSetBankCommand.TryParse(args, out string query, out int levels, out string error))
+        bool parsed = prestige
+            ? AdminGivePrestigeCommand.TryParse(args, out string query, out int levels, out string error)
+            : AdminSetBankCommand.TryParse(args, out query, out levels, out error);
+        if (!parsed)
         {
             Reply(error);
             return;
@@ -4467,6 +4469,26 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (session == null || !session.IsLoaded)
         {
             Reply($"{target.PlayerName}'s WCS data is not loaded yet; try again in a moment.");
+            return;
+        }
+
+        if (prestige)
+        {
+            if (!session.AllRaces.TryGetValue(session.CurrentRaceKey, out var race))
+            {
+                Reply("No active race progress found.");
+                return;
+            }
+            int previous = race.PrestigeGranted;
+            race.GrantPrestige(levels);
+            session.MarkRaceDirty(race.RaceKey);
+            _progression.SaveSession(session);
+            _progression.ApplyClanTag(target, session);
+            AuditAdminAction(caller, "give_prestige", target.SteamID,
+                $"{target.PlayerName} {race.RaceKey} granted prestige {previous} -> {race.PrestigeGranted}");
+            Reply($"Set {target.PlayerName}'s {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
+            if (caller == null || target.Slot != caller.Slot)
+                _effects.PrintChat(target, $"An admin set your {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
             return;
         }
 

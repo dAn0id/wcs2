@@ -13,6 +13,14 @@ public sealed class RaceProgress
     public int Level { get; set; }
     public int Unused { get; set; }
     public int Prestige { get; set; }
+    public int PrestigeGranted { get; set; }
+    public int DisplayPrestige => (int)Math.Min(int.MaxValue, (long)Prestige + PrestigeGranted);
+
+    public void GrantPrestige(int delta)
+        => PrestigeGranted = (int)Math.Clamp((long)PrestigeGranted + delta, 0, int.MaxValue);
+
+    public bool AtPrestigeCap(int max) => max > 0 && Prestige >= max;
+
     /// <summary>Lifetime human-vs-human kills with this race (WCS-57 mastery).</summary>
     public int MasteryKills { get; set; }
     /// <summary>Highest mastery tier already rewarded (WCS-57).</summary>
@@ -217,12 +225,12 @@ public sealed class PlayerSession : IPlayerSession
     public int RaceLevel => CurrentProgress.Level;
     public int RaceXp => CurrentProgress.Xp;
     public int UnusedPoints => CurrentProgress.Unused;
-    public int CurrentRacePrestige => CurrentProgress.Prestige;
-    public int TotalPrestige => _races.Values.Sum(r => r.Prestige);
+    public int CurrentRacePrestige => CurrentProgress.DisplayPrestige;
+    public int TotalPrestige => (int)Math.Min(int.MaxValue, _races.Values.Sum(r => (long)r.DisplayPrestige));
     public int TotalLevel => ComputeTotalLevel(_raceMaxLevelResolver);
 
     public int GetRacePrestige(string raceKey)
-        => _races.TryGetValue(raceKey, out var rp) ? rp.Prestige : 0;
+        => _races.TryGetValue(raceKey, out var rp) ? rp.DisplayPrestige : 0;
 
     // Binds the race max-level resolver and computes TotalLevel including prestige-earned levels
     // so prestiging a race never lowers TotalLevel or revokes unlocked races.
@@ -435,6 +443,7 @@ public sealed class PlayerSession : IPlayerSession
             Level = rp.Level,
             Unused = rp.Unused,
             Prestige = rp.Prestige,
+            PrestigeGranted = rp.PrestigeGranted,
             MasteryKills = rp.MasteryKills,
             MasteryTier = rp.MasteryTier
         });
