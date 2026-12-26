@@ -12,7 +12,17 @@ WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) b
 
 ## Setup
 
-### Recommended installation over SSH
+### Recommended for new servers — Metamod installer
+
+**Server console access is required.** You need startup logs, the ability to enter server commands, file access and restart control. A hosting panel works if it allows native plugins and a local executable. In-game chat and the client console cannot perform this setup.
+
+1. Back up your Linux x64 server. Install [Metamod:Source 2](https://www.metamodsource.net/downloads.php?branch=master) with KHook support and verify `meta version` in the server console.
+2. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
+3. Start a map and follow **[WCS2 Setup]** in the server console. Wait for the restart instruction. Restart CS2, load a map and run `wcs_install_status`. Join and test `!wcs`.
+
+The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2-installer#readme).
+
+### Alternative — SSH installer
 
 Stop CS2 and automatic restarts. Back up the server. Run the command from any directory as the server owner or root. Choose a detected server by name, game port, owner and path, or enter a path manually. Starting in a server root or its game directory selects it directly.
 
@@ -30,6 +40,10 @@ Use an interactive terminal such as PuTTY with `curl` and CA certificates instal
 The wizard registers [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) in `mm_extra_addons` for the server and clients. Players normally receive the HUD, particles and [optional player models](https://github.com/dAn0id/wcs2/wiki/Player-Models) when they connect.
 
 [SSH setup and recovery](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) · [Manual installation and admin permissions](MANUAL.md) · [Panorama setup](hud/README.md)
+
+### Alternative — manual installation
+
+Use the [manual server guide](MANUAL.md) if the host blocks helper processes or you want to manage each dependency separately.
 
 ### Updating an existing server
 

@@ -118,7 +118,7 @@ jobs:
           **Panorama requires [MultiAddonManager](https://github.com/Source2ZE/MultiAddonManager/releases) and [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356).** Back up the complete plugin and SQLite database before installation. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) and [changelog](https://github.com/dAn0id/wcs2/blob/main/CHANGELOG.md).
 
           ### Installation
-          - **New server** — Use the [recommended SSH installer](https://github.com/${GITHUB_REPOSITORY}#setup). It checks Python and server dependencies, then shows the planned file changes.
+          - **New server** — Use the [recommended Metamod installer](https://github.com/${GITHUB_REPOSITORY}#setup) with **server console access**, or the [SSH wizard](https://github.com/${GITHUB_REPOSITORY}/wiki/SSH-Setup).
           - **Existing server** — Back up WCS2 including SQLite. Run \`wcs_update stable\` for the latest stable version. Restart CS2 and reconnect after updating.
           - **Manual setup** — Follow the [server reference](https://github.com/${GITHUB_REPOSITORY}/blob/main/MANUAL.md).
           EOF

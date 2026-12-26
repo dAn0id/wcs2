@@ -1,6 +1,6 @@
 # WCS2 installation and server reference
 
-For a guided installation, use the [recommended SSH installer](README.md#setup). This reference covers manual installation, permissions, configuration and commands.
+For new servers, use the [recommended Metamod installer](README.md#setup) with **server console access** or the [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup). This reference covers manual installation, permissions, configuration and commands.
 
 ### 1. Prerequisites (Linux x64 CS2 Server)
 
@@ -234,16 +234,16 @@ Update Workshop item `3861001356` on both server and clients. The item row follo
 
 In `configs/wcs.json`, set `item_hud_enabled` to `false` to use the spawn chat list for everyone. With the default `true`, each player can toggle **Item HUD** in `!settings`. The preference survives reconnects.
 
-Set `shop_max_items` to the number of copies each player can equip (default 8, range 1–64). Instant purchases use no slots. Each stacked copy uses one slot. Gifts use the recipient's capacity. Lowering the limit keeps existing items until they expire and blocks new equipment while full. Individual item and round limits still apply.
+Set `shop_max_items` to the number of copies each player can equip (default 8, range 1â€“64). Instant purchases use no slots. Each stacked copy uses one slot. Gifts use the recipient's capacity. Lowering the limit keeps existing items until they expire and blocks new equipment while full. Individual item and round limits still apply.
 
 ### Workshop model diagnostics
 
 Run `wcs_hud_status` in the server console after the map has been running for at least 10 seconds. WCS2 checks both team variants with temporary server entities. Only models that pass both checks can replace an agent. The status shows `ready=True` when all six models pass. This checks server-side resolution only. A client may still have an older Workshop package.
 
-- **unverified** — Check MultiAddonManager and Workshop item `3861001356` in `mm_extra_addons`. WCS2 rechecks missing files for up to 90 seconds after map start.
-- **next-map** — The package passed verification after precache. Change the map when convenient, then check again.
-- **failed:T**, **failed:CT** or **failed:T+CT** — CS2 did not resolve the indicated variant. If the files are current and the retry fails, restart the dedicated server and check again.
-- **failed:probe error** — Check the server log and entity limit before retrying.
+- **unverified** â€” Check MultiAddonManager and Workshop item `3861001356` in `mm_extra_addons`. WCS2 rechecks missing files for up to 90 seconds after map start.
+- **next-map** â€” The package passed verification after precache. Change the map when convenient, then check again.
+- **failed:T**, **failed:CT** or **failed:T+CT** â€” CS2 did not resolve the indicated variant. If the files are current and the retry fails, restart the dedicated server and check again.
+- **failed:probe error** â€” Check the server log and entity limit before retrying.
 
 WCS2 never changes the map or restarts the server as part of this check.
 
