@@ -97,7 +97,7 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 
 </details>
 
-<details>
+<details open>
 <summary><strong>In the game</strong></summary>
 
 <p align="center">
