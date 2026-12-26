@@ -1286,7 +1286,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// <summary>
     /// Builds a compact color-coded summary tag (e.g. "Unholy Aura (+20% Speed)") for consolidated spawn chat output.
     /// </summary>
-    private static string FormatSpawnSkillSummary(SkillDefinition skill, int level)
+    internal static string FormatSpawnSkillSummary(SkillDefinition skill, int level)
     {
         var tags = new List<string>(2);
         foreach (var action in skill.Actions)

@@ -616,7 +616,7 @@ public sealed class UpdateService : IDisposable
             }
 
             // Extract archive safely with zip-slip protection and strict configs/ + data/ exclusion
-            int extractedCount = ExtractAndValidateArchive(zipPath, extractDir, out string? extractError);
+            int extractedCount = ExtractAndValidateArchive(zipPath, extractDir, _logger, out string? extractError);
             if (extractError != null || extractedCount == 0)
             {
                 NotifyRequester(requesterSlot, requesterSteamId,
@@ -822,7 +822,7 @@ public sealed class UpdateService : IDisposable
 
     // --- Archive Extraction & Atomic Deployment ---
 
-    private int ExtractAndValidateArchive(string zipPath, string extractDir, out string? error)
+    internal static int ExtractAndValidateArchive(string zipPath, string extractDir, ILogger logger, out string? error)
     {
         error = null;
         string fullExtractRoot = Path.GetFullPath(extractDir);
@@ -900,7 +900,7 @@ public sealed class UpdateService : IDisposable
 
             if (IsProtectedOrExcludedRelativePath(relPath))
             {
-                _logger.LogWarning("[WCS2] Updater skipped protected/excluded archive entry: {Entry}", relPath);
+                logger.LogWarning("[WCS2] Updater skipped protected/excluded archive entry: {Entry}", relPath);
                 continue;
             }
 
@@ -981,7 +981,7 @@ public sealed class UpdateService : IDisposable
         return new WorkshopMigration.Change(staged, path, backup);
     }
 
-    private int ApplyExtractedFilesAtomically(string extractDir, string moduleDir,
+    internal static int ApplyExtractedFilesAtomically(string extractDir, string moduleDir,
         WorkshopMigration.Change? workshop, WorkshopMigration.Change? legacyConfig)
     {
         string fullModuleRoot = Path.GetFullPath(moduleDir);

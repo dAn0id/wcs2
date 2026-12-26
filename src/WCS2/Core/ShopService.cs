@@ -350,13 +350,21 @@ public sealed class ShopService
             session.GetRoundPurchaseCount,
             MaxItems - session.EquippedCount);
 
+        bool bought = ExecuteRebuy(plan, isAutoBuy, key => TryBuyItem(player, key, out _, isRebuy: true), out var message);
+        if (message != null) _effects.PrintChat(player, message);
+        return bought;
+    }
+
+    internal static bool ExecuteRebuy(RebuyPlan plan, bool isAutoBuy, Func<string, bool> purchase, out string? message)
+    {
+        message = null;
         var boughtItems = new List<ItemDefinition>(plan.ToBuy.Count);
         var skipped = new List<(string Name, string Reason)>(plan.Skipped);
         int actualCost = 0;
 
         foreach (var item in plan.ToBuy)
         {
-            if (TryBuyItem(player, item.Key, out _, isRebuy: true))
+            if (purchase(item.Key))
             {
                 boughtItems.Add(item);
                 actualCost += Math.Max(0, item.Cost);
@@ -374,20 +382,19 @@ public sealed class ShopService
 
             if (skipped.Count > 0 && skipped.All(s => string.Equals(s.Reason, "already owned", StringComparison.Ordinal)))
             {
-                _effects.PrintChat(player, "All previous shop items are already owned.");
+                message = "All previous shop items are already owned.";
                 return false;
             }
 
             string skipSuffix = skipped.Count > 0 ? $"; skipped {FormatSkippedEntries(skipped)}." : ".";
-            _effects.PrintChat(player, $"Rebuy: Nothing bought{skipSuffix}");
+            message = $"Rebuy: Nothing bought{skipSuffix}";
             return false;
         }
 
         string boughtSummary = FormatBoughtItems(boughtItems);
-        string summary = skipped.Count > 0
+        message = skipped.Count > 0
             ? $"{ChatColors.Green}Rebuy:{ChatColors.Default} Bought {boughtSummary} (${actualCost}); skipped {FormatSkippedEntries(skipped)}."
             : $"{ChatColors.Green}Rebuy:{ChatColors.Default} Bought {boughtSummary} (${actualCost}).";
-        _effects.PrintChat(player, summary);
         return true;
     }
 

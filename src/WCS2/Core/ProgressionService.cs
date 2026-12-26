@@ -1130,6 +1130,13 @@ public sealed class ProgressionService : ISessionProvider
             return false;
         }
 
+        if (!TryAllocatePoint(session, race, skillKey, out feedback)) return false;
+        SaveSession(session);
+        return true;
+    }
+
+    internal static bool TryAllocatePoint(PlayerSession session, RaceDefinition race, string skillKey, out string feedback)
+    {
         var skill = race.Skills.FirstOrDefault(s => s.Key.Equals(skillKey, StringComparison.OrdinalIgnoreCase));
         if (skill == null)
         {
@@ -1158,7 +1165,6 @@ public sealed class ProgressionService : ISessionProvider
 
         session.CurrentProgress.Unused--;
         session.SetSkillLevel(skill.Key, curLvl + 1);
-        SaveSession(session);
         feedback = $"Upgraded {skill.Name} to level {curLvl + 1}/{skill.MaxLevel}. ({session.UnusedPoints} points left)";
         return true;
     }
@@ -1181,6 +1187,13 @@ public sealed class ProgressionService : ISessionProvider
             return 0;
         }
 
+        int spent = AllocateEvenly(session, race, out summary);
+        if (spent > 0) SaveSession(session);
+        return spent;
+    }
+
+    internal static int AllocateEvenly(PlayerSession session, RaceDefinition race, out string summary)
+    {
         var prog = session.CurrentProgress;
         if (prog.Unused <= 0)
         {
@@ -1242,7 +1255,6 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         session.MarkRaceDirty(prog.RaceKey);
-        SaveSession(session);
         summary = string.Join(", ", parts);
         return totalSpent;
     }
@@ -1277,6 +1289,14 @@ public sealed class ProgressionService : ISessionProvider
         }
 
         var race = _registry.GetRace(session.CurrentRaceKey);
+        return CanPrestige(session, race, _config.PrestigeMax, out reason, out currentPrestige, out maxedSkills, out totalSkills);
+    }
+
+    internal static bool CanPrestige(PlayerSession session, RaceDefinition? race, int prestigeMax,
+        out string reason, out int currentPrestige, out int maxedSkills, out int totalSkills)
+    {
+        reason = string.Empty;
+        currentPrestige = maxedSkills = totalSkills = 0;
         if (race == null || race.Skills.Count == 0)
         {
             reason = "Current race has no skills to prestige.";
@@ -1296,9 +1316,9 @@ public sealed class ProgressionService : ISessionProvider
         }
         maxedSkills = maxed;
 
-        if (prog.AtPrestigeCap(_config.PrestigeMax))
+        if (prog.AtPrestigeCap(prestigeMax))
         {
-            reason = $"{race.Name} has already reached maximum earned prestige (★{_config.PrestigeMax}).";
+            reason = $"{race.Name} has already reached maximum earned prestige (★{prestigeMax}).";
             return false;
         }
 
@@ -1329,16 +1349,7 @@ public sealed class ProgressionService : ISessionProvider
 
         var session = GetTypedSession(player)!;
         var race = _registry.GetRace(session.CurrentRaceKey)!;
-        var prog = session.CurrentProgress;
-
-        prog.CompletePrestige();
-        newPrestige = prog.DisplayPrestige;
-
-        bankAwarded = Math.Max(0, _config.PrestigeBankBonus);
-        session.BankLevel += bankAwarded;
-        session.PendingSkillReset = false;
-        session.ResetAllCooldowns();
-        session.MarkRaceDirty(prog.RaceKey);
+        (newPrestige, bankAwarded) = ApplyPrestige(session, _config.PrestigeBankBonus);
         SaveSession(session);
         ApplyClanTag(player, session);
 
@@ -1349,6 +1360,21 @@ public sealed class ProgressionService : ISessionProvider
             ? $"Prestiged {race.Name} to ★{newPrestige}! Earned +{bankAwarded} Level Bank levels (Bank: {session.BankLevel})."
             : $"Prestiged {race.Name} to ★{newPrestige}!";
         return true;
+    }
+
+    internal static (int Prestige, int BankAwarded) ApplyPrestige(PlayerSession session, int bankBonus)
+    {
+        var prog = session.CurrentProgress;
+
+        prog.CompletePrestige();
+        int newPrestige = prog.DisplayPrestige;
+
+        int bankAwarded = Math.Max(0, bankBonus);
+        session.BankLevel += bankAwarded;
+        session.PendingSkillReset = false;
+        session.ResetAllCooldowns();
+        session.MarkRaceDirty(prog.RaceKey);
+        return (newPrestige, bankAwarded);
     }
 
     public void SetKillRecapEnabled(CCSPlayerController player, bool enabled)
@@ -1446,15 +1472,20 @@ public sealed class ProgressionService : ISessionProvider
     public void ApplySkillResetNow(CCSPlayerController player, PlayerSession session, bool fireEvent = true)
     {
         if (!session.IsBot && !session.IsLoaded) return;
+        ResetAllocation(session);
+        SaveSession(session);
+        if (fireEvent)
+            OnSkillsReset?.Invoke(player, session);
+        _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{session.UnusedPoints}{ChatColors.Default} skill points to spend (!spendskills).");
+    }
+
+    internal static void ResetAllocation(PlayerSession session)
+    {
         var prog = session.CurrentProgress;
         prog.Skills.Clear();
         prog.Unused = prog.Level;
         session.PendingSkillReset = false;
         session.MarkRaceDirty(prog.RaceKey);
-        SaveSession(session);
-        if (fireEvent)
-            OnSkillsReset?.Invoke(player, session);
-        _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{prog.Unused}{ChatColors.Default} skill points to spend (!spendskills).");
     }
 
     /// <summary>
@@ -1698,6 +1729,15 @@ public sealed class ProgressionService : ISessionProvider
 
     public void ApplyRaceChangeNow(CCSPlayerController player, PlayerSession session, RaceDefinition targetRace, bool fireEvent = true)
     {
+        SwitchRace(session, targetRace);
+        ApplyClanTag(player, session);
+        SaveSession(session);
+        if (fireEvent)
+            OnRaceChanged?.Invoke(player, session, targetRace);
+    }
+
+    internal static void SwitchRace(PlayerSession session, RaceDefinition targetRace)
+    {
         session.PendingRaceKey = null;
         session.ShowRaceArrival = !session.CurrentRaceKey.Equals(targetRace.Key, StringComparison.OrdinalIgnoreCase);
         session.CurrentRaceKey = targetRace.Key;
@@ -1705,11 +1745,6 @@ public sealed class ProgressionService : ISessionProvider
         session.GetOrCreateRaceProgress(targetRace.Key);
         session.ResetAllCooldowns();
         session.MarkRaceDirty(targetRace.Key);
-
-        ApplyClanTag(player, session);
-        SaveSession(session);
-        if (fireEvent)
-            OnRaceChanged?.Invoke(player, session, targetRace);
     }
 
     // --- Level Bank & Kill XP ---
@@ -1760,10 +1795,18 @@ public sealed class ProgressionService : ISessionProvider
             return false;
         }
 
+        int toWithdraw = DebitNeededBankLevels(session, race, out feedback);
+        if (toWithdraw == 0) return false;
+        GiveLevelsInternal(player, toWithdraw, suppressVfx: true);
+        return true;
+    }
+
+    internal static int DebitNeededBankLevels(PlayerSession session, RaceDefinition race, out string feedback)
+    {
         if (session.BankLevel <= 0)
         {
             feedback = "Your Level Bank is empty (available: 0).";
-            return false;
+            return 0;
         }
 
         int totalSkillMax = 0;
@@ -1788,18 +1831,16 @@ public sealed class ProgressionService : ISessionProvider
             feedback = openNeeded <= 0
                 ? $"You already have enough skill points to max all skills on {race.Name} (Bank: {session.BankLevel})."
                 : $"{race.Name} is already at max level ({race.MaxLevel}; Bank: {session.BankLevel}).";
-            return false;
+            return 0;
         }
 
         int bankBefore = session.BankLevel;
         session.BankLevel -= toWithdraw;
-        GiveLevelsInternal(player, toWithdraw, suppressVfx: true);
-
         string capNote = toWithdraw < bankBefore
             ? $" (capped at {openNeeded} open skill point(s) needed for {race.Name})"
             : string.Empty;
         feedback = $"Withdrew {toWithdraw} level(s) into {race.Name}{capNote}. Bank remaining: {session.BankLevel}.";
-        return true;
+        return toWithdraw;
     }
 
     internal static string KillXpReason(IEnumerable<string> parts, int levelBonus)
