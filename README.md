@@ -16,9 +16,43 @@ WCS2 began as a CS2 port of [Warcraft:Source](https://github.com/ThaPwned/WCS) b
 
 **Server console access is required.** You need startup logs, the ability to enter server commands, file access and restart control. A hosting panel works if it allows native plugins and a local executable. In-game chat and the client console cannot perform this setup.
 
-1. Back up your Linux x64 server. Install [Metamod:Source 2](https://www.metamodsource.net/downloads.php?branch=master) with KHook support and verify `meta version` in the server console.
-2. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
-3. Start a map and follow **[WCS2 Setup]** in the server console. Wait for the restart instruction. Restart CS2, load a map and run `wcs_install_status`. Join and test `!wcs`.
+#### Install and activate Metamod
+
+Back up your server. If your host already installed Metamod, run `meta version` in the **server console**. If it reports a current 2.0 build, skip to **Install WCS2**.
+
+1. Stop CS2. On the [official Metamod:Source Dev Builds page](https://www.metamodsource.net/downloads.php?branch=master), select **Linux** under the latest **2.0** build. [Build 1494 for Linux](https://mms.alliedmods.net/mmsdrop/2.0/mmsource-2.0.0-git1494-linux.tar.gz) was current when this guide was updated. If a newer build is listed, use it.
+2. Extract the `.tar.gz` archive. Copy the entire `addons` folder into `game/csgo/`, merging any existing folders. Check that these two files are present.
+
+```text
+game/csgo/
+└── addons/
+    └── metamod/
+        └── bin/
+            └── linuxsteamrt64/
+                ├── libserver.so
+                └── metamod.2.cs2.so
+```
+
+3. Open `game/csgo/gameinfo.gi`. In `SearchPaths`, add `Game csgo/addons/metamod` directly below `Game_LowViolence csgo_lv` and above `Game csgo`. Add it only once. Keep the rest of the file unchanged.
+
+```text
+SearchPaths
+{
+    Game_LowViolence    csgo_lv
+    Game                csgo/addons/metamod
+    Game                csgo
+    Game                core
+    Mod                 csgo
+    // Remaining entries unchanged
+}
+```
+
+4. Save the file, start CS2 and load a map. Run `meta version` and then `meta list` in the **server console**. An empty plugin list is normal on a fresh install. If CS2 reports an unknown command, check the two file paths and the order in `SearchPaths` before proceeding.
+
+#### Install WCS2
+
+1. Stop CS2. Extract the [WCS2 Installer ZIP](https://github.com/dAn0id/wcs2-installer/releases/latest/download/wcs2-installer-linux-x64.zip) into `game/csgo/`. Merge the `addons` folder. For FTP uploads, set `addons/wcs2_installer/bin/linuxsteamrt64/wcs2-setup` to mode 755.
+2. Start a map and follow **[WCS2 Setup]** in the server console. Wait for the restart instruction. Restart CS2, load a map and run `wcs_install_status`. Join and test `!wcs`.
 
 The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2-installer#readme).
 
