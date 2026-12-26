@@ -79,16 +79,16 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True, encoding="utf-8").strip()
 
 
-def report(repo, body):
+def report(repo, body, *, title=TITLE):
     # Only update our own open alert. Never edit a user's issue or a pull request.
     numbers = gh("api", "--paginate", f"repos/{repo}/issues?state=open&per_page=100",
-                 "--jq", f'.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == "{TITLE}") | .number')
+                 "--jq", f'.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == "{title}") | .number')
     if numbers:
         endpoint = f"repos/{repo}/issues/{int(numbers.splitlines()[0])}"
         if gh("api", endpoint, "--jq", ".body") != body:
             gh("api", endpoint, "-X", "PATCH", "-f", f"body={body}")
     else:
-        print(gh("issue", "create", "--repo", repo, "--title", TITLE, "--body", body))
+        print(gh("issue", "create", "--repo", repo, "--title", title, "--body", body))
 
 
 def main():

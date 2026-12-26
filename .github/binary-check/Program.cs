@@ -1,0 +1,44 @@
+using System.IO.MemoryMappedFiles;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using WCS2.Config;
+using WCS2.Services;
+
+if (args.Length != 2 || !OperatingSystem.IsLinux())
+    throw new ArgumentException("Expected a Linux server library and gamedata.json on Linux.");
+
+using var loggerFactory = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Warning));
+var log = loggerFactory.CreateLogger("BinaryCheck");
+var config = JsonSerializer.Deserialize<GamedataConfig>(File.ReadAllText(args[1]), new JsonSerializerOptions
+{
+    ReadCommentHandling = JsonCommentHandling.Skip,
+    AllowTrailingCommas = true
+}) ?? throw new InvalidDataException("Missing gamedata");
+
+// Give the production resolver a /proc/self/maps entry without executing any game code.
+using var file = MemoryMappedFile.CreateFromFile(args[0], FileMode.Open, null, 0, MemoryMappedFileAccess.Read);
+using var view = file.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+if (!ElfSymbolResolver.TryLoadModule(args[0], log, out var module) || module == null)
+    throw new InvalidDataException("Cannot read the server ELF image.");
+
+var resolved = module.ResolveDynamic(config.Dynamic.TraceShapeVprofString, config.Dynamic.TraceFilterRttiName, log);
+var signatures = config.LinuxSignatures;
+var rows = new List<string>();
+var failed = new List<string>();
+Check("TraceShape", resolved.TraceShapeAddress, signatures.TraceShape);
+Check("GameTraceManager", resolved.GameTraceManagerAddress, signatures.GameTraceManager);
+Check("CTraceFilter", resolved.TraceFilterVtableAddress, signatures.TraceFilterVtable);
+File.WriteAllText("result.json", JsonSerializer.Serialize(new { rows, failed }));
+
+void Check(string name, IntPtr address, SignatureEntry entry)
+{
+    var fallback = module.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, name, log);
+    bool dynamicOk = module.Bounds.ContainsAddress(address);
+    bool staticOk = module.Bounds.ContainsAddress(fallback);
+    bool match = dynamicOk && staticOk && address == fallback;
+    string status = match ? "yes" : dynamicOk && staticOk ? "different" : "unresolved";
+    string row = $"| {name} | {(dynamicOk ? "OK" : "missing")} | {(staticOk ? "OK" : "missing")} | {status} |";
+    Console.WriteLine(row);
+    rows.Add(row);
+    if (!match) failed.Add(name);
+}
