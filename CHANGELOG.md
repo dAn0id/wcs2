@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.11] - 2026-12-26
+
+- Corrected percentages, multipliers and units in the skill upgrade preview. A lifesteal value of 0.15 now displays as 15%, and Longjump and Tackle previews respect the 3.5x cap. Skill balance is unchanged.
+- Synced Race Builder icons with the published Workshop artwork.
+- Added preview tests for all 72 skill primitives and expanded coverage of skill execution, cooldowns, progression, shop purchases, automatic rebuy and updates. GitHub Actions now reports coverage regressions.
+- No Workshop or installer update is required.
+
 ## [3.6.10] - 2026-12-26
 
 - Pickpocket now tells both players who stole the money and how much changed hands. Bounty Contract shows the extra cash earned on a kill. Payout rules are unchanged.
