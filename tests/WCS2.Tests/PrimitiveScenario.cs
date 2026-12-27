@@ -40,6 +40,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public bool Voodoo;
     public object?[]? Mirror;
     public bool BurnImmune;
+    // Control/movement branch switches (defaults preserve the happy path).
+    public bool FreezeImmune, Hexed, RewindMissing, NoEnemies, CrosshairMissing, OriginMissing;
+    public bool AllTeammates;
+    public CsTeam? OwnerTeam;
+    public int RoundProcCountValue;
+    public Queue<bool>? TeleportSafeResults;
+    public Queue<Vector>? OwnerOrigins;
     public Action TimerFor(string tag) => (Action)Invocations("SchedulePlayerTimer")
         .Single(a => Equals(a[4], tag))[2]!;
     public override IEnumerable<CCSPlayerController> DeadPlayers() => [Victim, Second];
@@ -60,7 +67,9 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public override int Slot(CCSPlayerController p) => ReferenceEquals(p, Owner) ? 1 : ReferenceEquals(p, Victim) ? 2 : 3;
     public override ulong SteamId(CCSPlayerController p) => (ulong)Slot(p) + 100;
     public override bool IsBot(CCSPlayerController p) => false;
-    public override CsTeam Team(CCSPlayerController p) => Slot(p) == 1 || (Reviving && Slot(p) == 3) ? CsTeam.Terrorist : CsTeam.CounterTerrorist;
+    public override CsTeam Team(CCSPlayerController p) => AllTeammates ? CsTeam.Terrorist
+        : Slot(p) == 1 && OwnerTeam.HasValue ? OwnerTeam.Value
+        : Slot(p) == 1 || (Reviving && Slot(p) == 3) ? CsTeam.Terrorist : CsTeam.CounterTerrorist;
     public override bool IsEnemy(CCSPlayerController a, CCSPlayerController b, bool ffa) =>
         SkillHelpers.IsEnemyPair(Slot(a), Team(a), Slot(b), Team(b), ffa);
     public override string Name(CCSPlayerController p) => $"Player{Slot(p)}";
@@ -80,8 +89,12 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public override CCSPlayerPawn? GetAlivePawn(CCSPlayerController? p) => IsAlive(p) ? pawns[Slot(p) - 1] : null;
     public override Vector? Origin(CCSPlayerPawn? pawn) => pawn is null ? null :
         new(ReferenceEquals(pawn, pawns[0]) ? 0 : ReferenceEquals(pawn, pawns[1]) ? 100 : 150, 0, 0);
-    public override Vector? CloneOrigin(CCSPlayerController? p) => p is null ? null : Origin(pawns[Slot(p) - 1]);
+    public override Vector? CloneOrigin(CCSPlayerController? p) => p is null || OriginMissing ? null
+        : Slot(p) == 1 && OwnerOrigins is { Count: > 0 } ? OwnerOrigins.Dequeue()
+        : Origin(pawns[Slot(p) - 1]);
     public override Vector? AnyOrigin(CCSPlayerController p) => CloneOrigin(p);
+    public override Vector? PlayerOrigin(CCSPlayerController p) => CloneOrigin(p);
+    public override Vector? PawnOrigin(CCSPlayerController p) => CloneOrigin(p);
     public override QAngle Angles(CCSPlayerPawn pawn) => new(0, 0, 0);
     public override float EyeHeight(CCSPlayerPawn pawn) => 36;
     public override float VerticalSpeed(CCSPlayerPawn pawn) => 0;
@@ -147,8 +160,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
                         && method.ReturnType.IsInstanceOfType(value) ? value : a[2];
                 case "GetBaseEvasionChance": return s.PassiveEvasion;
                 case "IsBurnImmune": return s.BurnImmune;
+                case "IsFreezeImmune": return s.FreezeImmune;
+                case "IsHexed": return s.Hexed;
+                case "GetRoundProcCount": return s.RoundProcCountValue;
                 case "GetAlivePlayers":
-                case "GetPlayersInRadius": return new List<CCSPlayerController> { s.Second, s.Victim };
+                case "GetPlayersInRadius": return s.NoEnemies
+                    ? new List<CCSPlayerController>()
+                    : new List<CCSPlayerController> { s.Second, s.Victim };
                 case "GetSession": return s.Session;
                 case "IsUltimateImmune": return s.Immune;
                 case "IsFriendlyFireAllowed": return s.FreeForAll;
@@ -168,11 +186,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
                     a[4] = false;
                     return null;
                 case "TryGetRewindSnapshot":
+                    if (s.RewindMissing) { a[2] = new RewindSnapshot(0, new Vector(0, 0, 0), new QAngle(0, 0, 0), 0); return false; }
                     a[2] = new RewindSnapshot(7, new Vector(50, 0, 0), new QAngle(0, 0, 0), 95);
                     return true;
-                case "GetCrosshairPoint": return new Vector(s.AimDistance, 0, 0);
-                case "RespawnPlayer":
+                case "GetCrosshairPoint": return s.CrosshairMissing ? null : new Vector(s.AimDistance, 0, 0);
                 case "TeleportSafe":
+                    return s.TeleportSafeResults is { Count: > 0 } ? s.TeleportSafeResults.Dequeue() : !s.Blocked;
+                case "RespawnPlayer":
                 case "TeleportToCrosshair":
                 case "HasLineOfSight":
                 case "DealDamage": return !s.Blocked;
@@ -185,7 +205,8 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
 
     public SkillContext Cast(string type, object? parameters = null, int level = 1, string target = "self",
         SkillTrigger trigger = SkillTrigger.PlayerAbility, bool lethal = false, bool reapply = false, string weapon = "ak47",
-        Dictionary<string, List<double>>? values = null, int damageDealt = 40)
+        Dictionary<string, List<double>>? values = null, int damageDealt = 40,
+        bool noVictim = false, string? skillKey = null)
     {
         var action = new SkillActionConfig { Type = type, Target = target, LevelValues = values ?? new() };
         if (parameters != null)
@@ -193,8 +214,9 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
         var ctx = new SkillContext
         {
             World = this, Services = this, Owner = Owner, OwnerSession = Session, Race = Race,
-            Skill = new() { Key = type == "freeze" ? "bash" : type, Name = type },
-            SkillLevel = level, Trigger = trigger, Attacker = Victim, Victim = Victim, DamageDealt = damageDealt,
+            Skill = new() { Key = skillKey ?? (type == "freeze" ? "bash" : type), Name = type },
+            SkillLevel = level, Trigger = trigger, Attacker = Victim,
+            Victim = noVictim ? null : Victim, DamageDealt = damageDealt,
             IsLethalSavePhase = lethal, SameLifeReapply = reapply, WeaponName = weapon
         };
         Engine.GetPrimitive(type).Execute(ctx, action);

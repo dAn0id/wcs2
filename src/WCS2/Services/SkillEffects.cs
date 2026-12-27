@@ -86,8 +86,8 @@ public sealed partial class EffectsService
 
     private void Cue(CCSPlayerController player, SkillFx fx, Vector origin, CBaseEntity? emitter = null)
     {
-        if (!player.IsValid || SkillEffects.Sound(fx) is not { } sound) return;
-        var key = (player.Slot, fx);
+        if (!World.EntityValid(player) || SkillEffects.Sound(fx) is not { } sound) return;
+        var key = (World.Slot(player), fx);
         float now = Now;
         if (_lastCue.TryGetValue(key, out float last) && now >= last && now - last < (fx is SkillFx.Heal or SkillFx.Dressing ? 6f : 0.6f)) return;
         _lastCue[key] = now;
@@ -98,8 +98,8 @@ public sealed partial class EffectsService
         }
 
         // Keep the delayed layers at the original impact and respect each listener’s mix.
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
         if (fx == SkillFx.Slam)
         {
             PlayWorld(player, origin, sound, SkillEffects.Volume(fx), emitter);
@@ -112,8 +112,8 @@ public sealed partial class EffectsService
         PlayWorld(player, origin, "Gloves.Swish", 0.18f, emitter);
         void Echo(float delay, string cue, float gain) => AddTimer(delay, () =>
         {
-            var current = Utilities.GetPlayerFromSlot(slot);
-            if (current is { IsValid: true } && current.SteamID == steamId && current.Handle == player.Handle)
+            var current = World.Find(slot);
+            if (current != null && World.EntityValid(current) && World.SteamId(current) == steamId && World.SameEntity(current, player))
                 PlayWorld(current, origin, cue, gain, emitter);
         }, TimerFlags.STOP_ON_MAPCHANGE);
         Echo(0.10f, sound, 0.4f);
@@ -127,16 +127,16 @@ public sealed partial class EffectsService
         {
             if (!float.IsFinite(timing.Duration) || !float.IsFinite(timing.Elapsed) ||
                 (timing.Duration > 0 && timing.Remaining <= 0.001f)) return;
-            if (listener != null && (!listener.IsValid || (IsConcealed(listener) && effect != SkillFx.Spirit)))
+            if (listener != null && (!World.EntityValid(listener) || (World.Concealed(listener) && effect != SkillFx.Spirit)))
             {
-                if (listener.IsValid && !listener.IsBot && SkillEffects.Sound(effect) is { } own)
+                if (World.EntityValid(listener) && !World.IsBot(listener) && SkillEffects.Sound(effect) is { } own)
                     EmitLocal(listener, own, SkillEffects.Volume(effect));
                 return;
             }
             // Limit cosmetic bursts on automatic weapons without changing hit resolution.
             if (listener != null && effect is (SkillFx.Devotion or SkillFx.Bubbles or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Thorns or SkillFx.Reflect or SkillFx.Dodge))
             {
-                var key = (listener.Slot, effect);
+                var key = (World.Slot(listener), effect);
                 float now = Now;
                 if (_lastImpact.TryGetValue(key, out float last) && now >= last && now - last < .28f) return;
                 _lastImpact[key] = now;

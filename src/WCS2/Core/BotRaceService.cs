@@ -1,7 +1,7 @@
-using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using WCS2.Config;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 
 namespace WCS2.Core;
 
@@ -13,6 +13,7 @@ public sealed class BotRaceService
     private readonly ProgressionService _progression;
     private readonly Random _rng;
     private ISkillExecutionEngine? _engine;
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
     private int _roundCounter;
 
     public BotRaceService(WcsConfig config, RaceRegistry registry, ProgressionService progression, Random rng)
@@ -50,7 +51,7 @@ public sealed class BotRaceService
 
     public void SetupBotOnSpawn(CCSPlayerController bot, PlayerSession session)
     {
-        if (!bot.IsValid || !bot.IsBot || bot.IsHLTV) return;
+        if (!World.EntityValid(bot) || !World.IsBot(bot) || World.IsHltv(bot)) return;
 
 
         // Only randomize a bot's race once per round (never switch races mid-round on Phoenix/Reincarnation revives)
@@ -138,9 +139,9 @@ public sealed class BotRaceService
         float chance = float.IsFinite(_config.BotAbilityChance) ? Math.Clamp(_config.BotAbilityChance, 0f, 1f) : 0f;
         if (_engine == null || chance <= 0f) return;
 
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || !p.IsBot || p.IsHLTV || !p.PawnIsAlive) continue;
+            if (p == null || !World.EntityValid(p) || !World.IsBot(p) || World.IsHltv(p) || !World.PawnAlive(p)) continue;
             if (_rng.NextDouble() >= chance) continue;
 
             var session = _progression.GetTypedSession(p);

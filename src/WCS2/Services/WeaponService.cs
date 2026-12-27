@@ -12,7 +12,7 @@ namespace WCS2.Services;
 /// </summary>
 public sealed class WeaponService : IWeaponService
 {
-    private sealed class RestrictionRule
+    internal sealed class RestrictionRule
     {
         public bool RestrictAllExceptAllowed { get; set; }
         public HashSet<string> Allowed { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +77,7 @@ public sealed class WeaponService : IWeaponService
             || weaponName.Contains("bayonet", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsPrimaryWeapon(string normalizedName)
+    internal static bool IsPrimaryWeapon(string normalizedName)
     {
         if (string.IsNullOrEmpty(normalizedName)) return false;
         if (normalizedName.StartsWith("item_", StringComparison.OrdinalIgnoreCase)) return false;
@@ -85,15 +85,20 @@ public sealed class WeaponService : IWeaponService
         return !SecondaryWeapons.Contains(normalizedName) && !UtilityAndKnife.Contains(normalizedName);
     }
 
+    internal static bool IsSecondaryWeapon(string normalizedName)
+        => SecondaryWeapons.Contains(normalizedName);
+
     // Collapses all knife/bayonet skin variants under "weapon_knife" so restriction rules match uniformly.
-    private static string NormalizeRuleKey(string weaponName)
+    internal static string NormalizeRuleKey(string weaponName)
     {
         var norm = weaponName;
         if (IsKnifeName(norm)) return "weapon_knife";
         return norm;
     }
 
-    public string NormalizeWeaponName(string weaponName)
+    public string NormalizeWeaponName(string weaponName) => NormalizeName(weaponName);
+
+    internal static string NormalizeName(string? weaponName)
     {
         if (string.IsNullOrWhiteSpace(weaponName)) return string.Empty;
         var clean = weaponName.Trim().ToLowerInvariant();
@@ -109,10 +114,26 @@ public sealed class WeaponService : IWeaponService
     public void GiveWeapon(CCSPlayerController player, string weaponName)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
-        var normalized = NormalizeWeaponName(weaponName);
-        if (string.IsNullOrEmpty(normalized)) return;
-        if (!IsWeaponAllowed(player, normalized)) return;
-        player.GiveNamedItem(normalized);
+        if (PlanGive(player.Slot, weaponName) is { } normalized)
+            player.GiveNamedItem(normalized);
+    }
+
+    // Designer names of the carried weapons; null marks an invalid/missing handle,
+    // which every planner below skips exactly like the native loops did.
+    private static List<string?> InventoryNames(CCSPlayerPawn pawn)
+        => MapDesignerNames(pawn.WeaponServices!.MyWeapons.Select(h => h?.Value),
+            w => w.IsValid, w => w.DesignerName);
+
+    // Maps carried weapon entities to designer names, keeping positions aligned
+    // with the handle list; missing/invalid entities become null for the planners.
+    internal static List<string?> MapDesignerNames<T>(
+        IEnumerable<T?> items, Func<T, bool> isValid, Func<T, string?> designerName)
+        where T : class
+    {
+        var names = new List<string?>();
+        foreach (var item in items)
+            names.Add(item != null && isValid(item) ? designerName(item) : null);
+        return names;
     }
 
     public void StripWeapons(CCSPlayerController player, bool keepKnife = true, bool keepC4 = true)
@@ -120,51 +141,19 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        if (!keepKnife && !keepC4)
-        {
-            player.RemoveWeapons();
-            return;
-        }
-
-        bool hadC4 = false;
-        var toRemoveNames = new List<string>();
-        foreach (var handle in pawn.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            var name = w.DesignerName ?? string.Empty;
-            if (keepC4 && name.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase))
-            {
-                hadC4 = true;
-                continue;
-            }
-            if (keepKnife && IsKnifeName(name))
-                continue;
-            if (!string.IsNullOrEmpty(name))
-                toRemoveNames.Add(name);
-        }
-
+        var plan = PlanStrip(InventoryNames(pawn), keepKnife, keepC4);
         // Remove via RemoveItemByDesignerName so weapons detach synchronously from MyWeapons before same-frame GiveNamedItem
-        foreach (var rawName in toRemoveNames)
-        {
-            player.RemoveItemByDesignerName(rawName);
-        }
+        if (ExecuteStrip(plan, player.RemoveWeapons,
+                name => player.RemoveItemByDesignerName(name)))
+            return;
 
         // Ensure knife and C4 remain present if requested, re-granting if stripping cleared them.
-        if (keepKnife)
-        {
-            bool hasKnife = pawn.WeaponServices.MyWeapons.Any(h =>
-                h?.Value is { IsValid: true } w && IsKnifeName(w.DesignerName));
-            if (!hasKnife)
-                player.GiveNamedItem("weapon_knife");
-        }
-        if (keepC4 && hadC4)
-        {
-            bool hasC4 = pawn.WeaponServices.MyWeapons.Any(h =>
-                h?.Value is { IsValid: true } w && w.DesignerName.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase));
-            if (!hasC4)
-                player.GiveNamedItem("weapon_c4");
-        }
+        var after = InventoryNames(pawn);
+        var regrant = PlanRegrant(keepKnife, HasKnife(after), keepC4, plan.HadC4, HasC4(after));
+        if (regrant.Knife)
+            player.GiveNamedItem("weapon_knife");
+        if (regrant.C4)
+            player.GiveNamedItem("weapon_c4");
     }
 
     public void StripSlotWeapons(CCSPlayerController player, bool stripPrimary, bool stripSecondary)
@@ -173,23 +162,8 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        var toRemove = new List<string>();
-        foreach (var handle in pawn.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            var rawName = w.DesignerName ?? string.Empty;
-            var norm = NormalizeWeaponName(rawName);
-            if (stripPrimary && IsPrimaryWeapon(norm))
-                toRemove.Add(rawName);
-            else if (stripSecondary && SecondaryWeapons.Contains(norm))
-                toRemove.Add(rawName);
-        }
-
-        foreach (var rawName in toRemove)
-        {
+        foreach (var rawName in PlanStripSlots(InventoryNames(pawn), stripPrimary, stripSecondary))
             player.RemoveItemByDesignerName(rawName);
-        }
     }
 
     public void DropWeapon(CCSPlayerController player, bool primaryOnly = false)
@@ -202,22 +176,15 @@ public sealed class WeaponService : IWeaponService
         }
 
         if (pawn.WeaponServices?.MyWeapons == null) return;
-        foreach (var handle in pawn.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            var norm = NormalizeWeaponName(w.DesignerName);
-            if (IsPrimaryWeapon(norm))
-            {
-                // Equip-and-drop so the primary weapon actually drops to the ground instead of vanishing
-                if (handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw)
-                {
-                    pawn.WeaponServices.ActiveWeapon.Raw = handle.Raw;
-                }
-                player.DropActiveWeapon();
-                break;
-            }
-        }
+        var handles = pawn.WeaponServices.MyWeapons.ToList();
+        int index = PrimaryWeaponIndex(MapDesignerNames(
+            handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName));
+        if (index < 0) return;
+        var handle = handles[index];
+        // Equip-and-drop so the primary weapon actually drops to the ground instead of vanishing
+        if (handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw)
+            pawn.WeaponServices.ActiveWeapon.Raw = handle.Raw;
+        player.DropActiveWeapon();
     }
 
     // --- Per-Player Weapon Restrictions ---
@@ -225,49 +192,64 @@ public sealed class WeaponService : IWeaponService
     public void RestrictAllExcept(CCSPlayerController player, IEnumerable<string> allowedWeapons)
     {
         if (!player.IsValid) return;
+        EnforceRestrictionsOnInventory(player, RestrictAllExceptBySlot(player.Slot, allowedWeapons));
+    }
+
+    internal RestrictionRule RestrictAllExceptBySlot(int slot, IEnumerable<string> allowedWeapons)
+    {
         var rule = new RestrictionRule { RestrictAllExceptAllowed = true };
         foreach (var w in allowedWeapons)
         {
-            var norm = NormalizeRuleKey(NormalizeWeaponName(w));
+            var norm = NormalizeRuleKey(NormalizeName(w));
             if (!string.IsNullOrEmpty(norm))
                 rule.Allowed.Add(norm);
         }
         // Always allow C4 so bomb gameplay never breaks
         rule.Allowed.Add("weapon_c4");
-        _rules[player.Slot] = rule;
-
-        EnforceRestrictionsOnInventory(player, rule);
+        _rules[slot] = rule;
+        return rule;
     }
 
     public void RestrictWeapons(CCSPlayerController player, IEnumerable<string> restrictedWeapons)
     {
         if (!player.IsValid) return;
-        if (!_rules.TryGetValue(player.Slot, out var rule))
+        EnforceRestrictionsOnInventory(player, RestrictWeaponsBySlot(player.Slot, restrictedWeapons));
+    }
+
+    internal RestrictionRule RestrictWeaponsBySlot(int slot, IEnumerable<string> restrictedWeapons)
+    {
+        if (!_rules.TryGetValue(slot, out var rule))
         {
             rule = new RestrictionRule();
-            _rules[player.Slot] = rule;
+            _rules[slot] = rule;
         }
         foreach (var w in restrictedWeapons)
         {
-            var norm = NormalizeRuleKey(NormalizeWeaponName(w));
+            var norm = NormalizeRuleKey(NormalizeName(w));
             if (!string.IsNullOrEmpty(norm))
             {
                 rule.Blocked.Add(norm);
                 rule.Allowed.Remove(norm);
             }
         }
-        EnforceRestrictionsOnInventory(player, rule);
+        return rule;
     }
 
     public void UnrestrictWeapon(CCSPlayerController player, string weaponName)
     {
         if (!player.IsValid) return;
-        if (!_rules.TryGetValue(player.Slot, out var rule)) return;
-        var norm = NormalizeRuleKey(NormalizeWeaponName(weaponName));
-        if (string.IsNullOrEmpty(norm)) return;
+        UnrestrictWeaponBySlot(player.Slot, weaponName);
+    }
+
+    internal bool UnrestrictWeaponBySlot(int slot, string weaponName)
+    {
+        if (!_rules.TryGetValue(slot, out var rule)) return false;
+        var norm = NormalizeRuleKey(NormalizeName(weaponName));
+        if (string.IsNullOrEmpty(norm)) return false;
         rule.Blocked.Remove(norm);
         if (rule.RestrictAllExceptAllowed)
             rule.Allowed.Add(norm);
+        return true;
     }
 
     public void ClearRestrictions(CCSPlayerController player)
@@ -287,9 +269,17 @@ public sealed class WeaponService : IWeaponService
     public bool IsWeaponAllowed(CCSPlayerController player, string weaponName)
     {
         if (player == null || !player.IsValid) return true;
-        if (!_rules.TryGetValue(player.Slot, out var rule)) return true;
+        return IsWeaponAllowedBySlot(player.Slot, weaponName);
+    }
 
-        var norm = NormalizeRuleKey(NormalizeWeaponName(weaponName));
+    internal bool IsWeaponAllowedBySlot(int slot, string? weaponName)
+        => IsAllowedByRule(_rules.GetValueOrDefault(slot), weaponName);
+
+    internal static bool IsAllowedByRule(RestrictionRule? rule, string? weaponName)
+    {
+        if (rule == null) return true;
+
+        var norm = NormalizeRuleKey(NormalizeName(weaponName));
         if (string.IsNullOrEmpty(norm)) return true;
         if (norm.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase)) return true;
 
@@ -312,19 +302,8 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        var disallowed = new List<string>();
-        foreach (var handle in pawn.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            if (!IsWeaponAllowed(player, w.DesignerName) && !string.IsNullOrEmpty(w.DesignerName))
-                disallowed.Add(w.DesignerName);
-        }
-
-        foreach (var rawName in disallowed)
-        {
+        foreach (var rawName in PlanDisallowed(InventoryNames(pawn), rule))
             player.RemoveItemByDesignerName(rawName);
-        }
     }
 
     // --- Ammo Manipulation & Loadout Snapshots ---
@@ -335,57 +314,32 @@ public sealed class WeaponService : IWeaponService
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
         // Resolve target by slot keyword ("active", "primary"/"1st", "secondary"/"2nd") or explicit weapon name.
-        CBasePlayerWeapon? target = null;
-        string key = slotOrWeapon.Trim().ToLowerInvariant();
-
-        if (key == "active")
+        CBasePlayerWeapon? target;
+        if (IsActiveSlotKey(slotOrWeapon))
         {
             target = pawn.WeaponServices.ActiveWeapon?.Value;
         }
         else
         {
-            foreach (var handle in pawn.WeaponServices.MyWeapons)
-            {
-                var w = handle?.Value;
-                if (w == null || !w.IsValid) continue;
-                var norm = NormalizeWeaponName(w.DesignerName);
-
-                if (key is "primary" or "1st")
-                {
-                    if (IsPrimaryWeapon(norm))
-                    {
-                        target = w;
-                        break;
-                    }
-                }
-                else if (key is "secondary" or "2nd")
-                {
-                    if (SecondaryWeapons.Contains(norm))
-                    {
-                        target = w;
-                        break;
-                    }
-                }
-                else if (norm.Equals(NormalizeWeaponName(key), StringComparison.OrdinalIgnoreCase))
-                {
-                    target = w;
-                    break;
-                }
-            }
+            var handles = pawn.WeaponServices.MyWeapons.ToList();
+            int index = ClipTargetIndex(MapDesignerNames(
+                handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName), slotOrWeapon);
+            target = index >= 0 ? handles[index]?.Value : null;
         }
 
         if (target == null || !target.IsValid) return;
 
-        if (clip.HasValue)
-        {
-            target.Clip1 = Math.Max(0, clip.Value);
-            Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_iClip1");
-        }
-        if (reserve.HasValue)
-        {
-            target.ReserveAmmo[0] = Math.Max(0, reserve.Value);
-            Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_pReserveAmmo");
-        }
+        ApplyAmmoUpdate(PlanAmmoUpdate(clip, reserve),
+            value =>
+            {
+                target.Clip1 = value;
+                Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_iClip1");
+            },
+            value =>
+            {
+                target.ReserveAmmo[0] = value;
+                Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_pReserveAmmo");
+            });
     }
 
     /// <summary>
@@ -462,17 +416,22 @@ public sealed class WeaponService : IWeaponService
     internal static int GetBaseMaxClip(CBasePlayerWeapon? weapon)
     {
         if (weapon == null || !weapon.IsValid) return 0;
+        return ResolveBaseMaxClip(
+            () => weapon.As<CCSWeaponBase>()?.VData?.MaxClip1 ?? 0);
+    }
+
+    // VData can be unavailable for some entities; any read failure means "unknown".
+    internal static int ResolveBaseMaxClip(Func<int> readVDataClip)
+    {
         try
         {
-            var csWeapon = weapon.As<CCSWeaponBase>();
-            int vdataClip = csWeapon?.VData?.MaxClip1 ?? 0;
-            if (vdataClip > 0) return vdataClip;
+            int vdataClip = readVDataClip();
+            return vdataClip > 0 ? vdataClip : 0;
         }
         catch
         {
-            // Fallback below if VData is unavailable
+            return 0;
         }
-        return 0;
     }
 
     /// <summary>
@@ -481,44 +440,27 @@ public sealed class WeaponService : IWeaponService
     /// </summary>
     public void ApplyClipMultiplier(CCSPlayerController player, string slotOrWeapon, float multiplier)
     {
-        if (!float.IsFinite(multiplier) || multiplier <= 1.001f) return;
+        if (!IsClipMultiplierActive(multiplier)) return;
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn) || pawn.WeaponServices == null) return;
 
-        string key = (slotOrWeapon ?? "both").Trim().ToLowerInvariant();
-        if (key == "active")
+        if (IsActiveSlotKey(slotOrWeapon ?? "both"))
         {
-            var active = pawn.WeaponServices.ActiveWeapon?.Value;
-            BoostWeaponClip(active, multiplier);
+            BoostWeaponClip(pawn.WeaponServices.ActiveWeapon?.Value, multiplier);
             return;
         }
 
         if (pawn.WeaponServices.MyWeapons == null) return;
-        foreach (var handle in pawn.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            string norm = NormalizeWeaponName(w.DesignerName);
-            bool match = key switch
-            {
-                "primary" or "1st" => IsPrimaryWeapon(norm),
-                "secondary" or "2nd" => SecondaryWeapons.Contains(norm),
-                "both" or "all" => IsPrimaryWeapon(norm) || SecondaryWeapons.Contains(norm),
-                _ => norm.Equals(NormalizeWeaponName(key), StringComparison.OrdinalIgnoreCase)
-            };
-            if (match)
-                BoostWeaponClip(w, multiplier);
-        }
+        var handles = pawn.WeaponServices.MyWeapons.ToList();
+        var names = MapDesignerNames(
+            handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
+        foreach (int index in ClipMultiplierIndices(names, slotOrWeapon))
+            BoostWeaponClip(handles[index]?.Value, multiplier);
     }
 
     internal static void BoostWeaponClip(CBasePlayerWeapon? weapon, float multiplier)
     {
         if (weapon == null || !weapon.IsValid) return;
-        int baseMax = GetBaseMaxClip(weapon);
-        if (baseMax <= 0) return;
-
-        int curClip = weapon.Clip1;
-        int newClip = ExtendFullClip(curClip, baseMax, multiplier);
-        if (newClip > curClip)
+        if (PlanBoostedClip(weapon.Clip1, GetBaseMaxClip(weapon), multiplier) is { } newClip)
         {
             weapon.Clip1 = newClip;
             Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
@@ -527,31 +469,209 @@ public sealed class WeaponService : IWeaponService
 
     public List<string> SnapshotWeapons(CCSPlayerController player)
     {
-        var list = new List<string>();
-        if (!player.IsValid || player.PlayerPawn?.Value?.WeaponServices?.MyWeapons == null) return list;
-
-        foreach (var handle in player.PlayerPawn.Value.WeaponServices.MyWeapons)
-        {
-            var w = handle?.Value;
-            if (w == null || !w.IsValid) continue;
-            var name = NormalizeWeaponName(w.DesignerName);
-            if (!string.IsNullOrEmpty(name) && name != "weapon_c4" && !IsKnifeName(name) && !name.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
-                list.Add(name);
-        }
-        return list;
+        if (!player.IsValid || player.PlayerPawn?.Value?.WeaponServices?.MyWeapons == null)
+            return new List<string>();
+        return SnapshotNames(MapDesignerNames(
+            player.PlayerPawn.Value.WeaponServices.MyWeapons.Select(h => h?.Value),
+            w => w.IsValid, w => w.DesignerName));
     }
 
     public void RestoreWeapons(CCSPlayerController player, IEnumerable<string> weapons)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
         StripWeapons(player, keepKnife: true, keepC4: true);
+        foreach (var norm in PlanRestore(player.Slot, weapons))
+            player.GiveNamedItem(norm);
+    }
+
+    // --- Pure inventory/restriction planning (native loops above only apply these) ---
+
+    internal string? PlanGive(int slot, string weaponName)
+    {
+        var normalized = NormalizeName(weaponName);
+        if (string.IsNullOrEmpty(normalized)) return null;
+        return IsWeaponAllowedBySlot(slot, normalized) ? normalized : null;
+    }
+
+    internal static (bool RemoveAll, List<string> Remove, bool HadC4) PlanStrip(
+        IReadOnlyList<string?> designerNames, bool keepKnife, bool keepC4)
+    {
+        if (!keepKnife && !keepC4)
+            return (true, new List<string>(), false);
+
+        bool hadC4 = false;
+        var remove = new List<string>();
+        foreach (var raw in designerNames)
+        {
+            if (raw == null) continue;
+            var name = raw;
+            if (keepC4 && name.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase))
+            {
+                hadC4 = true;
+                continue;
+            }
+            if (keepKnife && IsKnifeName(name))
+                continue;
+            if (!string.IsNullOrEmpty(name))
+                remove.Add(name);
+        }
+        return (false, remove, hadC4);
+    }
+
+    internal static (bool Knife, bool C4) PlanRegrant(
+        bool keepKnife, bool knifePresentAfter, bool keepC4, bool hadC4, bool c4PresentAfter)
+        => (keepKnife && !knifePresentAfter, keepC4 && hadC4 && !c4PresentAfter);
+
+    internal static List<string> PlanStripSlots(
+        IReadOnlyList<string?> designerNames, bool stripPrimary, bool stripSecondary)
+    {
+        var remove = new List<string>();
+        foreach (var raw in designerNames)
+        {
+            if (raw == null) continue;
+            var norm = NormalizeName(raw);
+            if (stripPrimary && IsPrimaryWeapon(norm))
+                remove.Add(raw);
+            else if (stripSecondary && IsSecondaryWeapon(norm))
+                remove.Add(raw);
+        }
+        return remove;
+    }
+
+    internal static int PrimaryWeaponIndex(IReadOnlyList<string?> designerNames)
+    {
+        for (int i = 0; i < designerNames.Count; i++)
+        {
+            if (designerNames[i] is { } name && IsPrimaryWeapon(NormalizeName(name)))
+                return i;
+        }
+        return -1;
+    }
+
+    internal static List<string> PlanDisallowed(
+        IReadOnlyList<string?> designerNames, RestrictionRule rule)
+    {
+        var disallowed = new List<string>();
+        foreach (var raw in designerNames)
+        {
+            if (raw == null) continue;
+            if (!IsAllowedByRule(rule, raw) && !string.IsNullOrEmpty(raw))
+                disallowed.Add(raw);
+        }
+        return disallowed;
+    }
+
+    internal static bool IsActiveSlotKey(string slotOrWeapon)
+        => slotOrWeapon.Trim().ToLowerInvariant() == "active";
+
+    internal static int ClipTargetIndex(IReadOnlyList<string?> designerNames, string slotOrWeapon)
+    {
+        string key = slotOrWeapon.Trim().ToLowerInvariant();
+        for (int i = 0; i < designerNames.Count; i++)
+        {
+            if (designerNames[i] is not { } raw) continue;
+            var norm = NormalizeName(raw);
+            bool match = key switch
+            {
+                "primary" or "1st" => IsPrimaryWeapon(norm),
+                "secondary" or "2nd" => IsSecondaryWeapon(norm),
+                _ => norm.Equals(NormalizeName(key), StringComparison.OrdinalIgnoreCase)
+            };
+            if (match) return i;
+        }
+        return -1;
+    }
+
+    internal static (int? Clip, int? Reserve) PlanAmmoUpdate(int? clip, int? reserve)
+        => (clip.HasValue ? Math.Max(0, clip.Value) : null,
+            reserve.HasValue ? Math.Max(0, reserve.Value) : null);
+
+    internal static bool IsClipMultiplierActive(float multiplier)
+        => float.IsFinite(multiplier) && multiplier > 1.001f;
+
+    internal static List<int> ClipMultiplierIndices(
+        IReadOnlyList<string?> designerNames, string? slotOrWeapon)
+    {
+        string key = (slotOrWeapon ?? "both").Trim().ToLowerInvariant();
+        var indices = new List<int>();
+        for (int i = 0; i < designerNames.Count; i++)
+        {
+            if (designerNames[i] is not { } raw) continue;
+            string norm = NormalizeName(raw);
+            bool match = key switch
+            {
+                "primary" or "1st" => IsPrimaryWeapon(norm),
+                "secondary" or "2nd" => IsSecondaryWeapon(norm),
+                "both" or "all" => IsPrimaryWeapon(norm) || IsSecondaryWeapon(norm),
+                _ => norm.Equals(NormalizeName(key), StringComparison.OrdinalIgnoreCase)
+            };
+            if (match) indices.Add(i);
+        }
+        return indices;
+    }
+
+    internal static int? PlanBoostedClip(int currentClip, int baseMaxClip, float multiplier)
+    {
+        if (baseMaxClip <= 0) return null;
+        int newClip = ExtendFullClip(currentClip, baseMaxClip, multiplier);
+        return newClip > currentClip ? newClip : null;
+    }
+
+    internal static List<string> SnapshotNames(IReadOnlyList<string?> designerNames)
+    {
+        var list = new List<string>();
+        foreach (var raw in designerNames)
+        {
+            if (raw == null) continue;
+            var name = NormalizeName(raw);
+            if (!string.IsNullOrEmpty(name) && name != "weapon_c4" && !IsKnifeName(name)
+                && !name.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
+                list.Add(name);
+        }
+        return list;
+    }
+
+    internal List<string> PlanRestore(int slot, IEnumerable<string> weapons)
+    {
+        var restore = new List<string>();
         foreach (var w in weapons)
         {
-            var norm = NormalizeWeaponName(w);
-            if (string.IsNullOrEmpty(norm) || IsKnifeName(norm) || norm == "weapon_c4" || norm.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
+            var norm = NormalizeName(w);
+            if (string.IsNullOrEmpty(norm) || IsKnifeName(norm) || norm == "weapon_c4"
+                || norm.StartsWith("item_", StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (IsWeaponAllowed(player, norm))
-                player.GiveNamedItem(norm);
+            if (IsWeaponAllowedBySlot(slot, norm))
+                restore.Add(norm);
         }
+        return restore;
+    }
+
+    internal static bool HasKnife(IReadOnlyList<string?> designerNames)
+        => designerNames.Any(IsKnifeName);
+
+    internal static bool HasC4(IReadOnlyList<string?> designerNames)
+        => designerNames.Any(n => n != null
+            && n.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase));
+
+    // Returns true when everything was removed at once (no re-grant check follows).
+    internal static bool ExecuteStrip(
+        (bool RemoveAll, List<string> Remove, bool HadC4) plan,
+        Action removeAll, Action<string> removeByName)
+    {
+        if (plan.RemoveAll)
+        {
+            removeAll();
+            return true;
+        }
+        foreach (var rawName in plan.Remove)
+            removeByName(rawName);
+        return false;
+    }
+
+    internal static void ApplyAmmoUpdate(
+        (int? Clip, int? Reserve) ammo, Action<int> setClip, Action<int> setReserve)
+    {
+        if (ammo.Clip.HasValue) setClip(ammo.Clip.Value);
+        if (ammo.Reserve.HasValue) setReserve(ammo.Reserve.Value);
     }
 }

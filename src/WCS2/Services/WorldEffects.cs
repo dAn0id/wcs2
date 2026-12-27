@@ -23,23 +23,20 @@ public sealed partial class EffectsService
         return MathF.Sqrt(x * x + y * y + z * z);
     }
 
-    private static bool IsConcealed(CCSPlayerController player) =>
-        player.PlayerPawn.Value is { IsValid: true } pawn && pawn.Render.A < 100;
-
     private void PlayWorld(CCSPlayerController actor, Vector origin, string sound, float gain, CBaseEntity? source)
     {
-        if (!_config.SkillSounds || !actor.IsValid) return;
-        bool hidden = IsConcealed(actor);
-        CBaseEntity emitter = source is { IsValid: true } ? source :
-            actor.PlayerPawn.Value is { IsValid: true } pawn ? pawn : actor;
-        foreach (var listener in Utilities.GetPlayers())
+        if (!_config.SkillSounds || !World.EntityValid(actor)) return;
+        bool hidden = World.Concealed(actor);
+        CBaseEntity emitter = source != null && World.EntityValid(source) ? source :
+            World.Pawn(actor) is { } pawn && World.EntityValid(pawn) ? pawn : actor;
+        foreach (var listener in World.Players())
         {
-            if (!listener.IsValid || listener.IsBot || listener.Connected != PlayerConnectedState.Connected) continue;
-            bool self = listener.Slot == actor.Slot;
+            if (!World.EntityValid(listener) || World.IsBot(listener) || !World.Connected(listener)) continue;
+            bool self = World.Slot(listener) == World.Slot(actor);
             float distance = 0;
             if (!self)
             {
-                if (hidden || listener.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } pos }) continue;
+                if (hidden || World.PawnOrigin(listener) is not { } pos) continue;
                 distance = Distance(pos, origin);
                 if (distance >= HearingRange) continue;
             }
@@ -48,6 +45,7 @@ public sealed partial class EffectsService
             try
             {
                 if (self) EmitRaw(listener, sound, volume);
+                else if (SoundSink != null) SoundSink(listener, sound, volume);
                 else emitter.EmitSound(sound, new RecipientFilter(listener), volume: volume);
             }
             catch (Exception ex) { Logger.LogWarning(ex, "Unable to play {Sound} for listener", sound); }

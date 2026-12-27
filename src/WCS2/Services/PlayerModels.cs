@@ -301,10 +301,17 @@ internal sealed class PlayerModels
                 _onDisk.Add(model);
                 add(TeamModel(model, CsTeam.Terrorist)!);
                 add(TeamModel(model, CsTeam.CounterTerrorist)!);
-                _requested.Add(model);
+                RequestModel(model);
             }
             catch (Exception ex) { log.LogWarning(ex, "Unable to precache {Model}", model); }
         }
+    }
+
+    // Marks a verified model as precache-requested so CheckEngine probes it.
+    internal void RequestModel(string model)
+    {
+        _mountRequested = true;
+        _requested.Add(model);
     }
 
     // The resource manifest accepts unresolved paths. Check the spawned entity before

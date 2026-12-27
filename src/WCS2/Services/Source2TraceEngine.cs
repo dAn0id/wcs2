@@ -66,13 +66,13 @@ public readonly struct TraceHitResult
 /// Supports dynamic ELF64 auto-resolution (RTTI + VProf xref + caller consensus) with
 /// configurable fallback/override via configs/gamedata.json and 32-byte aligned native buffers.
 /// </summary>
-public sealed unsafe class Source2TraceEngine
+public unsafe class Source2TraceEngine
 {
     // --- Native Source 2 Trace ABI Structs ---
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private delegate bool TraceShapeDelegate(
+    internal delegate bool TraceShapeDelegate(
         IntPtr gameTraceManager,
         NativeRay* ray,
         Vector3* start,
@@ -81,7 +81,7 @@ public sealed unsafe class Source2TraceEngine
         NativeGameTrace* trace);
 
     [StructLayout(LayoutKind.Explicit, Size = 0x30)]
-    private struct NativeRay
+    internal struct NativeRay
     {
         [FieldOffset(0x00)] public Vector3 Mins;
         [FieldOffset(0x0C)] public Vector3 Maxs;
@@ -99,7 +99,7 @@ public sealed unsafe class Source2TraceEngine
 
     // Verified against HL2SDK cs2 gametrace.h & CS2 1.42.0.1 TraceFunc (0x1742a82..0x1742acb)
     [StructLayout(LayoutKind.Explicit, Size = 0x48)]
-    private struct NativeTraceFilter
+    internal struct NativeTraceFilter
     {
         [FieldOffset(0x00)] public IntPtr Vtable;
         [FieldOffset(0x08)] public ulong InteractsWith;
@@ -145,7 +145,7 @@ public sealed unsafe class Source2TraceEngine
     // Verified against HL2SDK cs2 gametrace.h & CS2 1.42.0.1 CGameTrace::Init (0x1e79800).
     // Padded to 0x100 (256 bytes) and allocated 32-byte aligned so 0x30 movaps can never fault.
     [StructLayout(LayoutKind.Explicit, Size = 0x100)]
-    private struct NativeGameTrace
+    internal struct NativeGameTrace
     {
         [FieldOffset(0x08)] public IntPtr HitEntity;
         [FieldOffset(0x78)] public Vector3 StartPos;
@@ -190,10 +190,21 @@ public sealed unsafe class Source2TraceEngine
     private string? _lastGamedataFingerprint;
 
     public bool IsEnabled { get; private set; }
-    public bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed;
+    public virtual bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed;
+
+    // Test seam: replaces libserver.so loading so resolution branches can run
+    // against a fake module; null in production (real ELF64 loader).
+    private readonly Func<string, ILogger, ElfLoadedModule?>? _moduleLoader;
 
     public Source2TraceEngine(ILogger logger, bool enabled = false, GamedataConfig? gamedata = null)
+        : this(logger, enabled, gamedata, moduleLoader: null)
     {
+    }
+
+    internal Source2TraceEngine(ILogger logger, bool enabled, GamedataConfig? gamedata,
+        Func<string, ILogger, ElfLoadedModule?>? moduleLoader)
+    {
+        _moduleLoader = moduleLoader;
         _logger = logger;
         _gamedata = gamedata ?? new GamedataConfig();
         IsEnabled = enabled;
@@ -249,7 +260,7 @@ public sealed unsafe class Source2TraceEngine
         EnsureInitialized(forceReinitialize: true);
     }
 
-    private static string ComputeGamedataFingerprint(GamedataConfig gd)
+    internal static string ComputeGamedataFingerprint(GamedataConfig gd)
     {
         static string FormatSig(SignatureEntry? entry)
             => entry == null ? string.Empty : $"{entry.Pattern}|{entry.RipOffset}|{entry.InstrSize}";
@@ -290,7 +301,8 @@ public sealed unsafe class Source2TraceEngine
 
         try
         {
-            string serverPath = Addresses.ServerPath;
+            // With a test module loader there is no server process to ask for the path.
+            string serverPath = _moduleLoader != null ? "libserver.so" : Addresses.ServerPath;
             string mode = (_gamedata.ResolutionMode ?? "auto").Trim().ToLowerInvariant();
             bool allowDynamic = mode is "auto" or "dynamic";
             bool allowGamedata = mode is "auto" or "gamedata";
@@ -300,7 +312,10 @@ public sealed unsafe class Source2TraceEngine
                 return false;
             }
 
-            if (!ElfSymbolResolver.TryLoadModule(serverPath, _logger, out var elfModule) || elfModule == null)
+            ElfLoadedModule? elfModule = _moduleLoader != null
+                ? _moduleLoader(serverPath, _logger)
+                : ElfSymbolResolver.TryLoadModule(serverPath, _logger, out var loaded) ? loaded : null;
+            if (elfModule == null)
             {
                 _logger.LogError("[WCS2] Source2TraceEngine: failed to load ELF64 metadata/bounds for '{Path}'. Native tracing disabled safely.", serverPath);
                 return false;
@@ -425,7 +440,7 @@ public sealed unsafe class Source2TraceEngine
         return elfModule.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, symbolName, _logger);
     }
 
-    private static string FormatRelOffset(IntPtr addr, IntPtr runtimeBase)
+    internal static string FormatRelOffset(IntPtr addr, IntPtr runtimeBase)
     {
         if (addr == IntPtr.Zero || runtimeBase == IntPtr.Zero) return "+?";
         long diff = addr.ToInt64() - runtimeBase.ToInt64();
@@ -589,7 +604,7 @@ public sealed unsafe class Source2TraceEngine
                $"HullSweepX(ok={hullSweepOk}, frac={hullSweepHit.Fraction:F3}, solid={hullSweepHit.StartInSolid}, end=({hullSweepHit.EndPos.X:F0},{hullSweepHit.EndPos.Y:F0},{hullSweepHit.EndPos.Z:F0}))";
     }
 
-    public bool TryTraceLine(
+    public virtual bool TryTraceLine(
         Vector3 start,
         Vector3 end,
         CCSPlayerPawn? ignorePawn,
@@ -600,7 +615,7 @@ public sealed unsafe class Source2TraceEngine
         return TryTraceInternal(ref ray, start, end, ignorePawn, (ulong)mask, out result);
     }
 
-    public bool TryTraceHull(
+    public virtual bool TryTraceHull(
         Vector3 start,
         Vector3 end,
         Vector3 mins,

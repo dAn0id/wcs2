@@ -1,5 +1,5 @@
 using System.Drawing;
-using System.Net;
+using Vector3 = System.Numerics.Vector3;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Commands;
@@ -127,11 +127,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     private void TrackMultikill(CCSPlayerController? attacker, CCSPlayerController victim)
     {
-        if (_multikills == null) return;
-        if (Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
-            .FirstOrDefault()?.GameRules?.WarmupPeriod != false) return;
+        bool? warmupPeriod = _multikills == null ? null : Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+            .FirstOrDefault()?.GameRules?.WarmupPeriod;
+        if (!PluginEventLogic.ShouldTrackMultikill(_multikills != null, warmupPeriod)) return;
         bool valid = attacker is { IsValid: true, IsBot: false, IsHLTV: false };
-        var (bonus, label) = _multikills.Death(victim.Slot, valid ? attacker!.Slot : -1,
+        var (bonus, label) = _multikills!.Death(victim.Slot, valid ? attacker!.Slot : -1,
             valid && (_config.FfaEnabled || attacker!.Team != victim.Team), victim.IsBot,
             _config.FfaEnabled, Server.CurrentTime, _config.MultikillXp,
             _config.MultikillWindowSeconds, _config.MultikillCountBots);
@@ -139,8 +139,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (bonus > 0)
             _progression.GiveXp(attacker, bonus, label, applyEventMultiplier: false, enforceMinPlayers: true);
         foreach (var p in Utilities.GetPlayers())
-            if (p.IsValid && !p.IsBot && !p.IsHLTV &&
-                (p.Slot == attacker.Slot || (!_config.FfaEnabled && p.Team == attacker.Team)))
+            if (p.IsValid && PluginEventLogic.ShouldAnnounceMultikill(
+                    true, p.IsBot, p.IsHLTV, p.Slot, attacker.Slot,
+                    _config.FfaEnabled, p.Team, attacker.Team))
                 _effects.PrintChat(p, $"{attacker.PlayerName}: {label}!");
     }
 
@@ -329,7 +330,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_skillpreview", "Preview a race skill bar for 15 seconds", (p, info) =>
         {
             if (p is not { IsValid: true, IsBot: false }) return;
-            var key = info.ArgCount > 1 ? info.GetArg(1) : _progression.GetSessionBySlot(p.Slot)?.CurrentRaceKey;
+            var key = PluginCommandLogic.SkillPreviewKey(
+                info.ArgCount,
+                info.ArgCount > 1 ? info.GetArg(1) : null,
+                _progression.GetSessionBySlot(p.Slot)?.CurrentRaceKey);
             if (!string.IsNullOrWhiteSpace(key)) StartSkillPreview(p, key);
         });
         AddCommand("css_rifttest", "Compare stock and Workshop particles in front of you", (p, info) =>
@@ -382,9 +386,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     case SkillFx.Vortex:
                         float seconds = 2f;
-                        if (info.ArgCount > 2 && (!float.TryParse(info.GetArg(2).Replace(',', '.'),
-                            System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture,
-                            out seconds) || !float.IsFinite(seconds) || seconds < 0.25f || seconds > 5f))
+                        if (info.ArgCount > 2 && !PluginCommandLogic.TryParseVortexSeconds(info.GetArg(2), out seconds))
                         {
                             info.ReplyToCommand("[WCS2] !rifttest vortex [seconds, 0.25 to 5]");
                             return;
@@ -537,14 +539,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (player == null || !player.IsValid) continue;
             int slot = player.Slot;
-            if (player.IsBot || player.PawnIsAlive)
-            {
-                _lastSpectatorInfoBySlot.Remove(slot);
-                continue;
-            }
-
             var session = _progression.GetTypedSession(player);
-            if (session == null || !session.SpectatorInfoEnabled)
+            if (PluginEventLogic.ShouldClearSpectatorInfo(
+                    player.IsBot, player.PawnIsAlive, session != null,
+                    session?.SpectatorInfoEnabled ?? false))
             {
                 _lastSpectatorInfoBySlot.Remove(slot);
                 continue;
@@ -552,25 +550,28 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             var targetPawn = player.ObserverPawn?.Value?.ObserverServices?.ObserverTarget.Value as CCSPlayerPawn;
             var target = targetPawn?.Controller?.Value?.As<CCSPlayerController>();
-            if (target == null || !target.IsValid || target.Slot == slot || !target.PawnIsAlive)
+            bool hasValidTarget = target != null && target.IsValid && target.Slot != slot && target.PawnIsAlive;
+            bool menuOpen = hasValidTarget
+                && (_panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null);
+            bool? clearOrDefer = PluginEventLogic.SpectatorInfoClearOrDefer(
+                hasValidTarget, hasValidTarget && target!.IsBot, menuOpen);
+            if (clearOrDefer != null)
             {
-                _lastSpectatorInfoBySlot.Remove(slot);
+                if (clearOrDefer.Value)
+                    _lastSpectatorInfoBySlot.Remove(slot);
                 continue;
             }
-
-            bool menuOpen = _panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null;
-            if (!ProgressionService.ShouldShowSpectatorInfo(session.SpectatorInfoEnabled, player.IsBot, target.IsBot, menuOpen))
-                continue;
 
             var targetSession = _progression.GetTypedSession(target);
             if (targetSession == null) continue;
             string raceName = _registry.GetRace(targetSession.CurrentRaceKey)?.Name ?? targetSession.CurrentRaceKey;
-            string signature = $"{target.Slot}|{targetSession.CurrentRaceKey}|{targetSession.RaceLevel}|{targetSession.CurrentRacePrestige}";
+            string signature = PluginEventLogic.SpectatorSignature(
+                target!.Slot, targetSession.CurrentRaceKey, targetSession.RaceLevel, targetSession.CurrentRacePrestige);
             if (_lastSpectatorInfoBySlot.TryGetValue(slot, out string? last) && last == signature)
                 continue;
             _lastSpectatorInfoBySlot[slot] = signature;
             _effects.PrintChat(player, ProgressionService.FormatSpectatorInfo(
-                target.PlayerName ?? "?", raceName, targetSession.RaceLevel, targetSession.CurrentRacePrestige));
+                target!.PlayerName ?? "?", raceName, targetSession.RaceLevel, targetSession.CurrentRacePrestige));
         }
     }
 
@@ -854,10 +855,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 UpdateRewindTracking(p!, session, race);
 
                 // Apply race weapon restrictions
-                if (race.AllowedWeapons.Count > 0)
-                    _weapons.RestrictAllExcept(p!, race.AllowedWeapons);
-                else if (race.RestrictedWeapons.Count > 0)
-                    _weapons.RestrictWeapons(p!, race.RestrictedWeapons);
+                switch (PluginEventLogic.RestrictionMode(race.AllowedWeapons.Count, race.RestrictedWeapons.Count))
+                {
+                    case WeaponRestrictionMode.Allowlist:
+                        _weapons.RestrictAllExcept(p!, race.AllowedWeapons);
+                        break;
+                    case WeaponRestrictionMode.Blocklist:
+                        _weapons.RestrictWeapons(p!, race.RestrictedWeapons);
+                        break;
+                }
 
                 _progression.ApplyClanTag(p!, session);
 
@@ -884,7 +890,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (!session.IsBot)
                 {
                     ScheduleSpawnSummary(p!, session, spawnSkills);
-                    if (session.IsLoaded && session.ShopAutoBuyEnabled && session.LastPurchasedItems.Count > 0)
+                    if (PluginEventLogic.ShouldAutoBuyOnSpawn(
+                            session.IsBot, session.IsLoaded, session.ShopAutoBuyEnabled,
+                            session.LastPurchasedItems.Count))
                     {
                         ulong spawnSteamId = p!.SteamID;
                         int expectedRound = _roundGeneration;
@@ -894,7 +902,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         {
                             if (_unloaded || _roundGeneration != expectedRound) return;
                             var live = Utilities.GetPlayerFromSlot(slot);
-                            if (live == null || !live.IsValid || live.IsBot || live.SteamID != spawnSteamId || !live.PawnIsAlive)
+                            if (!SkillWorld.Live.IsSameHuman(live, spawnSteamId) || !live!.PawnIsAlive)
                                 return;
                             if (live.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
                                 return;
@@ -1000,13 +1008,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _state.ResetTransientState(victim, isDisconnect: false);
                 _weapons.ClearRestrictions(victim);
 
-                if (_config.KillRecapEnabled
-                    && vSession != null
-                    && vSession.KillRecapEnabled
-                    && !victim.IsBot
-                    && attacker != null
-                    && attacker.IsValid
-                    && attacker.Slot != victim.Slot)
+                if (attacker is { IsValid: true } && PluginEventLogic.ShouldScheduleKillRecap(
+                        _config.KillRecapEnabled, vSession != null, vSession?.KillRecapEnabled ?? false,
+                        victim.IsBot, true, attacker.Slot, victim.Slot))
                 {
                     ScheduleKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg, totalAttackerDmg, lastSkillSource);
                 }
@@ -1015,9 +1019,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (victim is { IsValid: true }) TrackMultikill(attacker, victim);
 
             // Killer XP and on-kill skill triggers (respecting FFA toggle and excluding suicides)
-            if (attacker != null && attacker.IsValid && victim != null && victim.IsValid
-                && attacker.Slot != victim.Slot
-                && (_config.FfaEnabled || attacker.Team != victim.Team))
+            if (attacker is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldCreditKill(
+                    true, true, attacker.Slot, victim.Slot,
+                    _config.FfaEnabled, attacker.Team, victim.Team))
             {
                 // Balance stats: human-vs-human only; bots, suicides and world deaths never reach this gate
                 if (!attacker.IsBot && !victim.IsBot)
@@ -1033,8 +1037,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
                         if (ev.Headshot)
                             _progression.RecordDailyQuestEvent(attacker, DailyQuestEvent.HeadshotKill, isWarmup);
-                        string weapon = ev.Weapon ?? string.Empty;
-                        if (weapon.Contains("knife", StringComparison.OrdinalIgnoreCase) || weapon.Contains("bayonet", StringComparison.OrdinalIgnoreCase))
+                        if (WeaponService.IsKnifeName(ev.Weapon))
                             _progression.RecordDailyQuestEvent(attacker, DailyQuestEvent.KnifeKill, isWarmup);
                     }
                 }
@@ -1081,7 +1084,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         {
                             if (_unloaded || capturedGen != _roundGeneration) return;
                             var live = Utilities.GetPlayerFromSlot(vSlot);
-                            if (live != null && live.IsValid && !live.IsBot && live.SteamID == vSteamId && !live.PawnIsAlive)
+                            if (SkillWorld.Live.IsSameHuman(live, vSteamId) && !live!.PawnIsAlive)
                                 _progression.MaybeHintPredictionOnDeath(live, isWarmup);
                         }, TimerFlags.STOP_ON_MAPCHANGE);
                     }
@@ -1092,17 +1095,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            if (assister != null && assister.IsValid && victim != null && victim.IsValid
-                && assister.Slot != victim.Slot && _config.AssistXp > 0
-                && (_config.FfaEnabled || assister.Team != victim.Team))
+            if (assister is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldAwardAssist(
+                    true, true, assister.Slot, victim.Slot, _config.AssistXp,
+                    _config.FfaEnabled, assister.Team, victim.Team))
             {
                 _progression.GiveXp(assister, _config.AssistXp, "assist");
             }
 
-            if (_config.DailyQuestXp > 0 && assister != null && assister.IsValid && !assister.IsBot
-                && victim != null && victim.IsValid && !victim.IsBot
-                && assister.Slot != victim.Slot
-                && (_config.FfaEnabled || assister.Team != victim.Team))
+            if (assister is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldRecordDailyQuestAssist(
+                    _config.DailyQuestXp,
+                    true, assister.IsBot, true, victim.IsBot,
+                    assister.Slot, victim.Slot,
+                    _config.FfaEnabled, assister.Team, victim.Team))
             {
                 bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
                     .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
@@ -1136,26 +1140,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 float infChance = _state.GetInfiniteAmmoChance(player.Slot);
                 if (infChance > 0f && PlayerStateManager.TryGetAlivePawn(player, out var firePawn))
                 {
-                    if (_rng.NextDouble() * 100.0 < infChance)
+                    if (InfiniteAmmoLogic.RollRefund(infChance, _rng.NextDouble()))
                     {
                         var weapon = firePawn.WeaponServices?.ActiveWeapon?.Value;
                         if (weapon != null && weapon.IsValid)
                         {
-                            string wName = weapon.DesignerName ?? string.Empty;
-                            bool isExcluded = wName.Contains("knife", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Contains("bayonet", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Contains("grenade", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Contains("molotov", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Contains("flashbang", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Contains("decoy", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Equals("weapon_c4", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Equals("weapon_taser", StringComparison.OrdinalIgnoreCase)
-                                              || wName.Equals("weapon_healthshot", StringComparison.OrdinalIgnoreCase);
-
-                            if (!isExcluded)
+                            if (!InfiniteAmmoLogic.IsExcludedWeapon(weapon.DesignerName))
                             {
                                 int maxClip = weapon.VData?.MaxClip1 ?? 0;
-                                if (maxClip > 0 && weapon.Clip1 >= 0 && weapon.Clip1 < maxClip)
+                                if (InfiniteAmmoLogic.ShouldRefundClip(maxClip, weapon.Clip1))
                                 {
                                     weapon.Clip1 += 1;
                                     Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
@@ -1200,7 +1193,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     string equipped = !string.IsNullOrEmpty(ev.Item)
                         ? ev.Item
                         : player.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value?.DesignerName ?? string.Empty;
-                    if (!IsKnifeItem(equipped))
+                    if (!WeaponService.IsKnifeName(equipped))
                     {
                         int slot = player.Slot;
                         Server.NextFrame(() =>
@@ -1269,11 +1262,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
                     foreach (var p in Utilities.GetPlayers())
                     {
-                        if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
-                            continue;
-                        if (p.Team != CsTeam.Terrorist && p.Team != CsTeam.CounterTerrorist)
-                            continue;
-                        if (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null)
+                        bool menuOpen = p is { IsValid: true, IsBot: false, IsHLTV: false }
+                            && p.Connected == PlayerConnectedState.Connected
+                            && PluginEventLogic.IsPlayingTeam(p.Team)
+                            && (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null);
+                        if (p is not { IsValid: true } || !PluginEventLogic.ShouldShowRoundStartQuestToast(
+                                true, p.IsBot, p.IsHLTV,
+                                p.Connected == PlayerConnectedState.Connected, p.Team, menuOpen))
                             continue;
 
                         string? html = _progression.BuildRoundStartQuestToastHtml(p);
@@ -1319,13 +1314,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (r != null)
                     _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerRoundEnd, p, s, r);
 
-                if (TraceProbePolicy.EarnsWinXp(p.Team, winner) && !p.IsHLTV && _config.RoundWinXp > 0)
+                var award = PluginEventLogic.DecideRoundEndAward(
+                    p.Team, winner, p.PawnIsAlive, p.IsBot, p.IsHLTV,
+                    _config.RoundWinXp, _config.RoundSurvivalXp,
+                    comebackAwarded != null, comebackTeam);
+                if (award.WinXp)
                     _progression.GiveXp(p, _config.RoundWinXp, "round win");
-                else if (p.PawnIsAlive && p.Team != winner && (p.Team == CsTeam.Terrorist || p.Team == CsTeam.CounterTerrorist) && _config.RoundSurvivalXp > 0)
+                else if (award.SurvivalXp)
                     _progression.GiveXp(p, _config.RoundSurvivalXp, "surviving the round");
 
                 // WCS-65: opt-in comeback XP bonus for human players on a losing streak (max 1x per round, no event-multiplier stacking)
-                if (comebackAwarded != null && !p.IsBot && !p.IsHLTV && (int)p.Team == comebackTeam && comebackAwarded.Add(p.SteamID))
+                if (award.ComebackEligible && comebackAwarded!.Add(p.SteamID))
                 {
                     _progression.GiveXp(p, _config.ComebackXp, $"comeback bonus ({comebackStreak}L streak)", applyEventMultiplier: false, enforceMinPlayers: true);
                 }
@@ -1348,15 +1347,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (player == null || !player.IsValid) return HookResult.Continue;
             if (!_state.TryGetExplosiveMolotov(player.Slot, out var cfg)) return HookResult.Continue;
 
-            string weapon = (ev.Weapon ?? string.Empty).Trim();
-            bool isMolotov = weapon.Equals("molotov", StringComparison.OrdinalIgnoreCase)
-                             || weapon.Equals("weapon_molotov", StringComparison.OrdinalIgnoreCase);
-            bool isIncendiary = weapon.Equals("incgrenade", StringComparison.OrdinalIgnoreCase)
-                                || weapon.Equals("weapon_incgrenade", StringComparison.OrdinalIgnoreCase);
-            if (!isMolotov && !isIncendiary)
+            var grenadeKind = FireballLogic.ClassifyWeapon(ev.Weapon);
+            if (grenadeKind == GrenadeKind.Other)
                 return HookResult.Continue;
 
-            bool isExcluded = !isMolotov && !cfg.IncludeIncendiary;
+            bool isExcluded = FireballLogic.IsExcludedThrow(grenadeKind, cfg.IncludeIncendiary);
             float now = Server.CurrentTime;
             if (!_activeFireballThrows.TryGetValue(player.Slot, out var throws))
             {
@@ -1366,12 +1361,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else
             {
                 // Prune smoke-extinguished / expired projectiles so they never desync subsequent throws
-                for (int i = throws.Count - 1; i >= 0; i--)
-                {
-                    var t = throws[i];
-                    if ((t.Entity != null && !t.Entity.IsValid) || now - t.ThrownAt > 12f)
-                        throws.RemoveAt(i);
-                }
+                var prune = FireballLogic.IndicesToPruneOnThrow(throws.Select(SnapshotThrow).ToList(), now);
+                for (int i = prune.Count - 1; i >= 0; i--)
+                    throws.RemoveAt(prune[i]);
             }
 
             var tracked = new TrackedFireballThrow
@@ -1389,19 +1381,20 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (!PlayerStateManager.TryGetAlivePawn(p, out var pawn)) return;
                 if (!_state.TryGetExplosiveMolotov(slot, out var activeCfg)) return;
 
-                CMolotovProjectile? molotov = null;
+                var projectileCandidates = new List<CMolotovProjectile>();
                 foreach (var name in new[] { "molotov_projectile", "incgrenade_projectile" })
-                {
                     foreach (var ent in Utilities.FindAllEntitiesByDesignerName<CMolotovProjectile>(name))
-                    {
-                        if (ent == null || !ent.IsValid) continue;
-                        uint handleRaw = ent.EntityHandle.Raw;
-                        if (_processedFireballs.Contains(handleRaw)) continue;
-                        if (ent.Thrower?.Value?.Index != pawn.Index) continue;
-                        if (molotov == null || ent.Index > molotov.Index)
-                            molotov = ent;
-                    }
-                }
+                        if (ent is { IsValid: true } && !_processedFireballs.Contains(ent.EntityHandle.Raw))
+                            projectileCandidates.Add(ent);
+                int selectedProjectile = FireballLogic.SelectProjectileIndex(
+                    projectileCandidates.Select(ent => new FireballProjectileCandidate(
+                        (int)ent.Index, ent.EntityHandle.Raw,
+                        ent.Thrower?.Value is { } thrower ? (int)thrower.Index : null,
+                        ent.IsValid)).ToList(),
+                    _processedFireballs, (int)pawn.Index);
+                CMolotovProjectile? molotov = selectedProjectile >= 0
+                    ? projectileCandidates[selectedProjectile]
+                    : null;
 
                 if (molotov == null || !molotov.IsValid) return;
                 uint molotovHandle = molotov.EntityHandle.Raw;
@@ -1417,23 +1410,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     float eyeZ = pawn.CameraServices?.OldPlayerViewOffsetZ > 0f
                         ? pawn.CameraServices.OldPlayerViewOffsetZ
                         : 64f;
-                    var eyePos = new Vector(pawnOrigin.X, pawnOrigin.Y, pawnOrigin.Z + eyeZ);
+                    var eyePos = new Vector3(pawnOrigin.X, pawnOrigin.Y, pawnOrigin.Z + eyeZ);
                     var angles = pawn.EyeAngles;
-                    float pitchRad = angles.X * (MathF.PI / 180f);
-                    float yawRad = angles.Y * (MathF.PI / 180f);
-                    float cosPitch = MathF.Cos(pitchRad);
-                    var forward = new Vector(
-                        cosPitch * MathF.Cos(yawRad),
-                        cosPitch * MathF.Sin(yawRad),
-                        -MathF.Sin(pitchRad));
-
-                    var spawnPos = new Vector(
-                        eyePos.X + forward.X * 16f,
-                        eyePos.Y + forward.Y * 16f,
-                        eyePos.Z + forward.Z * 16f);
-                    float speed = Math.Clamp(activeCfg.LaunchSpeed, 50f, 3500f);
-                    var velocity = new Vector(forward.X * speed, forward.Y * speed, forward.Z * speed);
-                    molotov.Teleport(spawnPos, molotov.AbsRotation ?? QAngle.Zero, velocity);
+                    var forward = FireballLogic.ForwardVector(angles.X, angles.Y);
+                    var spawn = FireballLogic.SpawnPosition(eyePos, forward);
+                    var velocity = FireballLogic.LaunchVelocity(forward, activeCfg.LaunchSpeed);
+                    molotov.Teleport(
+                        new Vector(spawn.X, spawn.Y, spawn.Z),
+                        molotov.AbsRotation ?? QAngle.Zero,
+                        new Vector(velocity.X, velocity.Y, velocity.Z));
                 }
 
                 if (activeCfg.FireballVisuals)
@@ -1464,53 +1449,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             bool throwExcluded = false;
             if (_activeFireballThrows.TryGetValue(player.Slot, out var throws) && throws.Count > 0)
             {
-                float now = Server.CurrentTime;
-                for (int i = throws.Count - 1; i >= 0; i--)
-                {
-                    if (now - throws[i].ThrownAt > 15f)
-                        throws.RemoveAt(i);
-                }
-
-                int matchIdx = -1;
-                float bestDistSq = 192f * 192f;
-                for (int i = 0; i < throws.Count; i++)
-                {
-                    var ent = throws[i].Entity;
-                    if (ent != null && ent.IsValid && ent.AbsOrigin is { } pos)
-                    {
-                        float dx = pos.X - ev.X;
-                        float dy = pos.Y - ev.Y;
-                        float dz = pos.Z - ev.Z;
-                        float distSq = dx * dx + dy * dy + dz * dz;
-                        if (distSq <= bestDistSq)
-                        {
-                            bestDistSq = distSq;
-                            matchIdx = i;
-                        }
-                    }
-                }
-
-                if (matchIdx < 0)
-                {
-                    // Prefer the most recent projectile that just invalidated or detonated before NextFrame resolved it
-                    for (int i = throws.Count - 1; i >= 0; i--)
-                    {
-                        if (throws[i].HandleRaw == 0 || (throws[i].Entity != null && !throws[i].Entity!.IsValid))
-                        {
-                            matchIdx = i;
-                            break;
-                        }
-                    }
-                }
-
-                if (matchIdx < 0 && throws.Count > 0)
-                    matchIdx = 0;
-
-                if (matchIdx >= 0)
-                {
-                    throwExcluded = throws[matchIdx].IsExcluded;
-                    throws.RemoveAt(matchIdx);
-                }
+                var match = FireballLogic.MatchDetonation(
+                    throws.Select(SnapshotThrow).ToList(), Server.CurrentTime,
+                    new Vector3(ev.X, ev.Y, ev.Z));
+                throwExcluded = match.IsExcluded;
+                // Drop expired throws and the matched one (descending keeps indices valid)
+                var remove = match.ExpiredIndices
+                    .Concat(match.Index >= 0 ? [match.Index] : Array.Empty<int>())
+                    .OrderByDescending(i => i);
+                foreach (int i in remove)
+                    throws.RemoveAt(i);
             }
 
             if (!cfg.IncludeIncendiary && throwExcluded)
@@ -1529,10 +1477,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 float dy = enemyOrigin.Y - origin.Y;
                 float dz = enemyOrigin.Z - origin.Z;
                 float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-                if (dist > radius) continue;
-
-                float falloff = MathF.Max(0f, 1f - (dist / radius));
-                float dmg = MathF.Max(cfg.MinDamage, MathF.Floor(cfg.BaseDamage * falloff));
+                float dmg = FireballLogic.FalloffDamage(dist, radius, cfg.BaseDamage, cfg.MinDamage);
                 if (dmg > 0f)
                 {
                     _combat.DealDamage(enemy, player, dmg, "molotov", ignoreArmor: cfg.IgnoreArmor, damageType: cfg.DamageType);
@@ -1575,11 +1520,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _effects.PlaySkillFx(SkillFx.Cloud, center, timing: new(cfg.MaxCloudDuration));
             float expiresAt = Server.CurrentTime + cfg.MaxCloudDuration;
 
-            var toxicColor = Color.FromArgb(
-                210,
-                Math.Clamp(cfg.ColorR, 0, 255),
-                Math.Clamp(cfg.ColorG, 0, 255),
-                Math.Clamp(cfg.ColorB, 0, 255));
+            var (toxR, toxG, toxB) = PoisonSmokeLogic.ClampColor(cfg.ColorR, cfg.ColorG, cfg.ColorB);
+            var toxicColor = Color.FromArgb(210, toxR, toxG, toxB);
             _effects.DrawShockwave(
                 center,
                 35f,
@@ -1683,6 +1625,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     // --- Poison Smoke Tracking & Cloud Ticks ---
 
+    // Engine-free view of a tracked throw for FireballLogic correlation
+    private static FireballThrowSnapshot SnapshotThrow(TrackedFireballThrow t)
+        => new(t.IsExcluded, t.ThrownAt, t.HandleRaw,
+            t.Entity != null,
+            t.Entity?.IsValid ?? false,
+            t.Entity is { IsValid: true } ent && ent.AbsOrigin is { } pos
+                ? new Vector3(pos.X, pos.Y, pos.Z)
+                : null);
+
     private void OnEntitySpawned(CEntityInstance entity)
     {
         if (_unloaded || entity == null || !entity.IsValid) return;
@@ -1730,29 +1681,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var cfg = pending.Config;
         _effects.PlaySkillFx(SkillFx.Cloud, center, timing: new(expiresAt - Server.CurrentTime));
         var attacker = ResolvePlayerByIdentity(pending.OwnerSlot, pending.OwnerSteamId, pending.OwnerIsBot);
-        bool allowFriendlyFire = cfg.HitAllies || _config.FfaEnabled;
+        bool allowFriendlyFire = PoisonSmokeLogic.AllowFriendlyFire(cfg.HitAllies, _config.FfaEnabled);
 
         foreach (var target in _combat.GetPlayersInRadius(center, cfg.Radius, aliveOnly: true))
         {
-            if (target.Team != CsTeam.Terrorist && target.Team != CsTeam.CounterTerrorist)
-                continue;
-
             bool isSelf = attacker != null && target.Slot == attacker.Slot;
-            if (isSelf)
-            {
-                if (!cfg.AffectSelf) continue;
-            }
-            else if (!allowFriendlyFire && target.Team == pending.OwnerTeam)
-            {
+            if (!PoisonSmokeLogic.ShouldHitTarget(
+                    target.Team, pending.OwnerTeam, isSelf, cfg.AffectSelf, allowFriendlyFire))
                 continue;
-            }
 
             if (_state.IsGodMode(target)) continue;
             if (!PlayerStateManager.TryGetAlivePawn(target, out var targetPawn)) continue;
 
-            float dmg = cfg.DamagePerTick;
-            if (!cfg.CanKill)
-                dmg = MathF.Min(dmg, Math.Max(0, targetPawn.Health - 1));
+            float dmg = PoisonSmokeLogic.TickDamage(cfg.DamagePerTick, cfg.CanKill, targetPawn.Health);
 
             if (dmg > 0f)
             {
@@ -1775,8 +1716,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (cfg.Fade)
                 _effects.SendFade(target, Color.FromArgb(45, cfg.ColorR, cfg.ColorG, cfg.ColorB), 250, 180);
 
-            if (cfg.SlowAmount > 0.01f)
-                _state.SetSpeedMultiplier(target, "poison_smoke", Math.Clamp(1f - cfg.SlowAmount, 0.25f, 1f), cfg.Interval + 0.15f);
+            if (PoisonSmokeLogic.ShouldSlow(cfg.SlowAmount))
+                _state.SetSpeedMultiplier(target, "poison_smoke", PoisonSmokeLogic.SlowMultiplier(cfg.SlowAmount), cfg.Interval + 0.15f);
         }
     }
 
@@ -1791,20 +1732,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private void PruneStalePendingPoisonSmokes(float now)
     {
         if (_pendingPoisonSmokes.Count == 0) return;
-        List<int>? stale = null;
-        foreach (var kvp in _pendingPoisonSmokes)
-        {
-            if (now - kvp.Value.ThrownAt > 30f)
-            {
-                stale ??= new List<int>(4);
-                stale.Add(kvp.Key);
-            }
-        }
-        if (stale != null)
-        {
-            foreach (var key in stale)
-                _pendingPoisonSmokes.Remove(key);
-        }
+        var keys = _pendingPoisonSmokes.Keys.ToList();
+        var stale = PoisonSmokeLogic.StalePendingIndices(
+            keys.Select(k => _pendingPoisonSmokes[k].ThrownAt).ToList(), now);
+        foreach (int i in stale)
+            _pendingPoisonSmokes.Remove(keys[i]);
     }
 
     private void ClearAllPoisonSmokes()
@@ -1830,13 +1762,6 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return candidate;
     }
 
-    private static bool IsKnifeItem(string? name)
-    {
-        if (string.IsNullOrEmpty(name)) return false;
-        return name.Contains("knife", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("bayonet", StringComparison.OrdinalIgnoreCase);
-    }
-
     private void HandleDecoyTeleport(CCSPlayerController? player, int entityId, float x, float y, float z, bool isDetonate)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
@@ -1848,28 +1773,21 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (oldPos == null) return;
 
         var startSnapshot = new Vector(oldPos.X, oldPos.Y, oldPos.Z);
-        var dest = new Vector(x, y, z + 8f);
+        var destPos = DecoyLogic.Destination(x, y, z);
+        var dest = new Vector(destPos.X, destPos.Y, destPos.Z);
 
-        if (cfg.MaxDistance > 0f)
+        if (!DecoyLogic.IsWithinMaxDistance(
+                new Vector3(startSnapshot.X, startSnapshot.Y, startSnapshot.Z), x, y, z, cfg.MaxDistance))
         {
-            float dx = x - startSnapshot.X;
-            float dy = y - startSnapshot.Y;
-            float dz = z - startSnapshot.Z;
-            if (dx * dx + dy * dy + dz * dz > cfg.MaxDistance * cfg.MaxDistance)
-            {
-                _effects.PrintChat(player, $"Decoy is too far to teleport (max {cfg.MaxDistance:F0} units).");
-                return;
-            }
+            _effects.PrintChat(player, $"Decoy is too far to teleport (max {cfg.MaxDistance:F0} units).");
+            return;
         }
 
         if (!_teleport.TeleportSafe(player, dest))
             return;
 
-        var beamColor = Color.FromArgb(
-            255,
-            Math.Clamp(cfg.ColorR, 0, 255),
-            Math.Clamp(cfg.ColorG, 0, 255),
-            Math.Clamp(cfg.ColorB, 0, 255));
+        var (beamR, beamG, beamB) = PoisonSmokeLogic.ClampColor(cfg.ColorR, cfg.ColorG, cfg.ColorB);
+        var beamColor = Color.FromArgb(255, beamR, beamG, beamB);
         _effects.DrawJaggedLightning(
             new Vector(startSnapshot.X, startSnapshot.Y, startSnapshot.Z + 40f),
             new Vector(dest.X, dest.Y, dest.Z + 40f),
@@ -1912,46 +1830,26 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var victim = victimPawn.OriginalController?.Value;
         if (victim == null || !victim.IsValid) return HookResult.Continue;
 
-        // 1. Godmode check
-        if (_state.IsGodMode(victim))
-        {
-            info.Damage = 0f;
-            return HookResult.Handled;
-        }
-
-        // 2. Fall damage immunity
-        if (((DamageTypes_t)info.BitsDamageType & DamageTypes_t.DMG_FALL) != 0 && _state.IsFallDamageImmune(victim))
-        {
-            info.Damage = 0f;
-            return HookResult.Handled;
-        }
-
-        // 3. Permanent headshot immunity (finite headshot-block charges are evaluated after PvP validation below)
+        // 1-3b. Pre-PvP immunities (godmode/fall/headshot/burn; burn before the
+        // PvP check so it also blocks the player's own Molotov/Incendiary fire).
+        // Finite headshot-block charges are evaluated after PvP validation below.
         bool isHeadshot = info.GetHitGroup() == HitGroup_t.HITGROUP_HEAD;
-        if (isHeadshot && _state.IsHeadshotImmune(victim))
+        bool burnImmune = _state.IsBurnImmune(victim);
+        var block = DamagePipelineLogic.DecidePrePvpBlock(
+            godMode: _state.IsGodMode(victim),
+            isFallDamage: ((DamageTypes_t)info.BitsDamageType & DamageTypes_t.DMG_FALL) != 0,
+            fallDamageImmune: _state.IsFallDamageImmune(victim),
+            isHeadshot: isHeadshot,
+            headshotImmune: _state.IsHeadshotImmune(victim),
+            burnImmune: burnImmune,
+            isBurnDamage: burnImmune && DamagePipelineLogic.IsBurnDamage(
+                (DamageTypes_t)info.BitsDamageType,
+                info.Inflictor?.Value?.DesignerName,
+                info.Ability?.Value?.DesignerName));
+        if (block != PreDamageBlock.None)
         {
             info.Damage = 0f;
             return HookResult.Handled;
-        }
-
-        // 3b. Burn / fire immunity (runs BEFORE isPvp check so it also blocks the player's own Molotov/Incendiary fire)
-        if (_state.IsBurnImmune(victim))
-        {
-            bool isBurnDamage = ((DamageTypes_t)info.BitsDamageType & DamageTypes_t.DMG_BURN) != 0;
-            if (!isBurnDamage)
-            {
-                string infName = info.Inflictor?.Value?.DesignerName ?? string.Empty;
-                string abName = info.Ability?.Value?.DesignerName ?? string.Empty;
-                isBurnDamage = infName.Equals("inferno", StringComparison.OrdinalIgnoreCase)
-                               || infName.Equals("entityflame", StringComparison.OrdinalIgnoreCase)
-                               || infName.Equals("env_fire", StringComparison.OrdinalIgnoreCase)
-                               || abName.Equals("inferno", StringComparison.OrdinalIgnoreCase);
-            }
-            if (isBurnDamage)
-            {
-                info.Damage = 0f;
-                return HookResult.Handled;
-            }
         }
 
         // Resolve attacker controller
@@ -1978,8 +1876,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
-        bool isPvp = attacker != null && attacker.IsValid && attacker != victim && attacker.Slot != victim.Slot
-                     && (_config.FfaEnabled || attacker.TeamNum != victim.TeamNum);
+        bool isPvp = attacker is { IsValid: true } && DamagePipelineLogic.IsPvp(
+            true, attacker == victim, attacker.Slot, victim.Slot,
+            _config.FfaEnabled, attacker.TeamNum, victim.TeamNum);
         if (!isPvp) return HookResult.Continue;
 
         // 3c. Finite headshot-block charges (e.g. Helm of Excellence) — only consumed on actual PvP enemy hits
@@ -1998,8 +1897,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 ?? info.Inflictor?.Value?.DesignerName
                 ?? attacker.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value?.DesignerName
                 ?? string.Empty;
-            bool isAllowedMelee = IsKnifeItem(attWeapon)
-                || attWeapon.Contains("taser", StringComparison.OrdinalIgnoreCase);
+            bool isAllowedMelee = DamagePipelineLogic.IsAllowedHexMelee(attWeapon);
             if (!isAllowedMelee)
             {
                 info.Damage = 0f;
@@ -2022,12 +1920,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var aRace = aSession != null ? _registry.GetRace(aSession.CurrentRaceKey) : null;
 
         // Pre-check whether either side has relevant skills/items so standard gunfights avoid SkillContext allocations and weapon lookups
-        bool needsVictimTrigger = vSession != null && vRace != null && !vSession.SkillsDisabled
-            && (vRace.HasNonLethalVictimSkills || vSession.HasActiveItems || _state.HasAnyVictimPassives(victim.Slot));
-        bool needsAttackerTrigger = aSession != null && aRace != null && !aSession.SkillsDisabled
-            && (aRace.HasAttackerSkills || aSession.HasActiveItems);
-        bool canLethalSave = vSession != null && vRace != null && !vSession.SkillsDisabled
-            && (vRace.HasCheatDeathSkill || vSession.HasActiveItems);
+        bool needsVictimTrigger = DamagePipelineLogic.NeedsVictimTrigger(
+            vSession != null, vRace != null, vSession?.SkillsDisabled ?? false,
+            vRace?.HasNonLethalVictimSkills ?? false, vSession?.HasActiveItems ?? false,
+            _state.HasAnyVictimPassives(victim.Slot));
+        bool needsAttackerTrigger = DamagePipelineLogic.NeedsAttackerTrigger(
+            aSession != null, aRace != null, aSession?.SkillsDisabled ?? false,
+            aRace?.HasAttackerSkills ?? false, aSession?.HasActiveItems ?? false);
+        bool canLethalSave = DamagePipelineLogic.CanLethalSave(
+            vSession != null, vRace != null, vSession?.SkillsDisabled ?? false,
+            vRace?.HasCheatDeathSkill ?? false, vSession?.HasActiveItems ?? false);
 
         string weaponName = (needsVictimTrigger || needsAttackerTrigger || canLethalSave)
             ? (info.Ability?.Value?.DesignerName
@@ -2036,7 +1938,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                ?? string.Empty)
             : string.Empty;
 
-        bool modified = false;
+        var pipeline = new DamagePipelineState(info.Damage);
 
         // 4. Victim triggers (evasion, damage absorb, thorns, mirror, etc.)
         if (needsVictimTrigger)
@@ -2063,15 +1965,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 info.Damage = 0f;
                 return HookResult.Handled;
             }
-            if (MathF.Abs(victimCtx.DamageMultiplier - 1.0f) > 0.001f)
-            {
-                info.Damage = MathF.Max(0f, info.Damage * victimCtx.DamageMultiplier);
-                modified = true;
-            }
+            pipeline.ApplyVictimMultiplier(victimCtx.DamageMultiplier);
+            info.Damage = pipeline.Damage;
         }
 
         // 5. Attacker triggers (fires ONCE on Pre-damage so bonus damage/vampiric/crit/slow/freeze/burn never double-fire!)
-        float wcsBonusDamage = 0f;
         if (needsAttackerTrigger)
         {
             var attackerCtx = new SkillContext
@@ -2091,47 +1989,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             };
             _engine.TriggerEvent(SkillTrigger.PlayerAttacker, attackerCtx);
 
-            if (MathF.Abs(attackerCtx.DamageMultiplier - 1.0f) > 0.001f || attackerCtx.BonusDamage > 0f)
-            {
-                float before = info.Damage;
-                info.Damage = MathF.Max(0f, info.Damage * attackerCtx.DamageMultiplier + attackerCtx.BonusDamage);
-                if (info.Damage > before)
-                    wcsBonusDamage += info.Damage - before;
-                modified = true;
-            }
+            pipeline.ApplyAttacker(attackerCtx.DamageMultiplier, attackerCtx.BonusDamage);
+            info.Damage = pipeline.Damage;
         }
 
         // Timed attacker damage multiplier (e.g. Archon form)
-        float timedAttDmgMult = _state.GetDamageMultiplier(attacker!);
-        if (MathF.Abs(timedAttDmgMult - 1.0f) > 0.001f)
-        {
-            float before = info.Damage;
-            info.Damage = MathF.Max(0f, info.Damage * timedAttDmgMult);
-            if (info.Damage > before)
-                wcsBonusDamage += info.Damage - before;
-            modified = true;
-        }
+        pipeline.ApplyTimedMultiplier(_state.GetDamageMultiplier(attacker!));
 
         // Incoming damage amplification on hexed victims
-        float incomingMult = _state.GetIncomingDamageMultiplier(victim.Slot);
-        if (incomingMult > 1.01f)
-        {
-            float before = info.Damage;
-            info.Damage = MathF.Max(0f, info.Damage * incomingMult);
-            if (info.Damage > before)
-                wcsBonusDamage += info.Damage - before;
-            modified = true;
-        }
+        pipeline.ApplyIncomingMultiplier(_state.GetIncomingDamageMultiplier(victim.Slot));
+        info.Damage = pipeline.Damage;
 
         // Consume the shield before checking lethal damage, without draining it on blocked hits.
         int absorbed = _combat.AbsorbShield(victim, attacker, info.Damage);
-        if (absorbed > 0)
-        {
-            info.Damage = Math.Max(0, info.Damage - absorbed);
-            if (info.Damage <= 0) return HookResult.Handled;
-            wcsBonusDamage = Math.Min(wcsBonusDamage, info.Damage);
-            modified = true;
-        }
+        bool fullyAbsorbed = pipeline.ApplyShieldAbsorb(absorbed);
+        info.Damage = pipeline.Damage;
+        if (fullyAbsorbed) return HookResult.Handled;
 
         // 6. Post-attacker lethal-save phase (e.g. cheat_death) evaluated against FINAL post-absorb + post-attacker + estimated post-armor damage
         if (canLethalSave && info.Damage >= victimPawn.Health)
@@ -2170,15 +2043,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _state.RecordTotalDamageDealt(victim.Slot, attacker.Slot, info.Damage);
         }
 
-        if (wcsBonusDamage > 0.5f && attacker != null && attacker.IsValid)
+        if (pipeline.WcsBonusDamage > 0.5f && attacker != null && attacker.IsValid)
         {
             var attSession = _progression.GetTypedSession(attacker);
             var attRace = attSession != null ? _registry.GetRace(attSession.CurrentRaceKey) : null;
             string sourceLabel = !string.IsNullOrWhiteSpace(attRace?.Name) ? $"{attRace.Name} Bonus" : "WCS Bonus";
-            _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, wcsBonusDamage, sourceLabel);
+            _state.RecordWcsDamageDealt(victim.Slot, attacker.Slot, pipeline.WcsBonusDamage, sourceLabel);
         }
 
-        return modified ? HookResult.Changed : HookResult.Continue;
+        return pipeline.Modified ? HookResult.Changed : HookResult.Continue;
     }
 
     // Lethal-save phase for synthetic skill damage (CombatService.DealDamage): runs only
@@ -2188,8 +2061,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         var vSession = _progression.GetTypedSession(victim);
         var vRace = vSession != null ? _registry.GetRace(vSession.CurrentRaceKey) : null;
-        if (vSession == null || vRace == null || vSession.SkillsDisabled
-            || !(vRace.HasCheatDeathSkill || vSession.HasActiveItems))
+        if (!DamagePipelineLogic.CanLethalSave(
+                vSession != null, vRace != null, vSession?.SkillsDisabled ?? false,
+                vRace?.HasCheatDeathSkill ?? false, vSession?.HasActiveItems ?? false))
         {
             return false;
         }
@@ -2198,8 +2072,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             Services = this,
             Owner = victim,
-            OwnerSession = vSession,
-            Race = vRace,
+            OwnerSession = vSession!,
+            Race = vRace!,
             Trigger = SkillTrigger.PlayerVictim,
             Attacker = attacker,
             Victim = victim,
@@ -2212,65 +2086,35 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         return lethalCtx.CancelDamage;
     }
 
-    // Approximates CS2's post-armor HP loss so lethal-save skills (e.g. cheat_death) only trigger when a hit would actually kill
+    // Approximates CS2's post-armor HP loss so lethal-save skills (e.g. cheat_death) only trigger when a hit would actually kill.
+    // Native inputs (helmet, weapon ArmorRatio) are gathered here; the math is DamagePipelineLogic.
     private static float EstimatePostArmorDamage(CCSPlayerPawn victimPawn, CCSPlayerController attacker, CTakeDamageInfo info, bool isHeadshot)
     {
-        float damage = info.Damage;
-        int armor = victimPawn.ArmorValue;
-        if (armor <= 0 || damage <= 0f)
-            return damage;
-
-        var dmgType = (DamageTypes_t)info.BitsDamageType;
-        if ((dmgType & (DamageTypes_t.DMG_FALL | DamageTypes_t.DMG_DROWN | DamageTypes_t.DMG_BURN | DamageTypes_t.DMG_POISON)) != 0)
-            return damage;
-
-        var hitGroup = info.GetHitGroup();
-        if (hitGroup == HitGroup_t.HITGROUP_LEFTLEG || hitGroup == HitGroup_t.HITGROUP_RIGHTLEG)
-            return damage;
-
-        if (isHeadshot)
-        {
-            bool hasHelmet = victimPawn.ItemServices != null
-                && new CCSPlayer_ItemServices(victimPawn.ItemServices.Handle).HasHelmet;
-            if (!hasHelmet)
-                return damage;
-        }
-
-        // CS2 weapon armor penetration: VData.ArmorRatio * 0.5 (e.g. AK-47 1.55 -> 0.775, Glock 0.94 -> 0.47, HE/unknown -> 0.5)
-        float armorRatio = 0.5f;
-        try
-        {
-            CCSWeaponBase? csWeapon = null;
-            var abilityEnt = info.Ability?.Value;
-            if (abilityEnt != null && abilityEnt.IsValid && abilityEnt.Handle != nint.Zero
-                && (abilityEnt.DesignerName?.StartsWith("weapon_", StringComparison.OrdinalIgnoreCase) ?? false))
+        return DamagePipelineLogic.EstimatePostArmorDamage(
+            info.Damage, victimPawn.ArmorValue, (DamageTypes_t)info.BitsDamageType,
+            info.GetHitGroup(), isHeadshot,
+            hasHelmet: () => victimPawn.ItemServices != null
+                && new CCSPlayer_ItemServices(victimPawn.ItemServices.Handle).HasHelmet,
+            weaponArmorRatio: () =>
             {
-                csWeapon = abilityEnt is CCSWeaponBase existing ? existing : new CCSWeaponBase(abilityEnt.Handle);
-            }
-            else if (attacker.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } activeWep)
-            {
-                csWeapon = activeWep is CCSWeaponBase existingActive ? existingActive : new CCSWeaponBase(activeWep.Handle);
-            }
+                try
+                {
+                    CCSWeaponBase? csWeapon = null;
+                    var abilityEnt = info.Ability?.Value;
+                    if (abilityEnt != null && abilityEnt.IsValid && abilityEnt.Handle != nint.Zero
+                        && (abilityEnt.DesignerName?.StartsWith("weapon_", StringComparison.OrdinalIgnoreCase) ?? false))
+                    {
+                        csWeapon = abilityEnt is CCSWeaponBase existing ? existing : new CCSWeaponBase(abilityEnt.Handle);
+                    }
+                    else if (attacker.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value is { IsValid: true } activeWep)
+                    {
+                        csWeapon = activeWep is CCSWeaponBase existingActive ? existingActive : new CCSWeaponBase(activeWep.Handle);
+                    }
 
-            if (csWeapon?.VData is { ArmorRatio: > 0f } vdata)
-            {
-                armorRatio = vdata.ArmorRatio * 0.5f;
-            }
-        }
-        catch { /* fallback to conservative 0.5f */ }
-
-        armorRatio = Math.Clamp(armorRatio, 0.1f, 1.0f);
-        if (armorRatio >= 0.999f)
-            return damage;
-
-        float flNew = damage * armorRatio;
-        float flArmor = (damage - flNew) * 0.5f;
-        if (flArmor > armor)
-        {
-            flNew = damage - (armor * 2.0f);
-        }
-
-        return MathF.Max(0f, flNew);
+                    return csWeapon?.VData?.ArmorRatio;
+                }
+                catch { return null; /* fallback to conservative 0.5f in DamagePipelineLogic */ }
+            });
     }
 
     // --- Visibility & Weapon Acquisition Hooks ---
@@ -2334,8 +2178,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             for (int h = 0; h < _ctHiddenEntries.Count; h++)
             {
                 var (hiddenSlot, hiddenTeam, start, count) = _ctHiddenEntries[h];
-                if (hiddenSlot == viewerSlot) continue;
-                if (!_config.FfaEnabled && hiddenTeam == viewerTeam) continue;
+                if (!PluginEventLogic.ShouldHideFromViewer(
+                        hiddenSlot, hiddenTeam, viewerSlot, viewerTeam, _config.FfaEnabled))
+                    continue;
 
                 int end = start + count;
                 for (int idx = start; idx < end; idx++)
@@ -2348,7 +2193,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             for (int d = 0; d < _ctDisguiseProps.Count; d++)
             {
                 var (ownerSlot, prop) = _ctDisguiseProps[d];
-                if (ownerSlot == viewerSlot)
+                if (PluginEventLogic.ShouldHideDisguiseProp(ownerSlot, viewerSlot))
                 {
                     info.TransmitEntities.Remove((int)prop.Index);
                 }
@@ -2412,50 +2257,41 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     }
 
     private static string CleanChatQuery(CommandInfo info)
-        => info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+        => PluginCommandLogic.CleanQuery(info.ArgCount, info.ArgString);
 
     // WCS-100: !gift opens a 2-stage menu (teammate -> item); !gift <player> <item> is an optional shortcut.
     private void HandleGiftCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid || player.IsBot) return;
 
-        if (!_config.ShopGiftEnabled)
-        {
-            _effects.PrintChat(player, "Shop gifting is currently disabled on this server.");
-            return;
-        }
-
         string raw = CleanChatQuery(info);
-        if (string.IsNullOrEmpty(raw))
+        bool splitOk = ShopGiftHelper.TrySplitShortcutArgs(raw, out string targetQuery, out string itemQuery);
+        switch (PluginCommandLogic.ClassifyGift(_config.ShopGiftEnabled, raw, splitOk))
         {
-            _menus.OpenGiftMenu(player);
-            return;
-        }
-
-        if (!ShopGiftHelper.TrySplitShortcutArgs(raw, out string targetQuery, out string itemQuery))
-        {
-            _effects.PrintChat(player, "Usage: !gift (opens menu) or !gift <teammate> <item>");
-            return;
+            case GiftCommandAction.Disabled:
+                _effects.PrintChat(player, "Shop gifting is currently disabled on this server.");
+                return;
+            case GiftCommandAction.OpenMenu:
+                _menus.OpenGiftMenu(player);
+                return;
+            case GiftCommandAction.Usage:
+                _effects.PrintChat(player, "Usage: !gift (opens menu) or !gift <teammate> <item>");
+                return;
         }
 
         var teammates = Utilities.GetPlayers()
-            .Where(t => t != null && t.IsValid && !t.IsBot && !t.IsHLTV
-                && t.Connected == PlayerConnectedState.Connected
-                && t.Slot != player.Slot
-                && t.Team == player.Team
-                && t.PawnIsAlive)
+            .Where(t => t is { IsValid: true } && PluginEventLogic.IsGiftTeammateCandidate(
+                true, t.IsBot, t.IsHLTV,
+                t.Connected == PlayerConnectedState.Connected,
+                t.Slot, player.Slot, t.Team, player.Team, t.PawnIsAlive))
             .ToList();
 
-        var nameIndices = PlayerInfo.MatchNameIndices(teammates.Select(t => t.PlayerName).ToList(), targetQuery);
-        if (nameIndices.Count == 0)
+        var resolved = OnlineTargetResolver.ResolveByName(
+            teammates.Select(t => t.PlayerName).ToList(), targetQuery);
+        if (!resolved.Found)
         {
-            _effects.PrintChat(player, $"No alive human teammate matches '{targetQuery}'. Use !gift to pick from a menu.");
-            return;
-        }
-        if (nameIndices.Count > 1)
-        {
-            string names = string.Join(", ", nameIndices.Take(5).Select(i => teammates[i].PlayerName));
-            _effects.PrintChat(player, $"Ambiguous teammate '{targetQuery}': {names}. Use !gift to pick from a menu.");
+            _effects.PrintChat(player,
+                OnlineTargetResolver.FormatError(targetQuery, resolved, OnlineTargetErrorStyle.GiftTeammate));
             return;
         }
 
@@ -2467,7 +2303,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return;
         }
 
-        var recipient = teammates[nameIndices[0]];
+        var recipient = teammates[resolved.Index];
         if (_shop.TryGiftItem(player, recipient, matchedItem!.Key, _config.ShopGiftEnabled, out string payerMsg, out string? recMsg))
         {
             _effects.PrintChat(player, payerMsg);
@@ -2537,7 +2373,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         void SpendSkillsCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null || !p.IsValid || p.IsBot) return;
-            if (info.ArgCount > 1 && info.GetArg(1).Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+            if (PluginCommandLogic.IsSpendAll(info.ArgCount, info.ArgCount > 1 ? info.GetArg(1) : null))
             {
                 int spent = _progression.SpendAllSkillsEvenly(p, out string summary);
                 if (spent > 0)
@@ -2650,13 +2486,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 info.ReplyToCommand("[WCS2] WCS admin permission required.");
                 return;
             }
-            string action = info.ArgCount == 1 ? "status" : info.GetArg(1).ToLowerInvariant();
-            if (info.ArgCount <= 2 && action is "status" or "fix")
+            var workshopAction = PluginCommandLogic.ParseWorkshop(
+                info.ArgCount,
+                info.ArgCount > 1 ? info.GetArg(1) : null,
+                info.ArgCount > 2 ? info.GetArg(2) : null);
+            if (workshopAction is WorkshopCommandAction.Status or WorkshopCommandAction.Fix)
             {
-                info.ReplyToCommand($"[WCS2] {WorkshopDownloads.Key}: {WorkshopDownloads.Check(ModuleDirectory, action == "fix")}");
+                info.ReplyToCommand($"[WCS2] {WorkshopDownloads.Key}: {WorkshopDownloads.Check(ModuleDirectory, workshopAction == WorkshopCommandAction.Fix)}");
                 return;
             }
-            if (action == "reload" && info.ArgCount == 3 && info.GetArg(2) == "CONFIRM")
+            if (workshopAction == WorkshopCommandAction.Reload)
             {
                 info.ReplyToCommand("[WCS2] " + WorkshopDownloads.Reload(Server.MapName));
                 return;
@@ -2668,22 +2507,21 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p)) return;
-            if (info.ArgCount > 1)
+            switch (PluginCommandLogic.ParseReload(
+                        info.ArgCount, info.ArgCount > 1 ? info.GetArg(1) : null))
             {
-                string arg = info.GetArg(1).Trim();
-                if (arg.Equals("validate", StringComparison.OrdinalIgnoreCase))
-                {
+                case ReloadCommandAction.Validate:
                     ValidateWcsConfig(p);
                     return;
-                }
-
-                const string usage = "Usage: wcs_reload [validate]";
-                if (p != null) _effects.PrintChat(p, usage);
-                else Server.PrintToConsole($"[WCS2] {usage}");
-                return;
+                case ReloadCommandAction.Usage:
+                    const string usage = "Usage: wcs_reload [validate]";
+                    if (p != null) _effects.PrintChat(p, usage);
+                    else Server.PrintToConsole($"[WCS2] {usage}");
+                    return;
+                default:
+                    ReloadWcs(p);
+                    return;
             }
-
-            ReloadWcs(p);
         });
 
         // Console/RCON (or WCS admin) XP and level-bank grants for events/support (WCS-50);
@@ -2744,7 +2582,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            if (info.ArgCount > 2 || (info.ArgCount == 2 && !info.GetArg(1).Equals("stable", StringComparison.OrdinalIgnoreCase)))
+            if (!PluginCommandLogic.IsValidUpdateInstallArgs(
+                    info.ArgCount, info.ArgCount > 1 ? info.GetArg(1) : null))
             {
                 info.ReplyToCommand("Usage: wcs_update [stable]");
                 return;
@@ -2869,9 +2708,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     {
                         if (queued)
                             await _repo.FlushAsync();
-                        string msg = queued
-                            ? "Race statistics reset (all picks/kills/deaths cleared)."
-                            : "Race statistics reset could not be queued (repository shutting down).";
+                        string msg = PluginCommandLogic.FormatRaceStatsResetMessage(queued);
                         Logger.LogInformation("[WCS2] {Msg}", msg);
                         Server.NextWorldUpdate(() =>
                         {
@@ -2879,10 +2716,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             if (slot >= 0)
                             {
                                 var player = Utilities.GetPlayerFromSlot(slot);
-                                if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                                if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                     return;
-                                _effects.PrintChat(player, msg);
-                                player.PrintToConsole($"[WCS2] {msg}");
+                                _effects.PrintChat(player!, msg);
+                                player!.PrintToConsole($"[WCS2] {msg}");
                             }
                             else
                             {
@@ -2918,21 +2755,21 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             if (mode == "csv")
                             {
-                                _effects.PrintChat(player, $"[WCS2] Race stats CSV ({rows.Count} race(s)) printed to your console.");
+                                _effects.PrintChat(player!, $"[WCS2] Race stats CSV ({rows.Count} race(s)) printed to your console.");
                                 foreach (string line in lines)
-                                    player.PrintToConsole(line);
+                                    player!.PrintToConsole(line);
                             }
                             else
                             {
-                                _effects.PrintChat(player, "[WCS2] Race stats (picks/kills/deaths/K-D), full table in console:");
+                                _effects.PrintChat(player!, "[WCS2] Race stats (picks/kills/deaths/K-D), full table in console:");
                                 foreach (string line in lines)
-                                    player.PrintToConsole($"[WCS2] {line}");
+                                    player!.PrintToConsole($"[WCS2] {line}");
                                 if (rows.Count == 0)
-                                    _effects.PrintChat(player, "No race stats recorded yet.");
+                                    _effects.PrintChat(player!, "No race stats recorded yet.");
                             }
                         }
                         else
@@ -2982,10 +2819,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     if (slot >= 0)
                     {
                         var player = Utilities.GetPlayerFromSlot(slot);
-                        if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                        if (!SkillWorld.Live.IsSameHuman(player, steamId))
                             return;
-                        _effects.PrintChat(player, message);
-                        player.PrintToConsole($"[WCS2] {message}");
+                        _effects.PrintChat(player!, message);
+                        player!.PrintToConsole($"[WCS2] {message}");
                     }
                     else
                     {
@@ -3002,12 +2839,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 try
                 {
                     var result = await _repo.CreateBackupAsync(keep);
-                    Reply($"Database backup written: {result.Path} ({result.SizeBytes} bytes, {result.PrunedCount} old backup(s) pruned, keeping {keep}).");
+                    Reply(PluginCommandLogic.FormatDbBackupSuccess(result.Path, result.SizeBytes, result.PrunedCount, keep));
                 }
                 catch (Exception ex)
                 {
                     Logger.LogWarning(ex, "[WCS2] wcs_db_backup failed.");
-                    Reply($"Database backup failed: {ex.Message} (see server log).");
+                    Reply(PluginCommandLogic.FormatDbBackupFailure(ex.Message));
                 }
             });
         });
@@ -3045,14 +2882,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 case XpMultiplierAction.Reset:
                 {
                     bool wasActive = _progression.XpMultiplier.Reset();
-                    string msg = wasActive
-                        ? "XP event ended — XP multiplier reset to 1x."
-                        : "XP multiplier is already 1x.";
+                    string msg = PluginCommandLogic.FormatXpResetMessage(wasActive);
                     Logger.LogInformation("[WCS2] {Msg}", msg);
                     if (wasActive)
                     {
                         AuditAdminAction(p, "xp_multiplier", 0UL, "reset to 1x");
-                        Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
+                        Server.PrintToChatAll(PluginCommandLogic.FormatXpResetChatAll(_config.ChatPrefix));
                         if (p == null) Server.PrintToConsole($"[WCS2] {msg}");
                     }
                     else
@@ -3065,14 +2900,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 case XpMultiplierAction.Set:
                 {
                     _progression.XpMultiplier.Set(cmd.Multiplier, cmd.DurationMinutes, now);
-                    AuditAdminAction(p, "xp_multiplier", 0UL, $"set {XpMultiplierState.FormatMultiplier(cmd.Multiplier)} duration={cmd.DurationMinutes}m");
-                    string multText = XpMultiplierState.FormatMultiplier(cmd.Multiplier);
-                    string durPart = cmd.DurationMinutes > 0
-                        ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(cmd.DurationMinutes))}"
-                        : " (until reset or server restart)";
-                    string plainMsg = $"XP event active: {multText} XP{durPart}!";
+                    AuditAdminAction(p, "xp_multiplier", 0UL,
+                        PluginCommandLogic.FormatXpSetAuditDetails(cmd.Multiplier, cmd.DurationMinutes));
+                    string plainMsg = PluginCommandLogic.FormatXpSetMessage(cmd.Multiplier, cmd.DurationMinutes);
                     Logger.LogInformation("[WCS2] {Msg}", plainMsg);
-                    Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event active: {ChatColors.Yellow}{multText} XP{ChatColors.Default}{durPart}!");
+                    Server.PrintToChatAll(PluginCommandLogic.FormatXpSetChatAll(
+                        _config.ChatPrefix, cmd.Multiplier, cmd.DurationMinutes));
                     if (p == null) Server.PrintToConsole($"[WCS2] {plainMsg}");
                     break;
                 }
@@ -3110,16 +2943,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             if (lines.Count == 0)
                             {
-                                _effects.PrintChat(player, emptyMessage);
+                                _effects.PrintChat(player!, emptyMessage);
                                 return;
                             }
-                            _effects.PrintChat(player, $"[WCS2] Showing last {lines.Count} admin log entry(s) in your console.");
+                            _effects.PrintChat(player!, $"[WCS2] Showing last {lines.Count} admin log entry(s) in your console.");
                             foreach (string line in lines)
-                                player.PrintToConsole($"[WCS2] {line}");
+                                player!.PrintToConsole($"[WCS2] {line}");
                         }
                         else
                         {
@@ -3164,7 +2997,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            string query = CleanChatQuery(info);
             if (query.Length == 0)
             {
                 Reply("Usage: wcs_playerinfo <name|steamid64>");
@@ -3185,20 +3018,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
                 string raceName = _registry.GetRace(session.CurrentRaceKey)?.Name ?? session.CurrentRaceKey;
                 foreach (string line in PlayerInfo.FormatPlayerInfo(
-                    target.SteamID, target.PlayerName ?? "?", online: true, raceName,
+                    target.SteamID, target!.PlayerName ?? "?", online: true, raceName,
                     session.RaceLevel, session.RaceXp, session.UnusedPoints,
                     session.TotalLevel, session.CurrentRacePrestige, session.TotalPrestige, session.BankLevel))
                     Reply(line);
             }
 
-            if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+            var resolved = OnlineTargetResolver.Resolve(
+                online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+            if (resolved.Found)
             {
-                var target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-                if (target != null)
-                {
-                    ReplyOnline(target);
-                    return;
-                }
+                ReplyOnline(online[resolved.Index]);
+                return;
+            }
+            if (resolved.Outcome == OnlineTargetOutcome.SteamIdNotOnline)
+            {
+                ulong steamId = resolved.SteamId;
 
                 int slot = p?.Slot ?? -1;
                 ulong callerSteamId = p?.SteamID ?? 0UL;
@@ -3216,10 +3051,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                                 if (slot >= 0)
                                 {
                                     var caller = Utilities.GetPlayerFromSlot(slot);
-                                    if (caller == null || !caller.IsValid || caller.IsBot || caller.SteamID != callerSteamId)
+                                    if (!SkillWorld.Live.IsSameHuman(caller, callerSteamId))
                                         return;
-                                    _effects.PrintChat(caller, message);
-                                    caller.PrintToConsole($"[WCS2] {message}");
+                                    _effects.PrintChat(caller!, message);
+                                    caller!.PrintToConsole($"[WCS2] {message}");
                                 }
                                 else
                                 {
@@ -3252,19 +3087,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'. Offline lookup needs a SteamID64.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            ReplyOnline(online[matches[0]]);
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.PlayerInfo));
         });
 
         // Version query command (server console, RCON, or player console)
@@ -3350,9 +3173,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             {
                 if (!RaceLeaderboardHelper.ResolveRace(_registry.Races, raceQuery, out var race, out var ambiguous))
                 {
-                    string message = ambiguous.Count > 1
-                        ? $"[WCS2] Ambiguous race '{raceQuery}' matches {ambiguous.Count} races: {string.Join(", ", ambiguous.Take(5).Select(r => r.Name))}. Use wcs_list_races for exact keys."
-                        : $"[WCS2] Unknown race '{raceQuery}'. Use wcs_list_races for exact keys.";
+                    string message = PluginCommandLogic.FormatTopRaceError(
+                        raceQuery, ambiguous.Select(r => r.Name).ToList());
                     if (p != null) info.ReplyToCommand(message);
                     else Server.PrintToConsole(message);
                     return;
@@ -3381,11 +3203,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             foreach (string line in lines)
-                                player.PrintToConsole(line);
-                            _effects.PrintChat(player, "[WCS2] Leaderboard printed to your console.");
+                                player!.PrintToConsole(line);
+                            _effects.PrintChat(player!, "[WCS2] Leaderboard printed to your console.");
                         }
                         else
                         {
@@ -3482,8 +3304,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     if (_unloaded) return;
                     var caller = Utilities.GetPlayerFromSlot(callerSlot);
-                    if (caller != null && caller.IsValid && !caller.IsBot && caller.SteamID == callerSteamId)
-                        _effects.PrintChat(caller, msg);
+                    if (SkillWorld.Live.IsSameHuman(caller, callerSteamId))
+                        _effects.PrintChat(caller!, msg);
                 });
             }
 
@@ -3498,8 +3320,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     try
                     {
                         var counts = await _repo.CountPlayerDataAsync(targetSteamId);
-                        string onlineNote = isOnline ? " [ONLINE - live session will be unloaded]" : string.Empty;
-                        ReplyAsync($"[WCS2] Preview for {targetSteamId}{onlineNote}: players={counts.Players}, races={counts.Races}, skills={counts.Skills} (total {counts.Total} rows). Run 'wcs_forget_player {targetSteamId} confirm' to permanently delete.");
+                        ReplyAsync(PluginCommandLogic.FormatForgetPreview(
+                            targetSteamId, isOnline, counts.Players, counts.Races, counts.Skills, counts.Total));
                     }
                     catch (Exception ex)
                     {
@@ -3520,16 +3342,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     var deleted = await _repo.ForgetPlayerAsync(targetSteamId);
                     string details = $"Deleted stored data (online={unloadedOnline}): players={deleted.Players}, races={deleted.Races}, skills={deleted.Skills}";
-                    _repo.EnqueueAdminLog(new AdminLogRecord
-                    {
-                        TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                        AdminSteamId = callerSteamId,
-                        AdminName = callerName,
-                        Action = "forget_player",
-                        TargetSteamId = targetSteamId,
-                        Details = details
-                    });
-                    ReplyAsync($"[WCS2] Forgotten {targetSteamId}: deleted players={deleted.Players}, races={deleted.Races}, skills={deleted.Skills} (online_unloaded={unloadedOnline}).");
+                    _repo.EnqueueAdminLog(PluginCommandLogic.BuildAuditRecord(
+                        callerSlot < 0 ? null : callerSteamId, callerName,
+                        "forget_player", targetSteamId, details,
+                        DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+                    ReplyAsync(PluginCommandLogic.FormatForgetDeleted(
+                        targetSteamId, deleted.Players, deleted.Races, deleted.Skills, unloadedOnline));
                 }
                 catch (Exception ex)
                 {
@@ -3575,7 +3393,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (callerSlot >= 0)
                         {
                             caller = Utilities.GetPlayerFromSlot(callerSlot);
-                            if (caller == null || !caller.IsValid || caller.IsBot || caller.SteamID != callerSteamId)
+                            if (!SkillWorld.Live.IsSameHuman(caller, callerSteamId))
                                 return;
                         }
 
@@ -3632,7 +3450,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            string query = CleanChatQuery(info);
             if (query.Length == 0)
             {
                 Reply("Usage: wcs_export_race <race_key> (see wcs_list_races)");
@@ -3693,7 +3511,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            string query = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+            string query = CleanChatQuery(info);
             if (query.Length == 0)
             {
                 Reply("Usage: wcs_dump_player <name|steamid64> (online players only; offline: wcs_export_player <steamid64>)");
@@ -3704,32 +3522,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 .Where(pl => pl != null && pl.IsValid && pl.Connected == PlayerConnectedState.Connected)
                 .ToList();
 
-            CCSPlayerController? target;
-            if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+            var resolved = OnlineTargetResolver.Resolve(
+                online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+            if (!resolved.Found)
             {
-                target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-                if (target == null)
-                {
-                    Reply($"No online player with SteamID64 {steamId}. For stored data use wcs_export_player {steamId}.");
-                    return;
-                }
+                Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.DumpPlayer));
+                return;
             }
-            else
-            {
-                var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-                var matches = PlayerInfo.MatchNameIndices(names, query);
-                if (matches.Count == 0)
-                {
-                    Reply($"No online player matches '{query}'. Offline lookup needs wcs_export_player <steamid64>.");
-                    return;
-                }
-                if (matches.Count > 1)
-                {
-                    Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                    return;
-                }
-                target = online[matches[0]];
-            }
+            var target = online[resolved.Index];
 
             var session = _progression.GetTypedSession(target);
             if (session == null)
@@ -3789,9 +3589,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return;
         }
 
-        string arg = info.ArgCount > 1 ? info.ArgString.Trim().Trim('"', '\'') : string.Empty;
+        string arg = CleanChatQuery(info);
 
-        if (string.IsNullOrEmpty(arg) || arg.Equals("list", StringComparison.OrdinalIgnoreCase))
+        var action = DefaultConfigSync.Classify(arg);
+        if (action == SyncDefaultsAction.List)
         {
             var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
             if (diffs.Count == 0)
@@ -3800,23 +3601,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            Reply($"Pending default configs ({diffs.Count}):");
+            Reply(DefaultConfigSync.FormatPendingHeader(diffs.Count));
             foreach (var diff in diffs)
-            {
-                string tag = diff.IsNew ? "[NEW]" : "[UPDATED]";
-                string relNorm = diff.RelativePath.Replace('\\', '/');
-                string label = string.Equals(diff.DisplayName, Path.GetFileName(relNorm), StringComparison.OrdinalIgnoreCase)
-                    ? relNorm
-                    : diff.DisplayName.StartsWith(relNorm, StringComparison.OrdinalIgnoreCase)
-                        ? diff.DisplayName
-                        : $"{relNorm} ({diff.DisplayName})";
-                Reply($"  {tag} {label}");
-            }
-            Reply("Use 'wcs_sync_defaults patch' to add missing wcs.json keys, or 'wcs_sync_defaults all' / '<name>' to install races/items and reload.");
+                Reply(DefaultConfigSync.FormatPendingLine(diff));
+            Reply(DefaultConfigSync.PendingListFooter);
             return;
         }
 
-        if (arg.Equals("patch", StringComparison.OrdinalIgnoreCase))
+        if (action == SyncDefaultsAction.Patch)
         {
             // WCS-90: only wcs.json is patched (missing top-level keys from the
             // bundled default); races/items keep the install/sync behavior.
@@ -3824,7 +3616,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 ModuleDirectory, $"WCS2 v{ModuleVersion}", out var addedKeys, out string? patchError);
             if (!patchOk)
             {
-                Reply($"Patching wcs.json failed: {patchError}", isWarning: true);
+                Reply(DefaultConfigSync.FormatPatchFailed(patchError), isWarning: true);
                 return;
             }
             if (addedKeys.Count == 0)
@@ -3833,11 +3625,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
             ReloadWcs(p);
-            Reply($"Patched wcs.json with {addedKeys.Count} missing default key(s) ({string.Join(", ", addedKeys)}), backup in wcs.json.bak, and reloaded WCS2.");
+            Reply(DefaultConfigSync.FormatPatchSuccess(addedKeys));
             return;
         }
 
-        if (arg.Equals("all", StringComparison.OrdinalIgnoreCase))
+        if (action == SyncDefaultsAction.InstallAll)
         {
             var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
             if (diffs.Count == 0)
@@ -3854,179 +3646,50 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
 
             ReloadWcs(p);
-            Reply($"Installed {installed} default config(s) and reloaded WCS2 ({_registry.Races.Count} races, {_registry.Items.Count} items).");
+            Reply(DefaultConfigSync.FormatInstallAllSuccess(installed, _registry.Races.Count, _registry.Items.Count));
             return;
         }
 
-        if (!IsSafeDefaultConfigQuery(arg))
+        if (action == SyncDefaultsAction.InvalidName)
         {
-            Reply($"Invalid config name '{arg}' (path traversal and rooted paths are not allowed).", isWarning: true);
+            Reply(DefaultConfigSync.FormatInvalidName(arg), isWarning: true);
             return;
         }
 
         var pendingDiffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
-        var match = FindMatchingDefaultConfig(arg, pendingDiffs)
-                    ?? FindMatchingDefaultConfig(arg, EnumerateSyncableDefaultConfigs());
+        var match = DefaultConfigSync.FindMatching(arg, pendingDiffs)
+                    ?? DefaultConfigSync.FindMatching(arg, DefaultConfigSync.EnumerateSyncable(ModuleDirectory));
 
         if (match == null)
         {
-            Reply($"No default config matched '{arg}'. Run 'wcs_sync_defaults list' to see pending defaults.", isWarning: true);
+            Reply(DefaultConfigSync.FormatNoMatch(arg), isWarning: true);
             return;
         }
 
         bool ok = _registry.InstallDefaultConfig(ModuleDirectory, match);
         if (!ok)
         {
-            Reply($"Failed installing default config '{match.RelativePath.Replace('\\', '/')}'. Check server logs.", isWarning: true);
+            Reply(DefaultConfigSync.FormatInstallOneFailed(match.RelativePath), isWarning: true);
             return;
         }
 
         ReloadWcs(p);
-        Reply($"Installed default config '{match.RelativePath.Replace('\\', '/')}' and reloaded WCS2 ({_registry.Races.Count} races, {_registry.Items.Count} items).");
-    }
-
-    // Rejects rooted paths, drive specifiers, null bytes, and relative traversal segments in user config queries
-    private static bool IsSafeDefaultConfigQuery(string query)
-    {
-        if (string.IsNullOrWhiteSpace(query)) return false;
-        if (query.Contains('\0') || query.Contains(':')) return false;
-        if (Path.IsPathRooted(query)) return false;
-
-        string norm = query.Replace('\\', '/');
-        if (norm.StartsWith('/') || norm.EndsWith('/')) return false;
-
-        foreach (string seg in norm.Split('/'))
-        {
-            if (string.IsNullOrEmpty(seg) || seg == "." || seg == "..")
-                return false;
-        }
-        return true;
-    }
-
-    private static RaceRegistry.DefaultConfigDiff? FindMatchingDefaultConfig(
-        string query,
-        IReadOnlyList<RaceRegistry.DefaultConfigDiff> candidates)
-    {
-        string q = query.Replace('\\', '/').Trim();
-        string qWithJson = q.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? q : q + ".json";
-
-        // 1. Exact relative path match (e.g. "races/barbarian.json", "races/barbarian", "items.json")
-        foreach (var c in candidates)
-        {
-            string rel = c.RelativePath.Replace('\\', '/');
-            if (rel.Equals(q, StringComparison.OrdinalIgnoreCase)
-                || rel.Equals(qWithJson, StringComparison.OrdinalIgnoreCase))
-            {
-                return c;
-            }
-        }
-
-        // 2. Filename or stem / race-key match (e.g. "barbarian.json", "barbarian", "items")
-        foreach (var c in candidates)
-        {
-            string rel = c.RelativePath.Replace('\\', '/');
-            string fileName = Path.GetFileName(rel);
-            string stem = Path.GetFileNameWithoutExtension(rel);
-            if (fileName.Equals(q, StringComparison.OrdinalIgnoreCase)
-                || stem.Equals(q, StringComparison.OrdinalIgnoreCase))
-            {
-                return c;
-            }
-        }
-
-        return null;
-    }
-
-    // Enumerates all installable default configs under defaults/configs/ so already-matching files can still be force-restored by name
-    private List<RaceRegistry.DefaultConfigDiff> EnumerateSyncableDefaultConfigs()
-    {
-        var list = new List<RaceRegistry.DefaultConfigDiff>();
-        string defaultsDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "defaults", "configs"));
-        string liveDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "configs"));
-        if (!Directory.Exists(defaultsDir))
-            return list;
-
-        string defaultsRoot = defaultsDir.EndsWith(Path.DirectorySeparatorChar) ? defaultsDir : defaultsDir + Path.DirectorySeparatorChar;
-        string liveRoot = liveDir.EndsWith(Path.DirectorySeparatorChar) ? liveDir : liveDir + Path.DirectorySeparatorChar;
-
-        void AddIfValid(string relPath, string displayName)
-        {
-            string src = Path.GetFullPath(Path.Combine(defaultsDir, relPath));
-            string dst = Path.GetFullPath(Path.Combine(liveDir, relPath));
-            if (!src.StartsWith(defaultsRoot, StringComparison.Ordinal) || !dst.StartsWith(liveRoot, StringComparison.Ordinal))
-                return;
-            if (!File.Exists(src))
-                return;
-            list.Add(new RaceRegistry.DefaultConfigDiff(relPath, displayName, src, dst, IsNew: !File.Exists(dst)));
-        }
-
-        AddIfValid("items.json", "items.json (Shop Items)");
-
-        string defaultRacesDir = Path.Combine(defaultsDir, "races");
-        if (Directory.Exists(defaultRacesDir))
-        {
-            foreach (string srcFile in Directory.GetFiles(defaultRacesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-            {
-                string fileName = Path.GetFileName(srcFile);
-                AddIfValid(Path.Combine("races", fileName), fileName);
-            }
-        }
-
-        return list;
+        Reply(DefaultConfigSync.FormatInstallOneSuccess(match.RelativePath, _registry.Races.Count, _registry.Items.Count));
     }
 
     // --- Server Tags, Reload & Timers ---
 
-    private const string TelemetryChallengeTagPrefix = "wcs2v-";
-
-    // Merges required ("wcs", "wcs2"), configured, and active telemetry challenge tags into sv_tags while stripping stale wcs2v-* tokens
+    // Merges required ("wcs", "wcs2"), configured, and active telemetry challenge tags into sv_tags while stripping stale wcs2v-* tokens.
+    // The tag bookkeeping itself is pure (ServerTagMerger); only the ConVar read/write stays here.
     private void EnsureServerTag()
     {
         try
         {
-            var desiredTags = new List<string>();
-            void AddDesired(string candidate)
-            {
-                string clean = SanitizeServerTag(candidate);
-                if (!string.IsNullOrEmpty(clean)
-                    && !desiredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
-                {
-                    desiredTags.Add(clean);
-                }
-            }
-
-            string rawTag = _config.ServerTag ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(rawTag))
-            {
-                var configuredTags = new List<string>();
-                foreach (string part in rawTag.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    string clean = SanitizeServerTag(part);
-                    if (!string.IsNullOrEmpty(clean)
-                        && !configuredTags.Any(t => string.Equals(t, clean, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        configuredTags.Add(clean);
-                    }
-                }
-
-                if (configuredTags.Count > 0)
-                {
-                    foreach (string req in RequiredServerTags)
-                        AddDesired(req);
-                    foreach (string cfgTag in configuredTags)
-                        AddDesired(cfgTag);
-                }
-            }
-
             string? activeChallengeTag = _telemetry?.ActiveChallengeTag;
-            if (TelemetryService.IsValidChallengeTag(activeChallengeTag))
-            {
-                AddDesired(activeChallengeTag!);
-            }
-            else
-            {
+            if (!TelemetryService.IsValidChallengeTag(activeChallengeTag))
                 activeChallengeTag = null;
-            }
+
+            var desiredTags = ServerTagMerger.DesiredTags(_config.ServerTag, RequiredServerTags, activeChallengeTag);
 
             var svTags = ConVar<string>.Find("sv_tags");
             if (svTags == null)
@@ -4036,50 +3699,18 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 return;
             }
 
-            string current = svTags.Value ?? string.Empty;
-            var tags = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var removed = new List<string>();
-
-            foreach (string part in current.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                string clean = SanitizeServerTag(part);
-                if (string.IsNullOrEmpty(clean))
-                    continue;
-
-                if (clean.StartsWith(TelemetryChallengeTagPrefix, StringComparison.OrdinalIgnoreCase)
-                    && (activeChallengeTag == null || !string.Equals(clean, activeChallengeTag, StringComparison.OrdinalIgnoreCase)))
-                {
-                    removed.Add(clean);
-                    continue;
-                }
-
-                if (seen.Add(clean))
-                    tags.Add(clean);
-            }
-
-            var added = new List<string>();
-            foreach (string tag in desiredTags)
-            {
-                if (seen.Add(tag))
-                {
-                    tags.Add(tag);
-                    added.Add(tag);
-                }
-            }
-
-            if (added.Count == 0 && removed.Count == 0)
+            var merge = ServerTagMerger.Merge(svTags.Value, desiredTags, activeChallengeTag);
+            if (!merge.Changed)
                 return;
 
-            string updated = string.Join(",", tags);
             // Execute via server console so Source 2 triggers the sv_tags change callback / Steam master update
-            Server.ExecuteCommand($"sv_tags \"{updated}\"");
-            if (added.Count > 0 && removed.Count > 0)
-                _log.LogInformation("[WCS2] Updated sv_tags (+'{Added}', -'{Removed}'; now: '{Tags}').", string.Join(",", added), string.Join(",", removed), updated);
-            else if (added.Count > 0)
-                _log.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", added), updated);
+            Server.ExecuteCommand($"sv_tags \"{merge.Updated}\"");
+            if (merge.Added.Count > 0 && merge.Removed.Count > 0)
+                _log.LogInformation("[WCS2] Updated sv_tags (+'{Added}', -'{Removed}'; now: '{Tags}').", string.Join(",", merge.Added), string.Join(",", merge.Removed), merge.Updated);
+            else if (merge.Added.Count > 0)
+                _log.LogInformation("[WCS2] Added '{Added}' to sv_tags (now: '{Tags}').", string.Join(",", merge.Added), merge.Updated);
             else
-                _log.LogInformation("[WCS2] Stripped stale '{Removed}' from sv_tags (now: '{Tags}').", string.Join(",", removed), updated);
+                _log.LogInformation("[WCS2] Stripped stale '{Removed}' from sv_tags (now: '{Tags}').", string.Join(",", merge.Removed), merge.Updated);
         }
         catch (Exception ex)
         {
@@ -4096,32 +3727,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (svTags == null)
                 return;
 
-            string current = svTags.Value ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(current))
+            string? updated = ServerTagMerger.StripChallengeTags(svTags.Value);
+            if (updated == null)
                 return;
 
-            var kept = new List<string>();
-            bool removedAny = false;
-
-            foreach (string part in current.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                string clean = SanitizeServerTag(part);
-                if (string.IsNullOrEmpty(clean))
-                    continue;
-
-                if (clean.StartsWith(TelemetryChallengeTagPrefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    removedAny = true;
-                    continue;
-                }
-
-                kept.Add(clean);
-            }
-
-            if (!removedAny)
-                return;
-
-            string updated = string.Join(",", kept);
             Server.ExecuteCommand($"sv_tags \"{updated}\"");
             _log.LogInformation("[WCS2] Stripped temporary telemetry challenge tag(s) from sv_tags on unload.");
         }
@@ -4131,18 +3740,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
-    private static string SanitizeServerTag(string raw)
-        => raw
-            .Replace("\"", string.Empty)
-            .Replace(";", string.Empty)
-            .Replace(",", string.Empty)
-            .Replace("\r", string.Empty)
-            .Replace("\n", string.Empty)
-            .Trim();
-
     // wcs_give_xp / wcs_give_bank (WCS-50): console/RCON or WCS admin only, online
     // target resolved by SteamID64 or unique name (exact match wins over substring,
-    // via PlayerInfo.MatchNameIndices). XP grants skip the event multiplier and bank
+    // via OnlineTargetResolver). XP grants skip the event multiplier and bank
     // grants save immediately, exactly like the !wcsadmin menu actions.
     private void HandleAdminGrantCommand(CCSPlayerController? caller, CommandInfo info, string commandName, int maxAmount, bool isBank)
     {
@@ -4172,32 +3772,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
             .ToList();
 
-        CCSPlayerController? target = null;
-        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        var resolved = OnlineTargetResolver.Resolve(
+            online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+        if (!resolved.Found)
         {
-            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-            if (target == null)
-            {
-                Reply($"No online player with SteamID64 {steamId} found.");
-                return;
-            }
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.Admin));
+            return;
         }
-        else
-        {
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            target = online[matches[0]];
-        }
+        var target = online[resolved.Index];
 
         var session = _progression.GetTypedSession(target);
         if (session == null || !session.IsLoaded)
@@ -4212,9 +3794,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             session.IsDirty = true;
             _progression.SaveSession(session);
             AuditAdminAction(caller, "give_bank", target.SteamID, $"+{amount} bank levels to {target.PlayerName} (now {session.BankLevel}) via {commandName}");
-            Reply($"Gave +{amount} bank levels to {target.PlayerName} (now {session.BankLevel}).");
-            if (caller == null || target.Slot != caller.Slot)
-                _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {session.BankLevel} — use !wcsbank).");
+            Reply(PluginCommandLogic.FormatGiveBankReply(amount, target.PlayerName, session.BankLevel));
+            if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
+                _effects.PrintChat(target, PluginCommandLogic.FormatGiveBankTargetNotice(amount, session.BankLevel));
         }
         else
         {
@@ -4265,32 +3847,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
             .ToList();
 
-        CCSPlayerController? target = null;
-        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        var resolved = OnlineTargetResolver.Resolve(
+            online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+        if (!resolved.Found)
         {
-            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-            if (target == null)
-            {
-                Reply($"No online player with SteamID64 {steamId} found.");
-                return;
-            }
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.Admin));
+            return;
         }
-        else
-        {
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            target = online[matches[0]];
-        }
+        var target = online[resolved.Index];
 
         var session = _progression.GetTypedSession(target);
         if (session == null || !session.IsLoaded)
@@ -4306,8 +3870,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
 
         AuditAdminAction(caller, "set_race", target.SteamID, $"{target.PlayerName} -> {race.Key} via wcs_set_race");
-        Reply($"Set {target.PlayerName}'s race to {race.Name} ({race.Key}).");
-        if (caller == null || target.Slot != caller.Slot)
+        Reply(PluginCommandLogic.FormatSetRaceReply(target.PlayerName, race.Name, race.Key));
+        if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
             _effects.PrintChat(target, $"An admin changed your race: {feedback}");
     }
 
@@ -4344,32 +3908,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
             .ToList();
 
-        CCSPlayerController? target = null;
-        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        var resolved = OnlineTargetResolver.Resolve(
+            online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+        if (!resolved.Found)
         {
-            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-            if (target == null)
-            {
-                Reply($"No online player with SteamID64 {steamId} found.");
-                return;
-            }
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.Admin));
+            return;
         }
-        else
-        {
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            target = online[matches[0]];
-        }
+        var target = online[resolved.Index];
 
         var session = _progression.GetTypedSession(target);
         if (session == null || !session.IsLoaded)
@@ -4380,8 +3926,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         _progression.ApplySkillResetNow(target, session);
         AuditAdminAction(caller, "reset_skills", target.SteamID, $"reset skills for {target.PlayerName} via wcs_reset_skills");
-        Reply($"Reset skills for {target.PlayerName}.");
-        if (caller == null || target.Slot != caller.Slot)
+        Reply(PluginCommandLogic.FormatResetSkillsReply(target.PlayerName));
+        if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
             _effects.PrintChat(target, "An admin reset your skills; spend your points with !spendskills.");
     }
 
@@ -4419,32 +3965,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
             .ToList();
 
-        CCSPlayerController? target = null;
-        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        var resolved = OnlineTargetResolver.Resolve(
+            online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+        if (!resolved.Found)
         {
-            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-            if (target == null)
-            {
-                Reply($"No online player with SteamID64 {steamId} found.");
-                return;
-            }
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.Admin));
+            return;
         }
-        else
-        {
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            target = online[matches[0]];
-        }
+        var target = online[resolved.Index];
 
         var session = _progression.GetTypedSession(target);
         if (session == null || !session.IsLoaded)
@@ -4460,13 +3988,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             return;
         }
 
-        string clampNote = newLevel != requestedLevel ? $" (clamped from {requestedLevel})" : string.Empty;
-        string trimNote = removedPoints > 0 ? $", {removedPoints} skill point(s) removed" : string.Empty;
+        string clampNote = PluginCommandLogic.FormatLevelClampNote(requestedLevel, newLevel);
+        string trimNote = PluginCommandLogic.FormatLevelTrimNote(removedPoints);
         AuditAdminAction(caller, "set_level", target.SteamID,
             $"{target.PlayerName} {raceName} level {oldLevel} -> {newLevel}{clampNote}{trimNote} via wcs_set_level");
-        Reply($"Set {target.PlayerName}'s {raceName} level to {newLevel} (was {oldLevel}){clampNote}{trimNote}.");
-        if (caller == null || target.Slot != caller.Slot)
-            _effects.PrintChat(target, $"An admin set your {raceName} level to {ChatColors.Green}{newLevel}{ChatColors.Default} (was {oldLevel}){trimNote}. Spend points with !spendskills.");
+        Reply(PluginCommandLogic.FormatSetLevelReply(target.PlayerName, raceName, newLevel, oldLevel, clampNote, trimNote));
+        if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
+            _effects.PrintChat(target, PluginCommandLogic.FormatSetLevelTargetNotice(raceName, newLevel, oldLevel, trimNote));
     }
 
     // Shared online target lookup and authorization for bank and prestige adjustments.
@@ -4502,32 +4030,14 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             .Where(pl => pl != null && pl.IsValid && !pl.IsBot && pl.Connected == PlayerConnectedState.Connected)
             .ToList();
 
-        CCSPlayerController? target = null;
-        if (PlayerInfo.TryParseSteamId64(query, out ulong steamId))
+        var resolved = OnlineTargetResolver.Resolve(
+            online.Select(pl => (pl.SteamID, pl.PlayerName ?? string.Empty)).ToList(), query);
+        if (!resolved.Found)
         {
-            target = online.FirstOrDefault(pl => pl.SteamID == steamId);
-            if (target == null)
-            {
-                Reply($"No online player with SteamID64 {steamId} found.");
-                return;
-            }
+            Reply(OnlineTargetResolver.FormatError(query, resolved, OnlineTargetErrorStyle.Admin));
+            return;
         }
-        else
-        {
-            var names = online.Select(pl => pl.PlayerName ?? string.Empty).ToList();
-            var matches = PlayerInfo.MatchNameIndices(names, query);
-            if (matches.Count == 0)
-            {
-                Reply($"No online player matches '{query}'.");
-                return;
-            }
-            if (matches.Count > 1)
-            {
-                Reply($"Ambiguous name '{query}' matches {matches.Count} players: {string.Join(", ", matches.Select(i => names[i]))}. Use a SteamID64.");
-                return;
-            }
-            target = online[matches[0]];
-        }
+        var target = online[resolved.Index];
 
         var session = _progression.GetTypedSession(target);
         if (session == null || !session.IsLoaded)
@@ -4550,9 +4060,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _progression.ApplyClanTag(target, session);
             AuditAdminAction(caller, "give_prestige", target.SteamID,
                 $"{target.PlayerName} {race.RaceKey} granted prestige {previous} -> {race.PrestigeGranted}");
-            Reply($"Set {target.PlayerName}'s {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
-            if (caller == null || target.Slot != caller.Slot)
-                _effects.PrintChat(target, $"An admin set your {race.RaceKey} granted prestige to {race.PrestigeGranted} (was {previous}, total ★{race.DisplayPrestige}).");
+            Reply(PluginCommandLogic.FormatGivePrestigeReply(
+                target.PlayerName, race.RaceKey, race.PrestigeGranted, previous, race.DisplayPrestige));
+            if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
+                _effects.PrintChat(target, PluginCommandLogic.FormatGivePrestigeTargetNotice(
+                    race.RaceKey, race.PrestigeGranted, previous, race.DisplayPrestige));
             return;
         }
 
@@ -4562,9 +4074,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _progression.SaveSession(session);
         AuditAdminAction(caller, "set_bank", target.SteamID,
             $"{target.PlayerName} bank {oldBank} -> {levels} via wcs_set_bank");
-        Reply($"Set {target.PlayerName}'s bank to {levels} (was {oldBank}).");
-        if (caller == null || target.Slot != caller.Slot)
-            _effects.PrintChat(target, $"An admin set your level bank to {ChatColors.Green}{levels}{ChatColors.Default} (was {oldBank} — use !wcsbank).");
+        Reply(PluginCommandLogic.FormatSetBankReply(target.PlayerName, levels, oldBank));
+        if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
+            _effects.PrintChat(target, PluginCommandLogic.FormatSetBankTargetNotice(levels, oldBank));
     }
 
     // Best-effort local audit log for admin console commands and ReloadWcs (never blocks or throws)
@@ -4572,15 +4084,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         try
         {
-            _repo?.EnqueueAdminLog(new AdminLogRecord
-            {
-                TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                AdminSteamId = caller?.SteamID ?? 0UL,
-                AdminName = caller != null ? (caller.PlayerName ?? string.Empty) : "CONSOLE",
-                Action = action,
-                TargetSteamId = targetSteamId,
-                Details = details
-            });
+            _repo?.EnqueueAdminLog(PluginCommandLogic.BuildAuditRecord(
+                caller?.SteamID, caller?.PlayerName, action, targetSteamId, details,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         }
         catch
         {
@@ -4620,7 +4126,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         EnsureServerTag();
         RestartRestedXpTimer();
         _registry.ValidateAgainstEngine(_engine.RegisteredPrimitives, _engine.RegisteredHandlers);
-        string msg = $"Reloaded WCS: {_registry.Races.Count} races, {_registry.Items.Count} items (log_level={_config.LogLevel}, use_native_trace={_config.UseNativeTrace}, gamedata_mode={gamedata.ResolutionMode}, tracer_available={_tracer.IsAvailable}).";
+        string msg = PluginCommandLogic.FormatReloadSummary(
+            _registry.Races.Count, _registry.Items.Count, _config.LogLevel,
+            _config.UseNativeTrace, gamedata.ResolutionMode, _tracer.IsAvailable);
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
@@ -4699,21 +4207,24 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
-    private static IEnumerable<(System.Numerics.Vector3 Position, CCSPlayerPawn Pawn)> TraceCandidates()
+    private static IEnumerable<(Vector3 Position, CCSPlayerPawn Pawn)> TraceCandidates()
     {
-        var seen = new HashSet<System.Numerics.Vector3>();
+        var snapshots = new List<(bool, bool, int, Vector3?)>();
+        var pawns = new List<CCSPlayerPawn?>();
         foreach (var player in Utilities.GetPlayers())
         {
-            if (player is not { IsValid: true } ||
-                !TraceProbePolicy.Eligible(player.Team, player.Connected == PlayerConnectedState.Connected,
-                    player.IsHLTV, player.PawnIsAlive) ||
-                !PlayerStateManager.TryGetAlivePawn(player, out var pawn) || pawn.Health <= 0 ||
-                pawn.AbsOrigin is not { } pos) continue;
-
-            var origin = new System.Numerics.Vector3(pos.X, pos.Y, pos.Z);
-            if (TraceProbePolicy.ValidPosition(origin) && seen.Add(origin))
-                yield return (origin, pawn);
+            bool eligible = player is { IsValid: true }
+                && TraceProbePolicy.Eligible(player.Team, player.Connected == PlayerConnectedState.Connected,
+                    player.IsHLTV, player.PawnIsAlive);
+            CCSPlayerPawn? pawn = null;
+            bool hasPawn = eligible && PlayerStateManager.TryGetAlivePawn(player, out pawn);
+            snapshots.Add((eligible, hasPawn, hasPawn ? pawn!.Health : 0,
+                hasPawn && pawn!.AbsOrigin is { } pos ? new Vector3(pos.X, pos.Y, pos.Z) : null));
+            pawns.Add(hasPawn ? pawn : null);
         }
+
+        foreach (int i in PluginEventLogic.SelectTraceCandidateIndices(snapshots))
+            yield return (snapshots[i].Item4!.Value, pawns[i]!);
     }
 
     private void ReloadMenuManagerConfig()
@@ -4811,10 +4322,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             UpdateRewindTracking(player, session, newRace);
 
             // Slay or re-apply cleanly on immediate race change (classic WCS behavior when changerace_next_round=0)
-            if (newRace.AllowedWeapons.Count > 0)
-                _weapons.RestrictAllExcept(player, newRace.AllowedWeapons);
-            else if (newRace.RestrictedWeapons.Count > 0)
-                _weapons.RestrictWeapons(player, newRace.RestrictedWeapons);
+            switch (PluginEventLogic.RestrictionMode(newRace.AllowedWeapons.Count, newRace.RestrictedWeapons.Count))
+            {
+                case WeaponRestrictionMode.Allowlist:
+                    _weapons.RestrictAllExcept(player, newRace.AllowedWeapons);
+                    break;
+                case WeaponRestrictionMode.Blocklist:
+                    _weapons.RestrictWeapons(player, newRace.RestrictedWeapons);
+                    break;
+            }
 
             _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerSpawn, player, session, newRace);
             var spawnSkills = new List<string>();
@@ -4837,11 +4353,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     // Consolidates spawn-time active skills and shop items into at most two debounced chat lines
     private void ScheduleSpawnSummary(CCSPlayerController player, PlayerSession session, List<string> activeSkills)
     {
-        if (player.IsBot || !player.IsValid) return;
-
+        if (!player.IsValid) return;
         var activeItems = _shop.GetActiveItemSummaries(session);
         bool isFeaturedRace = _progression.IsFeaturedRace(session.CurrentRaceKey);
-        if (activeSkills.Count == 0 && activeItems.Count == 0 && !isFeaturedRace) return;
+        if (!KillRecapFormatter.ShouldScheduleSpawnSummary(
+                player.IsBot, true, activeSkills.Count, activeItems.Count, isFeaturedRace))
+            return;
 
         int slot = player.Slot;
         ulong steamId = player.SteamID;
@@ -4857,16 +4374,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (_unloaded) return;
             var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot || live.SteamID != steamId || !live.PawnIsAlive)
+            if (!SkillWorld.Live.IsSameHuman(live, steamId) || !live!.PawnIsAlive)
                 return;
 
-            if (featuredNote != null)
-                _effects.PrintChat(live, $"{ChatColors.Gold}{featuredNote}");
-            if (skillsSnapshot.Count > 0)
-                _effects.PrintChat(live, $"{ChatColors.White}Skills:{ChatColors.Default} {string.Join(", ", skillsSnapshot)}");
-            if (itemsSnapshot.Count > 0 && !(_config.ItemHudEnabled && session.ItemHudEnabled && !_hudFailed && _skillHud.Ready
-                && _registry.GetRace(session.CurrentRaceKey) is { Skills.Count: > 0 }))
-                _effects.PrintChat(live, $"{ChatColors.White}Items:{ChatColors.Default} {string.Join(", ", itemsSnapshot)}");
+            bool showItems = KillRecapFormatter.ShouldShowSpawnSummaryItems(
+                itemsSnapshot.Count, _config.ItemHudEnabled, session.ItemHudEnabled,
+                _hudFailed, _skillHud.Ready,
+                _registry.GetRace(session.CurrentRaceKey)?.Skills.Count ?? 0);
+            foreach (string line in KillRecapFormatter.BuildSpawnSummaryLines(
+                         featuredNote, skillsSnapshot, itemsSnapshot, showItems))
+                _effects.PrintChat(live, line);
         }, repeat: false, tag: "spawn_summary");
     }
 
@@ -4875,28 +4392,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     /// Returns an empty string when no skill damage (&lt; 1) was recorded so non-skill deaths stay unchanged.
     /// </summary>
     public static string BuildKillRecapSkillLine(float wcsSkillDamage, float totalDamage, string? lastSkillSource)
-    {
-        if (!float.IsFinite(wcsSkillDamage) || wcsSkillDamage < 1f)
-            return string.Empty;
-
-        int dmg = (int)MathF.Round(wcsSkillDamage);
-        string sharePart = string.Empty;
-        if (float.IsFinite(totalDamage) && totalDamage >= 1f)
-        {
-            float effectiveTotal = MathF.Max(totalDamage, wcsSkillDamage);
-            int pct = Math.Clamp((int)MathF.Round(wcsSkillDamage / effectiveTotal * 100f), 1, 100);
-            sharePart = $" ({pct}%)";
-        }
-
-        string cleanSource = (lastSkillSource ?? string.Empty).Trim();
-        if (cleanSource.Equals("wcs_skill", StringComparison.OrdinalIgnoreCase))
-            cleanSource = string.Empty;
-        string sourcePart = !string.IsNullOrEmpty(cleanSource)
-            ? $" — {WebUtility.HtmlEncode(cleanSource)}"
-            : string.Empty;
-
-        return $"<br><font color='#7dd3fc'>WCS Skill Damage: +{dmg}{sharePart}{sourcePart}</font>";
-    }
+        => KillRecapFormatter.BuildSkillLine(wcsSkillDamage, totalDamage, lastSkillSource);
 
     // Builds the Kill Recap toast HTML from the death-tick snapshot (attacker may die or
     // disconnect before the deferred toast is shown, so nothing is read live later).
@@ -4910,31 +4406,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         var attSession = _progression.GetTypedSession(attacker);
         var attRace = attSession != null ? _registry.GetRace(attSession.CurrentRaceKey) : null;
-
-        string cleanWeapon = (rawWeapon ?? string.Empty).Trim();
-        if (cleanWeapon.StartsWith("weapon_", StringComparison.OrdinalIgnoreCase))
-            cleanWeapon = cleanWeapon[7..];
-
-        string encodedAttacker = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(attacker.PlayerName) ? "Unknown" : attacker.PlayerName);
-        string encodedWeapon = WebUtility.HtmlEncode(cleanWeapon);
-        string encodedRace = WebUtility.HtmlEncode(attRace?.Name ?? attSession?.CurrentRaceKey ?? "Unknown");
-
-        int attLevel = attSession?.RaceLevel ?? 0;
-        int attPrestige = attSession?.CurrentRacePrestige ?? 0;
         var attPawn = attacker.PlayerPawn?.Value;
         int attHp = (attacker.PawnIsAlive && attPawn != null && attPawn.IsValid) ? Math.Max(0, attPawn.Health) : 0;
 
-        string hsTag = isHeadshot ? " <font color='#ff9f43'>[HS]</font>" : string.Empty;
-        string weaponPart = !string.IsNullOrEmpty(encodedWeapon)
-            ? $" <font color='#cbd5e1'>({encodedWeapon})</font>{hsTag}"
-            : hsTag;
-        string prestigePart = attPrestige > 0 ? $" ★{attPrestige}" : string.Empty;
-        string wcsLine = BuildKillRecapSkillLine(wcsBonusDamage, totalDamage, lastSkillSource);
-
-        return
-            $"<font color='#ff6b6b'><b>KILLED BY</b></font> <font color='#ffffff'><b>{encodedAttacker}</b></font>{weaponPart}" +
-            $"<br><font color='#ffd166'>{encodedRace} Lv.{attLevel}{prestigePart}</font> <font color='#94a3b8'>|</font> <font color='#a3e635'>HP: {attHp}</font>" +
-            wcsLine;
+        return KillRecapFormatter.BuildHtml(
+            attacker.PlayerName, rawWeapon, isHeadshot,
+            attRace?.Name ?? attSession?.CurrentRaceKey ?? "Unknown",
+            attSession?.RaceLevel ?? 0,
+            attSession?.CurrentRacePrestige ?? 0,
+            attHp, wcsBonusDamage, totalDamage, lastSkillSource);
     }
 
     // WCS-55: defer the toast briefly so death-tick center messages cannot overwrite it.
@@ -4986,10 +4466,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var race = _registry.GetRace(session.CurrentRaceKey) ?? _registry.GetDefaultRace(_config.DefaultRace);
             if (race != null)
             {
-                if (race.AllowedWeapons.Count > 0)
-                    _weapons.RestrictAllExcept(player, race.AllowedWeapons);
-                else if (race.RestrictedWeapons.Count > 0)
-                    _weapons.RestrictWeapons(player, race.RestrictedWeapons);
+                switch (PluginEventLogic.RestrictionMode(race.AllowedWeapons.Count, race.RestrictedWeapons.Count))
+                {
+                    case WeaponRestrictionMode.Allowlist:
+                        _weapons.RestrictAllExcept(player, race.AllowedWeapons);
+                        break;
+                    case WeaponRestrictionMode.Blocklist:
+                        _weapons.RestrictWeapons(player, race.RestrictedWeapons);
+                        break;
+                }
 
                 UpdateRewindTracking(player, session, race);
                 _engine.TriggerRaceLifecycleActions(SkillTrigger.PlayerSpawn, player, session, race);

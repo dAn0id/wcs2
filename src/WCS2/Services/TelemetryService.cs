@@ -58,6 +58,7 @@ public sealed class TelemetryService : IDisposable
     private readonly ILogger _logger;
     private readonly Action _onChallengeTagChanged;
     private readonly Func<int> _getRaceCount;
+    private readonly Action<Action>? _marshalOverride;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposeToken;
@@ -94,16 +95,33 @@ public sealed class TelemetryService : IDisposable
         ILogger logger,
         Action onChallengeTagChanged,
         Func<int> getRaceCount)
+        : this(plugin, config, logger, onChallengeTagChanged, getRaceCount, httpHandler: null, marshalOverride: null)
+    {
+    }
+
+    // Test seam: a fake HttpMessageHandler replaces the real socket handler and
+    // marshalOverride replaces Server.NextWorldUpdate, so the report state
+    // machine can be exercised without network or a running CS2 server.
+    // Production behavior is unchanged (both are null there).
+    internal TelemetryService(
+        BasePlugin plugin,
+        WcsConfig config,
+        ILogger logger,
+        Action onChallengeTagChanged,
+        Func<int> getRaceCount,
+        HttpMessageHandler? httpHandler,
+        Action<Action>? marshalOverride)
     {
         _plugin = plugin;
         _config = config;
         _logger = logger;
         _onChallengeTagChanged = onChallengeTagChanged;
         _getRaceCount = getRaceCount;
+        _marshalOverride = marshalOverride;
         _lastRaceCount = ReadRaceCount();
         _disposeToken = _disposeCts.Token;
 
-        var handler = new SocketsHttpHandler
+        var handler = httpHandler ?? new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
@@ -305,7 +323,8 @@ public sealed class TelemetryService : IDisposable
         MarshalToMainThread(TriggerScheduledReportFromMainThread);
     }
 
-    private void TriggerScheduledReportFromMainThread()
+    // Internal for unit tests (timer tick entry point on the game thread).
+    internal void TriggerScheduledReportFromMainThread()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
@@ -352,7 +371,9 @@ public sealed class TelemetryService : IDisposable
 
     // --- Async Report Execution & State Machine ---
 
-    private async Task ExecuteReportAsync(
+    // Internal for unit tests; returns the computed delay (seconds) until the
+    // next scheduled report so backoff/retry scheduling can be asserted.
+    internal async Task<int> ExecuteReportAsync(
         Uri endpointUri,
         int port,
         string version,
@@ -363,7 +384,7 @@ public sealed class TelemetryService : IDisposable
         if (!TryAcquireOp())
         {
             Interlocked.Exchange(ref _inFlight, 0);
-            return;
+            return intervalSeconds;
         }
 
         int nextDelaySeconds = intervalSeconds;
@@ -375,14 +396,14 @@ public sealed class TelemetryService : IDisposable
             {
                 nextDelaySeconds = RecordFailureAndComputeBackoff(null, "Failed to initialize ECDSA P-256 keypair.");
                 _logger.LogWarning("[WCS2] Telemetry keypair initialization failed; retrying in {Delay}s.", nextDelaySeconds);
-                return;
+                return nextDelaySeconds;
             }
 
             if (!TryBuildSignedRequest(endpointUri, port, version, raceCount, out var request))
             {
                 nextDelaySeconds = RecordFailureAndComputeBackoff(null, "Failed to build signed WCS2T1 request.");
                 _logger.LogWarning("[WCS2] Telemetry request signing failed; retrying in {Delay}s.", nextDelaySeconds);
-                return;
+                return nextDelaySeconds;
             }
 
             using (request)
@@ -394,7 +415,7 @@ public sealed class TelemetryService : IDisposable
                 if (Volatile.Read(ref _disposed) != 0 || !_config.TelemetryEnabled)
                 {
                     shouldReschedule = false;
-                    return;
+                    return nextDelaySeconds;
                 }
 
                 int statusCode = (int)response.StatusCode;
@@ -448,6 +469,7 @@ public sealed class TelemetryService : IDisposable
 
             ReleaseOp();
         }
+        return nextDelaySeconds;
     }
 
     private int HandleVerifiedResponse(string responseBody, int port, int intervalSeconds)
@@ -1031,7 +1053,7 @@ public sealed class TelemetryService : IDisposable
         return false;
     }
 
-    private static string SanitizeKeyFileName(string? raw)
+    internal static string SanitizeKeyFileName(string? raw)
     {
         string normalized = (raw ?? string.Empty).Replace('\\', '/').Trim();
         string name = Path.GetFileName(normalized);
@@ -1048,7 +1070,7 @@ public sealed class TelemetryService : IDisposable
         return name;
     }
 
-    private static string SanitizeVersion(string? raw)
+    internal static string SanitizeVersion(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return "0.0.0";
@@ -1073,7 +1095,7 @@ public sealed class TelemetryService : IDisposable
         return sb.Length > 0 ? sb.ToString() : "0.0.0";
     }
 
-    private static string? ExtractJsonError(string? body)
+    internal static string? ExtractJsonError(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
             return null;
@@ -1170,6 +1192,15 @@ public sealed class TelemetryService : IDisposable
     private void MarshalToMainThread(Action action)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        if (_marshalOverride != null)
+        {
+            _marshalOverride(() =>
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                action();
+            });
+            return;
+        }
         // NextWorldUpdate runs on the game thread even when CS2 is hibernating (unlike NextFrame).
         Server.NextWorldUpdate(() =>
         {

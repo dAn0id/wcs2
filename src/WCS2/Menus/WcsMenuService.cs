@@ -2200,8 +2200,8 @@ public sealed class WcsMenuService
 
         Runtime.NextFrame(() =>
         {
-            if (!admin.IsValid || admin.Connected != PlayerConnectedState.Connected) return;
-            if (MenuManager.GetActiveMenu(admin) is not WasdMenuInstance activeWasd || !ReferenceEquals(activeWasd.Menu, menu))
+            if (!World.EntityValid(admin) || !World.Connected(admin)) return;
+            if (Runtime.ActiveWasd(admin) is not { } activeWasd || !ReferenceEquals(activeWasd.Menu, menu))
                 return;
 
             int count = menu.ItemOptions.Count;

@@ -584,16 +584,16 @@ public sealed class ShopService
         bool featureEnabled,
         out string error)
     {
-        if (payer == null || !payer.IsValid || recipient == null || !recipient.IsValid)
+        if (payer == null || !World.EntityValid(payer) || recipient == null || !World.EntityValid(recipient))
         {
             error = "Player is no longer available.";
             return false;
         }
 
-        if (PurchasesBlocked()) { error = WarmupMessage; return false; }
+        if (World.Warmup) { error = WarmupMessage; return false; }
 
         var recSession = _progression.GetTypedSession(recipient);
-        int payerCash = payer.InGameMoneyServices?.Account ?? 0;
+        int payerCash = World.Account(payer) ?? 0;
         if (item == null)
         {
             error = "Item not found.";
@@ -606,16 +606,16 @@ public sealed class ShopService
         }
         return ShopGiftHelper.Validate(
             featureEnabled: featureEnabled,
-            payerIsBot: payer.IsBot,
-            payerAlreadyGiftedThisRound: _giftTracker.HasGiftedThisRound(payer.SteamID),
-            payerSteamId: payer.SteamID,
-            payerTeam: (int)payer.Team,
+            payerIsBot: World.IsBot(payer),
+            payerAlreadyGiftedThisRound: _giftTracker.HasGiftedThisRound(World.SteamId(payer)),
+            payerSteamId: World.SteamId(payer),
+            payerTeam: (int)World.Team(payer),
             payerCash: payerCash,
-            recipientSteamId: recipient.SteamID,
-            recipientIsBot: recipient.IsBot,
-            recipientIsAlive: recipient.PawnIsAlive,
+            recipientSteamId: World.SteamId(recipient),
+            recipientIsBot: World.IsBot(recipient),
+            recipientIsAlive: World.PawnAlive(recipient),
             recipientProfileLoaded: recSession != null && (recSession.IsBot || recSession.IsLoaded),
-            recipientTeam: (int)recipient.Team,
+            recipientTeam: (int)World.Team(recipient),
             recipientTotalLevel: recSession?.TotalLevel ?? 0,
             recipientOwnedCount: recSession?.GetItemCount(item.Key) ?? 0,
             recipientRoundBoughtCount: recSession?.GetRoundPurchaseCount(item.Key) ?? 0,
@@ -648,19 +648,16 @@ public sealed class ShopService
             return false;
 
         var recSession = _progression.GetTypedSession(recipient);
-        var moneyServices = payer.InGameMoneyServices;
-        if (recSession == null || moneyServices == null)
+        int? payerCash = World.Account(payer);
+        if (recSession == null || payerCash == null)
         {
             payerMessage = "Unable to complete gift right now.";
             return false;
         }
 
-        return CompleteGift(recSession, item!, payer.SteamID, payer.PlayerName, recipient.PlayerName,
-            recipient.PawnIsAlive, moneyServices.Account, delta =>
-            {
-                moneyServices.Account += delta;
-                Utilities.SetStateChanged(payer, "CCSPlayerController", "m_pInGameMoneyServices");
-            }, () => _engine.ExecuteItemActions(recipient, recSession, item!,
+        return CompleteGift(recSession, item!, World.SteamId(payer), World.Name(payer), World.Name(recipient),
+            World.PawnAlive(recipient), payerCash.Value, delta => World.AdjustCash(payer, delta),
+            () => _engine.ExecuteItemActions(recipient, recSession, item!,
                 suppressChat: item!.Trigger == SkillTrigger.PlayerSpawn), out payerMessage, out recipientMessage);
     }
 
