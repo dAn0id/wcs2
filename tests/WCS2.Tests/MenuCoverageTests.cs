@@ -417,6 +417,43 @@ public class MenuCoverageTests : IDisposable
     }
 
     [Fact]
+    public void RacePortraits_CoverBothMenusAndFavoritesOnlyOnUi2()
+    {
+        menus.OpenRaceInfoCategories(Player);
+        Assert.Empty(Panel.ShopIcons);
+        Screen.SetField(menus.Catalog, "Settings", new MenuSettings { UiVersion = 2 });
+        menus.OpenRaceInfoCategories(Player);
+        Assert.Equal(registry.Races.Count, Panel.ShopIcons.Count);
+        foreach (var race in registry.Races)
+        {
+            Assert.Equal("race_" + race.Key, race.Icon);
+            Assert.Equal("ui_icon_" + race.Icon, Panel.ShopIcons[Option(race.Name)]);
+        }
+        session.SetFavoriteRaceKeys(["night_elves"]);
+        menus.OpenChangeRaceCategories(Player);
+        Click("Favorites (1)");
+        Assert.Equal("ui_icon_race_night_elves", Panel.ShopIcons[Option("Night Elf")]);
+        menus.OpenChangeRaceCategories(Player);
+        Click("All races");
+        Assert.Equal(registry.Races.Count, Panel.ShopIcons.Count);
+        Assert.Equal("ui_icon_race_fat_guy", Panel.ShopIcons[Option("Fat Guy")]);
+    }
+
+    [Theory]
+    [InlineData("human_alliance", null, "race_human_alliance")]
+    [InlineData("custom_one", null, "race_custom")]
+    [InlineData("custom_one", " RACE_WARDEN ", "race_warden")]
+    [InlineData("custom_one", "race_missing", "race_custom")]
+    [InlineData("custom_one", "shop_pickpocket", "race_custom")]
+    [InlineData("human_alliance", "race_custom", "race_custom")]
+    public void RacePortraits_ResolveOnlyBundledKeys(string key, string? icon, string expected)
+    {
+        var race = new RaceDefinition { Key = key, Icon = icon };
+        Assert.Null(WcsMenuService.RaceIconClass(race, 1));
+        Assert.Equal("ui_icon_" + expected, WcsMenuService.RaceIconClass(race, 2));
+    }
+
+    [Fact]
     public void ChangeRace_CategoriesShowFavoritesRecentLockedAndFeatured()
     {
         config.FeaturedRaceEnabled = true;

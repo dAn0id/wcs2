@@ -2,6 +2,7 @@
   "key": "field_medic",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Field Medic",  // Display name in menus and the HUD.
+  "icon": "race_field_medic",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "dAn!EL",  // Credit for the race creator.
   "description": "Resilient combat support — bonus health and armor, timed self-dressing heal, reactive sprint under fire, and a Mass Resurrection ultimate.",  // Short description shown to players.
   "player_model": "models/wcs2/metro_cop/metro_cop.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.

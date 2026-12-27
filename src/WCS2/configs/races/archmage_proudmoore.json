@@ -2,6 +2,7 @@
   "key": "archmage_proudmoore",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Archmage Proudmoore",  // Display name in menus and the HUD.
+  "icon": "race_archmage_proudmoore",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "Fast.Food & Manifest",  // Credit for the race creator.
   "description": "A powerful archmage of the Proudmoore family",  // Short description shown to players.
   "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.

@@ -60,6 +60,12 @@ Actions are `open_menu`, `back`, `close`, `original_main` (classic WCS menu), `s
 
 Titles and captions accept 80 characters, detail and translation values 160. Expanded text is capped to the destination length. Translation lookup uses the player's two-letter CSS language, then `ui.json` language, then the inline fallback. Define translations as `{"de":{"scores":"Punktestand"}}` under `translations`. Supported placeholders are `{player.name}`, `{player.total}`, `{player.rank}`, `{race.level}`, `{race.xp}`, `{race.points}` and `{server.name}`. Rank is the last result of My Rank in the current session on this map. It displays a dash until fetched. Reopen to refresh.
 
+## Race portraits
+
+WCS2 3.7.1 adds 22 portrait keys to UI 2. Update the Workshop package on the server and clients before enabling UI 2. Set `"icon": "race_warden"` at the top level of a race JSON file, alongside `name`. The Race Builder shows the same choices in the wizard and editor. Skill icons remain independent.
+
+`!changerace`, favorites and the `!raceinfo` list use the portrait. Without an explicit selection the plugin looks up `race_<key>`, so existing standard races need no file changes. Unmatched or unknown portraits use `race_custom`. UI 1 and classic menus keep their text labels. See the [portrait keys](https://github.com/dAn0id/wcs2/wiki/Icon-Reference#race-portraits).
+
 ## Shop icons
 
 In an existing item in `configs/items.json`, add `"icon": "coin_purse"` next to its key. Keep the existing key, actions, cost and duration. The [gallery](menu-icons.html) shows the full names. Both `coin_purse` and `shop_coin_purse` select the same artwork. Only shop keys are accepted.

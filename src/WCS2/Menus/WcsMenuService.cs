@@ -884,6 +884,20 @@ public sealed partial class WcsMenuService
         menu.Display(player, 30);
     }
 
+    internal static string? RaceIconClass(RaceDefinition race, int uiVersion)
+    {
+        if (uiVersion != 2) return null;
+        string key = (string.IsNullOrWhiteSpace(race.Icon) ? "race_" + race.Key : race.Icon.Trim()).ToLowerInvariant();
+        return key.StartsWith("race_", StringComparison.Ordinal) && MenuIcons.Keys.Contains(key)
+            ? "ui_icon_" + key : "ui_icon_race_custom";
+    }
+
+    private void SetRaceIcon(BaseMenu menu, ItemOption option, RaceDefinition race)
+    {
+        if (menu is PanoramaList panel && RaceIconClass(race, Catalog.Settings.UiVersion) is { } icon)
+            panel.ShopIcons[option] = icon;
+    }
+
     public void OpenChangeRaceCategories(CCSPlayerController player, IMenu? prev = null, string? searchFilter = null)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
@@ -963,7 +977,7 @@ public sealed partial class WcsMenuService
         {
             var r = race;
             string mark = session.IsFavoriteRace(r.Key) ? "[*]" : "[ ]";
-            menu.AddItem($"{mark} {r.Name}", (p, _) =>
+            var option = menu.AddItem($"{mark} {r.Name}", (p, _) =>
             {
                 bool nowFavorite = _progression.ToggleFavoriteRace(p, r.Key);
                 _effects.PrintChat(p, nowFavorite
@@ -971,6 +985,7 @@ public sealed partial class WcsMenuService
                     : $"{r.Name} removed from favorites.");
                 OpenManageFavoritesMenu(p, prev);
             });
+            SetRaceIcon(menu, option, r);
         }
         menu.Display(player, 30);
     }
@@ -1010,11 +1025,12 @@ public sealed partial class WcsMenuService
                 : $"[{lvlText}]";
 
             var disable = (unlocked && !isCurrent && !restricted) ? DisableOption.None : DisableOption.DisableShowNumber;
-            menu.AddItem($"{r.Name}{prestigeTag}{featuredTag} {status}", (p, _) =>
+            var option = menu.AddItem($"{r.Name}{prestigeTag}{featuredTag} {status}", (p, _) =>
             {
                 _progression.TryChangeRace(p, r.Key, false, out var feedback);
                 _effects.PrintChat(p, feedback);
             }, disable);
+            SetRaceIcon(menu, option, r);
         }
         menu.Display(player, 30);
     }
@@ -1650,7 +1666,8 @@ public sealed partial class WcsMenuService
             var r = race;
             int myPrestige = session?.GetRacePrestige(r.Key) ?? 0;
             string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
-            menu.AddItem($"{r.Name}{prestigeTag} (Req {r.RequiredLevel})", (p, _) => PrintRaceInfo(p, r));
+            var option = menu.AddItem($"{r.Name}{prestigeTag} (Req {r.RequiredLevel})", (p, _) => PrintRaceInfo(p, r));
+            SetRaceIcon(menu, option, r);
         }
         menu.Display(player, 30);
     }

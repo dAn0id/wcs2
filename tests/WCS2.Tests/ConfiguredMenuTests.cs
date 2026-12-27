@@ -232,6 +232,26 @@ public partial class MenuWorkflowTests
     }
 
     [Fact]
+    public void OfflineRaceBuilderEmbedsEveryMenuPortrait()
+    {
+        var root = Path.GetFullPath(Path.Combine(MenuDir(), "../../.."));
+        var html = File.ReadAllText(Path.Combine(root, "src/WCS2/configs/races/wcs2-race-builder.html"));
+        const string prefix = "const RACE_ICONS = ";
+        int start = html.IndexOf(prefix, StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        start += prefix.Length;
+        using var portraits = JsonDocument.Parse(html[start..html.IndexOf("};", start, StringComparison.Ordinal)] + "}");
+        var keys = MenuIcons.Keys.Where(k => k.StartsWith("race_", StringComparison.Ordinal)).ToArray();
+        Assert.Contains("race_custom", keys);
+        Assert.Equal(keys.Length, portraits.RootElement.EnumerateObject().Count());
+        foreach (var key in keys)
+        {
+            var svg = File.ReadAllBytes(Path.Combine(root, "hud/panorama/images/custom_game/wcs2_ui", key + ".svg"));
+            Assert.Equal(svg, portraits.RootElement.GetProperty(key).GetBytesFromBase64());
+        }
+    }
+
+    [Fact]
     public void CompiledContractMatchesServerAndSource()
     {
         var hud = Path.GetFullPath(Path.Combine(MenuDir(),"../../../hud"));

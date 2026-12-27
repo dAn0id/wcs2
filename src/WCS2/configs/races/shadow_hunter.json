@@ -2,6 +2,7 @@
   "key": "shadow_hunter",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Shadow Hunter",  // Display name in menus and the HUD.
+  "icon": "race_shadow_hunter",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "Kryptonite & Manifest",  // Credit for the race creator.
   "description": "Will not rest until his prey has fallen",  // Short description shown to players.
   "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.

@@ -2,6 +2,7 @@
   "key": "pyromancer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Pyromancer",  // Display name in menus and the HUD.
+  "icon": "race_pyromancer",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "dAn!EL",  // Credit for the race creator.
   "description": "Master of fire — immune to burn damage (including own fire), explosive throwables, burning bullets, and targeted fire blasts",  // Short description shown to players.
   "player_model": "models/wcs2/pyromancer/pyromancer.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.

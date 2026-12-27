@@ -2,6 +2,7 @@
   "key": "undead_scourge",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Undead Scourge",  // Display name in menus and the HUD.
+  "icon": "race_undead_scourge",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "Kryptonite & Manifest",  // Credit for the race creator.
   "description": "An undead scourge from near Lordaeron area",  // Short description shown to players.
   "player_model": "models/wcs2/undead_scourge/undead_scourge.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.

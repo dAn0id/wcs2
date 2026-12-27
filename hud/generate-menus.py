@@ -72,7 +72,7 @@ hud_xml = (layout / 'wcs2_hud.xml').read_text(encoding='utf-8')
 save(layout / 'wcs2_hud_v2.xml', hud_xml.replace('</styles>',
     '<include src="s2r://panorama/styles/custom_game/wcs2_hud_v2.vcss_c" /></styles>'))
 
-# Preserve the legacy encoding outside the ASCII icon dictionary.
+# Embed both icon collections for the standalone offline editor.
 builder = root.parent / 'src/WCS2/configs/races/wcs2-race-builder.html'
 data = builder.read_bytes()
 start = data.index(b'  const SKILL_ICONS = {')
@@ -80,6 +80,12 @@ end = data.index(b'  };', start)
 encoded = {key[6:]: base64.b64encode((images / path).read_text(encoding='utf-8').encode()).decode()
            for key, path in icons.items() if key.startswith('skill_')}
 table = '  const SKILL_ICONS = {\n' + ',\n'.join(f'    "{k}": "{v}"' for k, v in encoded.items()) + '\n'
+data = data[:start] + table.encode() + data[end:]
+start = data.index(b'  const RACE_ICONS = {')
+end = data.index(b'  };', start)
+portraits = {key: base64.b64encode((images / path).read_bytes()).decode()
+             for key, path in icons.items() if key.startswith('race_')}
+table = '  const RACE_ICONS = {\n' + ',\n'.join(f'    "{k}": "{v}"' for k, v in portraits.items()) + '\n'
 builder.write_bytes(data[:start] + table.encode() + data[end:])
 
 for i in range(11):

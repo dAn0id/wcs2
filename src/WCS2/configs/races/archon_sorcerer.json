@@ -2,6 +2,7 @@
   "key": "archon_sorcerer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Archon Sorcerer",  // Display name in menus and the HUD.
+  "icon": "race_archon_sorcerer",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "dAn!EL",  // Credit for the race creator.
   "description": "Glass-cannon mage (50 base HP) — fall immunity, arcane bolts, energy armor, splash bursts & Archon Form",  // Short description shown to players.
   "player_model": "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.

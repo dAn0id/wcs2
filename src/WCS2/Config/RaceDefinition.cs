@@ -17,6 +17,9 @@ public sealed class RaceDefinition
     [JsonPropertyName("player_model")]
     public string? PlayerModel { get; set; }
 
+    [JsonPropertyName("icon")]
+    public string? Icon { get; set; }
+
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 

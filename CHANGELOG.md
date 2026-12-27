@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.1] - 2026-12-27
+
+- Show race portraits in the Panorama UI 2 lists for `!changerace`, favorites and `!raceinfo`. Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients. UI 1 remains the default.
+- All 21 bundled races specify a top-level `icon`. Existing files automatically match by race key. Custom races can use any of the [22 portraits](https://github.com/dAn0id/wcs2/wiki/Icon-Reference#race-portraits) and default to `race_custom`.
+- Preview and select race portraits offline in both Race Builder modes. Portraits are independent of skill artwork.
+
 ## [3.7.0] - 2026-12-27
 
 - Configure menu pages, translations, button order and navigation in server JSON. Try `!wcsinfo` and check the active configuration with `wcs_ui_status`. Invalid menu definitions keep the previous catalog active.

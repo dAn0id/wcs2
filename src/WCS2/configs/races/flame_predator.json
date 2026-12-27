@@ -2,6 +2,7 @@
   "key": "flame_predator",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Flame Predator",  // Display name in menus and the HUD.
+  "icon": "race_flame_predator",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "Kryptonite, Fast.Food & Manifest",  // Credit for the race creator.
   "description": "Hunting down his prey to kill it for the fun",  // Short description shown to players.
   "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.

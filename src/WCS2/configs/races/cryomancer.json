@@ -2,6 +2,7 @@
   "key": "cryomancer",  // Permanent ID for saved progress. Use lowercase letters, digits and underscores.
   "enabled": true,  // Set false to disable this race without deleting the file.
   "name": "Cryomancer",  // Display name in menus and the HUD.
+  "icon": "race_cryomancer",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "dAn!EL",  // Credit for the race creator.
   "description": "Master of frost — immune to freeze effects, chilling bullets, frost armor, permafrost slow aura, and Frost Nova",  // Short description shown to players.
   "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.

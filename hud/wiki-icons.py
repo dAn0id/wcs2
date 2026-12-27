@@ -33,7 +33,7 @@ items = {obj['icon']: obj['name'] for obj in json.loads((src / 'configs/items.js
 palette = dict(red=('#501417','#ff6464','#ffdddd'), blue=('#092846','#63beff','#b9e3ff'),
                brown=('#55220e','#ff9847','#ffe5d1'), gold=('#493108','#ffcc4b','#fff2a8'))
 raw = 'https://raw.githubusercontent.com/wiki/dAn0id/wcs2/images/icons/'
-skills, shop, menus = [], [], []
+skills, shop, menus, races = [], [], [], []
 for key, relative in sorted(icons.items()):
     if not re.fullmatch('[a-z][a-z0-9_]*', key):
         raise ValueError(key)
@@ -46,6 +46,9 @@ for key, relative in sorted(icons.items()):
         bg, border, tint = palette[color]
         label = f'`{action}`' if action else 'Manual'
         skills.append(f'| {image} | `{short}` | `{key}` | {label} | {"2" if extended else "1, 2"} |')
+    elif key.startswith('race_'):
+        label = {'custom': 'Custom Race', 'night_elves': 'Night Elf'}.get(short, short.replace('_', ' ').title())
+        races.append(f'| {image} | {label} | `{key}` |')
     elif key.startswith('shop_'):
         label = items.get(short, 'Fallback' if short == 'custom' else 'Reserve')
         shop.append(f'| {image} | `{short}` | `{key}` | {label} | {"2" if extended else "1, 2"} |')
@@ -63,14 +66,15 @@ for key, relative in sorted(icons.items()):
 
 page = f"""# Icon Reference
 
-**{len(icons)} icons** · [Skills and primitives ({len(skills)})](#skills-and-primitives) · [Shop items ({len(shop)})](#shop-items) · [Menus ({len(menus)})](#menus)
+**{len(icons)} icons** · [Skills and primitives ({len(skills)})](#skills-and-primitives) · [Shop items ({len(shop)})](#shop-items) · [Race portraits ({len(races)})](#race-portraits) · [Menus ({len(menus)})](#menus)
 
-**Compatibility** — This page covers WCS2 3.7.0. Servers running the previous release can use the original skill keys. Configurable shop icons and JSON menus require the updated plugin. UI 2 also requires the matching Workshop package. The default is UI 1.
+**Compatibility** — Race portraits require WCS2 3.7.1 and UI 2. Configurable shop icons and JSON menus require WCS2 3.7.0 or later. UI 2 also requires the matching Workshop package. The default is UI 1.
 
 ## Which key do I use?
 
 | Where | File under `WCS2/configs/` | Example field |
 | --- | --- | --- |
+| Race (top level) | `races/*.json` | `"icon": "race_warden"` |
 | Skill in a race | `races/*.json` | `"icon": "flame"` |
 | Shop item | `items.json` | `"icon": "coin_purse"` |
 | Menu entry with skill artwork | `menus/*.json` | `"icon": "skill_flame"` |
@@ -101,6 +105,14 @@ The **Item icon** value works in both the [shop](Shop-Items) and the equipped it
 | --- | --- | --- | --- | --- |
 {chr(10).join(shop)}
 
+## Race portraits
+
+Choose **Race icon** in the Race Builder or set `icon` next to the race name. The same portrait appears in `!changerace`, favorites and `!raceinfo` with UI 2. Leave the field out to match the race key automatically. Custom races without a match and invalid selections show `race_custom`. To reuse a portrait on a menu button, copy the full key.
+
+| Preview | Race | Race or menu icon |
+| --- | --- | --- |
+{chr(10).join(races)}
+
 ## Menus
 
 Use these keys directly or copy any **Menu icon** value above. For example, this entry links to the bundled statistics page.
@@ -116,4 +128,4 @@ For skill artwork use the menu field `color`, for example `"color": "gold"`. An 
 {chr(10).join(menus)}
 """
 (wiki / 'Icon-Reference.md').write_bytes(page.encode())
-print(f'Generated {len(skills)} skills, {len(shop)} shop icons, {len(menus)} menu icons.')
+print(f'Generated {len(skills)} skills, {len(shop)} shop icons, {len(menus)} menu icons, {len(races)} race portraits.')

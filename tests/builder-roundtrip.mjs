@@ -14,7 +14,7 @@ const roundTrip = new Function("raw", "const SKILL_ICONS = {};" +
 const action = {type:"health", target:"self"};
 const race = {
   key:"example", name:"Example", author:"Test", description:"Example", enabled:false,
-  player_model:"example.vmdl", required_level:5, max_level:20, team_limit:2, restrict_team:2,
+  icon:"race_barbarian", player_model:"example.vmdl", required_level:5, max_level:20, team_limit:2, restrict_team:2,
   categories:["Example"], allowed_weapons:["ak47"], restricted_weapons:["awp"],
   spawn_actions:[action], death_actions:[action], round_start_actions:[action], round_end_actions:[action],
   custom_handler:"handler", skills:[{key:"one", name:"One", description:"One", trigger:"PlayerSpawn",
