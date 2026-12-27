@@ -114,18 +114,26 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
         // Let WasdMenuInstance build DisplayString first, then splice extra lines for the active cursor row
         base.Display();
 
-        if (Menu is not WcsDescriptionWasdMenu descMenu || descMenu.Details.Count == 0)
-            return;
-
         int choiceIdx = TryGetChoiceIndex(this, out int idx) ? idx : CurrentOffset;
-        if (choiceIdx < 0 || choiceIdx >= Menu.ItemOptions.Count)
-            return;
+        if (SpliceDescription(DisplayString, Menu as WcsDescriptionWasdMenu, choiceIdx) is { } spliced)
+            DisplayString = spliced;
+    }
 
-        var selected = Menu.ItemOptions[choiceIdx];
-        if (!descMenu.Details.TryGetValue(selected, out var info))
-            return;
-
-        DisplayString = InsertDescription(DisplayString, info.Description, info.Detail);
+    // Returns the display string with the highlighted option's description
+    // spliced in, or null when there is nothing to add: not a description
+    // menu, no details stored, cursor out of range, or the highlighted
+    // option has no description.
+    internal static string? SpliceDescription(string displayString,
+        WcsDescriptionWasdMenu? menu, int choiceIdx)
+    {
+        if (menu == null || menu.Details.Count == 0)
+            return null;
+        if (choiceIdx < 0 || choiceIdx >= menu.ItemOptions.Count)
+            return null;
+        var selected = menu.ItemOptions[choiceIdx];
+        if (!menu.Details.TryGetValue(selected, out var info))
+            return null;
+        return InsertDescription(displayString, info.Description, info.Detail);
     }
 
     // Splices the highlighted option's description/preview above the footer

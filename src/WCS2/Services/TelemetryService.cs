@@ -251,7 +251,14 @@ public sealed class TelemetryService : IDisposable
         return sb.ToString();
     }
 
-    public bool TryTriggerManualReport(out string message)
+    public bool TryTriggerManualReport(out string message) =>
+        TryTriggerManualReport(out message,
+            () => (TryReadGameHostPort(out int port), port), ReadGameBindIp);
+
+    // Hostport/bind-IP reads are injected for tests; production reads the
+    // live ConVars. An invalid hostport aborts before anything is sent.
+    internal bool TryTriggerManualReport(out string message,
+        Func<(bool Ok, int Port)> readPort, Func<IPAddress?> readBindIp)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -279,7 +286,8 @@ public sealed class TelemetryService : IDisposable
             return false;
         }
 
-        if (!TryReadGameHostPort(out int port))
+        var (portOk, port) = readPort();
+        if (!portOk)
         {
             message = "Could not read a valid CS2 hostport (1024-65535); aborting telemetry report.";
             return false;
@@ -296,7 +304,7 @@ public sealed class TelemetryService : IDisposable
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags before reporting (handles cold-boot hibernation).
         _onChallengeTagChanged();
 
-        _localBindIp = ReadGameBindIp();
+        _localBindIp = readBindIp();
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
@@ -317,14 +325,19 @@ public sealed class TelemetryService : IDisposable
 
     // --- Scheduling & Game-Thread Dispatch ---
 
-    private void OnTimerTick(object? _)
+    internal void OnTimerTick(object? _)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         MarshalToMainThread(TriggerScheduledReportFromMainThread);
     }
 
     // Internal for unit tests (timer tick entry point on the game thread).
-    internal void TriggerScheduledReportFromMainThread()
+    internal void TriggerScheduledReportFromMainThread() =>
+        TriggerScheduledReportFromMainThread(
+            () => (TryReadGameHostPort(out int port), port), ReadGameBindIp);
+
+    internal void TriggerScheduledReportFromMainThread(
+        Func<(bool Ok, int Port)> readPort, Func<IPAddress?> readBindIp)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
@@ -345,7 +358,8 @@ public sealed class TelemetryService : IDisposable
         if (Interlocked.CompareExchange(ref _inFlight, 1, 0) != 0)
             return;
 
-        if (!TryReadGameHostPort(out int port))
+        var (portOk, port) = readPort();
+        if (!portOk)
         {
             Interlocked.Exchange(ref _inFlight, 0);
             _logger.LogWarning("[WCS2] Telemetry skipped: CS2 hostport is outside valid range 1024..65535.");
@@ -356,7 +370,7 @@ public sealed class TelemetryService : IDisposable
         // Ensure wcs/wcs2 and any active challenge tag are synced in sv_tags even if AddTimer was paused by hibernation.
         _onChallengeTagChanged();
 
-        _localBindIp = ReadGameBindIp();
+        _localBindIp = readBindIp();
         int raceCount = ReadRaceCount();
         lock (_stateLock)
             _lastRaceCount = raceCount;
@@ -636,39 +650,46 @@ public sealed class TelemetryService : IDisposable
         int raceCount,
         out HttpRequestMessage request)
     {
-        request = null!;
-
-        string pubBase64;
-        string rawBody;
-        byte[] bodyBytes;
-        string ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        string signatureBase64;
-
+        // Signing stays under _keyLock so a keypair swap cannot dispose the
+        // key mid-signature.
         lock (_keyLock)
         {
-            if (_ecdsa == null || string.IsNullOrEmpty(_spkiBase64))
-                return false;
-
-            pubBase64 = _spkiBase64;
-            var payload = new TelemetryReportPayload
-            {
-                VersionTag = 1,
-                PublicKey = pubBase64,
-                Port = port,
-                PluginVersion = version,
-                Races = raceCount
-            };
-
-            rawBody = JsonSerializer.Serialize(payload, PayloadJsonOptions);
-            bodyBytes = Utf8NoBom.GetBytes(rawBody);
-            if (bodyBytes.Length == 0 || bodyBytes.Length > MaxBodyBytes)
-                return false;
-
-            byte[] signedMessage = Utf8NoBom.GetBytes($"{ProtocolTag}\n{ts}\n{nonce}\n{rawBody}");
-            byte[] sigDer = _ecdsa.SignData(signedMessage, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-            signatureBase64 = Convert.ToBase64String(sigDer);
+            return TryBuildSignedRequest(endpointUri, port, version, raceCount,
+                _ecdsa, _spkiBase64, MaxBodyBytes, out request);
         }
+    }
+
+    // Without a loaded keypair, or with a payload over the wire cap, no
+    // request is built at all — an unsigned/oversized report must never go out.
+    internal static bool TryBuildSignedRequest(
+        Uri endpointUri, int port, string version, int raceCount,
+        ECDsa? ecdsa, string spkiBase64, int maxBodyBytes,
+        out HttpRequestMessage request)
+    {
+        request = null!;
+        if (ecdsa == null || string.IsNullOrEmpty(spkiBase64))
+            return false;
+
+        string ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+
+        var payload = new TelemetryReportPayload
+        {
+            VersionTag = 1,
+            PublicKey = spkiBase64,
+            Port = port,
+            PluginVersion = version,
+            Races = raceCount
+        };
+
+        string rawBody = JsonSerializer.Serialize(payload, PayloadJsonOptions);
+        byte[] bodyBytes = Utf8NoBom.GetBytes(rawBody);
+        if (bodyBytes.Length == 0 || bodyBytes.Length > maxBodyBytes)
+            return false;
+
+        byte[] signedMessage = Utf8NoBom.GetBytes($"{ProtocolTag}\n{ts}\n{nonce}\n{rawBody}");
+        byte[] sigDer = ecdsa.SignData(signedMessage, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        string signatureBase64 = Convert.ToBase64String(sigDer);
 
         var req = new HttpRequestMessage(HttpMethod.Post, endpointUri);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -698,11 +719,14 @@ public sealed class TelemetryService : IDisposable
             ? [literalIp]
             : await Dns.GetHostAddressesAsync(host, cancellationToken);
 
-        if (addresses.Length == 0)
-            throw new SocketException((int)SocketError.HostNotFound);
+        return await ConnectOrderedAsync(addresses, port, _localBindIp, cancellationToken);
+    }
 
-        // CS2 A2S only answers on IPv4; always attempt IPv4 addresses before falling back to IPv6.
-        var ordered = new List<IPAddress>(addresses.Length);
+    // CS2 A2S only answers on IPv4; always attempt IPv4 addresses before
+    // falling back to IPv6, keeping the resolver's order within each family.
+    internal static List<IPAddress> OrderAddresses(IReadOnlyList<IPAddress> addresses)
+    {
+        var ordered = new List<IPAddress>(addresses.Count);
         foreach (var addr in addresses)
         {
             if (addr.AddressFamily == AddressFamily.InterNetwork)
@@ -713,8 +737,20 @@ public sealed class TelemetryService : IDisposable
             if (addr.AddressFamily != AddressFamily.InterNetwork)
                 ordered.Add(addr);
         }
+        return ordered;
+    }
 
-        var bindIp = _localBindIp;
+    // Tries each address in IPv4-first order (binding to the game server's
+    // local IP when families match) and only fails when every address did;
+    // caller cancellation aborts immediately instead of trying the next one.
+    internal static async ValueTask<Stream> ConnectOrderedAsync(
+        IReadOnlyList<IPAddress> addresses, int port, IPAddress? bindIp,
+        CancellationToken cancellationToken)
+    {
+        if (addresses.Count == 0)
+            throw new SocketException((int)SocketError.HostNotFound);
+
+        var ordered = OrderAddresses(addresses);
         Exception? lastException = null;
 
         foreach (var address in ordered)
@@ -889,7 +925,7 @@ public sealed class TelemetryService : IDisposable
     private static string ComputeKeyFingerprint(byte[] spkiDer)
         => Convert.ToHexString(SHA256.HashData(spkiDer)).ToLowerInvariant()[..32];
 
-    private static void WritePrivateKeyAtomically(string destinationPath, byte[] pkcs8Bytes)
+    internal static void WritePrivateKeyAtomically(string destinationPath, byte[] pkcs8Bytes)
     {
         string tmpPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
         try
@@ -942,24 +978,36 @@ public sealed class TelemetryService : IDisposable
         }
     }
 
-    private static bool TryReadGameHostPort(out int port)
+    private static bool TryReadGameHostPort(out int port) => TryResolveHostPort(
+        () => TryReadConVarInt("hostport", out int v) ? v : null,
+        () => TryReadConVarUShort("hostport", out ushort v) ? v : null,
+        () => TryReadConVarUInt("hostport", out uint v) ? v : null,
+        () => TryReadConVarString("hostport", out string? v) ? v : null,
+        out port);
+
+    // The hostport ConVar's native type varies by server build, so int,
+    // ushort, uint and string reads are tried in order; the first readable
+    // value wins (an out-of-range uint falls through to the string read),
+    // and an unreadable hostport keeps the CS2 default.
+    internal static bool TryResolveHostPort(
+        Func<int?> readInt, Func<ushort?> readUShort, Func<uint?> readUInt,
+        Func<string?> readString, out int port)
     {
         port = DefaultHostPort;
 
-        if (TryReadConVarInt("hostport", out int intPort))
+        if (readInt() is { } intPort)
         {
             port = intPort;
         }
-        else if (TryReadConVarUShort("hostport", out ushort ushortPort))
+        else if (readUShort() is { } ushortPort)
         {
             port = ushortPort;
         }
-        else if (TryReadConVarUInt("hostport", out uint uintPort) && uintPort <= 65535)
+        else if (readUInt() is { } uintPort && uintPort <= 65535)
         {
             port = (int)uintPort;
         }
-        else if (TryReadConVarString("hostport", out string? strPort)
-                 && int.TryParse(strPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+        else if (int.TryParse(readString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
         {
             port = parsed;
         }
@@ -967,91 +1015,56 @@ public sealed class TelemetryService : IDisposable
         return port >= 1024 && port <= 65535;
     }
 
-    private static IPAddress? ReadGameBindIp()
+    private static IPAddress? ReadGameBindIp() =>
+        ParseBindIp(TryReadConVarString("ip", out string? raw) ? raw : null);
+
+    // Only a concrete, non-loopback bind address is honored; wildcard,
+    // loopback and garbage values mean "let the OS choose".
+    internal static IPAddress? ParseBindIp(string? raw)
     {
-        if (TryReadConVarString("ip", out string? raw))
+        string trimmed = (raw ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(trimmed)
+            && IPAddress.TryParse(trimmed, out var parsed)
+            && !parsed.Equals(IPAddress.Any)
+            && !parsed.Equals(IPAddress.IPv6Any)
+            && !IPAddress.IsLoopback(parsed))
         {
-            string trimmed = (raw ?? string.Empty).Trim();
-            if (!string.IsNullOrEmpty(trimmed)
-                && IPAddress.TryParse(trimmed, out var parsed)
-                && !parsed.Equals(IPAddress.Any)
-                && !parsed.Equals(IPAddress.IPv6Any)
-                && !IPAddress.IsLoopback(parsed))
-            {
-                return parsed;
-            }
+            return parsed;
         }
 
         return null;
     }
 
-    private static bool TryReadConVarInt(string name, out int value)
+    // A missing ConVar or a native read failure both mean "not readable";
+    // telemetry must never throw into the game thread over a ConVar lookup.
+    internal static bool TryReadConVar<T>(Func<(bool Found, T? Value)> find, out T? value)
     {
         try
         {
-            var cvar = ConVar<int>.Find(name);
-            if (cvar != null)
+            var (found, foundValue) = find();
+            if (found)
             {
-                value = cvar.Value;
+                value = foundValue;
                 return true;
             }
         }
         catch { }
 
-        value = 0;
+        value = default;
         return false;
     }
 
-    private static bool TryReadConVarUShort(string name, out ushort value)
-    {
-        try
-        {
-            var cvar = ConVar<ushort>.Find(name);
-            if (cvar != null)
-            {
-                value = cvar.Value;
-                return true;
-            }
-        }
-        catch { }
+    private static bool TryReadConVarInt(string name, out int value) =>
+        TryReadConVar(() => ConVar<int>.Find(name) is { } cvar ? (true, cvar.Value) : (false, 0), out value);
 
-        value = 0;
-        return false;
-    }
+    private static bool TryReadConVarUShort(string name, out ushort value) =>
+        TryReadConVar(() => ConVar<ushort>.Find(name) is { } cvar ? (true, cvar.Value) : (false, (ushort)0), out value);
 
-    private static bool TryReadConVarUInt(string name, out uint value)
-    {
-        try
-        {
-            var cvar = ConVar<uint>.Find(name);
-            if (cvar != null)
-            {
-                value = cvar.Value;
-                return true;
-            }
-        }
-        catch { }
+    private static bool TryReadConVarUInt(string name, out uint value) =>
+        TryReadConVar(() => ConVar<uint>.Find(name) is { } cvar ? (true, cvar.Value) : (false, 0u), out value);
 
-        value = 0;
-        return false;
-    }
-
-    private static bool TryReadConVarString(string name, out string? value)
-    {
-        try
-        {
-            var cvar = ConVar<string>.Find(name);
-            if (cvar != null)
-            {
-                value = cvar.Value;
-                return true;
-            }
-        }
-        catch { }
-
-        value = null;
-        return false;
-    }
+    private static bool TryReadConVarString(string name, out string? value) =>
+        TryReadConVar(() => ConVar<string>.Find(name) is { } cvar ? (true, cvar.Value) : (false, null), out value);
 
     internal static string SanitizeKeyFileName(string? raw)
     {
@@ -1152,7 +1165,7 @@ public sealed class TelemetryService : IDisposable
         return Math.Max(desiredDelaySeconds, remaining);
     }
 
-    private void ScheduleNext(int delaySeconds)
+    internal void ScheduleNext(int delaySeconds)
     {
         int clamped = Math.Max(1, delaySeconds);
         lock (_timerLock)
@@ -1171,7 +1184,7 @@ public sealed class TelemetryService : IDisposable
         }
     }
 
-    private void StopTimer()
+    internal void StopTimer()
     {
         lock (_timerLock)
         {

@@ -123,20 +123,26 @@ public sealed partial class EffectsService : IEffectsService
         int spawnedCount = beams.Count;
         _activeBeamCount += spawnedCount;
         float life = Math.Clamp(duration, 0.1f, 3.5f);
-        AddTimer(life, () =>
+        var removals = beams.Select<CBeam, Action>(beam => () =>
         {
-            _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
-            for (int i = 0; i < beams.Count; i++)
-            {
-                try
-                {
-                    var beam = beams[i];
-                    _visuals.Remove(beam);
-                    if (beam.IsValid) beam.Remove();
-                }
-                catch { /* already removed */ }
-            }
-        }, TimerFlags.STOP_ON_MAPCHANGE);
+            _visuals.Remove(beam);
+            if (beam.IsValid) beam.Remove();
+        }).ToList();
+        AddTimer(life, () => RunEntityCleanup(spawnedCount, removals),
+            TimerFlags.STOP_ON_MAPCHANGE);
+    }
+
+    // Releases beam budget (never below zero, e.g. after a map-start
+    // reset already zeroed it; zero for non-beam entities) and removes each
+    // entity in isolation: one already-removed entity must not strand the rest.
+    internal void RunEntityCleanup(int spawnedCount, IReadOnlyList<Action> removals)
+    {
+        _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
+        foreach (var remove in removals)
+        {
+            try { remove(); }
+            catch { /* already removed */ }
+        }
     }
 
     public void DrawBeamPoints(Vector start, Vector end, Color color, float width = 2f, float duration = 1f)
@@ -148,16 +154,14 @@ public sealed partial class EffectsService : IEffectsService
 
         _activeBeamCount++;
         float life = Math.Clamp(duration, 0.1f, 3.0f);
-        AddTimer(life, () =>
+        AddTimer(life, () => RunEntityCleanup(1, new Action[]
         {
-            _activeBeamCount = Math.Max(0, _activeBeamCount - 1);
-            try
+            () =>
             {
                 _visuals.Remove(beam);
                 if (beam.IsValid) beam.Remove();
             }
-            catch { /* already removed */ }
-        }, TimerFlags.STOP_ON_MAPCHANGE);
+        }), TimerFlags.STOP_ON_MAPCHANGE);
     }
 
     public void DrawBeamRing(
@@ -667,29 +671,60 @@ public sealed partial class EffectsService : IEffectsService
             onSpawn?.Invoke(SinkParticle);
             return true;
         }
-        CParticleSystem? particle = null;
+        return ExecuteBurst(
+            create: () => Utilities.CreateEntityByName<CParticleSystem>("info_particle_system"),
+            isValid: p => p.IsValid,
+            spawn: particle =>
+            {
+                // Supply the resource to Source 2 during spawn so it can resolve the
+                // networked effect index. Start once, after positioning the entity.
+                using var keys = new CEntityKeyValues();
+                keys.SetString("effect_name", resource);
+                keys.SetVector("origin", position);
+                keys.SetBool("start_active", false);
+                particle.DispatchSpawn(keys);
+            },
+            start: particle =>
+            {
+                particle.Teleport(position, QAngle.Zero, Vector.Zero);
+                particle.AcceptInput("Start");
+            },
+            readState: particle => (particle.Active, particle.EffectIndex.Value),
+            scheduleCleanup: particle => ScheduleParticleCleanup(particle, lifetime),
+            remove: particle => particle.Remove(),
+            onSpawn: onSpawn == null ? null : p => onSpawn(p),
+            resource: resource,
+            out status);
+    }
+
+    internal static string BurstStatus(bool active, ulong index) => $"active={active} index={index:X}";
+
+    // Burst spawn lifecycle: an entity that fails to resolve (inactive or
+    // effect index 0), dies during spawn, or throws anywhere is removed
+    // again and never consumes particle budget; only a verified active
+    // burst schedules cleanup and reports to onSpawn.
+    internal bool ExecuteBurst<T>(
+        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> start,
+        Func<T, (bool Active, ulong Index)> readState, Action<T> scheduleCleanup,
+        Action<T> remove, Action<T>? onSpawn, string resource, out string status)
+        where T : class
+    {
+        T? particle = null;
         bool scheduled = false;
         try
         {
             status = "entity unavailable";
-            particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
-            if (particle == null || !particle.IsValid) return false;
+            particle = create();
+            if (particle == null || !isValid(particle)) return false;
 
-            // Supply the resource to Source 2 during spawn so it can resolve the
-            // networked effect index. Start once, after positioning the entity.
-            using var keys = new CEntityKeyValues();
-            keys.SetString("effect_name", resource);
-            keys.SetVector("origin", position);
-            keys.SetBool("start_active", false);
-            particle.DispatchSpawn(keys);
-            if (!particle.IsValid) return false;
-            particle.Teleport(position, QAngle.Zero, Vector.Zero);
-            particle.AcceptInput("Start");
-            var index = particle.EffectIndex.Value;
-            status = $"active={particle.Active} index={index:X}";
-            if (!particle.Active || index == 0) return false;
+            spawn(particle);
+            if (!isValid(particle)) return false;
+            start(particle);
+            var (active, index) = readState(particle);
+            status = BurstStatus(active, index);
+            if (!active || index == 0) return false;
 
-            ScheduleParticleCleanup(particle, lifetime);
+            scheduleCleanup(particle);
             scheduled = true;
             onSpawn?.Invoke(particle);
             return true;
@@ -702,7 +737,7 @@ public sealed partial class EffectsService : IEffectsService
         }
         finally
         {
-            if (!scheduled && particle is { IsValid: true }) particle.Remove();
+            if (!scheduled && particle != null && isValid(particle)) remove(particle);
         }
     }
 
@@ -719,19 +754,35 @@ public sealed partial class EffectsService : IEffectsService
                 ScheduleParticleBudgetCleanup(durationSeconds);
             return;
         }
-        var particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
-        if (particle == null || !particle.IsValid) return;
+        ExecuteSpawnParticle(
+            create: () => Utilities.CreateEntityByName<CParticleSystem>("info_particle_system"),
+            isValid: p => p.IsValid,
+            spawn: particle =>
+            {
+                particle.EffectName = particlePath;
+                particle.StartActive = true;
+                particle.Teleport(origin, QAngle.Zero, Vector.Zero);
+                particle.DispatchSpawn();
+                if (parent != null && parent.IsValid)
+                {
+                    particle.AcceptInput("SetParent", parent, particle, "!activator");
+                }
+                particle.AcceptInput("Start");
+            },
+            scheduleCleanup: particle => ScheduleParticleCleanup(particle, durationSeconds));
+    }
 
-        particle.EffectName = particlePath;
-        particle.StartActive = true;
-        particle.Teleport(origin, QAngle.Zero, Vector.Zero);
-        particle.DispatchSpawn();
-        if (parent != null && parent.IsValid)
-        {
-            particle.AcceptInput("SetParent", parent, particle, "!activator");
-        }
-        particle.AcceptInput("Start");
-        ScheduleParticleCleanup(particle, durationSeconds);
+    // A missing/invalid particle entity must not schedule cleanup (and thus
+    // must not consume budget); a spawned one always does.
+    internal static bool ExecuteSpawnParticle<T>(
+        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> scheduleCleanup)
+        where T : class
+    {
+        var particle = create();
+        if (particle == null || !isValid(particle)) return false;
+        spawn(particle);
+        scheduleCleanup(particle);
+        return true;
     }
 
     // Budget accounting shared by the particle test sink (no native entity to remove).
@@ -746,18 +797,27 @@ public sealed partial class EffectsService : IEffectsService
     private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
     {
         _visuals.Add(particle);
-        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
-        {
-            _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
-            _visuals.Remove(particle);
-            try
+        ScheduleParticleCleanupCore(durationSeconds,
+            untrack: () => _visuals.Remove(particle),
+            stopAndRemove: () =>
             {
                 if (particle.IsValid)
                 {
                     particle.AcceptInput("Stop");
                     particle.Remove();
                 }
-            }
+            });
+    }
+
+    // Budget is charged immediately and released by the clamped timer even
+    // when stopping/removing the entity fails (already removed on map end).
+    internal void ScheduleParticleCleanupCore(float durationSeconds, Action untrack, Action stopAndRemove)
+    {
+        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        {
+            _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
+            untrack();
+            try { stopAndRemove(); }
             catch { /* already removed */ }
         }, TimerFlags.STOP_ON_MAPCHANGE);
         _activeParticleCount++;
@@ -765,13 +825,21 @@ public sealed partial class EffectsService : IEffectsService
 
     // --- Screen Effects (Fade & Shake) ---
 
+    // Packs RGBA into a little-endian 32-bit int as expected by the Source 2
+    // Fade user message; negative durations clamp to zero instead of wrapping.
+    internal static (int Clr, int Duration, int Hold) PlanFade(Color color, int durationMs, int holdTimeMs)
+        => (color.R | (color.G << 8) | (color.B << 16) | (color.A << 24),
+            Math.Max(0, durationMs), Math.Max(0, holdTimeMs));
+
+    // UM_Shake payload bounds: amplitude/frequency/duration outside the
+    // engine's sane range clamp instead of producing a violent or stuck shake.
+    internal static (float Amp, float Freq, float Dur) PlanShake(float amplitude, float frequency, float duration)
+        => (Math.Clamp(amplitude, 1f, 30f), Math.Clamp(frequency, 1f, 250f), Math.Clamp(duration, 0.1f, 5f));
+
     public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
     {
         if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
-        int duration = Math.Max(0, durationMs);
-        int hold = Math.Max(0, holdTimeMs);
-        // Pack RGBA into a little-endian 32-bit int as expected by the Source 2 Fade user message.
-        int clr = (color.R) | (color.G << 8) | (color.B << 16) | (color.A << 24);
+        var (clr, duration, hold) = PlanFade(color, durationMs, holdTimeMs);
         if (FadeSink != null) { FadeSink(player, clr, duration, hold, flags); return; }
         try
         {
@@ -792,9 +860,7 @@ public sealed partial class EffectsService : IEffectsService
     internal bool TrySendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
     {
         if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
-        float amp = Math.Clamp(amplitude, 1f, 30f);
-        float freq = Math.Clamp(frequency, 1f, 250f);
-        float dur = Math.Clamp(duration, 0.1f, 5f);
+        var (amp, freq, dur) = PlanShake(amplitude, frequency, duration);
         if (ShakeSink != null) return ShakeSink(player, amp, freq, dur);
         try
         {
@@ -862,6 +928,25 @@ public sealed partial class EffectsService : IEffectsService
         EmitRaw(player, soundEvent, 1f);
     }
 
+    internal enum SoundRoute { None, File, LocalUi, World }
+
+    // File cues always win over the UI prefix (a "UI.*.vsnd" path is still a
+    // file), UI cues are local-only and never sent to bots, everything else
+    // is a spatialized world sound.
+    internal static SoundRoute RouteEmitSound(string soundEvent, bool isBot)
+    {
+        if (IsSoundFile(soundEvent)) return SoundRoute.File;
+        if (IsUiSound(soundEvent)) return isBot ? SoundRoute.None : SoundRoute.LocalUi;
+        return SoundRoute.World;
+    }
+
+    // Local named events emit from the pawn when there is one (so they follow
+    // the player), except UI cues which must come from the controller.
+    internal static bool LocalSoundUsesPawn(string soundEvent, bool pawnValid)
+        => !IsUiSound(soundEvent) && pawnValid;
+
+    internal static float ClampSoundVolume(float volume) => Math.Clamp(volume, 0.05f, 1.0f);
+
     private void EmitRaw(CCSPlayerController player, string soundEvent, float volume)
     {
         if (volume <= 0) return;
@@ -874,7 +959,8 @@ public sealed partial class EffectsService : IEffectsService
         }
         try
         {
-            CBaseEntity source = !IsUiSound(soundEvent) && World.Pawn(player) is { } pawn && World.EntityValid(pawn) ? pawn : player;
+            var pawn = World.Pawn(player);
+            CBaseEntity source = pawn != null && LocalSoundUsesPawn(soundEvent, World.EntityValid(pawn)) ? pawn : player;
             source.EmitSound(soundEvent, new RecipientFilter(player), volume: volume);
         }
         catch (Exception ex)
@@ -887,15 +973,20 @@ public sealed partial class EffectsService : IEffectsService
     public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
     {
         if (player == null || !World.EntityValid(player) || !IsValidSoundEvent(soundEvent)) return;
-        if (IsSoundFile(soundEvent)) { PlaySound(player, soundEvent); return; }
-        if (IsUiSound(soundEvent))
+        switch (RouteEmitSound(soundEvent, World.IsBot(player)))
         {
-            if (!World.IsBot(player)) EmitLocal(player, soundEvent, Math.Clamp(volume, 0.05f, 1.0f));
-            return;
+            case SoundRoute.File:
+                PlaySound(player, soundEvent);
+                return;
+            case SoundRoute.LocalUi:
+                EmitLocal(player, soundEvent, ClampSoundVolume(volume));
+                return;
+            case SoundRoute.None:
+                return;
         }
         try
         {
-            float clampedVol = Math.Clamp(volume, 0.05f, 1.0f);
+            float clampedVol = ClampSoundVolume(volume);
             CBaseEntity emitter = World.Pawn(player) is { } pawn && World.EntityValid(pawn) ? pawn : player;
             if (World.EntityOrigin(emitter) is { } pos) PlayWorld(player, pos, soundEvent, clampedVol, emitter);
         }
@@ -914,6 +1005,17 @@ public sealed partial class EffectsService : IEffectsService
 
     // --- Physics Props & Player HUD Messages ---
 
+    internal const int ExplosivePropHealth = 40;
+
+    // Blank model paths fall back to the configured barrel; explosive props
+    // get a fixed low health (set after spawn) and only a positive lifetime
+    // schedules removal — zero/negative means the prop stays until map end.
+    internal static (string Model, int? Health, bool ScheduleRemoval) PlanProp(
+        string? modelPath, string defaultModel, bool explosive, float lifetime)
+        => (string.IsNullOrWhiteSpace(modelPath) ? defaultModel : modelPath,
+            explosive ? ExplosivePropHealth : null,
+            lifetime > 0f);
+
     public CBreakableProp? SpawnPhysicsProp(
         Vector origin,
         QAngle angles,
@@ -924,7 +1026,7 @@ public sealed partial class EffectsService : IEffectsService
         CCSPlayerController? owner = null,
         float lifetime = 30f)
     {
-        string mdl = string.IsNullOrWhiteSpace(modelPath) ? _config.DefaultBarrelModel : modelPath;
+        var (mdl, propHealth, scheduleRemoval) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
         if (PropSink != null)
             return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
         var prop = Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override");
@@ -939,11 +1041,11 @@ public sealed partial class EffectsService : IEffectsService
         }
         prop.DispatchSpawn();
 
-        if (explosive)
+        if (propHealth is { } health)
         {
             // Set health AFTER DispatchSpawn so prop_data defaults do not overwrite it
-            prop.Health = 40;
-            prop.MaxHealth = 40;
+            prop.Health = health;
+            prop.MaxHealth = health;
             Utilities.SetStateChanged(prop, "CBaseEntity", "m_iHealth");
             Utilities.SetStateChanged(prop, "CBaseEntity", "m_iMaxHealth");
         }
@@ -955,16 +1057,12 @@ public sealed partial class EffectsService : IEffectsService
             Utilities.SetStateChanged(prop, "CBaseEntity", "m_hOwnerEntity");
         }
 
-        if (lifetime > 0f)
+        if (scheduleRemoval)
         {
-            AddTimer(lifetime, () =>
+            AddTimer(lifetime, () => RunEntityCleanup(0, new Action[]
             {
-                try
-                {
-                    if (prop.IsValid) prop.Remove();
-                }
-                catch { /* already removed */ }
-            }, TimerFlags.STOP_ON_MAPCHANGE);
+                () => { if (prop.IsValid) prop.Remove(); }
+            }), TimerFlags.STOP_ON_MAPCHANGE);
         }
 
         return prop;

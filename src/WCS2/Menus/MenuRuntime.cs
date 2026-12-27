@@ -32,35 +32,51 @@ internal class MenuRuntime
     internal virtual void TriggerInstallUpdate(UpdateService updater, CCSPlayerController player)
         => updater.TriggerInstallUpdate(player);
 
+    internal enum MenuKind { Panorama, Chat, Html, Console, Wasd }
+
+    // A Panorama show callback wins over the stored classic style; unknown
+    // styles fall back to WASD via MenuPreference.Legacy.
+    internal static MenuKind KindFor(string? style, bool hasShow)
+    {
+        if (hasShow) return MenuKind.Panorama;
+        return MenuPreference.Legacy(style) switch
+        {
+            "chat" => MenuKind.Chat,
+            "html" => MenuKind.Html,
+            "console" => MenuKind.Console,
+            _ => MenuKind.Wasd
+        };
+    }
+
     internal virtual BaseMenu Create(string title, BasePlugin plugin, string? style, string? selectKey,
         Action<CCSPlayerController, PanoramaList>? show)
     {
-        if (show != null) return new PanoramaList(title, plugin, show);
-        string pref = MenuPreference.Legacy(style);
+        var kind = KindFor(style, show != null);
+        var menu = CreateMenu(kind, title, plugin, selectKey, show);
+        // Panorama lists render their own close button; classic menus get
+        // the manager's exit button.
+        if (kind != MenuKind.Panorama) menu.ExitButton = true;
+        return menu;
+    }
 
-        BaseMenu menu;
-        switch (pref)
+    // Constructing any CS2MenuManager menu reads the native game directory,
+    // so construction sits behind this seam; routing stays in Create.
+    internal virtual BaseMenu CreateMenu(MenuKind kind, string title, BasePlugin plugin,
+        string? selectKey, Action<CCSPlayerController, PanoramaList>? show)
+    {
+        switch (kind)
         {
-            case "chat":
-                menu = new ChatMenu(title, plugin);
-                break;
-            case "html":
-            case "centerhtml":
-                menu = new CenterHtmlMenu(title, plugin);
-                break;
-            case "console":
-                menu = new ConsoleMenu(title, plugin);
-                break;
+            case MenuKind.Panorama: return new PanoramaList(title, plugin, show!);
+            case MenuKind.Chat: return new ChatMenu(title, plugin);
+            case MenuKind.Html: return new CenterHtmlMenu(title, plugin);
+            case MenuKind.Console: return new ConsoleMenu(title, plugin);
             default:
             {
                 var wasd = new WcsDescriptionWasdMenu(title, plugin);
                 // Per-player confirm key ("F" default to avoid opening the CS2 buy menu in spawn buyzones, or "E")
                 wasd.SetPlayerSelectKey(selectKey);
-                menu = wasd;
-                break;
+                return wasd;
             }
         }
-        menu.ExitButton = true;
-        return menu;
     }
 }

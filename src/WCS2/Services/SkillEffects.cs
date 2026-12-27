@@ -4,14 +4,14 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 using WCS2.Skills;
 
 namespace WCS2.Services;
 
 internal static class SkillEffects
 {
-    internal static bool TrySelect(string key, out SkillFx fx) =>
-        Enum.TryParse(key, true, out fx) && key.Equals(Enum.GetName(fx), StringComparison.OrdinalIgnoreCase);
+    internal static bool TrySelect(string key, out SkillFx fx) => RiftTestLogic.TrySelectFx(key, out fx);
 
     internal static string Particle(SkillFx fx) => $"particles/wcs2/{fx.ToString().ToLowerInvariant()}.vpcf";
     internal static readonly string[] Resources = ["particles/wcs2/rubble.vpcf", "particles/wcs2/shards.vpcf", "particles/wcs2/feathers.vpcf",

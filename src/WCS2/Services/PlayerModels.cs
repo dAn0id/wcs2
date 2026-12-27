@@ -20,7 +20,7 @@ internal sealed class PlayerModels
     internal const string Barbarian = "models/wcs2/barbarian/barbarian.vmdl";
     internal const string ArchonSorcerer = "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl";
     // Race files keep their original paths. Verify both teams and their material dependencies together.
-    private static readonly Dictionary<string, Dictionary<string, string>> Models = new()
+    internal static readonly Dictionary<string, Dictionary<string, string>> Models = new()
     {
         [Barbarian] = new()
         {
@@ -225,12 +225,27 @@ internal sealed class PlayerModels
         if (!Models.TryGetValue(model, out var assets) || !File.Exists(path)) return false;
         using var package = new Package();
         package.Read(path);
-        foreach (var (name, hash) in assets)
+        return VerifyEntries(assets, name =>
         {
             var entry = package.FindEntry(name);
-            if (entry == null || entry.TotalLength > 8 * 1024 * 1024) return false;
+            if (entry == null) return (false, 0L, null);
+            if (entry.TotalLength > 8 * 1024 * 1024) return (true, (long)entry.TotalLength, null);
             package.ReadEntry(entry, out var data, true);
-            if (Convert.ToHexString(SHA256.HashData(data)) != hash) return false;
+            return (true, (long)entry.TotalLength, Convert.ToHexString(SHA256.HashData(data)));
+        });
+    }
+
+    // Every manifest asset must be present, within the size cap and hash-exact;
+    // the first failure rejects the whole model (a partially matching package
+    // would render broken materials in game).
+    internal static bool VerifyEntries(IReadOnlyDictionary<string, string> assets,
+        Func<string, (bool Present, long Length, string? Hash)> lookup)
+    {
+        foreach (var (name, hash) in assets)
+        {
+            var entry = lookup(name);
+            if (!entry.Present || entry.Length > 8 * 1024 * 1024) return false;
+            if (entry.Hash != hash) return false;
         }
         return true;
     }
@@ -274,18 +289,31 @@ internal sealed class PlayerModels
     private static string PackagePath()
     {
         var bin = Path.GetDirectoryName(Environment.ProcessPath) ?? throw new InvalidOperationException("No CS2 path");
-        var root = Path.Combine(bin, "steamapps", "workshop", "content", "730", WorkshopMigration.Item);
+        return PackagePathIn(bin);
+    }
+
+    // The split "_dir.vpk" index is preferred; the single-file package is the
+    // fallback when no _dir index exists on disk.
+    internal static string PackagePathIn(string binDirectory)
+    {
+        var root = Path.Combine(binDirectory, "steamapps", "workshop", "content", "730", WorkshopMigration.Item);
         var file = Path.Combine(root, WorkshopMigration.Item + "_dir.vpk");
         return File.Exists(file) ? file : Path.Combine(root, WorkshopMigration.Item + ".vpk");
     }
 
-    internal void Precache(Action<string> add, ILogger log)
+    internal void Precache(Action<string> add, ILogger log) =>
+        Precache(add, log, MountedByConfig, PackagePath);
+
+    // Mount state and package location are injected for tests; production
+    // reads both from the live server. Both are evaluated inside the try so
+    // a failing native read also just keeps the default agents.
+    internal void Precache(Action<string> add, ILogger log, Func<bool> mounted, Func<string> packagePath)
     {
         Reset();
         try
         {
-            if (!MountedByConfig()) return;
-            RegisterModels(PackagePath(), add, log);
+            if (!mounted()) return;
+            RegisterModels(packagePath(), add, log);
         }
         catch (Exception ex) { log.LogWarning(ex, "Custom model unavailable. Keeping default agents."); }
     }
@@ -364,10 +392,20 @@ internal sealed class PlayerModels
 
     // A MultiAddonManager download can finish after the map's precache window.
     // Rechecking the VPK never makes a model eligible on the current map.
-    internal void CheckAfterStart(ILogger log, bool retry, bool report)
+    internal void CheckAfterStart(ILogger log, bool retry, bool report) =>
+        CheckAfterStart(log, retry, report, MountedByConfig(), Probe,
+            model => Verify(PackagePath(), model),
+            marshal: action => Server.NextWorldUpdate(action),
+            runAsync: action => _ = Task.Run(action));
+
+    // Mount/probe/verify/marshal are injected for tests; production wires the
+    // live ConVar, entity probe, VPK verification and world-update marshal.
+    internal void CheckAfterStart(ILogger log, bool retry, bool report, bool mounted,
+        Func<string, bool> probe, Func<string, bool> verify,
+        Action<Action> marshal, Action<Action> runAsync)
     {
         bool previouslyMounted = _mountRequested;
-        _mountRequested = MountedByConfig();
+        _mountRequested = mounted;
         if (!_mountRequested)
         {
             _checked = true;
@@ -376,7 +414,7 @@ internal sealed class PlayerModels
             return;
         }
         if (!previouslyMounted) _checked = false;
-        if (!_checked || retry) CheckEngine(Probe, log);
+        if (!_checked || retry) CheckEngine(probe, log);
         if (_onDisk.Count == Models.Count)
         {
             if (report) Warn(log);
@@ -384,15 +422,15 @@ internal sealed class PlayerModels
         }
         var generation = _generation;
         var pending = Models.Keys.Except(_onDisk).ToArray();
-        _ = Task.Run(() =>
+        runAsync(() =>
         {
             var found = new List<string>();
             foreach (var model in pending)
             {
-                try { if (Verify(PackagePath(), model)) found.Add(model); }
+                try { if (verify(model)) found.Add(model); }
                 catch (Exception ex) { log.LogDebug(ex, "Workshop package unavailable for {Model}", model); }
             }
-            Server.NextWorldUpdate(() =>
+            marshal(() =>
             {
                 if (generation != _generation) return;
                 _onDisk.UnionWith(found);
@@ -440,6 +478,22 @@ internal sealed class PlayerModels
 
     internal bool NeedsUpdate => Ready || _active.Count != 0;
 
+    internal readonly record struct ActiveModel(
+        uint Pawn, CsTeam Team, string Original, string Applied, string BaseModel);
+
+    // A missing spawn event, late load or team change also needs a settling
+    // period: the first sighting (or a pawn/team mismatch) starts a fresh
+    // window and reports "not settled" until the delay has passed.
+    internal ModelChangeWindow? SettledWindow(int slot, uint pawn, CsTeam team, float now)
+    {
+        if (!_windows.TryGetValue(slot, out var window) || !window.Matches(pawn, team))
+        {
+            BeginSpawn(slot, pawn, team, now);
+            return null;
+        }
+        return window.Ready(now) ? window : null;
+    }
+
     internal void Apply(CCSPlayerController player, RaceDefinition? race, bool enabled, WcsConfig config, ILogger log)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
@@ -448,70 +502,92 @@ internal sealed class PlayerModels
         var team = player.Team;
         if (team is not (CsTeam.CounterTerrorist or CsTeam.Terrorist)) return;
         float now = Server.CurrentTime;
-        // A missing spawn event, late load or team change also needs a settling period.
-        if (!_windows.TryGetValue(slot, out var window) || !window.Matches(raw, team))
-        {
-            BeginSpawn(slot, raw, team, now);
-            return;
-        }
-        if (!window.Ready(now)) return;
+        if (SettledWindow(slot, raw, team, now) is not { } window) return;
         var model = Select(race, enabled, Ready);
         var target = model != null && _ready.Contains(model) ? TeamModel(model, player.Team) : null;
         try
         {
-            var tracked = _active.TryGetValue(slot, out var saved);
-            if (tracked && saved.Pawn != player.PlayerPawn.Raw)
-            {
-                _active.Remove(slot);
-                tracked = false;
-            }
-            if (target == null) window.ClearTarget();
-            if (!tracked && target == null) return;
-            var modelState = pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState;
-            var current = modelState?.ModelName;
-            if (modelState == null || string.IsNullOrEmpty(current)) return;
-            bool Change(string path)
-            {
-                if (!window.TryChange(current, path, now)) return false;
-                pawn.SetModel(path);
-                return true;
-            }
-            bool error = current.EndsWith("/error.vmdl", StringComparison.OrdinalIgnoreCase);
-            // A live team switch may reuse the same pawn and keep its custom model.
-            if (tracked && saved.Team != player.Team && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
-            {
-                saved.Team = player.Team;
-                saved.Original = player.Team == CsTeam.Terrorist
-                    ? config.DefaultTAgentModel
-                    : config.DefaultCtAgentModel;
-                _active[slot] = saved;
-            }
-            if (tracked && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
-            {
-                if (error) Reject(saved.BaseModel, log);
-                if (target == null || error)
+            ActiveModel? saved = _active.TryGetValue(slot, out var tracked)
+                ? new ActiveModel(tracked.Pawn, tracked.Team, tracked.Original, tracked.Applied, tracked.BaseModel)
+                : null;
+            ApplyCore(saved, raw, team, target, model,
+                config.DefaultTAgentModel, config.DefaultCtAgentModel, window, now,
+                readCurrent: () => pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState?.ModelName,
+                setModel: pawn.SetModel,
+                persist: active =>
                 {
-                    Change(saved.Original);
-                    _active.Remove(slot);
-                }
-                else if (!string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!Change(target)) return;
-                    _active[slot] = (saved.Pawn, saved.Team, saved.Original, target, model!);
-                }
-                return;
-            }
-            if (tracked) _active.Remove(slot);
-            if (target == null || error || Models.ContainsKey(current) ||
-                !(current.StartsWith("characters/models/", StringComparison.OrdinalIgnoreCase) ||
-                  current.StartsWith("agents/models/", StringComparison.OrdinalIgnoreCase))) return;
-            if (!Change(target)) return;
-            _active[slot] = (player.PlayerPawn.Raw, player.Team, current, target, model!);
+                    if (active is { } value)
+                        _active[slot] = (value.Pawn, value.Team, value.Original, value.Applied, value.BaseModel);
+                    else
+                        _active.Remove(slot);
+                },
+                reject: baseModel => Reject(baseModel, log));
         }
         catch (Exception ex)
         {
             if (model != null) Reject(model, log);
             log.LogWarning(ex, "Failed to change player model to {Model}", target);
         }
+    }
+
+    // Model-swap decision core behind Apply. persist mirrors every tracking
+    // write/removal at the same point the native path performed it, reject
+    // marks a base model whose applied variant resolved to error.vmdl, and
+    // readCurrent is only called once a change is actually possible.
+    internal static void ApplyCore(
+        ActiveModel? savedState, uint pawnRaw, CsTeam team, string? target, string? baseModel,
+        string defaultTModel, string defaultCtModel, ModelChangeWindow window, float now,
+        Func<string?> readCurrent, Action<string> setModel,
+        Action<ActiveModel?> persist, Action<string> reject)
+    {
+        var tracked = savedState.HasValue;
+        var saved = savedState.GetValueOrDefault();
+        if (tracked && saved.Pawn != pawnRaw)
+        {
+            persist(null);
+            tracked = false;
+        }
+        if (target == null) window.ClearTarget();
+        if (!tracked && target == null) return;
+        var current = readCurrent();
+        if (string.IsNullOrEmpty(current)) return;
+        bool Change(string path)
+        {
+            if (!window.TryChange(current, path, now)) return false;
+            setModel(path);
+            return true;
+        }
+        bool error = current.EndsWith("/error.vmdl", StringComparison.OrdinalIgnoreCase);
+        // A live team switch may reuse the same pawn and keep its custom model.
+        if (tracked && saved.Team != team && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
+        {
+            saved = saved with
+            {
+                Team = team,
+                Original = team == CsTeam.Terrorist ? defaultTModel : defaultCtModel
+            };
+            persist(saved);
+        }
+        if (tracked && (string.Equals(current, saved.Applied, StringComparison.OrdinalIgnoreCase) || error))
+        {
+            if (error) reject(saved.BaseModel);
+            if (target == null || error)
+            {
+                Change(saved.Original);
+                persist(null);
+            }
+            else if (!string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Change(target)) return;
+                persist(new ActiveModel(saved.Pawn, saved.Team, saved.Original, target, baseModel!));
+            }
+            return;
+        }
+        if (tracked) persist(null);
+        if (target == null || error || Models.ContainsKey(current) ||
+            !(current.StartsWith("characters/models/", StringComparison.OrdinalIgnoreCase) ||
+              current.StartsWith("agents/models/", StringComparison.OrdinalIgnoreCase))) return;
+        if (!Change(target)) return;
+        persist(new ActiveModel(pawnRaw, team, current, target, baseModel!));
     }
 }
