@@ -62,6 +62,7 @@ public sealed class UpdateService : IDisposable
     private readonly BasePlugin _plugin;
     private readonly string _gameDirectory;
     private readonly ILogger _logger;
+    private readonly Action<Action>? _marshalOverride;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposeToken;
@@ -78,14 +79,31 @@ public sealed class UpdateService : IDisposable
     private int _activeOps = 1; // 1 = owned by service until Dispose()
 
     public UpdateService(BasePlugin plugin, WcsConfig config, ILogger logger)
+        : this(plugin, config, logger, httpHandler: null, gameDirectory: null, marshalOverride: null)
+    {
+    }
+
+    // Test seam: a fake HttpMessageHandler replaces the real handler,
+    // gameDirectory replaces Server.GameDirectory and marshalOverride
+    // replaces Server.NextFrame, so the GitHub check/install HTTP paths can
+    // be exercised without network or a running CS2 server. Production
+    // behavior is unchanged (all three are null there).
+    internal UpdateService(
+        BasePlugin plugin,
+        WcsConfig config,
+        ILogger logger,
+        HttpMessageHandler? httpHandler,
+        string? gameDirectory,
+        Action<Action>? marshalOverride)
     {
         _plugin = plugin;
-        _gameDirectory = WorkshopMigration.GameRoot(Server.GameDirectory, plugin.ModuleDirectory);
+        _gameDirectory = WorkshopMigration.GameRoot(gameDirectory ?? Server.GameDirectory, plugin.ModuleDirectory);
         _config = config;
         _logger = logger;
+        _marshalOverride = marshalOverride;
         _disposeToken = _disposeCts.Token;
 
-        var handler = new HttpClientHandler
+        var handler = httpHandler ?? new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             // Manual redirect handling validates every redirect hop against the GitHub host allowlist
@@ -645,7 +663,7 @@ public sealed class UpdateService : IDisposable
 
     // --- HTTP Asset Downloads ---
 
-    private static bool TryValidateAllowedUrl(string? rawUrl, out Uri uri)
+    internal static bool TryValidateAllowedUrl(string? rawUrl, out Uri uri)
     {
         uri = null!;
         if (string.IsNullOrWhiteSpace(rawUrl)) return false;
@@ -713,7 +731,7 @@ public sealed class UpdateService : IDisposable
         throw new InvalidOperationException("Update request failed during redirect handling.");
     }
 
-    private static string SelectAssetDownloadUrl(string? apiUrl, string? browserUrl, string token)
+    internal static string SelectAssetDownloadUrl(string? apiUrl, string? browserUrl, string token)
     {
         // Private repositories require fetching via the api.github.com asset endpoint with Bearer auth;
         // public repositories can download directly from browser_download_url.
@@ -728,7 +746,7 @@ public sealed class UpdateService : IDisposable
         return validated.AbsoluteUri;
     }
 
-    private static async Task<string> ReadContentAsStringBoundedAsync(
+    internal static async Task<string> ReadContentAsStringBoundedAsync(
         HttpContent content,
         int maxBytes,
         string label,
@@ -1134,7 +1152,7 @@ public sealed class UpdateService : IDisposable
 
     // --- Checksum, Version Parsing & Lifecycle Helpers ---
 
-    private static string? ParseSha256ForAsset(string sumsContent, string assetName)
+    internal static string? ParseSha256ForAsset(string sumsContent, string assetName)
     {
         foreach (string rawLine in sumsContent.Split('\n'))
         {
@@ -1354,6 +1372,15 @@ public sealed class UpdateService : IDisposable
     private void MarshalToMainThread(Action action)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        if (_marshalOverride != null)
+        {
+            _marshalOverride(() =>
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                action();
+            });
+            return;
+        }
         Server.NextFrame(() =>
         {
             if (Volatile.Read(ref _disposed) != 0) return;

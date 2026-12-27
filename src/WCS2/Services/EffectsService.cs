@@ -11,6 +11,7 @@ using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
 using WCS2.Config;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
 
 namespace WCS2.Services;
@@ -59,12 +60,19 @@ public sealed partial class EffectsService : IEffectsService
             : _plugin!.AddTimer(delay, callback, flags);
 
     internal Func<float>? Clock { get; set; }
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
     private float Now => Clock?.Invoke() ?? Server.CurrentTime;
 
     // When set (tests only), beam/particle spawns are reported to the sink instead of
     // creating native entities; returning false simulates a failed spawn.
     internal Func<Vector, Vector, Color, float, bool>? BeamSink { get; set; }
     internal Func<Vector, string, float, bool>? ParticleSink { get; set; }
+    // Same test-sink pattern for the user-message/sound/prop natives: when set,
+    // the fully validated/clamped payload is reported instead of sent/spawned.
+    internal Action<CCSPlayerController, int, int, int, int>? FadeSink { get; set; }
+    internal Func<CCSPlayerController, float, float, float, bool>? ShakeSink { get; set; }
+    internal Action<CCSPlayerController, string, float>? SoundSink { get; set; }
+    internal Func<Vector, QAngle, string, bool, float, float, CCSPlayerController?, float, CBreakableProp?>? PropSink { get; set; }
     internal int ActiveBeamCount => _activeBeamCount;
     internal int ActiveParticleCount => _activeParticleCount;
     private static readonly CBeam SinkBeam =
@@ -555,14 +563,13 @@ public sealed partial class EffectsService : IEffectsService
         float width = 3.0f,
         float zOffset = 36f)
     {
-        if (player == null || !player.IsValid || !player.PawnIsAlive) return;
-        var initPawn = player.PlayerPawn?.Value;
-        if (initPawn == null || !initPawn.IsValid || initPawn.AbsOrigin is not { } initOrigin) return;
+        if (player == null || !World.EntityValid(player) || !World.PawnAlive(player)) return;
+        if (World.PawnOrigin(player) is not { } initOrigin) return;
 
         // Capture player identity rather than live controller/pawn references across repeating ticks
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
 
         float clampedDur = Math.Clamp(duration, 0.2f, 10.0f);
         float clampedInterval = Math.Clamp(interval, 0.05f, 0.5f);
@@ -583,15 +590,11 @@ public sealed partial class EffectsService : IEffectsService
                 return;
             }
 
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (p == null || !p.IsValid
-                || p.Connected != PlayerConnectedState.Connected
-                || p.IsBot != isBot
-                || (!isBot && p.SteamID != steamId)
-                || !p.PawnIsAlive
-                || p.PlayerPawn?.Value is not { IsValid: true } pawn
-                || pawn.LifeState != (byte)LifeState_t.LIFE_ALIVE
-                || pawn.AbsOrigin is not { } curOrigin)
+            var p = World.Find(slot);
+            if (p == null || !World.IsAlive(p)
+                || World.IsBot(p) != isBot
+                || (!isBot && World.SteamId(p) != steamId)
+                || World.CloneOrigin(p) is not { } curOrigin)
             {
                 try { trailTimer?.Kill(); } catch { }
                 return;
@@ -764,16 +767,20 @@ public sealed partial class EffectsService : IEffectsService
 
     public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
     {
-        if (player == null || !player.IsValid || player.IsBot) return;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
+        int duration = Math.Max(0, durationMs);
+        int hold = Math.Max(0, holdTimeMs);
+        // Pack RGBA into a little-endian 32-bit int as expected by the Source 2 Fade user message.
+        int clr = (color.R) | (color.G << 8) | (color.B << 16) | (color.A << 24);
+        if (FadeSink != null) { FadeSink(player, clr, duration, hold, flags); return; }
         try
         {
             var msg = UserMessage.FromPartialName("Fade");
             if (msg == null) return;
-            msg.SetInt("duration", Math.Max(0, durationMs));
-            msg.SetInt("hold_time", Math.Max(0, holdTimeMs));
+            msg.SetInt("duration", duration);
+            msg.SetInt("hold_time", hold);
             msg.SetInt("flags", flags);
-            // Pack RGBA into a little-endian 32-bit int as expected by the Source 2 Fade user message.
-            msg.SetInt("clr", (color.R) | (color.G << 8) | (color.B << 16) | (color.A << 24));
+            msg.SetInt("clr", clr);
             msg.Send(player);
         }
         catch { /* ignore if message unavailable */ }
@@ -784,16 +791,20 @@ public sealed partial class EffectsService : IEffectsService
 
     internal bool TrySendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
     {
-        if (player == null || !player.IsValid || player.IsBot) return false;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
+        float amp = Math.Clamp(amplitude, 1f, 30f);
+        float freq = Math.Clamp(frequency, 1f, 250f);
+        float dur = Math.Clamp(duration, 0.1f, 5f);
+        if (ShakeSink != null) return ShakeSink(player, amp, freq, dur);
         try
         {
             // UM_Shake, distinct from ShakeDir and WaterShake.
             var msg = UserMessage.FromId(120);
             if (msg == null) return false;
             msg.SetUInt("command", 0);
-            msg.SetFloat("amplitude", Math.Clamp(amplitude, 1f, 30f));
-            msg.SetFloat("frequency", Math.Clamp(frequency, 1f, 250f));
-            msg.SetFloat("duration", Math.Clamp(duration, 0.1f, 5f));
+            msg.SetFloat("amplitude", amp);
+            msg.SetFloat("frequency", freq);
+            msg.SetFloat("duration", dur);
             msg.Send(player);
             return true;
         }
@@ -834,11 +845,11 @@ public sealed partial class EffectsService : IEffectsService
 
     internal Action<int, int>? OnCritical { get; set; }
     public void MarkCritical(CCSPlayerController attacker, CCSPlayerController victim) =>
-        OnCritical?.Invoke(attacker.Slot, victim.Slot);
+        OnCritical?.Invoke(World.Slot(attacker), World.Slot(victim));
 
     public void PlaySound(CCSPlayerController player, string soundEvent)
     {
-        if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player) || !IsValidSoundEvent(soundEvent)) return;
         EmitLocal(player, soundEvent, 1f);
     }
 
@@ -847,22 +858,23 @@ public sealed partial class EffectsService : IEffectsService
 
     public void PlayNotificationSound(CCSPlayerController player, string soundEvent)
     {
-        if (player == null || !player.IsValid || player.IsBot || !IsValidSoundEvent(soundEvent)) return;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player) || !IsValidSoundEvent(soundEvent)) return;
         EmitRaw(player, soundEvent, 1f);
     }
 
     private void EmitRaw(CCSPlayerController player, string soundEvent, float volume)
     {
         if (volume <= 0) return;
+        if (SoundSink != null) { SoundSink(player, soundEvent, volume); return; }
         // Legacy file playback supports mute only. Stock WCS2 cues use named events.
         if (IsSoundFile(soundEvent))
         {
-            player.ExecuteClientCommand($"play {soundEvent}");
+            World.ExecuteClientCommand(player, $"play {soundEvent}");
             return;
         }
         try
         {
-            CBaseEntity source = !IsUiSound(soundEvent) && player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
+            CBaseEntity source = !IsUiSound(soundEvent) && World.Pawn(player) is { } pawn && World.EntityValid(pawn) ? pawn : player;
             source.EmitSound(soundEvent, new RecipientFilter(player), volume: volume);
         }
         catch (Exception ex)
@@ -874,18 +886,18 @@ public sealed partial class EffectsService : IEffectsService
     // Emits a spatialized world sound from the player's pawn (falling back to the controller).
     public void EmitSound(CCSPlayerController player, string soundEvent, float volume = 1.0f)
     {
-        if (player == null || !player.IsValid || !IsValidSoundEvent(soundEvent)) return;
+        if (player == null || !World.EntityValid(player) || !IsValidSoundEvent(soundEvent)) return;
         if (IsSoundFile(soundEvent)) { PlaySound(player, soundEvent); return; }
         if (IsUiSound(soundEvent))
         {
-            if (!player.IsBot) EmitLocal(player, soundEvent, Math.Clamp(volume, 0.05f, 1.0f));
+            if (!World.IsBot(player)) EmitLocal(player, soundEvent, Math.Clamp(volume, 0.05f, 1.0f));
             return;
         }
         try
         {
             float clampedVol = Math.Clamp(volume, 0.05f, 1.0f);
-            CBaseEntity emitter = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
-            if (emitter.AbsOrigin is { } pos) PlayWorld(player, pos, soundEvent, clampedVol, emitter);
+            CBaseEntity emitter = World.Pawn(player) is { } pawn && World.EntityValid(pawn) ? pawn : player;
+            if (World.EntityOrigin(emitter) is { } pos) PlayWorld(player, pos, soundEvent, clampedVol, emitter);
         }
         catch (Exception ex) { Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
     }
@@ -893,9 +905,9 @@ public sealed partial class EffectsService : IEffectsService
     public void PlaySoundAll(string soundEvent)
     {
         if (!IsValidSoundEvent(soundEvent)) return;
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p != null && p.IsValid && !p.IsBot && p.Connected == PlayerConnectedState.Connected)
+            if (p != null && World.EntityValid(p) && !World.IsBot(p) && World.Connected(p))
                 PlaySound(p, soundEvent);
         }
     }
@@ -912,10 +924,12 @@ public sealed partial class EffectsService : IEffectsService
         CCSPlayerController? owner = null,
         float lifetime = 30f)
     {
+        string mdl = string.IsNullOrWhiteSpace(modelPath) ? _config.DefaultBarrelModel : modelPath;
+        if (PropSink != null)
+            return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
         var prop = Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override");
         if (prop == null || !prop.IsValid) return null;
 
-        string mdl = string.IsNullOrWhiteSpace(modelPath) ? _config.DefaultBarrelModel : modelPath;
         prop.SetModel(mdl);
         prop.Teleport(origin, angles, Vector.Zero);
         if (explosive)
@@ -935,7 +949,7 @@ public sealed partial class EffectsService : IEffectsService
         }
 
         // Bind prop ownership to the spawning pawn so subsequent explosion damage/kills attribute correctly.
-        if (owner != null && owner.IsValid && owner.PlayerPawn?.Value is { IsValid: true } ownerPawn)
+        if (owner != null && World.EntityValid(owner) && World.Pawn(owner) is { } ownerPawn && World.EntityValid(ownerPawn))
         {
             prop.OwnerEntity.Raw = ownerPawn.EntityHandle.Raw;
             Utilities.SetStateChanged(prop, "CBaseEntity", "m_hOwnerEntity");
@@ -958,15 +972,15 @@ public sealed partial class EffectsService : IEffectsService
 
     public void PrintChat(CCSPlayerController player, string message)
     {
-        if (player == null || !player.IsValid || player.IsBot) return;
-        player.PrintToChat($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}{message}");
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
+        World.PrintToChat(player, $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}{message}");
     }
 
     internal Func<CCSPlayerController, string, bool>? ShowNotice { get; set; }
 
     public void PrintCenter(CCSPlayerController player, string message)
     {
-        if (player == null || !player.IsValid || player.IsBot) return;
-        if (ShowNotice?.Invoke(player, message) != true) player.PrintToCenter(message);
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
+        if (ShowNotice?.Invoke(player, message) != true) World.PrintToCenter(player, message);
     }
 }

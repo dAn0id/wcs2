@@ -16,10 +16,10 @@ public sealed class FreezePrimitive : ISkillPrimitive
 {
     public string Type => "freeze";
 
-    internal static void Shatter(ISkillServices services, CCSPlayerController target)
+    internal static void Shatter(SkillWorld world, ISkillServices services, CCSPlayerController target)
     {
-        if (SkillHelpers.IsAlive(target) && services.State.GetCustomData<bool>(target, SkillStateKeys.IsFrozen)
-            && target.PlayerPawn.Value?.Render.A >= 100 && SkillHelpers.CloneOrigin(target) is { } feet)
+        if (world.IsAlive(target) && services.State.GetCustomData<bool>(target, SkillStateKeys.IsFrozen)
+            && world.IsVisible(target) && world.CloneOrigin(target) is { } feet)
             services.Effects.PlaySkillFx(SkillFx.Fracture, feet);
     }
 
@@ -74,7 +74,7 @@ public sealed class FreezePrimitive : ISkillPrimitive
             var liveVic = world.Find(victimSlot);
             if (world.IsValidPlayer(liveVic) && world.IsBot(liveVic!) == victimIsBot && (victimIsBot || world.SteamId(liveVic) == victimSteamId))
             {
-                if (ice) Shatter(services, liveVic);
+                if (ice) Shatter(world, services, liveVic);
                 services.State.SetCustomData(liveVic, SkillStateKeys.IsFrozen, false);
             }
         }, repeat: false, tag: "guard_is_frozen");
@@ -217,7 +217,7 @@ public sealed class AoEFreezePrimitive : ISkillPrimitive
                         var liveEnemy = world.Find(enemySlot);
                         if (world.IsValidPlayer(liveEnemy) && world.IsBot(liveEnemy!) == enemyIsBot && (enemyIsBot || world.SteamId(liveEnemy) == enemySteamId))
                         {
-                            if (style == SkillFx.Frost) FreezePrimitive.Shatter(services, liveEnemy);
+                            if (style == SkillFx.Frost) FreezePrimitive.Shatter(world, services, liveEnemy);
                             services.State.SetCustomData(liveEnemy, SkillStateKeys.IsFrozen, false);
                         }
                     }, repeat: false, tag: "guard_is_frozen");

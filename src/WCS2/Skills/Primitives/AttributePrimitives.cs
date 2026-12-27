@@ -903,7 +903,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                 foreach (int oldSlot in priorSlots)
                 {
                     var oldPlayer = world.Find(oldSlot);
-                    if (oldPlayer != null && oldPlayer.IsValid)
+                    if (oldPlayer != null && world.EntityValid(oldPlayer))
                         services.State.ClearSpeedMultiplier(oldPlayer, slowSourceKey);
                 }
                 priorSlots.Clear();
@@ -1005,7 +1005,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
             foreach (int slowedSlot in currentlySlowedSlots)
             {
                 var p = world.Find(slowedSlot);
-                if (p != null && p.IsValid)
+                if (p != null && world.EntityValid(p))
                     services.State.ClearSpeedMultiplier(p, slowSourceKey);
             }
             currentlySlowedSlots.Clear();
@@ -1044,7 +1044,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
             if (effect == "slow" && ctx.Skill?.Key == "permafrost_aura")
                 services.Effects.PlaySkillFx(SkillFx.Permafrost, origin, liveCaster, timing: new(interval));
-            var targets = ResolveAuraTargets(services, liveCaster, origin, radius, targetMode, includeSelf);
+            var targets = ResolveAuraTargets(world, services, liveCaster, origin, radius, targetMode, includeSelf);
 
             if (effect == "slow")
             {
@@ -1092,7 +1092,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                         foreach (int slot in exited)
                         {
                             var prevPlayer = world.Find(slot);
-                            if (prevPlayer != null && prevPlayer.IsValid)
+                            if (prevPlayer != null && world.EntityValid(prevPlayer))
                                 services.State.ClearSpeedMultiplier(prevPlayer, slowSourceKey);
                             currentlySlowedSlots.Remove(slot);
                         }
@@ -1118,7 +1118,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     if (!SkillHelpers.RollChance(services.Rng, chance))
                         continue;
 
-                    ApplyAuraEffect(services, liveCaster, t, effect, value, overheal, action.IgnoresArmor(), action.ResolveDamageType());
+                    ApplyAuraEffect(world, services, liveCaster, t, effect, value, overheal, action.IgnoresArmor(), action.ResolveDamageType());
                 }
             }
 
@@ -1167,6 +1167,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
         => action.LevelValues.ContainsKey(key) || action.Params.ContainsKey(key);
 
     private static List<CCSPlayerController> ResolveAuraTargets(
+        SkillWorld world,
         ISkillServices services,
         CCSPlayerController caster,
         Vector origin,
@@ -1178,23 +1179,23 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
         if (targetMode is "self" or "owner")
         {
-            if (SkillHelpers.IsAlive(caster))
+            if (world.IsAlive(caster))
                 results.Add(caster);
             return results;
         }
 
         if (targetMode is "team" or "nearby_teammates" or "nearby_allies")
         {
-            if (!SkillHelpers.IsPlayableTeam(caster.Team))
+            if (!SkillHelpers.IsPlayableTeam(world.Team(caster)))
                 return results;
 
-            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: caster.Team, exclude: caster, aliveOnly: true);
-            if (includeSelf && SkillHelpers.IsAlive(caster))
+            var allies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: world.Team(caster), exclude: caster, aliveOnly: true);
+            if (includeSelf && world.IsAlive(caster))
                 results.Add(caster);
 
             foreach (var ally in allies)
             {
-                if (SkillHelpers.IsAlive(ally) && ally.Slot != caster.Slot && ally.Team == caster.Team)
+                if (world.IsAlive(ally) && world.Slot(ally) != world.Slot(caster) && world.Team(ally) == world.Team(caster))
                     results.Add(ally);
             }
             return results;
@@ -1202,16 +1203,16 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
         // Default: "enemy" (or "nearby_enemies") — respects FFA, NEVER hits teammates otherwise
         bool ffa = services.Config.FfaEnabled || services.Sessions.IsFriendlyFireAllowed();
-        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(caster.Team);
+        CsTeam? enemyTeam = ffa ? null : SkillHelpers.GetEnemyTeam(world.Team(caster));
         if (!ffa && enemyTeam == null)
             return results;
 
         var enemies = services.Combat.GetPlayersInRadius(origin, radius, teamFilter: enemyTeam, exclude: caster, aliveOnly: true);
         foreach (var enemy in enemies)
         {
-            if (!SkillHelpers.IsAlive(enemy) || enemy.Slot == caster.Slot)
+            if (!world.IsAlive(enemy) || world.Slot(enemy) == world.Slot(caster))
                 continue;
-            if (!ffa && enemy.Team == caster.Team)
+            if (!ffa && world.Team(enemy) == world.Team(caster))
                 continue;
             results.Add(enemy);
         }
@@ -1220,6 +1221,7 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
     // Dispatches non-slow aura effects (burn respects burn immunity; poison ignores armor; freeze guards IsFrozen)
     private static void ApplyAuraEffect(
+        SkillWorld world,
         ISkillServices services,
         CCSPlayerController caster,
         CCSPlayerController target,
@@ -1253,19 +1255,19 @@ public sealed class AuraPrimitive : ISkillPrimitive
                     && !services.State.GetCustomData<bool>(target, SkillStateKeys.IsFrozen))
                 {
                     float freezeDur = Math.Clamp(value, 0.2f, 5.0f);
-                    int targetSlot = target.Slot;
-                    ulong targetSteamId = target.SteamID;
-                    bool targetIsBot = target.IsBot;
+                    int targetSlot = world.Slot(target);
+                    ulong targetSteamId = world.SteamId(target);
+                    bool targetIsBot = world.IsBot(target);
 
                     services.State.CancelPlayerTimersBySlot(targetSlot, "guard_is_frozen");
                     services.State.SetCustomData(target, SkillStateKeys.IsFrozen, true);
                     services.State.SetFreeze(target, true, freezeDur);
                     services.State.SchedulePlayerTimer(target, freezeDur, () =>
                     {
-                        var liveTarget = Utilities.GetPlayerFromSlot(targetSlot);
-                        if (SkillHelpers.IsValidPlayer(liveTarget)
-                            && liveTarget!.IsBot == targetIsBot
-                            && (targetIsBot || liveTarget.SteamID == targetSteamId))
+                        var liveTarget = world.Find(targetSlot);
+                        if (world.IsValidPlayer(liveTarget)
+                            && world.IsBot(liveTarget!) == targetIsBot
+                            && (targetIsBot || world.SteamId(liveTarget) == targetSteamId))
                         {
                             services.State.SetCustomData(liveTarget, SkillStateKeys.IsFrozen, false);
                         }
@@ -1277,12 +1279,12 @@ public sealed class AuraPrimitive : ISkillPrimitive
 
             case "heal":
             {
-                var tPawn = SkillHelpers.GetAlivePawn(target);
+                var tPawn = world.GetAlivePawn(target);
                 int healAmt = (int)Math.Round(value);
                 if (tPawn != null && healAmt > 0)
                 {
-                    int curHp = tPawn.Health;
-                    int maxHp = tPawn.MaxHealth > 0 ? tPawn.MaxHealth : 100;
+                    int curHp = world.HealthOf(tPawn);
+                    int maxHp = world.MaxHealthOf(tPawn) > 0 ? world.MaxHealthOf(tPawn) : 100;
                     int newHp = overheal ? curHp + healAmt : Math.Min(curHp + healAmt, maxHp);
                     if (newHp > curHp)
                     {

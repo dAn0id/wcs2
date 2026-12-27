@@ -31,11 +31,12 @@ public class MenuCoverageTests : IDisposable
         public bool BotAll, InWarmup, Replaced;
         public CsTeam? TeamOverride;
         public readonly HashSet<int> DeadSlots = new();
+        public readonly HashSet<int> BotSlots = new();
         public override ulong SteamId(CCSPlayerController player)
             => Replaced && Slot(player) == 2 ? 999 : base.SteamId(player);
         public override bool Warmup => InWarmup;
         public override bool IsHltv(CCSPlayerController player) => false;
-        public override bool IsBot(CCSPlayerController player) => BotAll || Slot(player) == 3;
+        public override bool IsBot(CCSPlayerController player) => BotAll || Slot(player) == 3 || BotSlots.Contains(Slot(player));
         public override bool PawnAlive(CCSPlayerController player) => !Dead && !DeadSlots.Contains(Slot(player));
         public override IEnumerable<CCSPlayerController> Players() => [Owner, Victim, Second];
         public override bool Connected(CCSPlayerController player) => !Disconnected;
@@ -199,16 +200,26 @@ public class MenuCoverageTests : IDisposable
         public List<TopPlayerEntry> Top = new();
         public List<RaceTopPlayerEntry> RaceTop = new();
         public (int, int, int) Rank = (3, 40, 123);
+        public bool FailQueries, FailAudit;
+        public int QueryFailures;
         public Func<Task<DbBackupResult>> Backup = () => Task.FromResult(new DbBackupResult("/tmp/wcs-backup.db", 4096, 2));
+        private Task<T> Query<T>(T value)
+        {
+            if (!FailQueries) return Task.FromResult(value);
+            QueryFailures++;
+            return Task.FromException<T>(new InvalidOperationException("db down"));
+        }
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             switch (method!.Name)
             {
                 case nameof(IWcsRepository.EnqueueSavePlayer): Saves++; return true;
-                case nameof(IWcsRepository.EnqueueAdminLog): Audit.Add((AdminLogRecord)args![0]!); return true;
-                case nameof(IWcsRepository.GetTopPlayersAsync): return Task.FromResult(Top);
-                case nameof(IWcsRepository.GetTopPlayersByRaceAsync): return Task.FromResult(RaceTop);
-                case nameof(IWcsRepository.GetPlayerRankAsync): return Task.FromResult(Rank);
+                case nameof(IWcsRepository.EnqueueAdminLog):
+                    if (FailAudit) throw new InvalidOperationException("audit down");
+                    Audit.Add((AdminLogRecord)args![0]!); return true;
+                case nameof(IWcsRepository.GetTopPlayersAsync): return Query(Top);
+                case nameof(IWcsRepository.GetTopPlayersByRaceAsync): return Query(RaceTop);
+                case nameof(IWcsRepository.GetPlayerRankAsync): return Query(Rank);
                 case nameof(IWcsRepository.CreateBackupAsync): return Backup();
                 default: throw new NotSupportedException(method.Name);
             }
@@ -1628,5 +1639,362 @@ public class MenuCoverageTests : IDisposable
         decoy.Actions[0].Params["trigger_on"] = JsonSerializer.SerializeToElement("detonate");
         decoy.Actions[0].Params["max_distance"] = JsonSerializer.SerializeToElement(900);
         Assert.Equal("Lvl 1: Decoy TP (Detonate, 900u)", WcsMenuService.FormatNextLevelEffect(decoy, 0));
+    }
+
+    // --- Gift item menu, admin grants, bank withdrawals, stale clicks ---
+
+    [Fact]
+    public void Gift_ItemMenuGiftsCheapestEligibleThenRoundLimitApplies()
+    {
+        game.Balance = 10000;
+        menus.OpenGiftMenu(Player);
+        Click("Player2");
+        Assert.Contains("Gift to Player2 ($10000)", Page.Title);
+        Assert.Equal(registry.Items.Count, Page.ItemOptions.Count);
+        // Items are sorted by cost; the first enabled row is giftable now.
+        var item = Page.ItemOptions.First(o => o.DisableOption == DisableOption.None);
+        item.OnSelect!(Player, item);
+        Assert.True(game.Balance < 10000);
+        Assert.Contains(Messages, m => m.Contains("Gifted") && m.Contains("Player2"));
+        Assert.Contains(Messages, m => m.Contains("gifted you"));
+
+        menus.OpenGiftMenu(Player);
+        Assert.Contains(Messages, m => m.Contains("only gift one shop item per round"));
+    }
+
+    [Fact]
+    public void Gift_ItemMenuUnaffordableAndStaleRecipientAreRefused()
+    {
+        game.Balance = 0;
+        menus.OpenGiftMenu(Player);
+        Click("Player2");
+        Assert.All(Page.ItemOptions, o => Assert.NotEqual(DisableOption.None, o.DisableOption));
+        var item = Page.ItemOptions[0];
+        item.OnSelect!(Player, item); // stale click on an unavailable row
+        Assert.Equal(0, game.Balance);
+        Assert.DoesNotContain(Messages, m => m.Contains("Gifted"));
+
+        game.Replaced = true;
+        item.OnSelect!(Player, item);
+        Assert.Contains(Messages, m => m.Contains("no longer connected"));
+    }
+
+    [Fact]
+    public void AdminAllPlayers_XpAndLevelGrantsAuditAndEmptyLobby()
+    {
+        OpenAdmin();
+        Click("All Online Players (2)");
+        int ownerLevel = session.RaceLevel, victimLevel = victimSession.RaceLevel;
+        Click("Give +100 XP (All)");
+        Assert.Contains(repo.Audit, a => a.Action == "give_xp_all");
+        Click("Give +1 Level (All)");
+        Click("Give +5 Levels (All)");
+        Assert.True(session.RaceLevel > ownerLevel);
+        Assert.True(victimSession.RaceLevel > victimLevel);
+        Assert.Equal(2, repo.Audit.Count(a => a.Action == "give_level_all"));
+        Assert.Contains(Messages, m => m.Contains("Gave +5 levels to 2 online player"));
+
+        session.IsLoaded = false;
+        victimSession.IsLoaded = false;
+        Click("Give +100 XP (All)");
+        Click("Give +1 Level (All)");
+        Click("Give +5 Levels (All)");
+        Assert.Equal(3, Messages.Count(m => m.Contains("No loaded online players")));
+    }
+
+    [Fact]
+    public void AdminPlayer_XpLevelGrantsAndTakeLevelAudit()
+    {
+        victimSession.CurrentProgress.Level = 10;
+        OpenAdmin();
+        Click("Player2 (Lvl");
+        Click("Give +100 XP");
+        Assert.Contains(repo.Audit, a => a.Action == "give_xp" && a.TargetSteamId == 102);
+        Click("Give +1 Level");
+        Click("Give +5 Levels");
+        int afterGrants = victimSession.RaceLevel;
+        Assert.True(afterGrants > 10);
+        Click("Take -1 Level");
+        Assert.True(victimSession.RaceLevel < afterGrants);
+        Assert.Equal(2, repo.Audit.Count(a => a.Action == "give_level"));
+        Assert.Contains(repo.Audit, a => a.Action == "take_level");
+        Assert.Contains(Messages, m => m.Contains("Removed 1 level from Player2"));
+    }
+
+    [Fact]
+    public void AdminPlayer_StaleTargetBotSwapAndForceRaceReturnToAdminMenu()
+    {
+        OpenAdmin();
+        game.Replaced = true;
+        Click("Player2 (Lvl");
+        Assert.Contains(Messages, m => m.Contains("Target player is no longer connected"));
+        Assert.Equal("WCS Admin — Select Option / Player", Page.Title);
+
+        game.Replaced = false;
+        var playerRow = Option("Player2 (Lvl");
+        game.BotSlots.Add(2); // slot reused by a bot since the menu opened
+        playerRow.OnSelect!(Player, playerRow);
+        Assert.Equal("WCS Admin — Select Option / Player", Page.Title);
+        game.BotSlots.Clear();
+        menus.OpenAdminMenu(Player);
+
+        Click("Player2 (Lvl");
+        Assert.Equal("Admin: Player2", Page.Title);
+        game.Replaced = true;
+        ClickStale("Force Change Race");
+        Assert.Contains(Messages, m => m.Contains("Target player is no longer connected"));
+    }
+
+    [Fact]
+    public void Admin_AuditFailureNeverBlocksTheGrant()
+    {
+        repo.FailAudit = true;
+        OpenAdmin();
+        Click("Player2 (Lvl");
+        Click("Give +10 Bank Levels");
+        Assert.Equal(10, victimSession.BankLevel);
+        Assert.Contains(Messages, m => m.Contains("Gave +10 bank levels to Player2"));
+        Assert.Empty(repo.Audit);
+    }
+
+    [Fact]
+    public void Bank_EmptyRowAndWithdrawClicksPlayEffect()
+    {
+        session.BankLevel = 0;
+        menus.OpenLevelBankMenu(Player);
+        Assert.NotEqual(DisableOption.None, Option("No Levels Available in Bank").DisableOption);
+
+        session.BankLevel = 20;
+        menus.OpenLevelBankMenu(Player);
+        Click("Withdraw 1 Level(s)");
+        Assert.Equal(19, session.BankLevel);
+        Assert.Contains(Messages, m => m.Contains("Withdrew 1 level"));
+        Assert.NotEmpty(game.Invocations("DrawHelix"));
+
+        var allNeeded = Page.ItemOptions.First(o => o.Text.StartsWith("Withdraw All Needed"));
+        allNeeded.OnSelect!(Player, allNeeded);
+        Assert.True(session.BankLevel < 19);
+        Assert.Contains(Messages, m => m.Contains("Withdrew"));
+    }
+
+    [Fact]
+    public void Spend_LevelLockedWithoutRefundablePointsExplains()
+    {
+        foreach (var skill in Race("Human Alliance").Skills)
+            skill.RequiredLevel = 99;
+        session.CurrentProgress.Unused = 1;
+        menus.OpenSpendSkillsMenu(Player);
+        Assert.Null(screen.Current);
+        Assert.Contains(Messages, m => m.Contains("can be upgraded at your current race level"));
+    }
+
+    [Fact]
+    public void SpendAndRefund_StaleRaceClickClosesMenu()
+    {
+        session.CurrentProgress.Level = session.CurrentProgress.Unused = 2;
+        var humanProgress = session.CurrentProgress;
+        menus.OpenSpendSkillsMenu(Player);
+        session.CurrentRaceKey = Race("Night Elf").Key;
+        Click(">> Spend All Evenly");
+        Assert.Null(screen.Current);
+        Assert.Equal(2, humanProgress.Unused);
+
+        session.CurrentRaceKey = Race("Human Alliance").Key;
+        session.SetSkillLevel("invisibility", 2);
+        menus.OpenRefundSkillMenu(Player);
+        session.CurrentRaceKey = Race("Night Elf").Key;
+        ClickStale("Invisibility");
+        Assert.Null(screen.Current);
+        session.CurrentRaceKey = Race("Human Alliance").Key;
+        Assert.Equal(2, session.GetSkillLevel("invisibility"));
+    }
+
+    [Fact]
+    public void Spend_WasdCursorResetsOutOfRangeAndScrollsUp()
+    {
+        panorama = false;
+        screen.RenderMode = Mode.Classic;
+        session.CurrentProgress.Level = session.CurrentProgress.Unused = 5;
+        menus.OpenSpendSkillsMenu(Player);
+        Click("Bash"); // remembered for cursor restore
+        screen.RenderMode = Mode.Wasd;
+        menus.OpenSpendSkillsMenu(Player);
+        int bashIndex = Page.ItemOptions.FindIndex(o => o.Text.StartsWith("Bash"));
+
+        var stale = screen.AttachWasd(Page, choiceIndex: 99);
+        menus.OpenSpendSkillsMenu(Player);
+        Assert.Equal(bashIndex, (int)Screen.GetField(stale, "CurrentChoiceIndex")!);
+
+        var bottom = screen.AttachWasd(Page, choiceIndex: Page.ItemOptions.Count - 1);
+        menus.OpenSpendSkillsMenu(Player);
+        Assert.Equal(bashIndex, (int)Screen.GetField(bottom, "CurrentChoiceIndex")!);
+    }
+
+    [Fact]
+    public void AdminWasd_NextFrameRestoresCursorAndIgnoresStaleInstance()
+    {
+        panorama = false;
+        screen.RenderMode = Mode.Wasd;
+        OpenAdmin();
+        var instance = screen.AttachWasd(Page, choiceIndex: 99);
+        // Reopen so DisplayAdminMenu queues the next-frame cursor repair
+        // against the now-active instance.
+        menus.OpenAdminMenu(Player);
+        while (screen.Frames.Reader.TryRead(out var frame)) frame();
+        Assert.Equal(0, (int)Screen.GetField(instance, "CurrentChoiceIndex")!);
+
+        // A frame for a menu that is no longer active must not move anything.
+        Screen.SetField(instance, "CurrentChoiceIndex", 3);
+        menus.OpenAdminMenu(Player);
+        screen.ActiveInstance = null;
+        while (screen.Frames.Reader.TryRead(out var staleFrame)) staleFrame();
+        Assert.Equal(3, (int)Screen.GetField(instance, "CurrentChoiceIndex")!);
+        Screen.SetField(instance, "CurrentChoiceIndex", 0);
+        Assert.Equal(0, (int)Screen.GetField(instance, "CurrentChoiceIndex")!);
+    }
+
+    [Fact]
+    public async Task MainMenu_TopAndRankEntriesPrintLeaderboard()
+    {
+        repo.Top = [new() { SteamId = 101, Name = "Player1", TotalLevel = 42, CurrentRace = Race("Human Alliance").Key, TotalPrestige = 1 }];
+        menus.OpenMainMenu(Player);
+        Click("WCS Top 10");
+        await RunFrameAsync();
+        Assert.Contains(Messages, m => m.Contains("WCS Top 10 Players"));
+        Assert.Contains(Messages, m => m.Contains("#1") && m.Contains("Player1"));
+
+        menus.OpenMainMenu(Player);
+        Click("My Rank & XP");
+        await RunFrameAsync();
+        Assert.Contains(Messages, m => m.Contains("Your Rank:") && m.Contains("#3/40"));
+    }
+
+    [Fact]
+    public async Task Leaderboards_QueryFailurePrintsNoList()
+    {
+        repo.FailQueries = true;
+        menus.ShowTopPlayers(Player);
+        menus.ShowTopPlayersByRace(Player, "Human Alliance");
+        menus.ShowMyRank(Player);
+        for (int i = 0; i < 100 && repo.QueryFailures < 3; i++)
+            await Task.Delay(50);
+        Assert.Equal(3, repo.QueryFailures);
+        Assert.DoesNotContain(Messages, m => m.Contains("WCS Top 10"));
+        Assert.DoesNotContain(Messages, m => m.Contains("Your Rank:"));
+        // The in-memory rank line still prints immediately.
+        Assert.Contains(Messages, m => m.Contains("Race:"));
+    }
+
+    [Fact]
+    public void RootMenus_StaleClicksAfterRootLossAreRefused()
+    {
+        WriteDefault("items.json", "[]");
+        OpenAdmin(root: true);
+        var xp = Option("XP Multiplier Event");
+        var sync = Option("Compare Default Configs");
+        var updates = Option("WCS2 Updates");
+        screen.Root = false;
+        xp.OnSelect!(Player, xp);
+        sync.OnSelect!(Player, sync);
+        updates.OnSelect!(Player, updates);
+        Assert.Contains(Messages, m => m.Contains("can manage XP multiplier"));
+        Assert.Contains(Messages, m => m.Contains("can sync default configs"));
+        Assert.Contains(Messages, m => m.Contains("can manage WCS2 updates"));
+
+        screen.Root = true;
+        menus.OpenAdminMenu(Player);
+        Click("Compare Default Configs (1 Pending)");
+        screen.Root = false;
+        ClickStale("Install All New & Updated (1)");
+        Assert.Equal(2, Messages.Count(m => m.Contains("can sync default configs")));
+        Assert.True(File.Exists(Path.Combine(moduleDir, "defaults", "configs", "items.json")));
+        Assert.False(File.Exists(Path.Combine(moduleDir, "configs", "items.json")));
+
+        // Admin-settings and damage-size entries re-check admin rights too.
+        screen.Admin = false;
+        menus.OpenAdminMenu(Player);
+        Assert.Contains(Messages, m => m.Contains("do not have WCS admin permissions"));
+    }
+
+    [Fact]
+    public void AdminSettingsAndDamageSize_StaleNonAdminClicksClose()
+    {
+        OpenAdmin();
+        var settings = Option("Admin Settings");
+        screen.Admin = false;
+        settings.OnSelect!(Player, settings);
+        Assert.Contains(Messages, m => m.Contains("do not have WCS admin permissions"));
+
+        screen.Admin = true;
+        menus.OpenAdminMenu(Player);
+        Click("Admin Settings");
+        Click("Damage Number Size:");
+        var size = Option("150");
+        screen.Admin = false;
+        size.OnSelect!(Player, size);
+        Assert.Equal(PostSelectAction.Close, size.PostSelectAction);
+        Assert.NotEqual(150f, config.DamageNumbersSize);
+    }
+
+    [Fact]
+    public void Workshop_StatusRowReopensDownloads()
+    {
+        OpenAdmin();
+        Click("Workshop Downloads");
+        var status = Page.ItemOptions[0];
+        status.OnSelect!(Player, status);
+        Assert.Equal("Workshop Downloads", Page.Title);
+        Option("Enable downloads on mount");
+    }
+
+    [Fact]
+    public void Shop_WasdAutoBuyToggleRefreshesRowInPlace()
+    {
+        panorama = false;
+        screen.RenderMode = Mode.Wasd;
+        game.Balance = 16000;
+        menus.OpenShopMenu(Player);
+        Click("All Items");
+        var instance = screen.AttachWasd(Page, choiceIndex: 0);
+        var shopPage = Page;
+        Click("Auto-Buy on Spawn: Off");
+        Assert.True(session.ShopAutoBuyEnabled);
+        Assert.Same(shopPage, Page); // refreshed in place, not reopened
+        Option("Auto-Buy on Spawn: On");
+        Assert.True(instance.Displays > 0);
+    }
+
+    [Fact]
+    public void ClassicList_CopiesOptionsAndSettingsShortcut()
+    {
+        panorama = false;
+        screen.RenderMode = Mode.Classic;
+        // PanoramaList's real constructor reads the native game directory;
+        // build it uninitialized with the fields ShowClassicList reads, the
+        // same way Screen.Create builds panel menus.
+        PanoramaList MakeList(string title, bool admin = false, bool settings = false)
+        {
+            var list = (PanoramaList)RuntimeHelpers.GetUninitializedObject(typeof(PanoramaList));
+            Screen.SetField(list, "ItemOptions", new List<ItemOption>());
+            Screen.SetField(list, "Details", new Dictionary<ItemOption, string>());
+            Screen.SetField(list, "ShopIcons", new Dictionary<ItemOption, string>());
+            Screen.SetField(list, "Sent", new Dictionary<string, string>());
+            list.Title = title;
+            list.Admin = admin;
+            list.Settings = settings;
+            return list;
+        }
+
+        var list = MakeList("Classic Title");
+        list.AddItem("First Row", (_, _) => { });
+        menus.ShowClassicList(Player, list);
+        Assert.Equal("Classic Title", Page.Title);
+        Option("First Row");
+
+        menus.ShowClassicList(Player, MakeList("Settings", settings: true));
+        Assert.Equal("WCS Settings", Page.Title);
+
+        menus.ShowClassicList(Player, MakeList("Admin", admin: true)); // not an admin: refused
+        Assert.Equal("WCS Settings", Page.Title);
     }
 }

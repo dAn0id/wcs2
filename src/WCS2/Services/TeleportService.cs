@@ -4,6 +4,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
 using WCS2.Skills;
+using WCS2.Skills.Primitives;
 using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
 
 namespace WCS2.Services;
@@ -34,6 +35,9 @@ public sealed class TeleportService : ITeleportService
     private readonly Random _rng;
     private volatile bool _unloaded;
 
+    // Native pawn/player access; live adapter by default, faked in tests.
+    internal SkillWorld World { get; init; } = SkillWorld.Live;
+
     public TeleportService(IWeaponService weapons, Source2TraceEngine tracer, Random rng)
     {
         _weapons = weapons;
@@ -53,12 +57,12 @@ public sealed class TeleportService : ITeleportService
 
     public Vector? GetCrosshairPoint(CCSPlayerController player, float maxDistance = 1500f)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)
-            || !IsFiniteVec(pawn.AbsOrigin) || !IsFiniteAngles(pawn.EyeAngles))
+        if (!World.TryLivePawn(player, out var pawn)
+            || !IsFiniteVec(World.Origin(pawn)) || !IsFiniteAngles(World.Angles(pawn)))
             return null;
 
         Vector3 eye = GetEyePosition(pawn);
-        Vector3 dir = GetAimDirection(pawn.EyeAngles);
+        Vector3 dir = GetAimDirection(World.Angles(pawn));
         float dist = Math.Clamp(maxDistance, 32f, 3000f);
         Vector3 targetEnd = eye + dir * dist;
 
@@ -79,8 +83,8 @@ public sealed class TeleportService : ITeleportService
 
     public bool HasLineOfSight(CCSPlayerController viewer, Vector targetPoint)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(viewer, out var pawn)
-            || !IsFiniteVec(pawn.AbsOrigin) || !IsFiniteVec(targetPoint))
+        if (!World.TryLivePawn(viewer, out var pawn)
+            || !IsFiniteVec(World.Origin(pawn)) || !IsFiniteVec(targetPoint))
             return false;
 
         // Fail-open fallback (see class summary): no tracer means no LOS information.
@@ -108,17 +112,17 @@ public sealed class TeleportService : ITeleportService
 
     public bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)
-            || !IsFiniteVec(pawn.AbsOrigin) || !IsFiniteAngles(pawn.EyeAngles))
+        if (!World.TryLivePawn(player, out var pawn)
+            || !IsFiniteVec(World.Origin(pawn)) || !IsFiniteAngles(World.Angles(pawn)))
             return false;
 
         // Safe managed path when native physics tracing is disabled or unavailable (ZERO native calls)
         if (!_tracer.IsAvailable)
             return TeleportManagedFallback(player, pawn, maxDistance);
 
-        Vector3 origin = ToVec3(pawn.AbsOrigin!);
+        Vector3 origin = ToVec3(World.Origin(pawn)!);
         Vector3 eye = GetEyePosition(pawn);
-        Vector3 dir = GetAimDirection(pawn.EyeAngles);
+        Vector3 dir = GetAimDirection(World.Angles(pawn));
         float range = Math.Clamp(maxDistance, 64f, 2500f);
         Vector3 rayEnd = eye + dir * range;
 
@@ -135,7 +139,7 @@ public sealed class TeleportService : ITeleportService
             ? Vector3.Normalize(aimTrace.Normal)
             : -dir;
 
-        bool isCrouched = (pawn.Flags & (uint)PlayerFlags.FL_DUCKING) != 0;
+        bool isCrouched = (World.FlagsOf(pawn) & (uint)PlayerFlags.FL_DUCKING) != 0;
         float hullHeight = isCrouched ? CrouchedHeight : StandingHeight;
         var hullMins = new Vector3(-PlayerHalfWidth, -PlayerHalfWidth, 0f);
         var hullMaxs = new Vector3(PlayerHalfWidth, PlayerHalfWidth, hullHeight);
@@ -174,7 +178,7 @@ public sealed class TeleportService : ITeleportService
         {
             if (TryResolveSafeLanding(rawCandidate, origin, eye, hullHeight, hullMins, hullMaxs, checkMins, checkMaxs, pawn, out var safePos))
             {
-                pawn.Teleport(new Vector(safePos.X, safePos.Y, safePos.Z), null, Vector.Zero);
+                World.Move(pawn, new Vector(safePos.X, safePos.Y, safePos.Z), null, Vector.Zero);
                 return true;
             }
         }
@@ -190,7 +194,7 @@ public sealed class TeleportService : ITeleportService
 
             if (TryResolveSafeLanding(sweptPos, origin, eye, hullHeight, hullMins, hullMaxs, checkMins, checkMaxs, pawn, out var safeSwept))
             {
-                pawn.Teleport(new Vector(safeSwept.X, safeSwept.Y, safeSwept.Z), null, Vector.Zero);
+                World.Move(pawn, new Vector(safeSwept.X, safeSwept.Y, safeSwept.Z), null, Vector.Zero);
                 return true;
             }
         }
@@ -200,14 +204,14 @@ public sealed class TeleportService : ITeleportService
 
     public bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return false;
+        if (!World.TryLivePawn(player, out var pawn)) return false;
         if (!IsFiniteVec(destination)) return false;
 
         Vector3 baseDest = new(destination.X, destination.Y, destination.Z + 4f);
         Vector3 dest = baseDest;
         if (_tracer.IsAvailable)
         {
-            bool isCrouched = (pawn.Flags & (uint)PlayerFlags.FL_DUCKING) != 0;
+            bool isCrouched = (World.FlagsOf(pawn) & (uint)PlayerFlags.FL_DUCKING) != 0;
             float hullHeight = isCrouched ? CrouchedHeight : StandingHeight;
             float centerZ = hullHeight * 0.5f;
             var checkMins = new Vector3(-(PlayerHalfWidth + HullMargin), -(PlayerHalfWidth + HullMargin), HullMargin);
@@ -256,7 +260,7 @@ public sealed class TeleportService : ITeleportService
         // working in degraded mode. Destinations come from player positions, spawns or snapshots,
         // so they were standable spots when recorded.
 
-        pawn.Teleport(new Vector(dest.X, dest.Y, dest.Z), angles, velocity ?? Vector.Zero);
+        World.Move(pawn, new Vector(dest.X, dest.Y, dest.Z), angles, velocity ?? Vector.Zero);
         return true;
     }
 
@@ -265,29 +269,29 @@ public sealed class TeleportService : ITeleportService
     public bool RespawnPlayer(CCSPlayerController player, Vector? atOrigin = null, IEnumerable<string>? restoreWeapons = null)
     {
         if (_unloaded) return false;
-        if (player == null || !player.IsValid || player.Connected != PlayerConnectedState.Connected) return false;
-        if (player.Team != CsTeam.Terrorist && player.Team != CsTeam.CounterTerrorist) return false;
+        if (player == null || !World.EntityValid(player) || !World.Connected(player)) return false;
+        if (World.Team(player) != CsTeam.Terrorist && World.Team(player) != CsTeam.CounterTerrorist) return false;
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
-        CsTeam expectedTeam = player.Team;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
+        CsTeam expectedTeam = World.Team(player);
         var weaponCopy = restoreWeapons?.ToList();
         var originCopy = atOrigin != null && IsFiniteVec(atOrigin)
             ? new Vector(atOrigin.X, atOrigin.Y, atOrigin.Z)
             : null;
 
-        player.Respawn();
+        World.Respawn(player);
 
         // Defer relocation and weapon restoration by one frame so the newly respawned pawn is fully initialized.
-        Server.NextFrame(() =>
+        World.NextFrame(() =>
         {
             if (_unloaded) return;
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (!PlayerStateManager.TryGetAlivePawn(p, out _)) return;
-            if (p!.Connected != PlayerConnectedState.Connected || p.IsBot != isBot) return;
-            if (!isBot && p.SteamID != steamId) return;
-            if (p.Team != expectedTeam) return;
+            var p = World.Find(slot);
+            if (!World.TryLivePawn(p, out _)) return;
+            if (!World.Connected(p!) || World.IsBot(p!) != isBot) return;
+            if (!isBot && World.SteamId(p!) != steamId) return;
+            if (World.Team(p!) != expectedTeam) return;
 
             // Leave player safely at team spawn if death origin is obstructed (never force-embed into solid geometry)
             if (originCopy != null)
@@ -318,16 +322,10 @@ public sealed class TeleportService : ITeleportService
 
     public Vector? GetRandomTeamSpawn(CsTeam team)
     {
-        string entityName = team == CsTeam.Terrorist ? "info_player_terrorist" : "info_player_counterterrorist";
-        var spawns = Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(entityName)
-            .Where(s => s != null && s.IsValid && s.AbsOrigin != null)
-            .ToList();
-
+        var spawns = World.SpawnOrigins(team);
         if (spawns.Count == 0) return null;
         var pick = spawns[_rng.Next(spawns.Count)];
-        return pick.AbsOrigin != null
-            ? new Vector(pick.AbsOrigin.X, pick.AbsOrigin.Y, pick.AbsOrigin.Z + 10f)
-            : null;
+        return new Vector(pick.X, pick.Y, pick.Z + 10f);
     }
 
     // --- Hull Validation, Geometry Math & Managed Fallback ---
@@ -422,12 +420,12 @@ public sealed class TeleportService : ITeleportService
     }
 
     // Returns eye position in world space, falling back to standard Source 2 crouch/stand eye heights if ViewOffset is unset.
-    private static Vector3 GetEyePosition(CCSPlayerPawn pawn)
+    private Vector3 GetEyePosition(CCSPlayerPawn pawn)
     {
-        var origin = pawn.AbsOrigin!;
-        float viewZ = pawn.ViewOffset.Z;
+        var origin = World.Origin(pawn)!;
+        float viewZ = World.ViewOffsetZ(pawn);
         if (!float.IsFinite(viewZ) || viewZ < 10f)
-            viewZ = (pawn.Flags & (uint)PlayerFlags.FL_DUCKING) != 0 ? 46f : 64f;
+            viewZ = (World.FlagsOf(pawn) & (uint)PlayerFlags.FL_DUCKING) != 0 ? 46f : 64f;
 
         return new Vector3(origin.X, origin.Y, origin.Z + viewZ);
     }
@@ -449,7 +447,7 @@ public sealed class TeleportService : ITeleportService
     {
         // Physics-based Dash-Teleport fallback (zero native pointers, 100% wall/floor/ceiling-safe):
         // Launches the player along their aim vector using CS2's native movement physics so they can never clip into geometry.
-        var eyeAngles = pawn.EyeAngles;
+        var eyeAngles = World.Angles(pawn);
         if (!IsFiniteAngles(eyeAngles))
             return false;
 
@@ -457,13 +455,13 @@ public sealed class TeleportService : ITeleportService
         float force = Math.Clamp(maxDistance * 0.85f, 700f, 1400f);
         const float zBoost = 150f;
 
-        float currentVelZ = pawn.AbsVelocity?.Z ?? 0f;
+        float currentVelZ = World.Velocity(pawn)?.Z ?? 0f;
         var launchVel = new Vector(
             dir.X * force,
             dir.Y * force,
             MathF.Max(currentVelZ, dir.Z * force + zBoost));
 
-        pawn.Teleport(null, null, launchVel);
+        World.Move(pawn, null, null, launchVel);
         return true;
     }
 

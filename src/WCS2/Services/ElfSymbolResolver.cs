@@ -64,7 +64,7 @@ public sealed class ElfResolvedSymbols
 /// Parsed disk image and runtime load bounds for a Linux x86_64 ELF64 module.
 /// Reused across dynamic resolution and bounded byte-signature scanning so the binary is read once.
 /// </summary>
-public sealed class ElfLoadedModule
+public class ElfLoadedModule
 {
     private readonly byte[] _data;
     private readonly Dictionary<string, ElfSymbolResolver.ElfSection> _sections;
@@ -84,14 +84,14 @@ public sealed class ElfLoadedModule
         _sections = sections;
     }
 
-    public ElfResolvedSymbols ResolveDynamic(
+    public virtual ElfResolvedSymbols ResolveDynamic(
         string traceShapeVprofString,
         string traceFilterRttiName,
         ILogger logger)
         => ElfSymbolResolver.ResolveDynamicFromLoaded(
             _data, RuntimeBase, Bounds, _sections, traceShapeVprofString, traceFilterRttiName, logger);
 
-    public IntPtr ResolveUniqueSignature(
+    public virtual IntPtr ResolveUniqueSignature(
         string pattern,
         int ripOffset,
         int instrSize,
