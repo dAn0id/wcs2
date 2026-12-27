@@ -2915,10 +2915,17 @@ public sealed class WcsMenuService
         {
             var targets = GetLoadedOnlineHumans();
             if (targets.Count == 0) { _effects.PrintChat(a, "No loaded online players found."); return; }
+            // WCS-140: count only XP actually credited; no success audit when every
+            // target was skipped (max level / race unavailable).
+            int succeeded = 0, totalAwarded = 0;
             foreach (var (p, _) in targets)
-                _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
-            AuditAdminAction(a, "give_xp_all", 0UL, $"+100 XP to {targets.Count} player(s)");
-            _effects.PrintChat(a, $"Gave +100 XP to {targets.Count} online player(s).");
+            {
+                int awarded = _progression.GiveXp(p, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
+                if (AdminXpGrantOutcome.IsSuccess(awarded)) { succeeded++; totalAwarded += awarded; }
+            }
+            if (succeeded > 0)
+                AuditAdminAction(a, "give_xp_all", 0UL, $"+{totalAwarded} XP to {succeeded} of {targets.Count} player(s) (requested +100 XP each)");
+            _effects.PrintChat(a, AdminXpGrantOutcome.FormatBulk(100, targets.Count, succeeded, totalAwarded));
         });
         AddPersistentAllAction("Give +1 Level (All)", a =>
         {
@@ -2981,9 +2988,11 @@ public sealed class WcsMenuService
 
         AddPersistentTargetAction("Give +100 XP", (a, target) =>
         {
-            _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
-            AuditAdminAction(a, "give_xp", target.SteamID, $"+100 XP to {target.PlayerName}");
-            _effects.PrintChat(a, $"Gave +100 XP to {target.PlayerName}.");
+            // WCS-140: no success audit/report when 0 XP were credited.
+            int awarded = _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
+            if (AdminXpGrantOutcome.IsSuccess(awarded))
+                AuditAdminAction(a, "give_xp", target.SteamID, $"+{awarded} XP to {target.PlayerName} (requested +100 XP)");
+            _effects.PrintChat(a, AdminXpGrantOutcome.FormatSingle(target.PlayerName, 100, awarded));
         });
         AddPersistentTargetAction("Give +1 Level", (a, target) =>
         {

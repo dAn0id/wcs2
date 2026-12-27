@@ -4218,11 +4218,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
         else
         {
-            _progression.GiveXp(target, amount, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
-            AuditAdminAction(caller, "give_xp", target.SteamID, $"+{amount} XP to {target.PlayerName} via {commandName}");
-            Reply($"Gave +{amount} XP to {target.PlayerName}.");
-            if (caller == null || target.Slot != caller.Slot)
-                _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} XP{ChatColors.Default}.");
+            // WCS-140: GiveXp credits 0 at max level / unknown race; only audit and
+            // report success for XP actually credited. The target already gets the
+            // GiveXp chat message, so no extra (possibly overstated) notice here.
+            int awarded = _progression.GiveXp(target, amount, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
+            if (AdminXpGrantOutcome.IsSuccess(awarded))
+                AuditAdminAction(caller, "give_xp", target.SteamID, $"+{awarded} XP to {target.PlayerName} via {commandName} (requested +{amount} XP)");
+            Reply(AdminXpGrantOutcome.FormatSingle(target.PlayerName, amount, awarded));
         }
     }
 
