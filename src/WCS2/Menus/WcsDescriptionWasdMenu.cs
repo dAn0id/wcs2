@@ -33,11 +33,14 @@ public class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : WasdMenu(
             // avoids the property setter's ConfigManager (native game dir) read.
             SelectKeyBackingField.SetValue(this, normalized);
         }
-        else if (Interlocked.Exchange(ref _loggedMissingSelectKeyField, 1) == 0)
+        else
         {
-            Plugin.Logger.LogWarning(
-                "[WCS2] WcsDescriptionWasdMenu: CS2MenuManager field 'BaseMenu._wasdMenuSelectKey' was not found via reflection; per-player select key override may be ignored when ForceConfigSettings=true.");
             WasdMenu_SelectKey = normalized;
+            if (Interlocked.Exchange(ref _loggedMissingSelectKeyField, 1) == 0)
+            {
+                Plugin.Logger.LogWarning(
+                    "[WCS2] WcsDescriptionWasdMenu: CS2MenuManager field 'BaseMenu._wasdMenuSelectKey' was not found via reflection; per-player select key override may be ignored when ForceConfigSettings=true.");
+            }
         }
     }
 

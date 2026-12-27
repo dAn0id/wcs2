@@ -36,7 +36,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private const ulong MethodVaddr = TextVaddr + 0x500;
     private const ulong GlobalVaddr = BssVaddr + 0x10;
 
-    private static readonly IntPtr DefaultBase = (IntPtr)unchecked(0x7F00_0000_0000L);
+    private static readonly IntPtr DefaultBase = unchecked((IntPtr)0x7F00_0000_0000L);
 
     private readonly List<string> _tempFiles = new();
 
