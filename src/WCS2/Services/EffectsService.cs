@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.RegularExpressions;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -9,6 +11,7 @@ using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
 using WCS2.Config;
 using WCS2.Skills;
+using Timer = CounterStrikeSharp.API.Modules.Timers.Timer;
 
 namespace WCS2.Services;
 
@@ -18,7 +21,9 @@ namespace WCS2.Services;
 /// </summary>
 public sealed partial class EffectsService : IEffectsService
 {
-    private readonly BasePlugin _plugin;
+    private readonly BasePlugin? _plugin;
+    private readonly Func<float, Action, TimerFlags?, Timer?>? _timerFactory;
+    private readonly ILogger? _logger;
     private WcsConfig _config;
     private int _activeBeamCount;
     private int _activeParticleCount;
@@ -36,6 +41,37 @@ public sealed partial class EffectsService : IEffectsService
         _plugin.RegisterListener<Listeners.OnMapStart>(_ => OnMapStart());
     }
 
+    // Test seam: BasePlugin cannot be constructed outside the game server, so tests
+    // inject timer/logger/clock and beam/particle sinks instead. Production always
+    // uses the plugin constructor above and leaves every sink null.
+    internal EffectsService(WcsConfig config,
+        Func<float, Action, TimerFlags?, Timer?>? timerFactory = null, ILogger? logger = null)
+    {
+        _config = config;
+        _timerFactory = timerFactory;
+        _logger = logger;
+    }
+
+    private ILogger Logger => _logger ?? _plugin?.Logger ?? NullLogger.Instance;
+
+    private Timer? AddTimer(float delay, Action callback, TimerFlags? flags = null)
+        => _timerFactory != null ? _timerFactory(delay, callback, flags)
+            : _plugin!.AddTimer(delay, callback, flags);
+
+    internal Func<float>? Clock { get; set; }
+    private float Now => Clock?.Invoke() ?? Server.CurrentTime;
+
+    // When set (tests only), beam/particle spawns are reported to the sink instead of
+    // creating native entities; returning false simulates a failed spawn.
+    internal Func<Vector, Vector, Color, float, bool>? BeamSink { get; set; }
+    internal Func<Vector, string, float, bool>? ParticleSink { get; set; }
+    internal int ActiveBeamCount => _activeBeamCount;
+    internal int ActiveParticleCount => _activeParticleCount;
+    private static readonly CBeam SinkBeam =
+        (CBeam)RuntimeHelpers.GetUninitializedObject(typeof(CBeam));
+    private static readonly CParticleSystem SinkParticle =
+        (CParticleSystem)RuntimeHelpers.GetUninitializedObject(typeof(CParticleSystem));
+
     public void UpdateConfig(WcsConfig config) => _config = config;
     public void OnMapStart()
     {
@@ -52,6 +88,12 @@ public sealed partial class EffectsService : IEffectsService
 
     private CBeam? CreateBeamEntity(Vector start, float endX, float endY, float endZ, Color color, float width)
     {
+        if (BeamSink != null)
+        {
+            if (!BeamSink(start, new Vector(endX, endY, endZ), color, Math.Clamp(width, 0.5f, 15f)))
+                return null;
+            return SinkBeam; // not tracked in _visuals: entity hashing is native
+        }
         var beam = Utilities.CreateEntityByName<CBeam>("beam");
         if (beam == null || !beam.IsValid) return null;
 
@@ -73,7 +115,7 @@ public sealed partial class EffectsService : IEffectsService
         int spawnedCount = beams.Count;
         _activeBeamCount += spawnedCount;
         float life = Math.Clamp(duration, 0.1f, 3.5f);
-        _plugin.AddTimer(life, () =>
+        AddTimer(life, () =>
         {
             _activeBeamCount = Math.Max(0, _activeBeamCount - spawnedCount);
             for (int i = 0; i < beams.Count; i++)
@@ -98,7 +140,7 @@ public sealed partial class EffectsService : IEffectsService
 
         _activeBeamCount++;
         float life = Math.Clamp(duration, 0.1f, 3.0f);
-        _plugin.AddTimer(life, () =>
+        AddTimer(life, () =>
         {
             _activeBeamCount = Math.Max(0, _activeBeamCount - 1);
             try
@@ -226,7 +268,7 @@ public sealed partial class EffectsService : IEffectsService
         for (int stage = 1; stage < stages; stage++)
         {
             int capturedStage = stage;
-            _plugin.AddTimer(stage * stepInterval, () => SpawnStage(capturedStage), TimerFlags.STOP_ON_MAPCHANGE);
+            AddTimer(stage * stepInterval, () => SpawnStage(capturedStage), TimerFlags.STOP_ON_MAPCHANGE);
         }
     }
 
@@ -266,7 +308,7 @@ public sealed partial class EffectsService : IEffectsService
             else
             {
                 float delay = i * interval;
-                _plugin.AddTimer(delay, () =>
+                AddTimer(delay, () =>
                 {
                     DrawBeamRing(snapCenter, waveRadius, color, waveWidth, life, segs, zOffset);
                 }, TimerFlags.STOP_ON_MAPCHANGE);
@@ -526,16 +568,16 @@ public sealed partial class EffectsService : IEffectsService
         float clampedInterval = Math.Clamp(interval, 0.05f, 0.5f);
         float clampedSegLife = Math.Clamp(segmentLife, 0.1f, 3.0f);
         float clampedWidth = Math.Clamp(width, 0.5f, 15f);
-        float expiresAt = Server.CurrentTime + clampedDur;
+        float expiresAt = Now + clampedDur;
 
         float prevX = initOrigin.X;
         float prevY = initOrigin.Y;
         float prevZ = initOrigin.Z + zOffset;
 
         CounterStrikeSharp.API.Modules.Timers.Timer? trailTimer = null;
-        trailTimer = _plugin.AddTimer(clampedInterval, () =>
+        trailTimer = AddTimer(clampedInterval, () =>
         {
-            if (Server.CurrentTime >= expiresAt)
+            if (Now >= expiresAt)
             {
                 try { trailTimer?.Kill(); } catch { }
                 return;
@@ -610,6 +652,18 @@ public sealed partial class EffectsService : IEffectsService
     {
         status = "budget exhausted";
         if (IsParticleBudgetExhausted(_activeParticleCount)) return false;
+        if (ParticleSink != null)
+        {
+            if (!ParticleSink(position, resource, lifetime))
+            {
+                status = "entity unavailable";
+                return false;
+            }
+            status = "active=True index=1";
+            ScheduleParticleBudgetCleanup(lifetime);
+            onSpawn?.Invoke(SinkParticle);
+            return true;
+        }
         CParticleSystem? particle = null;
         bool scheduled = false;
         try
@@ -640,7 +694,7 @@ public sealed partial class EffectsService : IEffectsService
         catch (Exception ex)
         {
             status = "spawn error (see server log)";
-            _plugin.Logger.LogWarning(ex, "Particle spawn failed for {Resource}", resource);
+            Logger.LogWarning(ex, "Particle spawn failed for {Resource}", resource);
             return false;
         }
         finally
@@ -656,6 +710,12 @@ public sealed partial class EffectsService : IEffectsService
     {
         if (string.IsNullOrWhiteSpace(particlePath)) return;
         if (IsParticleBudgetExhausted(_activeParticleCount)) return;
+        if (ParticleSink != null)
+        {
+            if (ParticleSink(origin, particlePath, durationSeconds))
+                ScheduleParticleBudgetCleanup(durationSeconds);
+            return;
+        }
         var particle = Utilities.CreateEntityByName<CParticleSystem>("info_particle_system");
         if (particle == null || !particle.IsValid) return;
 
@@ -671,10 +731,19 @@ public sealed partial class EffectsService : IEffectsService
         ScheduleParticleCleanup(particle, durationSeconds);
     }
 
+    // Budget accounting shared by the particle test sink (no native entity to remove).
+    private void ScheduleParticleBudgetCleanup(float durationSeconds)
+    {
+        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+            _activeParticleCount = Math.Max(0, _activeParticleCount - 1),
+            TimerFlags.STOP_ON_MAPCHANGE);
+        _activeParticleCount++;
+    }
+
     private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
     {
         _visuals.Add(particle);
-        _plugin.AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
         {
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
             _visuals.Remove(particle);
@@ -730,7 +799,7 @@ public sealed partial class EffectsService : IEffectsService
         }
         catch (Exception ex)
         {
-            _plugin.Logger.LogWarning(ex, "Unable to send screen shake");
+            Logger.LogWarning(ex, "Unable to send screen shake");
             return false;
         }
     }
@@ -798,7 +867,7 @@ public sealed partial class EffectsService : IEffectsService
         }
         catch (Exception ex)
         {
-            _plugin.Logger.LogWarning(ex, "Unable to play local sound {SoundEvent}", soundEvent);
+            Logger.LogWarning(ex, "Unable to play local sound {SoundEvent}", soundEvent);
         }
     }
 
@@ -818,7 +887,7 @@ public sealed partial class EffectsService : IEffectsService
             CBaseEntity emitter = player.PlayerPawn?.Value is { IsValid: true } pawn ? pawn : player;
             if (emitter.AbsOrigin is { } pos) PlayWorld(player, pos, soundEvent, clampedVol, emitter);
         }
-        catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Unable to emit sound {SoundEvent}", soundEvent); }
     }
 
     public void PlaySoundAll(string soundEvent)
@@ -874,7 +943,7 @@ public sealed partial class EffectsService : IEffectsService
 
         if (lifetime > 0f)
         {
-            _plugin.AddTimer(lifetime, () =>
+            AddTimer(lifetime, () =>
             {
                 try
                 {

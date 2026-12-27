@@ -522,9 +522,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetClipMultiplier(CCSPlayerController player, float multiplier)
     {
-        if (!TryGetAlivePawn(player, out _)) return;
+        if (!World.TryLivePawn(player, out _)) return;
         float clamped = float.IsFinite(multiplier) ? Math.Clamp(multiplier, 1.0f, 5.0f) : 1.0f;
-        var st = GetOrCreate(player.Slot);
+        var st = GetOrCreate(World.Slot(player));
         st.ClipMultiplier = MathF.Max(st.ClipMultiplier, clamped);
     }
 
@@ -555,8 +555,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetSpeed(CCSPlayerController player, float value, bool additive = false, float duration = 0f, string? source = null)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
 
         if (duration > 0f)
         {
@@ -566,13 +566,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedSpeedEffects[timerTag] = (value, additive);
             ApplySpeed(pawn, state);
 
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 if (!st.TimedSpeedEffects.Remove(timerTag)) return;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                     ApplySpeed(livePawn, st);
             }, repeat: false, tag: timerTag);
         }
@@ -589,8 +589,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetSpeedMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f)
     {
         if (string.IsNullOrWhiteSpace(source)) return;
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
 
         string timerTag = $"spd_mult_{source}";
         CancelPlayerTimers(player, timerTag);
@@ -600,13 +600,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 if (!st.SpeedMultipliers.Remove(source)) return;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                     ApplySpeed(livePawn, st);
             }, repeat: false, tag: timerTag);
         }
@@ -614,11 +614,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ClearSpeedMultiplier(CCSPlayerController player, string source)
     {
-        if (player == null || !player.IsValid || string.IsNullOrWhiteSpace(source)) return;
+        if (player == null || !World.EntityValid(player) || string.IsNullOrWhiteSpace(source)) return;
         CancelPlayerTimers(player, $"spd_mult_{source}");
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
         if (!state.SpeedMultipliers.Remove(source)) return;
-        if (TryGetAlivePawn(player, out var pawn))
+        if (World.TryLivePawn(player, out var pawn))
             ApplySpeed(pawn, state);
     }
 
@@ -684,8 +684,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetGravityMultiplier(CCSPlayerController player, string source, float multiplier, float duration = 0f)
     {
         if (string.IsNullOrWhiteSpace(source)) return;
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
 
         string timerTag = $"grav_mult_{source}";
         CancelPlayerTimers(player, timerTag);
@@ -695,13 +695,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 if (!st.GravityMultipliers.Remove(source)) return;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                     RecomputeAndApplyGravity(livePawn, st);
             }, repeat: false, tag: timerTag);
         }
@@ -709,8 +709,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetGravity(CCSPlayerController player, float scale, float duration = 0f, string? source = null)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
         float clamped = Math.Clamp(scale, 0.05f, 4.0f);
         string tag = source ?? "gravity_temp";
 
@@ -721,13 +721,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedGravityOverrides[tag] = clamped;
             RecomputeAndApplyGravity(pawn, state);
 
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 if (!st.TimedGravityOverrides.Remove(tag)) return;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                     RecomputeAndApplyGravity(livePawn, st);
             }, repeat: false, tag: tag);
         }
@@ -750,8 +750,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetLongjump(CCSPlayerController player, float multiplier, bool additive = false)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         state.LongjumpMultiplier = additive
             ? Math.Clamp(state.LongjumpMultiplier + multiplier, 1.0f, 3.5f)
             : Math.Clamp(multiplier, 1.0f, 3.5f);
@@ -759,8 +759,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void OnPlayerJump(CCSPlayerController player)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
         if (state.LongjumpMultiplier <= 1.01f) return;
 
         var vel = pawn.AbsVelocity;
@@ -776,9 +776,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         int clampedAlpha = Math.Clamp(alpha, 0, 255);
         // Preserve stronger passive invisibility when stacking base/passive sources (e.g. race cloak + Cloak of Shadows)
-        if (duration <= 0f && string.IsNullOrEmpty(source) && TryGetAlivePawn(player, out _))
+        if (duration <= 0f && string.IsNullOrEmpty(source) && World.TryLivePawn(player, out _))
         {
-            var state = GetOrCreate(player.Slot);
+            var state = GetOrCreate(World.Slot(player));
             if (state.HasCustomInvisibility)
                 clampedAlpha = Math.Min(state.BaseRenderColor.A, clampedAlpha);
             if (clampedAlpha < 255)
@@ -820,8 +820,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetColor(CCSPlayerController player, int r, int g, int b, int a = 255, float duration = 0f, string? source = null)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
         var color = Color.FromArgb(
             Math.Clamp(a, 0, 255),
             Math.Clamp(r, 0, 255),
@@ -836,13 +836,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.TimedRenderOverrides[key] = (color, ++_renderOverrideSeq);
             UpdateEffectiveRender(state, pawn);
 
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 if (!st.TimedRenderOverrides.Remove(key)) return;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                TryGetAlivePawn(p, out var livePawn);
+                var p = World.Find(slot);
+                World.TryLivePawn(p, out var livePawn);
                 UpdateEffectiveRender(st, livePawn);
             }, repeat: false, tag: key);
         }
@@ -874,8 +874,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetGlow(CCSPlayerController player, Color color, float duration = 0f)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "glow_temp");
 
         state.IsGlowing = true;
@@ -883,13 +883,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
                 st.IsGlowing = false;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                     ApplyGlow(livePawn, false, Color.FromArgb(0, 0, 0, 0));
             }, repeat: false, tag: "glow_temp");
         }
@@ -897,11 +897,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ClearGlow(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid) return;
+        if (player == null || !World.EntityValid(player)) return;
         CancelPlayerTimers(player, "glow_temp");
-        if (_states.TryGetValue(player.Slot, out var st))
+        if (_states.TryGetValue(World.Slot(player), out var st))
             st.IsGlowing = false;
-        if (TryGetAlivePawn(player, out var pawn))
+        if (World.TryLivePawn(player, out var pawn))
             ApplyGlow(pawn, false, Color.FromArgb(0, 0, 0, 0));
     }
 
@@ -950,8 +950,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // Re-syncs custom render color (including newly equipped weapons/wearables) and speed after spawn/equip events
     public void ReapplyRenderState(CCSPlayerController player)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
         if (state.HasCustomRender && (state.RenderColor.A < 255 || state.RenderColor.R < 255 || state.RenderColor.G < 255 || state.RenderColor.B < 255))
         {
             ApplyRenderToPlayerAndGear(pawn, state.RenderColor);
@@ -999,7 +999,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void Cleanse(CCSPlayerController player)
     {
-        if (!TryGetAlivePawn(player, out var pawn) || !_states.TryGetValue(player.Slot, out var state)) return;
+        if (!World.TryLivePawn(player, out var pawn) || !_states.TryGetValue(World.Slot(player), out var state)) return;
         if (state.IsFrozen) SetFreeze(player, false);
         foreach (var tag in state.Timers.Select(t => t.Tag).Where(t =>
             t != null && (t.StartsWith("dot_") || t.StartsWith("burn_tick_"))).Distinct().ToArray())
@@ -1027,8 +1027,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetFreeze(CCSPlayerController player, bool frozen, float duration = 0f)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
         if (frozen && state.FreezeImmune) return;
 
         CancelPlayerTimers(player, "freeze_temp");
@@ -1037,11 +1037,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (frozen && duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (!TryGetAlivePawn(p, out var livePawn)) return;
+                var p = World.Find(slot);
+                if (!World.TryLivePawn(p, out var livePawn)) return;
                 if (_states.TryGetValue(slot, out var st) && st.IsFrozen)
                 {
                     st.IsFrozen = false;
@@ -1053,8 +1053,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetMoveType(CCSPlayerController player, MoveType_t moveType)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        GetOrCreate(player.Slot).HasCustomMoveType = true;
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        GetOrCreate(World.Slot(player)).HasCustomMoveType = true;
         ApplyMoveType(pawn, moveType);
     }
 
@@ -1089,15 +1089,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetJetpack(CCSPlayerController player, bool enabled, float thrust = 320f, float duration = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "jetpack_temp");
         state.JetpackEnabled = enabled;
         state.JetpackThrust = thrust;
 
         if (enabled && duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
@@ -1108,33 +1108,33 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetFallDamageImmune(CCSPlayerController player, bool immune)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).FallDamageImmune = immune;
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).FallDamageImmune = immune;
     }
 
     public bool IsFallDamageImmune(CCSPlayerController player)
-        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.FallDamageImmune;
+        => World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st) && st.FallDamageImmune;
 
     public void SetHeadshotImmune(CCSPlayerController player, bool immune)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).HeadshotImmune = immune;
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).HeadshotImmune = immune;
     }
 
     public bool IsHeadshotImmune(CCSPlayerController player)
-        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.HeadshotImmune;
+        => World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st) && st.HeadshotImmune;
 
     public void AddHeadshotBlockCharges(CCSPlayerController player, int charges)
     {
-        if (player == null || !player.IsValid) return;
-        var st = GetOrCreate(player.Slot);
+        if (player == null || !World.EntityValid(player)) return;
+        var st = GetOrCreate(World.Slot(player));
         st.HeadshotBlockCharges = Math.Max(0, st.HeadshotBlockCharges + charges);
     }
 
     public bool TryConsumeHeadshotBlock(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid) return false;
-        if (!_states.TryGetValue(player.Slot, out var st) || st.HeadshotBlockCharges <= 0)
+        if (player == null || !World.EntityValid(player)) return false;
+        if (!_states.TryGetValue(World.Slot(player), out var st) || st.HeadshotBlockCharges <= 0)
             return false;
         st.HeadshotBlockCharges--;
         return true;
@@ -1197,20 +1197,20 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetFreezeImmune(CCSPlayerController player, bool immune)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).FreezeImmune = immune;
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).FreezeImmune = immune;
     }
 
     public bool IsFreezeImmune(CCSPlayerController player)
-        => player.IsValid && _states.TryGetValue(player.Slot, out var st) && st.FreezeImmune;
+        => World.EntityValid(player) && _states.TryGetValue(World.Slot(player), out var st) && st.FreezeImmune;
 
     // --- Silent Footsteps, Cash, Collision & Weapon Modifiers ---
 
     // Indexes the player's pawn entity index for O(1) footstep sound suppression (or defers indexing if pawn isn't spawned yet)
     public void SetSilentFootsteps(CCSPlayerController player, bool enabled)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         if (!enabled)
         {
             ClearSilentFootstepsInternal(state);
@@ -1263,8 +1263,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         foreach (var (slot, st) in _states)
         {
             if (!st.SilentFootsteps || st.SilentFootstepsPawnIndex > 0) continue;
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (p != null && p.IsValid && p.PlayerPawn?.Value is { IsValid: true } pawn && pawn.Index > 0)
+            var p = World.Find(slot);
+            if (p != null && World.EntityValid(p) && p.PlayerPawn?.Value is { IsValid: true } pawn && pawn.Index > 0)
             {
                 st.SilentFootstepsPawnIndex = pawn.Index;
                 _silentPawnIndices.Add((int)pawn.Index);
@@ -1277,7 +1277,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetCash(CCSPlayerController player, int amount, bool add = true)
     {
-        if (!player.IsValid || player.InGameMoneyServices == null) return;
+        if (!World.EntityValid(player) || player.InGameMoneyServices == null) return;
         int cur = player.InGameMoneyServices.Account;
         player.InGameMoneyServices.Account = Math.Clamp(add ? cur + amount : amount, 0, 16000);
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_pInGameMoneyServices");
@@ -1285,8 +1285,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetNoBlock(CCSPlayerController player, bool enabled)
     {
-        if (!TryGetAlivePawn(player, out var pawn) || pawn.Collision == null) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn) || pawn.Collision == null) return;
+        var state = GetOrCreate(World.Slot(player));
         state.NoBlockEnabled = enabled;
         pawn.Collision.CollisionGroup = (byte)(enabled
             ? CollisionGroup.COLLISION_GROUP_DISSOLVING
@@ -1296,15 +1296,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetAttackSpeed(CCSPlayerController player, float multiplier, float duration = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         float clamped = Math.Clamp(multiplier, 0.5f, 2.0f);
         CancelPlayerTimers(player, "attackspeed_temp");
 
         if (duration > 0f)
         {
             state.TimedAttackSpeedMultiplier = clamped;
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
@@ -1320,14 +1320,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetNoRecoil(CCSPlayerController player, bool enabled, float duration = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "norecoil_temp");
         state.NoRecoilEnabled = enabled;
 
         if (enabled && duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
@@ -1338,8 +1338,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetFov(CCSPlayerController player, uint fov, float duration = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "fov_temp");
         state.HasCustomFov = fov != 90;
         player.DesiredFOV = fov;
@@ -1347,13 +1347,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (duration > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
             {
                 if (_states.TryGetValue(slot, out var st))
                     st.HasCustomFov = false;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (p != null && p.IsValid)
+                var p = World.Find(slot);
+                if (p != null && World.EntityValid(p))
                 {
                     p.DesiredFOV = 90;
                     Utilities.SetStateChanged(p, "CBasePlayerController", "m_iDesiredFOV");
@@ -1364,9 +1364,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetScale(CCSPlayerController player, float scale, float durationSeconds = 0f)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
+        if (!World.TryLivePawn(player, out var pawn)) return;
         float clamped = Math.Clamp(scale, 0.4f, 2.0f);
-        var state = GetOrCreate(player.Slot);
+        var state = GetOrCreate(World.Slot(player));
 
         CancelPlayerTimers(player, "scale_temp");
         state.Scale = clamped;
@@ -1379,7 +1379,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (durationSeconds > 0f)
         {
-            int slot = player.Slot;
+            int slot = World.Slot(player);
             SchedulePlayerTimer(player, durationSeconds, () =>
             {
                 if (!_states.TryGetValue(slot, out var st)) return;
@@ -1387,8 +1387,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 st.Scale = restore;
                 if (MathF.Abs(restore - 1.0f) <= 0.001f)
                     st.HasCustomScale = false;
-                var p = Utilities.GetPlayerFromSlot(slot);
-                if (TryGetAlivePawn(p, out var livePawn))
+                var p = World.Find(slot);
+                if (World.TryLivePawn(p, out var livePawn))
                 {
                     ApplyScale(livePawn, restore);
                 }
@@ -1417,9 +1417,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetInfiniteAmmo(CCSPlayerController player, float chancePercent, float durationSeconds = 0f)
     {
-        if (!player.IsValid) return;
+        if (!World.EntityValid(player)) return;
         float clamped = Math.Clamp(chancePercent, 0f, 100f);
-        var state = GetOrCreate(player.Slot);
+        var state = GetOrCreate(World.Slot(player));
 
         if (durationSeconds <= 0f)
         {
@@ -1431,7 +1431,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "infinite_ammo_temp");
         state.TimedInfiniteAmmoChance = clamped;
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
             if (_states.TryGetValue(slot, out var st))
@@ -1470,8 +1470,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetExplosiveMolotov(CCSPlayerController player, ExplosiveMolotovConfig config, float durationSeconds = 0f)
     {
-        if (!player.IsValid || config == null) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player) || config == null) return;
+        var state = GetOrCreate(World.Slot(player));
 
         if (durationSeconds <= 0f)
         {
@@ -1481,7 +1481,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "explosive_molotov_temp");
         state.TimedExplosiveMolotov = config;
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
             if (_states.TryGetValue(slot, out var st))
@@ -1506,8 +1506,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetPoisonSmoke(CCSPlayerController player, PoisonSmokeConfig config, float durationSeconds = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
 
         if (durationSeconds <= 0f)
         {
@@ -1517,13 +1517,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "poison_smoke_temp");
         state.TimedPoisonSmoke = config;
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+            var live = World.Find(slot);
+            if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
             if (_states.TryGetValue(slot, out var st))
                 st.TimedPoisonSmoke = null;
@@ -1547,8 +1547,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetDecoyTeleport(CCSPlayerController player, DecoyTeleportConfig config, float durationSeconds = 0f)
     {
-        if (!player.IsValid) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
 
         if (durationSeconds <= 0f)
         {
@@ -1558,13 +1558,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "decoy_teleport_temp");
         state.TimedDecoyTeleport = config;
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+            var live = World.Find(slot);
+            if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
             if (_states.TryGetValue(slot, out var st))
                 st.TimedDecoyTeleport = null;
@@ -1593,9 +1593,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         bool knifeOnly = true,
         string? chickenModel = null)
     {
-        if (!TryGetAlivePawn(player, out _) || durationSeconds <= 0f) return;
+        if (!World.TryLivePawn(player, out _) || durationSeconds <= 0f) return;
 
-        var state = GetOrCreate(player.Slot);
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "hex_chicken");
 
         string modelPath = string.IsNullOrWhiteSpace(chickenModel)
@@ -1607,18 +1607,18 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HexKnifeOnly = knifeOnly;
         state.HexIncomingDamageMultiplier = Math.Clamp(incomingDamageMultiplier, 1.0f, 3.0f);
 
-        if (knifeOnly && !player.IsBot)
+        if (knifeOnly && !World.IsBot(player))
         {
             player.ExecuteClientCommand("slot3");
         }
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+            var live = World.Find(slot);
+            if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
             if (_states.TryGetValue(slot, out var st))
             {
@@ -1647,9 +1647,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         bool breakOnAttack,
         Color tintColor)
     {
-        if (!TryGetAlivePawn(player, out _) || durationSeconds <= 0f) return;
+        if (!World.TryLivePawn(player, out _) || durationSeconds <= 0f) return;
 
-        var state = GetOrCreate(player.Slot);
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "spirit_walk");
 
         state.IsSpiritWalking = true;
@@ -1660,13 +1660,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
         SetNoBlock(player, true);
         SetInvisibility(player, Math.Clamp(alpha, 0, 255), tintColor.R, tintColor.G, tintColor.B, durationSeconds, source: "spirit_walk");
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+            var live = World.Find(slot);
+            if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
             CancelSpiritWalk(live, silent: true);
         }, repeat: false, tag: "spirit_walk");
@@ -1680,8 +1680,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void CancelSpiritWalk(CCSPlayerController player, bool silent = false)
     {
-        if (player == null || !player.IsValid) return;
-        if (!_states.TryGetValue(player.Slot, out var state) || !state.IsSpiritWalking) return;
+        if (player == null || !World.EntityValid(player)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state) || !state.IsSpiritWalking) return;
 
         state.IsSpiritWalking = false;
         state.SpiritWalkBreakOnAttack = false;
@@ -1691,25 +1691,25 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (state.TimedRenderOverrides.Remove("spirit_walk"))
         {
-            TryGetAlivePawn(player, out var pawn);
+            World.TryLivePawn(player, out var pawn);
             UpdateEffectiveRender(state, pawn);
         }
 
         SetGodMode(player, false);
         SetNoBlock(player, false);
-        if (player.PawnIsAlive && player.PlayerPawn.Value?.AbsOrigin is { } exit)
+        if (World.PawnAlive(player) && World.PlayerOrigin(player) is { } exit)
             _effects.PlaySkillFx(SkillFx.Spirit, exit, player);
     }
 
     public void AddTemporaryHealth(CCSPlayerController player, int bonusHp, float durationSeconds, string tag)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
+        if (!World.TryLivePawn(player, out var pawn)) return;
         if (bonusHp <= 0 || durationSeconds <= 0f) return;
 
         string key = string.IsNullOrWhiteSpace(tag) ? "default" : tag;
         string timerTag = $"temphp_{key}";
 
-        var state = GetOrCreate(player.Slot);
+        var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, timerTag);
 
         state.TempHealthBonuses.TryGetValue(key, out int previousBonus);
@@ -1722,13 +1722,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
             Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
         }
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
-            var live = Utilities.GetPlayerFromSlot(slot);
-            if (live == null || !live.IsValid || live.IsBot != isBot || (!isBot && live.SteamID != steamId))
+            var live = World.Find(slot);
+            if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
             if (!_states.TryGetValue(slot, out var st)) return;
             if (!st.TempHealthBonuses.Remove(key, out int amt) || amt <= 0) return;
@@ -1744,11 +1744,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // Arms passive or timed air-dash and snapshots current buttons so holding Jump at activation doesn't misfire
     public void SetAirDash(CCSPlayerController player, AirDashConfig config, float durationSeconds = 0f)
     {
-        if (!player.IsValid || config == null) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player) || config == null) return;
+        var state = GetOrCreate(World.Slot(player));
 
         ulong initButtons = 0UL;
-        if (TryGetAlivePawn(player, out var pawn))
+        if (World.TryLivePawn(player, out var pawn))
         {
             var buttons = pawn.MovementServices?.As<CCSPlayer_MovementServices>()?.Buttons;
             if (buttons != null && buttons.ButtonStates.Length > 0)
@@ -1758,7 +1758,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.AirDashPrevButtons = initButtons;
         state.AirDashJumpedOff = false;
         state.AirDashAirSince = -1f;
-        state.AirDashArmedAt = Server.CurrentTime;
+        state.AirDashArmedAt = World.Time;
         state.AirDashNextReadyAt = 0f;
 
         if (durationSeconds <= 0f)
@@ -1769,7 +1769,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         CancelPlayerTimers(player, "air_dash_temp");
         state.TimedAirDash = config;
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         SchedulePlayerTimer(player, durationSeconds, () =>
         {
             if (_states.TryGetValue(slot, out var st))
@@ -1781,8 +1781,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetPropDisguise(CCSPlayerController player, string modelPath)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        var state = GetOrCreate(player.Slot);
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        var state = GetOrCreate(World.Slot(player));
         ClearPropDisguiseInternal(state);
 
         // Create and validate prop BEFORE hiding the player model so creation failures never leave the player invisible
@@ -1798,7 +1798,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         CancelAllTimedRenderOverrides(player, state);
         state.DisguiseProp = prop;
         state.DisguisePropIndex = prop.Index;
-        _entityHiddenFromSlot[prop.Index] = player.Slot;
+        _entityHiddenFromSlot[prop.Index] = World.Slot(player);
         _activeDisguiseCount++;
 
         state.BaseRenderColor = Color.FromArgb(0, 255, 255, 255);
@@ -1807,14 +1807,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ClearPropDisguise(CCSPlayerController player)
     {
-        if (!player.IsValid) return;
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        if (!World.EntityValid(player)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
         ClearPropDisguiseInternal(state);
 
         CancelAllTimedRenderOverrides(player, state);
         state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
         state.HasCustomInvisibility = false;
-        TryGetAlivePawn(player, out var pawn);
+        World.TryLivePawn(player, out var pawn);
         UpdateEffectiveRender(state, pawn);
     }
 
@@ -1855,8 +1855,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity)
     {
-        if (!player.IsValid || entity == null || !entity.IsValid) return;
-        GetOrCreate(player.Slot).SpawnedEntities.Add(entity);
+        if (!World.EntityValid(player) || entity == null || !entity.IsValid) return;
+        GetOrCreate(World.Slot(player)).SpawnedEntities.Add(entity);
     }
 
     /// <summary>
@@ -2006,8 +2006,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetBaseEvasionChance(CCSPlayerController player, float chance)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).BaseEvasionChance = Math.Clamp(chance, 0f, 100f);
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).BaseEvasionChance = Math.Clamp(chance, 0f, 100f);
     }
 
     public float GetVictimEvasionChance(int slot)
@@ -2015,8 +2015,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetVictimEvasionChance(CCSPlayerController player, float chance)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).VictimEvasionChance = Math.Clamp(chance, 0f, 100f);
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).VictimEvasionChance = Math.Clamp(chance, 0f, 100f);
     }
 
     public int GetVictimEvasionCount(int slot)
@@ -2027,8 +2027,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ResetVictimEvasionCount(CCSPlayerController player)
     {
-        if (!player.IsValid) return;
-        if (_states.TryGetValue(player.Slot, out var st))
+        if (!World.EntityValid(player)) return;
+        if (_states.TryGetValue(World.Slot(player), out var st))
             st.VictimEvasionCount = 0;
     }
 
@@ -2037,8 +2037,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetVoodooActive(CCSPlayerController player, bool active)
     {
-        if (!player.IsValid) return;
-        var st = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var st = GetOrCreate(World.Slot(player));
         st.VoodooActive = active;
         if (active)
             st.VoodooEvadedCount = 0;
@@ -2055,8 +2055,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetVictimDamageAbsorb(CCSPlayerController player, float absorb)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).VictimDamageAbsorb = Math.Clamp(absorb, 0f, 0.95f);
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).VictimDamageAbsorb = Math.Clamp(absorb, 0f, 0.95f);
     }
 
     public void GetVictimMirror(int slot, out int minDamage, out int maxDamage, out string label, out bool ignoreArmor, out string damageType)
@@ -2079,8 +2079,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetVictimMirror(CCSPlayerController player, int minDamage, int maxDamage, string label, bool ignoreArmor, string damageType)
     {
-        if (!player.IsValid) return;
-        var st = GetOrCreate(player.Slot);
+        if (!World.EntityValid(player)) return;
+        var st = GetOrCreate(World.Slot(player));
         st.VictimMirrorType = damageType;
         st.VictimMirrorBypass = ignoreArmor;
         st.VictimMirrorMin = Math.Max(0, minDamage);
@@ -2093,8 +2093,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetUltimateImmune(CCSPlayerController player, bool immune)
     {
-        if (!player.IsValid) return;
-        GetOrCreate(player.Slot).UltimateImmune = immune;
+        if (!World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).UltimateImmune = immune;
     }
 
     // Zero-allocation CheckTransmit filter queries for hidden players and active prop disguises
@@ -2203,8 +2203,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // Applies no-recoil and compresses NextPrimaryAttackTick for active attack-speed boosts
     public void OnWeaponFire(CCSPlayerController player)
     {
-        if (!TryGetAlivePawn(player, out var pawn)) return;
-        if (!_states.TryGetValue(player.Slot, out var state)) return;
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
 
         var activeWeapon = pawn.WeaponServices?.ActiveWeapon?.Value;
         if (activeWeapon == null || !activeWeapon.IsValid) return;
@@ -2250,11 +2250,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public bool TryGetRewindSnapshot(CCSPlayerController player, float secondsAgo, out RewindSnapshot snapshot)
     {
         snapshot = default;
-        if (player == null || !player.IsValid) return false;
-        if (!_rewindBuffers.TryGetValue(player.Slot, out var buf) || buf.Count == 0)
+        if (player == null || !World.EntityValid(player)) return false;
+        if (!_rewindBuffers.TryGetValue(World.Slot(player), out var buf) || buf.Count == 0)
             return false;
 
-        float now = Server.CurrentTime;
+        float now = World.Time;
         float clampedSec = Math.Clamp(secondsAgo, 0.25f, 12.0f);
         float targetTime = now - clampedSec;
 
@@ -2271,7 +2271,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void ClearRewindHistory(CCSPlayerController player)
     {
-        if (player != null && player.IsValid && _rewindBuffers.TryGetValue(player.Slot, out var buf))
+        if (player != null && World.EntityValid(player) && _rewindBuffers.TryGetValue(World.Slot(player), out var buf))
             buf.Clear();
     }
 
@@ -2282,7 +2282,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         // Sample position/angles/HP every 0.25s for players with active rewind tracking
         if (_rewindBuffers.Count > 0)
         {
-            float sampleNow = Server.CurrentTime;
+            float sampleNow = World.Time;
             if (sampleNow >= _nextRewindSampleTime)
             {
                 _nextRewindSampleTime = sampleNow + RewindSampleInterval;
@@ -2291,16 +2291,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 foreach (var (slot, buf) in _rewindBuffers.ToArray())
                 {
                     if (!_rewindBuffers.TryGetValue(slot, out var curBuf) || !ReferenceEquals(curBuf, buf)) continue;
-                    var p = Utilities.GetPlayerFromSlot(slot);
-                    if (!TryGetAlivePawn(p, out var livePawn)) continue;
-                    var orig = livePawn.AbsOrigin;
+                    var p = World.Find(slot);
+                    if (!World.TryLivePawn(p, out var livePawn)) continue;
+                    var orig = World.Origin(livePawn);
                     if (orig == null) continue;
-                    var eye = livePawn.EyeAngles;
+                    var eye = World.Angles(livePawn);
                     buf.Push(new InternalRewindSample(
                         sampleNow,
                         new System.Numerics.Vector3(orig.X, orig.Y, orig.Z),
                         new System.Numerics.Vector3(eye.X, eye.Y, eye.Z),
-                        livePawn.Health));
+                        World.HealthOf(livePawn)));
                 }
             }
         }
@@ -2318,8 +2318,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
             if (!needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
 
-            var player = Utilities.GetPlayerFromSlot(slot);
-            if (!TryGetAlivePawn(player, out var pawn)) continue;
+            var player = World.Find(slot);
+            if (!World.TryLivePawn(player, out var pawn)) continue;
 
             // Re-apply extended magazine capacity when a reload finishes or an unseen full firearm is equipped.
             // Tracking clip counts per weapon handle prevents weapon-switch-back exploits (e.g. AK 45->30 -> pistol -> AK).
@@ -2408,7 +2408,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                     bool jumpDown = (currentButtons & (ulong)PlayerButtons.Jump) != 0;
                     bool jumpPressed = (state.AirDashPrevButtons & (ulong)PlayerButtons.Jump) == 0 && jumpDown;
                     bool onGround = (pawn.Flags & (uint)PlayerFlags.FL_ONGROUND) != 0;
-                    float now = Server.CurrentTime;
+                    float now = World.Time;
 
                     if (onGround)
                     {

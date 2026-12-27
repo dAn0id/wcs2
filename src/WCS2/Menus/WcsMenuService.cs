@@ -86,7 +86,7 @@ public sealed class WcsMenuService
     public void ClearAllTransientState() => _lastSpendSkillByPlayer.Clear();
 
     // Steps through ScrollDown/ScrollUp rather than mutating internal cursor fields directly so CS2MenuManager's scroll window stays aligned
-    private static void MoveWasdCursor(WasdMenuInstance wasd, int fallbackCurrentIndex, int targetIndex)
+    private void MoveWasdCursor(WasdMenuInstance wasd, int fallbackCurrentIndex, int targetIndex)
     {
         int count = wasd.Menu.ItemOptions.Count;
         if (count == 0) return;
@@ -114,13 +114,13 @@ public sealed class WcsMenuService
         {
             int steps = targetIndex - currentIndex;
             for (int i = 0; i < steps; i++)
-                wasd.ScrollDown();
+                Runtime.ScrollWasdDown(wasd);
         }
         else if (targetIndex < currentIndex)
         {
             int steps = currentIndex - targetIndex;
             for (int i = 0; i < steps; i++)
-                wasd.ScrollUp();
+                Runtime.ScrollWasdUp(wasd);
         }
     }
 
@@ -831,7 +831,7 @@ public sealed class WcsMenuService
                 }
 
                 _effects.PlayNotificationSound(p, "UI.XP.LevelUp");
-                if (_config.LevelUpEffect && World.PawnAlive(p) && p.PlayerPawn.Value?.AbsOrigin is { } origin)
+                if (_config.LevelUpEffect && World.PawnAlive(p) && World.CloneOrigin(p) is { } origin)
                 {
                     _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
                     _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
@@ -841,7 +841,7 @@ public sealed class WcsMenuService
                 }
 
                 _effects.PrintChat(p, msg);
-                Server.PrintToChatAll(
+                Runtime.PrintAll(
                     $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{World.Name(p)}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
                 Runtime.Close(p);
             });
@@ -1293,7 +1293,7 @@ public sealed class WcsMenuService
     // max_count and max_per_round all enforced there), ambiguous/unknown only reports.
     public void QuickBuyItem(CCSPlayerController player, string query)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
 
         if (!ShopQuickBuyHelper.ResolveItem(_registry.Items, query, out var item, out var ambiguous))
         {
@@ -1485,7 +1485,7 @@ public sealed class WcsMenuService
     // Re-validates recipient alive/team/level/limits and payer cash immediately at confirmation time.
     public void OpenGiftMenu(CCSPlayerController player, IMenu? prev = null)
     {
-        if (player == null || !player.IsValid || player.IsBot) return;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
 
         if (!_config.ShopGiftEnabled)
         {
@@ -1493,25 +1493,25 @@ public sealed class WcsMenuService
             return;
         }
 
-        if (_shop.HasGiftedThisRound(player.SteamID))
+        if (_shop.HasGiftedThisRound(World.SteamId(player)))
         {
             _effects.PrintChat(player, "You can only gift one shop item per round.");
             return;
         }
 
-        if (player.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
+        if (World.Team(player) is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
         {
             _effects.PrintChat(player, "You must join a team before gifting shop items.");
             return;
         }
 
-        var teammates = Utilities.GetPlayers()
-            .Where(t => t != null && t.IsValid && !t.IsBot && !t.IsHLTV
-                && t.Connected == PlayerConnectedState.Connected
-                && t.Slot != player.Slot
-                && t.Team == player.Team
-                && t.PawnIsAlive)
-            .OrderBy(t => t.PlayerName, StringComparer.OrdinalIgnoreCase)
+        var teammates = World.Players()
+            .Where(t => t != null && World.EntityValid(t) && !World.IsBot(t) && !World.IsHltv(t)
+                && World.Connected(t)
+                && World.Slot(t) != World.Slot(player)
+                && World.Team(t) == World.Team(player)
+                && World.PawnAlive(t))
+            .OrderBy(t => World.Name(t), StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         if (teammates.Count == 0)
@@ -1520,20 +1520,20 @@ public sealed class WcsMenuService
             return;
         }
 
-        int cash = player.InGameMoneyServices?.Account ?? 0;
+        int cash = World.Account(player) ?? 0;
         var menu = CreateMenu(player, $"Gift Shop Item (${cash})", prev);
         foreach (var mate in teammates)
         {
-            int mateSlot = mate.Slot;
-            ulong mateSteamId = mate.SteamID;
-            string mateName = mate.PlayerName;
+            int mateSlot = World.Slot(mate);
+            ulong mateSteamId = World.SteamId(mate);
+            string mateName = World.Name(mate);
             var recSession = _progression.GetTypedSession(mate);
             int recLvl = recSession?.TotalLevel ?? 0;
 
             menu.AddItem($"{mateName} (Total Lvl {recLvl})", (p, _) =>
             {
-                var liveMate = Utilities.GetPlayerFromSlot(mateSlot);
-                if (liveMate == null || !liveMate.IsValid || liveMate.IsBot || liveMate.SteamID != mateSteamId || liveMate.Team != p.Team || !liveMate.PawnIsAlive)
+                var liveMate = World.Find(mateSlot);
+                if (liveMate == null || !World.EntityValid(liveMate) || World.IsBot(liveMate) || World.SteamId(liveMate) != mateSteamId || World.Team(liveMate) != World.Team(p) || !World.PawnAlive(liveMate))
                 {
                     _effects.PrintChat(p, $"{mateName} is no longer an alive teammate.");
                     return;
@@ -1546,12 +1546,12 @@ public sealed class WcsMenuService
 
     private void OpenGiftItemMenu(CCSPlayerController payer, CCSPlayerController recipient, IMenu prev)
     {
-        if (!payer.IsValid || !recipient.IsValid) return;
+        if (!World.EntityValid(payer) || !World.EntityValid(recipient)) return;
 
-        int cash = payer.InGameMoneyServices?.Account ?? 0;
-        int recSlot = recipient.Slot;
-        ulong recSteamId = recipient.SteamID;
-        string recName = recipient.PlayerName;
+        int cash = World.Account(payer) ?? 0;
+        int recSlot = World.Slot(recipient);
+        ulong recSteamId = World.SteamId(recipient);
+        string recName = World.Name(recipient);
 
         var menu = CreateMenu(payer, $"Gift to {recName} (${cash})", prev);
         var sortedItems = _registry.Items
@@ -1568,8 +1568,8 @@ public sealed class WcsMenuService
 
             var opt = menu.AddItem($"{it.Name} ({tag})", (p, _) =>
             {
-                var liveRec = Utilities.GetPlayerFromSlot(recSlot);
-                if (liveRec == null || !liveRec.IsValid || liveRec.IsBot || liveRec.SteamID != recSteamId)
+                var liveRec = World.Find(recSlot);
+                if (liveRec == null || !World.EntityValid(liveRec) || World.IsBot(liveRec) || World.SteamId(liveRec) != recSteamId)
                 {
                     _effects.PrintChat(p, $"{recName} is no longer connected.");
                     return;
@@ -1598,7 +1598,7 @@ public sealed class WcsMenuService
     // they never buy anything.
     public void PrintShopInfo(CCSPlayerController player, string? query = null)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
 
         if (!string.IsNullOrWhiteSpace(query))
         {
@@ -1787,7 +1787,7 @@ public sealed class WcsMenuService
         {
             void PlayLevelBankWithdrawEffect(CCSPlayerController target)
             {
-                if (_config.LevelUpEffect && target.PawnIsAlive && target.PlayerPawn.Value?.AbsOrigin is { } origin)
+                if (_config.LevelUpEffect && World.PawnAlive(target) && World.CloneOrigin(target) is { } origin)
                 {
                     _effects.DrawHelix(origin, 52f, 92f, System.Drawing.Color.Gold, System.Drawing.Color.Cyan, 1.4f, 2.8f, doubleHelix: true);
                     _effects.PlaySkillFx(SkillFx.Level, origin, target);
@@ -2030,9 +2030,9 @@ public sealed class WcsMenuService
 
     public void ShowTopPlayers(CCSPlayerController player)
     {
-        if (!player.IsValid || player.IsBot) return;
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
 
         // Run SQLite leaderboard query off the game thread, then marshal chat output back via Server.NextFrame
         _ = Task.Run(async () =>
@@ -2045,7 +2045,7 @@ public sealed class WcsMenuService
                 (int Rank, int TotalPlayers, int TotalLevel)? ownRank = null;
                 if (TopPlayersFooter.ShouldShowOwnRank(top, steamId))
                     ownRank = await _repo.GetPlayerRankAsync(steamId);
-                Server.NextFrame(() =>
+                Runtime.NextFrame(() =>
                 {
                     var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
                     if (p == null) return;
@@ -2079,7 +2079,7 @@ public sealed class WcsMenuService
     // WCS-64: per-race Top 10 leaderboard (!wcstop <race>) ordered by Prestige DESC, Level DESC, XP DESC
     public void ShowTopPlayersByRace(CCSPlayerController player, string query)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
 
         if (!RaceLeaderboardHelper.ResolveRace(_registry.Races, query, out var race, out var ambiguous))
         {
@@ -2095,8 +2095,8 @@ public sealed class WcsMenuService
             return;
         }
 
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
         string raceKey = race!.Key;
         string raceName = race.Name;
 
@@ -2105,7 +2105,7 @@ public sealed class WcsMenuService
             try
             {
                 var top = await _repo.GetTopPlayersByRaceAsync(raceKey, 10);
-                Server.NextFrame(() =>
+                Runtime.NextFrame(() =>
                 {
                     var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
                     if (p == null) return;
@@ -2133,11 +2133,11 @@ public sealed class WcsMenuService
 
     public void ShowMyRank(CCSPlayerController player)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
         if (session == null) return;
 
-        int slot = player.Slot;
+        int slot = World.Slot(player);
         ulong steamId = session.SteamId;
         var race = _registry.GetRace(session.CurrentRaceKey);
         int reqXp = _progression.GetRequiredXp(session.RaceLevel);
@@ -2151,7 +2151,7 @@ public sealed class WcsMenuService
             try
             {
                 var (rank, totalPlayers, totalLevel) = await _repo.GetPlayerRankAsync(steamId);
-                Server.NextFrame(() =>
+                Runtime.NextFrame(() =>
                 {
                     var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
                     if (p == null) return;
@@ -2179,7 +2179,7 @@ public sealed class WcsMenuService
 
     public void PrintHelp(CCSPlayerController player)
     {
-        if (!player.IsValid || player.IsBot) return;
+        if (!World.EntityValid(player) || World.IsBot(player)) return;
         _effects.PrintChat(player, $"{ChatColors.Gold}=== WCS Commands ===");
         foreach (string line in HelpLines)
             _effects.PrintChat(player, line);
@@ -2188,7 +2188,7 @@ public sealed class WcsMenuService
     // --- Admin & Root-Admin Menus ---
 
     // Displays an admin menu with no auto-close timeout and safely restores or clamps the WASD cursor on the next frame
-    private static void DisplayAdminMenu(BaseMenu menu, CCSPlayerController admin, int? targetIndex = null)
+    private void DisplayAdminMenu(BaseMenu menu, CCSPlayerController admin, int? targetIndex = null)
     {
         if (menu is PanoramaList list)
         {
@@ -2198,7 +2198,7 @@ public sealed class WcsMenuService
         menu.Display(admin, AdminMenuTime);
         if (menu is not WasdMenu) return;
 
-        Server.NextFrame(() =>
+        Runtime.NextFrame(() =>
         {
             if (!admin.IsValid || admin.Connected != PlayerConnectedState.Connected) return;
             if (MenuManager.GetActiveMenu(admin) is not WasdMenuInstance activeWasd || !ReferenceEquals(activeWasd.Menu, menu))
@@ -2306,8 +2306,8 @@ public sealed class WcsMenuService
             _repo.EnqueueAdminLog(new AdminLogRecord
             {
                 TimestampUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                AdminSteamId = admin.SteamID,
-                AdminName = admin.PlayerName ?? string.Empty,
+                AdminSteamId = World.SteamId(admin),
+                AdminName = World.Name(admin) ?? string.Empty,
                 Action = action,
                 TargetSteamId = targetSteamId,
                 Details = details
@@ -2325,7 +2325,7 @@ public sealed class WcsMenuService
     // rejected, and the snapshot path comes only from the backup result.
     private void StartAdminDbBackup(CCSPlayerController admin, ItemOption opt)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             opt.PostSelectAction = PostSelectAction.Close;
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can back up the database.");
@@ -2338,21 +2338,21 @@ public sealed class WcsMenuService
             return;
         }
 
-        int slot = admin.Slot;
-        ulong steamId = admin.SteamID;
+        int slot = World.Slot(admin);
+        ulong steamId = World.SteamId(admin);
         int keep = _config.DatabaseBackupKeep;
         AuditAdminAction(admin, "db_backup", 0UL, $"menu keep={keep}");
         _effects.PrintChat(admin, "Database backup started...");
 
         void Reply(string message)
         {
-            Server.NextWorldUpdate(() =>
+            Runtime.NextWorldUpdate(() =>
             {
-                var player = Utilities.GetPlayerFromSlot(slot);
-                if (player == null || !player.IsValid || player.IsBot || player.SteamID != steamId)
+                var player = World.Find(slot);
+                if (player == null || !World.EntityValid(player) || World.IsBot(player) || World.SteamId(player) != steamId)
                     return;
                 _effects.PrintChat(player, message);
-                player.PrintToConsole($"[WCS2] {message}");
+                Runtime.PrintConsole(player, $"[WCS2] {message}");
             });
         }
 
@@ -2396,17 +2396,17 @@ public sealed class WcsMenuService
     {
         if (!IsWcsAdmin(admin)) return;
         var menu = CreateMenu(admin, "Workshop Downloads", prev);
-        string state = WorkshopDownloads.Check(_plugin.ModuleDirectory, false);
+        string state = Runtime.WorkshopCheck(_plugin.ModuleDirectory, false);
         var status = menu.AddItem(state.Split(". ")[0], (a, _) => OpenWorkshopDownloads(a, prev));
         SetOptionDescription(menu, status, state);
         var fix = menu.AddItem("Enable downloads on mount", (a, _) =>
         {
             if (!IsWcsAdmin(a)) return;
-            _effects.PrintChat(a, WorkshopDownloads.Check(_plugin.ModuleDirectory, true));
+            _effects.PrintChat(a, Runtime.WorkshopCheck(_plugin.ModuleDirectory, true));
             OpenWorkshopDownloads(a, prev);
         });
         SetOptionDescription(menu, fix, "Set mm_addon_mount_download to 1 for all add-ons. Does not reload the map.");
-        string map = Server.MapName;
+        string map = Runtime.MapName;
         menu.AddItem($"Reload current map ({map})...", (a, _) =>
         {
             if (!IsWcsAdmin(a)) return;
@@ -2415,7 +2415,7 @@ public sealed class WcsMenuService
             confirm.AddItem($"Confirm reload of {map}", (caller, _) =>
             {
                 if (!IsWcsAdmin(caller)) return;
-                _effects.PrintChat(caller, WorkshopDownloads.Reload(map));
+                _effects.PrintChat(caller, Runtime.WorkshopReload(map));
             });
             DisplayAdminMenu(confirm, a);
         });
@@ -2578,7 +2578,7 @@ public sealed class WcsMenuService
     // Root-only XP multiplier event presets; stays open in-place and announces changes globally in chat
     private void OpenXpMultiplierMenu(CCSPlayerController admin, IMenu? prev = null)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can manage XP multiplier events.");
             return;
@@ -2593,7 +2593,7 @@ public sealed class WcsMenuService
         {
             var opt = menu.AddItem(label, (a, item) =>
             {
-                if (!_updater.IsRootAdmin(a))
+                if (!Runtime.IsRoot(_updater, a))
                 {
                     item.PostSelectAction = PostSelectAction.Close;
                     return;
@@ -2606,7 +2606,7 @@ public sealed class WcsMenuService
                     if (wasActive)
                     {
                         AuditAdminAction(a, "xp_multiplier", 0UL, "reset to 1x (menu)");
-                        Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
+                        Runtime.PrintAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event ended — XP multiplier reset to {ChatColors.Yellow}1x{ChatColors.Default}.");
                     }
                     else
                         _effects.PrintChat(a, "XP multiplier is already 1x.");
@@ -2619,7 +2619,7 @@ public sealed class WcsMenuService
                 string durPart = minutes > 0
                     ? $" for {XpMultiplierState.FormatRemaining(TimeSpan.FromMinutes(minutes))}"
                     : " (until reset or server restart)";
-                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event active: {ChatColors.Yellow}{XpMultiplierState.FormatMultiplier(factor)} XP{ChatColors.Default}{durPart}!");
+                Runtime.PrintAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.Default}XP event active: {ChatColors.Yellow}{XpMultiplierState.FormatMultiplier(factor)} XP{ChatColors.Default}{durPart}!");
             });
             opt.PostSelectAction = PostSelectAction.Nothing;
         }
@@ -2637,7 +2637,7 @@ public sealed class WcsMenuService
     // Lists new or diverged files in defaults/configs/ and allows root admins to install individually or in bulk
     private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null, int? restoreIndex = null)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can sync default configs.");
             return;
@@ -2674,7 +2674,7 @@ public sealed class WcsMenuService
     private void OpenSingleConfigConfirmMenu(CCSPlayerController admin, RaceRegistry.DefaultConfigDiff diff,
         IMenu comparison, int itemIndex)
     {
-        if (!_updater.IsRootAdmin(admin)) return;
+        if (!Runtime.IsRoot(_updater, admin)) return;
 
         string action = diff.IsNew ? "Install" : "Overwrite";
         var menu = CreateMenu(admin, $"{action} {diff.RelativePath}?", comparison);
@@ -2682,7 +2682,7 @@ public sealed class WcsMenuService
             OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: itemIndex));
         var confirm = menu.AddItem($"Yes - {action} & Reload", (a, _) =>
         {
-            if (!_updater.IsRootAdmin(a)) return;
+            if (!Runtime.IsRoot(_updater, a)) return;
             // A file listed as new may have been created while the prompt was open.
             if (!_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Contains(diff))
             {
@@ -2710,7 +2710,7 @@ public sealed class WcsMenuService
 
     private void OpenSyncAllConfirmMenu(CCSPlayerController admin, int count, IMenu? prev = null)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can sync default configs.");
             return;
@@ -2719,7 +2719,7 @@ public sealed class WcsMenuService
         var menu = CreateMenu(admin, $"Install All {count} Default Config(s)?", prev);
         var yesOpt = menu.AddItem($"Yes — Install All ({count}) & Reload", (a, _) =>
         {
-            if (!_updater.IsRootAdmin(a)) return;
+            if (!Runtime.IsRoot(_updater, a)) return;
             int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
             _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
 
@@ -2738,7 +2738,7 @@ public sealed class WcsMenuService
     // Displays cached GitHub release status and gates update installation behind a confirmation prompt
     private void OpenUpdatesMenu(CCSPlayerController admin, IMenu? prev = null)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can manage WCS2 updates.");
             return;
@@ -2766,14 +2766,14 @@ public sealed class WcsMenuService
 
         var checkOpt = menu.AddItem("Check for Updates Now", (a, opt) =>
         {
-            if (!_updater.IsRootAdmin(a))
+            if (!Runtime.IsRoot(_updater, a))
             {
                 opt.PostSelectAction = PostSelectAction.Close;
                 return;
             }
             if (_updater.IsChecking) return;
             _effects.PrintChat(a, "Checking GitHub for WCS2 updates...");
-            _updater.TriggerManualCheck(a);
+            Runtime.TriggerUpdateCheck(_updater, a);
         });
         checkOpt.PostSelectAction = PostSelectAction.Nothing;
         if (menu is PanoramaList list)
@@ -2788,7 +2788,7 @@ public sealed class WcsMenuService
 
         menu.AddItem("Update Stable + Reload", (a, opt) =>
         {
-            if (!_updater.IsRootAdmin(a))
+            if (!Runtime.IsRoot(_updater, a))
             {
                 _effects.PrintChat(a, "Only Root Admins (@css/root or admin_steam_ids) can install updates.");
                 opt.PostSelectAction = PostSelectAction.Close;
@@ -2811,7 +2811,7 @@ public sealed class WcsMenuService
 
     private void OpenUpdateConfirmMenu(CCSPlayerController admin, IMenu? prev = null)
     {
-        if (!_updater.IsRootAdmin(admin))
+        if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can install updates.");
             return;
@@ -2831,8 +2831,8 @@ public sealed class WcsMenuService
         var menu = CreateMenu(admin, $"Confirm Update ({targetDesc}) + Reload?", prev);
         menu.AddItem($"Yes — Download, Verify & Reload ({targetDesc})", (a, _) =>
         {
-            if (!_updater.IsRootAdmin(a)) return;
-            _updater.TriggerInstallUpdate(a);
+            if (!Runtime.IsRoot(_updater, a)) return;
+            Runtime.TriggerInstallUpdate(_updater, a);
         });
         menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev?.PrevMenu));
 
@@ -2842,9 +2842,9 @@ public sealed class WcsMenuService
     private List<(CCSPlayerController Player, PlayerSession Session)> GetLoadedOnlineHumans()
     {
         var list = new List<(CCSPlayerController, PlayerSession)>();
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.IsBot || p.Connected != PlayerConnectedState.Connected)
+            if (p == null || !World.EntityValid(p) || World.IsBot(p) || !World.Connected(p))
                 continue;
             var s = _progression.GetTypedSession(p);
             if (s != null && s.IsLoaded)
@@ -2868,9 +2868,9 @@ public sealed class WcsMenuService
             s.BankLevel += amount;
             s.IsDirty = true;
             _progression.SaveSession(s);
-            AuditAdminAction(admin, "give_bank", target.SteamID, $"+{amount} bank levels to {target.PlayerName} (now {s.BankLevel})");
-            _effects.PrintChat(admin, $"Gave +{amount} bank levels to {target.PlayerName} (now {s.BankLevel}).");
-            if (target.Slot != admin.Slot)
+            AuditAdminAction(admin, "give_bank", World.SteamId(target), $"+{amount} bank levels to {World.Name(target)} (now {s.BankLevel})");
+            _effects.PrintChat(admin, $"Gave +{amount} bank levels to {World.Name(target)} (now {s.BankLevel}).");
+            if (World.Slot(target) != World.Slot(admin))
                 _effects.PrintChat(target, $"An admin gave you {ChatColors.Green}+{amount} bank levels{ChatColors.Default} (Bank: {s.BankLevel} — use !wcsbank).");
         }
         return true;
@@ -2991,26 +2991,26 @@ public sealed class WcsMenuService
             // WCS-140: no success audit/report when 0 XP were credited.
             int awarded = _progression.GiveXp(target, 100, "admin grant", applyEventMultiplier: false, enforceMinPlayers: false);
             if (AdminXpGrantOutcome.IsSuccess(awarded))
-                AuditAdminAction(a, "give_xp", target.SteamID, $"+{awarded} XP to {target.PlayerName} (requested +100 XP)");
-            _effects.PrintChat(a, AdminXpGrantOutcome.FormatSingle(target.PlayerName, 100, awarded));
+                AuditAdminAction(a, "give_xp", World.SteamId(target), $"+{awarded} XP to {World.Name(target)} (requested +100 XP)");
+            _effects.PrintChat(a, AdminXpGrantOutcome.FormatSingle(World.Name(target), 100, awarded));
         });
         AddPersistentTargetAction("Give +1 Level", (a, target) =>
         {
             _progression.GiveLevels(target, 1);
-            AuditAdminAction(a, "give_level", target.SteamID, $"+1 level to {target.PlayerName}");
-            _effects.PrintChat(a, $"Gave +1 level to {target.PlayerName}.");
+            AuditAdminAction(a, "give_level", World.SteamId(target), $"+1 level to {World.Name(target)}");
+            _effects.PrintChat(a, $"Gave +1 level to {World.Name(target)}.");
         });
         AddPersistentTargetAction("Give +5 Levels", (a, target) =>
         {
             _progression.GiveLevels(target, 5);
-            AuditAdminAction(a, "give_level", target.SteamID, $"+5 levels to {target.PlayerName}");
-            _effects.PrintChat(a, $"Gave +5 levels to {target.PlayerName}.");
+            AuditAdminAction(a, "give_level", World.SteamId(target), $"+5 levels to {World.Name(target)}");
+            _effects.PrintChat(a, $"Gave +5 levels to {World.Name(target)}.");
         });
         AddPersistentTargetAction("Take -1 Level", (a, target) =>
         {
             _progression.GiveLevels(target, -1);
-            AuditAdminAction(a, "take_level", target.SteamID, $"-1 level from {target.PlayerName}");
-            _effects.PrintChat(a, $"Removed 1 level from {target.PlayerName}.");
+            AuditAdminAction(a, "take_level", World.SteamId(target), $"-1 level from {World.Name(target)}");
+            _effects.PrintChat(a, $"Removed 1 level from {World.Name(target)}.");
         });
         AddPersistentTargetAction("Give +10 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 10));
         AddPersistentTargetAction("Give +32 Bank Levels", (a, _) => GrantBankLevelsToPlayer(a, targetSlot, targetSteamId, 32));
@@ -3021,8 +3021,8 @@ public sealed class WcsMenuService
             if (s != null && s.IsLoaded)
             {
                 _progression.ApplySkillResetNow(target, s);
-                AuditAdminAction(a, "reset_skills", target.SteamID, $"reset skills for {target.PlayerName}");
-                _effects.PrintChat(a, $"Reset skills for {target.PlayerName}.");
+                AuditAdminAction(a, "reset_skills", World.SteamId(target), $"reset skills for {World.Name(target)}");
+                _effects.PrintChat(a, $"Reset skills for {World.Name(target)}.");
             }
         });
 
@@ -3060,8 +3060,8 @@ public sealed class WcsMenuService
                     return;
                 }
                 _progression.TryChangeRace(target, r.Key, forceAdmin: true, out var msg);
-                AuditAdminAction(a, "set_race", target.SteamID, $"{target.PlayerName} -> {r.Key}");
-                _effects.PrintChat(a, $"Set {target.PlayerName}'s race to {r.Name}.");
+                AuditAdminAction(a, "set_race", World.SteamId(target), $"{World.Name(target)} -> {r.Key}");
+                _effects.PrintChat(a, $"Set {World.Name(target)}'s race to {r.Name}.");
                 _effects.PrintChat(target, $"Admin changed your race: {msg}");
             });
             opt.PostSelectAction = PostSelectAction.Nothing;

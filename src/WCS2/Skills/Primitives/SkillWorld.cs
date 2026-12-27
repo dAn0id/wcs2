@@ -44,6 +44,9 @@ internal class SkillWorld
         => plugin.AddTimer(seconds, callback, flags);
     public virtual void Cancel(GameTimer timer) => timer.Kill();
     public virtual void CommitDeath(CCSPlayerController player) => player.CommitSuicide(false, true);
+    public virtual void PrintToChatAll(string message) => Server.PrintToChatAll(message);
+    public virtual void NextFrame(Action action) => Server.NextFrame(action);
+    public virtual string MapName => Server.MapName;
     public virtual void WriteHealth(CCSPlayerPawn pawn, int value, bool setMax = false)
     {
         pawn.Health = value;
