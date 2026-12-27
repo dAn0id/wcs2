@@ -152,8 +152,9 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 | Command | What it opens |
 | --- | --- |
 | `!wcs` | Main menu and race selection |
+| `!wcsinfo` | [Configurable player information](hud/Menus.md) and statistics |
 | `!spendskills` | Skill descriptions, ranks and upgrades |
-| `!shop` | [Shop items](https://github.com/dAn0id/wcs2/wiki/Shop-Items) |
+| `!shop` | [Shop items](https://github.com/dAn0id/wcs2/wiki/Shop-Items) and [icon reference](https://github.com/dAn0id/wcs2/wiki/Icon-Reference) |
 | `!settings` | HUD position, notifications, [effects and sound](hud/Skill-Effects.md) |
 | `!wcsadmin` | Administration and updates for authorized admins |
 

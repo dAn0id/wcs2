@@ -65,7 +65,7 @@ page = f"""# Icon Reference
 
 **{len(icons)} icons** · [Skills and primitives ({len(skills)})](#skills-and-primitives) · [Shop items ({len(shop)})](#shop-items) · [Menus ({len(menus)})](#menus)
 
-**Compatibility** — This page covers the local Panorama update. Servers running the previous release can use the original skill keys. Configurable shop icons and JSON menus require the updated plugin. UI 2 also requires the matching Workshop package. The default is UI 1.
+**Compatibility** — This page covers WCS2 3.7.0. Servers running the previous release can use the original skill keys. Configurable shop icons and JSON menus require the updated plugin. UI 2 also requires the matching Workshop package. The default is UI 1.
 
 ## Which key do I use?
 

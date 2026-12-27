@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-12-27
+
+- Configure menu pages, translations, button order and navigation in server JSON. Try `!wcsinfo` and check the active configuration with `wcs_ui_status`. Invalid menu definitions keep the previous catalog active.
+- UI 1 remains the default. After updating [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients, set `uiVersion` to `2` in `configs/ui.json` for the configurable home screen, layouts and additional icons. Run `wcs_reload validate` before `wcs_reload`.
+- Choose from 96 skill motifs in four colors, 44 shop icons and 26 navigation icons. The optional `icon` field in `items.json` controls both shop and equipped-item artwork. Existing prices, effects and inventories are unchanged.
+- See the [menu guide](https://github.com/dAn0id/wcs2/blob/v3.7.0/hud/Menus.md) and [illustrated icon reference](https://github.com/dAn0id/wcs2/wiki/Icon-Reference).
+
 ## [3.6.12] - 2026-12-27
 
 - Use `!wcsrank` or `!showxp` to see your WCS rank. WCS2 now leaves `!rank` available for statistics plugins.
