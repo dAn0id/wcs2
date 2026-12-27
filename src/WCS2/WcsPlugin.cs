@@ -127,7 +127,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
     private void TrackMultikill(CCSPlayerController? attacker, CCSPlayerController victim)
     {
-        bool? warmupPeriod = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+        bool? warmupPeriod = _multikills == null ? null : Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
             .FirstOrDefault()?.GameRules?.WarmupPeriod;
         if (!PluginEventLogic.ShouldTrackMultikill(_multikills != null, warmupPeriod)) return;
         bool valid = attacker is { IsValid: true, IsBot: false, IsHLTV: false };
@@ -139,8 +139,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (bonus > 0)
             _progression.GiveXp(attacker, bonus, label, applyEventMultiplier: false, enforceMinPlayers: true);
         foreach (var p in Utilities.GetPlayers())
-            if (PluginEventLogic.ShouldAnnounceMultikill(
-                    p.IsValid, p.IsBot, p.IsHLTV, p.Slot, attacker.Slot,
+            if (p.IsValid && PluginEventLogic.ShouldAnnounceMultikill(
+                    true, p.IsBot, p.IsHLTV, p.Slot, attacker.Slot,
                     _config.FfaEnabled, p.Team, attacker.Team))
                 _effects.PrintChat(p, $"{attacker.PlayerName}: {label}!");
     }
@@ -554,7 +554,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             bool menuOpen = hasValidTarget
                 && (_panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null);
             bool? clearOrDefer = PluginEventLogic.SpectatorInfoClearOrDefer(
-                hasValidTarget, target?.IsBot ?? false, menuOpen);
+                hasValidTarget, hasValidTarget && target!.IsBot, menuOpen);
             if (clearOrDefer != null)
             {
                 if (clearOrDefer.Value)
@@ -902,7 +902,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         {
                             if (_unloaded || _roundGeneration != expectedRound) return;
                             var live = Utilities.GetPlayerFromSlot(slot);
-                            if (!PluginEventLogic.IsSameHuman(spawnSteamId, live != null, live?.IsValid ?? false, live?.IsBot ?? true, live?.SteamID ?? 0UL) || !live!.PawnIsAlive)
+                            if (!SkillWorld.Live.IsSameHuman(live, spawnSteamId) || !live!.PawnIsAlive)
                                 return;
                             if (live.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist))
                                 return;
@@ -1008,9 +1008,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _state.ResetTransientState(victim, isDisconnect: false);
                 _weapons.ClearRestrictions(victim);
 
-                if (attacker != null && PluginEventLogic.ShouldScheduleKillRecap(
+                if (attacker is { IsValid: true } && PluginEventLogic.ShouldScheduleKillRecap(
                         _config.KillRecapEnabled, vSession != null, vSession?.KillRecapEnabled ?? false,
-                        victim.IsBot, attacker.IsValid, attacker.Slot, victim.Slot))
+                        victim.IsBot, true, attacker.Slot, victim.Slot))
                 {
                     ScheduleKillRecapToast(victim, attacker, ev.Weapon ?? string.Empty, ev.Headshot, wcsBonusDmg, totalAttackerDmg, lastSkillSource);
                 }
@@ -1019,8 +1019,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (victim is { IsValid: true }) TrackMultikill(attacker, victim);
 
             // Killer XP and on-kill skill triggers (respecting FFA toggle and excluding suicides)
-            if (attacker != null && victim != null && PluginEventLogic.ShouldCreditKill(
-                    attacker.IsValid, victim.IsValid, attacker.Slot, victim.Slot,
+            if (attacker is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldCreditKill(
+                    true, true, attacker.Slot, victim.Slot,
                     _config.FfaEnabled, attacker.Team, victim.Team))
             {
                 // Balance stats: human-vs-human only; bots, suicides and world deaths never reach this gate
@@ -1084,7 +1084,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         {
                             if (_unloaded || capturedGen != _roundGeneration) return;
                             var live = Utilities.GetPlayerFromSlot(vSlot);
-                            if (PluginEventLogic.IsSameHuman(vSteamId, live != null, live?.IsValid ?? false, live?.IsBot ?? true, live?.SteamID ?? 0UL) && !live!.PawnIsAlive)
+                            if (SkillWorld.Live.IsSameHuman(live, vSteamId) && !live!.PawnIsAlive)
                                 _progression.MaybeHintPredictionOnDeath(live, isWarmup);
                         }, TimerFlags.STOP_ON_MAPCHANGE);
                     }
@@ -1095,16 +1095,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
 
-            if (assister != null && victim != null && PluginEventLogic.ShouldAwardAssist(
-                    assister.IsValid, victim.IsValid, assister.Slot, victim.Slot, _config.AssistXp,
+            if (assister is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldAwardAssist(
+                    true, true, assister.Slot, victim.Slot, _config.AssistXp,
                     _config.FfaEnabled, assister.Team, victim.Team))
             {
                 _progression.GiveXp(assister, _config.AssistXp, "assist");
             }
 
-            if (assister != null && victim != null && PluginEventLogic.ShouldRecordDailyQuestAssist(
+            if (assister is { IsValid: true } && victim is { IsValid: true } && PluginEventLogic.ShouldRecordDailyQuestAssist(
                     _config.DailyQuestXp,
-                    assister.IsValid, assister.IsBot, victim.IsValid, victim.IsBot,
+                    true, assister.IsBot, true, victim.IsBot,
                     assister.Slot, victim.Slot,
                     _config.FfaEnabled, assister.Team, victim.Team))
             {
@@ -1266,8 +1266,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             && p.Connected == PlayerConnectedState.Connected
                             && PluginEventLogic.IsPlayingTeam(p.Team)
                             && (_panorama.IsOpen(p.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null);
-                        if (p == null || !PluginEventLogic.ShouldShowRoundStartQuestToast(
-                                p.IsValid, p.IsBot, p.IsHLTV,
+                        if (p is not { IsValid: true } || !PluginEventLogic.ShouldShowRoundStartQuestToast(
+                                true, p.IsBot, p.IsHLTV,
                                 p.Connected == PlayerConnectedState.Connected, p.Team, menuOpen))
                             continue;
 
@@ -1384,7 +1384,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 var projectileCandidates = new List<CMolotovProjectile>();
                 foreach (var name in new[] { "molotov_projectile", "incgrenade_projectile" })
                     foreach (var ent in Utilities.FindAllEntitiesByDesignerName<CMolotovProjectile>(name))
-                        if (ent != null)
+                        if (ent is { IsValid: true } && !_processedFireballs.Contains(ent.EntityHandle.Raw))
                             projectileCandidates.Add(ent);
                 int selectedProjectile = FireballLogic.SelectProjectileIndex(
                     projectileCandidates.Select(ent => new FireballProjectileCandidate(
@@ -1876,8 +1876,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
-        bool isPvp = attacker != null && DamagePipelineLogic.IsPvp(
-            attacker.IsValid, attacker == victim, attacker.Slot, victim.Slot,
+        bool isPvp = attacker is { IsValid: true } && DamagePipelineLogic.IsPvp(
+            true, attacker == victim, attacker.Slot, victim.Slot,
             _config.FfaEnabled, attacker.TeamNum, victim.TeamNum);
         if (!isPvp) return HookResult.Continue;
 
@@ -2280,8 +2280,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         }
 
         var teammates = Utilities.GetPlayers()
-            .Where(t => t != null && PluginEventLogic.IsGiftTeammateCandidate(
-                t.IsValid, t.IsBot, t.IsHLTV,
+            .Where(t => t is { IsValid: true } && PluginEventLogic.IsGiftTeammateCandidate(
+                true, t.IsBot, t.IsHLTV,
                 t.Connected == PlayerConnectedState.Connected,
                 t.Slot, player.Slot, t.Team, player.Team, t.PawnIsAlive))
             .ToList();
@@ -2716,7 +2716,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                             if (slot >= 0)
                             {
                                 var player = Utilities.GetPlayerFromSlot(slot);
-                                if (!PluginEventLogic.IsSameHuman(steamId, player != null, player?.IsValid ?? false, player?.IsBot ?? true, player?.SteamID ?? 0UL))
+                                if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                     return;
                                 _effects.PrintChat(player!, msg);
                                 player!.PrintToConsole($"[WCS2] {msg}");
@@ -2755,7 +2755,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (!PluginEventLogic.IsSameHuman(steamId, player != null, player?.IsValid ?? false, player?.IsBot ?? true, player?.SteamID ?? 0UL))
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             if (mode == "csv")
                             {
@@ -2819,7 +2819,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     if (slot >= 0)
                     {
                         var player = Utilities.GetPlayerFromSlot(slot);
-                        if (!PluginEventLogic.IsSameHuman(steamId, player != null, player?.IsValid ?? false, player?.IsBot ?? true, player?.SteamID ?? 0UL))
+                        if (!SkillWorld.Live.IsSameHuman(player, steamId))
                             return;
                         _effects.PrintChat(player!, message);
                         player!.PrintToConsole($"[WCS2] {message}");
@@ -2943,7 +2943,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (!PluginEventLogic.IsSameHuman(steamId, player != null, player?.IsValid ?? false, player?.IsBot ?? true, player?.SteamID ?? 0UL))
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             if (lines.Count == 0)
                             {
@@ -3051,7 +3051,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                                 if (slot >= 0)
                                 {
                                     var caller = Utilities.GetPlayerFromSlot(slot);
-                                    if (!PluginEventLogic.IsSameHuman(callerSteamId, caller != null, caller?.IsValid ?? false, caller?.IsBot ?? true, caller?.SteamID ?? 0UL))
+                                    if (!SkillWorld.Live.IsSameHuman(caller, callerSteamId))
                                         return;
                                     _effects.PrintChat(caller!, message);
                                     caller!.PrintToConsole($"[WCS2] {message}");
@@ -3203,7 +3203,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (slot >= 0)
                         {
                             var player = Utilities.GetPlayerFromSlot(slot);
-                            if (!PluginEventLogic.IsSameHuman(steamId, player != null, player?.IsValid ?? false, player?.IsBot ?? true, player?.SteamID ?? 0UL))
+                            if (!SkillWorld.Live.IsSameHuman(player, steamId))
                                 return;
                             foreach (string line in lines)
                                 player!.PrintToConsole(line);
@@ -3304,7 +3304,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 {
                     if (_unloaded) return;
                     var caller = Utilities.GetPlayerFromSlot(callerSlot);
-                    if (PluginEventLogic.IsSameHuman(callerSteamId, caller != null, caller?.IsValid ?? false, caller?.IsBot ?? true, caller?.SteamID ?? 0UL))
+                    if (SkillWorld.Live.IsSameHuman(caller, callerSteamId))
                         _effects.PrintChat(caller!, msg);
                 });
             }
@@ -3393,7 +3393,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                         if (callerSlot >= 0)
                         {
                             caller = Utilities.GetPlayerFromSlot(callerSlot);
-                            if (!PluginEventLogic.IsSameHuman(callerSteamId, caller != null, caller?.IsValid ?? false, caller?.IsBot ?? true, caller?.SteamID ?? 0UL))
+                            if (!SkillWorld.Live.IsSameHuman(caller, callerSteamId))
                                 return;
                         }
 
@@ -4353,10 +4353,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     // Consolidates spawn-time active skills and shop items into at most two debounced chat lines
     private void ScheduleSpawnSummary(CCSPlayerController player, PlayerSession session, List<string> activeSkills)
     {
+        if (!player.IsValid) return;
         var activeItems = _shop.GetActiveItemSummaries(session);
         bool isFeaturedRace = _progression.IsFeaturedRace(session.CurrentRaceKey);
         if (!KillRecapFormatter.ShouldScheduleSpawnSummary(
-                player.IsBot, player.IsValid, activeSkills.Count, activeItems.Count, isFeaturedRace))
+                player.IsBot, true, activeSkills.Count, activeItems.Count, isFeaturedRace))
             return;
 
         int slot = player.Slot;
@@ -4373,7 +4374,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             if (_unloaded) return;
             var live = Utilities.GetPlayerFromSlot(slot);
-            if (!PluginEventLogic.IsSameHuman(steamId, live != null, live?.IsValid ?? false, live?.IsBot ?? true, live?.SteamID ?? 0UL) || !live!.PawnIsAlive)
+            if (!SkillWorld.Live.IsSameHuman(live, steamId) || !live!.PawnIsAlive)
                 return;
 
             bool showItems = KillRecapFormatter.ShouldShowSpawnSummaryItems(

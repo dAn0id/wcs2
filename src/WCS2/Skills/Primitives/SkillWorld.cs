@@ -21,6 +21,11 @@ internal class SkillWorld
     public virtual bool IsValidPlayer([NotNullWhen(true)] CCSPlayerController? player) => SkillHelpers.IsValidPlayer(player);
     public virtual Vector? CloneOrigin(CCSPlayerController? player) => SkillHelpers.CloneOrigin(player);
     public virtual int Slot(CCSPlayerController player) => player.Slot;
+    // Deferred callbacks can run after a disconnect or slot reuse. Read native
+    // identity fields only after confirming the controller is still valid.
+    internal bool IsSameHuman([NotNullWhen(true)] CCSPlayerController? player, ulong expectedSteamId)
+        => player != null && EntityValid(player) && !IsBot(player) && SteamId(player) == expectedSteamId;
+
     public virtual ulong SteamId(CCSPlayerController player) => player.SteamID;
     public virtual bool IsHltv(CCSPlayerController player) => player.IsHLTV;
     public virtual bool IsBot(CCSPlayerController player) => player.IsBot;

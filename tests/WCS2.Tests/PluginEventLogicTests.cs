@@ -189,11 +189,20 @@ public sealed class PluginEventLogicTests
     [Fact]
     public void IsSameHuman_SlotReuseNeverMatches()
     {
-        Assert.True(PluginEventLogic.IsSameHuman(123UL, true, true, false, 123UL));
-        Assert.False(PluginEventLogic.IsSameHuman(123UL, true, true, false, 456UL)); // slot reused
-        Assert.False(PluginEventLogic.IsSameHuman(123UL, false, false, true, 0UL));  // disconnected
-        Assert.False(PluginEventLogic.IsSameHuman(123UL, true, false, false, 123UL)); // invalid
-        Assert.False(PluginEventLogic.IsSameHuman(123UL, true, true, true, 123UL));   // bot took slot
+        var world = new FakeSkillWorld();
+        Assert.True(world.IsSameHuman(world.Owner, 101));
+        Assert.False(world.IsSameHuman(world.Victim, 101));
+        Assert.False(world.IsSameHuman(null, 101));
+    }
+
+    [Fact]
+    public void IsSameHuman_DoesNotReadSteamIdForInvalidPlayersOrBots()
+    {
+        var world = new FakeSkillWorld();
+        world.Steam.Clear(); // Any SteamId read now throws.
+        world.Bot[1] = true;
+        Assert.False(world.IsSameHuman(world.Owner, 101));
+        Assert.False(world.IsSameHuman(world.Stranger, 103));
     }
 
     [Fact]

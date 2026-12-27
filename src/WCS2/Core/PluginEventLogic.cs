@@ -134,15 +134,6 @@ public static class PluginEventLogic
         => ownerSlot == viewerSlot;
 
     /// <summary>
-    /// Identity re-check for deferred/async replies: the player now occupying
-    /// the captured slot must still be the same valid human (slot reuse after
-    /// disconnect must never deliver another player's data or feedback).
-    /// </summary>
-    public static bool IsSameHuman(
-        ulong expectedSteamId, bool livePresent, bool liveValid, bool liveIsBot, ulong liveSteamId)
-        => livePresent && liveValid && !liveIsBot && liveSteamId == expectedSteamId;
-
-    /// <summary>
     /// Spectator-info viewer gate: bots and alive players clear their shown
     /// signature; a missing session or opt-out clears it too. Only a dead/
     /// spectating human with the feature on proceeds to target checks.
