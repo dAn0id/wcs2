@@ -26,7 +26,7 @@ The diagnostic build ran the individual steps after comparing Windows failures a
 
 ## Local results
 
-- Windows .NET 10.0.405. All 351 menu and Panorama tests passed. The skill palette test covered 96 motifs in four colors with two trigger types. Full suite passed 3457 with nine failures. The same nine failed on c9476d7 with 3444 passing. Five Source2TraceEngineTests, two EngineBranchTests, one UpdateServiceCoreTests and one TelemetryConnectorTests case remain open.
+- Windows .NET 10.0.405. All 360 menu and Panorama tests passed. Shop tests checked all 44 icons in both views, reloads and fallback behavior. The skill palette test covered 96 motifs in four colors with two trigger types. Full suite passed 3466 with nine failures. The same nine failed on c9476d7 with 3444 passing. Five Source2TraceEngineTests, two EngineBranchTests, one UpdateServiceCoreTests and one TelemetryConnectorTests case remain open.
 - Linux x64 package built with five menu definitions, ui.json and 21 races under defaults. No active configs directory. The seeding test preserved customized JSON.
 - CS2 compiled 58 icons, two XML layouts and two stylesheets. The earlier XML and CSS compiler logs also reported Leaked KeyValues blocks. Live impact remains unknown.
 - 439 entries, 377 originals unchanged, 62 additions. The 108 original skill and shop resources are reused from the baseline. Normalized source paths do not change these existing compiled bytes. The M/L/Z restriction is a conservative authoring convention. Compiler success alone does not establish client rendering support.
@@ -34,10 +34,10 @@ The diagnostic build ran the individual steps after comparing Windows failures a
 
 | File | SHA-256 |
 | --- | --- |
-| 3861001356_000.vpk | B5348E3DF6CA0FD39AE1148B900F787F15320E30836365D7F07B69C40E39B300 |
-| 3861001356_dir.vpk | AF258A4B63C28F0506C143BF360E757406DE16B69E595E5467D78B45DE96244E |
-| Linux WCS2.dll | 893600986D62E0F39DB3B94C3B560B1990D4763ABCE8DA2E35AD9963AC813829 |
-| Test WCS2.dll | 8790C9A8C146CB9E4D1DA078D89DF6F82D73AED33A4247663AEFE56F0C212D70 |
+| 3861001356_000.vpk | 39DB6B4BDA521DEA52D200D5E783BC5EBC2CC1FF7821D0DBEE3C901A92BBB6BB |
+| 3861001356_dir.vpk | B34932E3DEEAF426B6EE6B30D50035545EE66B083AE6E17A5F91BB5B20D787AD |
+| Linux WCS2.dll | 41156739EDFA6CC942D126B2C1B285549E3C6534144C39F938B3255E8973AC90 |
+| Test WCS2.dll | 9AD36D349910F21EC720C54B1B5EACD88DFFED3405DEDEB35E1678621415320B |
 
 ## Pending live acceptance
 

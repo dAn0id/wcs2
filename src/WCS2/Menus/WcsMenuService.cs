@@ -1474,7 +1474,8 @@ public sealed partial class WcsMenuService
             }, disable);
             itemOpt.PostSelectAction = PostSelectAction.Nothing;
             SetOptionDescription(menu, itemOpt, it.Description);
-            if (panel != null) panel.ShopIcons[itemOpt] = ShopMenuSorter.Icon(it.Key);
+            if (panel != null)
+                panel.ShopIcons[itemOpt] = ShopMenuSorter.Icon(it.Key, it.Icon, Catalog.Settings.UiVersion == 2);
             shopOptions.Add((it, itemOpt));
         }
         if (panel == null && shopOptions.Count == 0)

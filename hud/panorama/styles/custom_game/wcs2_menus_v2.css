@@ -208,6 +208,22 @@
 .Glyph.time_stop { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/skill_time_stop.vsvg"); }
 .Glyph.tornado { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/skill_tornado.vsvg"); }
 .Glyph.wild_magic { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/skill_wild_magic.vsvg"); }
+.ListItem.shop_backpack .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_backpack.vsvg"); }
+.ListItem.shop_coin_purse .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_coin_purse.vsvg"); }
+.ListItem.shop_compass .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_compass.vsvg"); }
+.ListItem.shop_dynamite .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_dynamite.vsvg"); }
+.ListItem.shop_frost_axe .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_frost_axe.vsvg"); }
+.ListItem.shop_healing_flask .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_healing_flask.vsvg"); }
+.ListItem.shop_lantern .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_lantern.vsvg"); }
+.ListItem.shop_lucky_shoe .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_lucky_shoe.vsvg"); }
+.ListItem.shop_mushroom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_mushroom.vsvg"); }
+.ListItem.shop_quill .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_quill.vsvg"); }
+.ListItem.shop_sandglass .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_sandglass.vsvg"); }
+.ListItem.shop_skeleton_key .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_skeleton_key.vsvg"); }
+.ListItem.shop_spyglass .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_spyglass.vsvg"); }
+.ListItem.shop_treasure_chest .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_treasure_chest.vsvg"); }
+.ListItem.shop_trident .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_trident.vsvg"); }
+.ListItem.shop_wizard_hat .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_wizard_hat.vsvg"); }
 .ListItem.ui_step_0 .UiMeter { width: 0%; }
 .ListItem.ui_step_1 .UiMeter { width: 10%; }
 .ListItem.ui_step_2 .UiMeter { width: 20%; }

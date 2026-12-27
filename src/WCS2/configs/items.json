@@ -1,6 +1,7 @@
 [
   {
     "key": "belt_of_vitality",
+    "icon": "belt_of_vitality",
     "name": "Belt of Vitality",
     "description": "Regenerates +2 HP/s back to max health.",
     "category": "Health & Recovery",
@@ -35,6 +36,7 @@
   },
   {
     "key": "boots_of_speed",
+    "icon": "boots_of_speed",
     "name": "Boots of Speed",
     "description": "+25% movement speed until death.",
     "category": "Movement",
@@ -59,6 +61,7 @@
   },
   {
     "key": "gem_of_life",
+    "icon": "gem_of_life",
     "name": "Gem of Life",
     "description": "+50 bonus max health until death.",
     "category": "Health & Recovery",
@@ -84,6 +87,7 @@
   },
   {
     "key": "rune_of_wisdom",
+    "icon": "rune_of_wisdom",
     "name": "Rune of Wisdom",
     "description": "+1 level (33% chance for +2 levels).",
     "category": "Experience",
@@ -107,6 +111,7 @@
   },
   {
     "key": "amulet_of_the_cat",
+    "icon": "amulet_of_the_cat",
     "name": "Amulet of the Cat",
     "description": "Silent footsteps until death.",
     "category": "Stealth",
@@ -128,6 +133,7 @@
   },
   {
     "key": "vampire_dagger",
+    "icon": "vampire_dagger",
     "name": "Vampire Dagger",
     "description": "50% chance to heal 15% of weapon dmg dealt.",
     "category": "Health & Recovery",
@@ -154,6 +160,7 @@
   },
   {
     "key": "sock_of_feathers",
+    "icon": "sock_of_feathers",
     "name": "Sock of Feathers",
     "description": "Decreases your gravity by 50%.",
     "category": "Movement",
@@ -178,6 +185,7 @@
   },
   {
     "key": "talisman_of_evasion",
+    "icon": "talisman_of_evasion",
     "name": "Talisman of Evasion",
     "description": "20% chance to evade incoming attacks.",
     "category": "Defensive",
@@ -201,6 +209,7 @@
   },
   {
     "key": "softlanding_boots",
+    "icon": "softlanding_boots",
     "name": "Softlanding Boots",
     "description": "Immune to all fall damage until death.",
     "category": "Movement",
@@ -222,6 +231,7 @@
   },
   {
     "key": "tome_of_experience",
+    "icon": "tome_of_experience",
     "name": "Tome of Experience",
     "description": "Instantly grants +120 XP (1x per round).",
     "category": "Experience",
@@ -245,6 +255,7 @@
   },
   {
     "key": "scroll_of_respawn",
+    "icon": "scroll_of_respawn",
     "name": "Scroll of Respawn",
     "description": "Respawn once 2s after death (1x per round).",
     "category": "Health & Recovery",
@@ -269,6 +280,7 @@
   },
   {
     "key": "orb_of_frost",
+    "icon": "orb_of_frost",
     "name": "Orb of Frost",
     "description": "35% chance on hit to slow enemy 30% for 2s.",
     "category": "Offensive",
@@ -304,6 +316,7 @@
   },
   {
     "key": "cloak_of_shadows",
+    "icon": "cloak_of_shadows",
     "name": "Cloak of Shadows",
     "description": "40% invisibility until death.",
     "category": "Stealth",
@@ -326,6 +339,7 @@
   },
   {
     "key": "helm_of_excellence",
+    "icon": "helm_of_excellence",
     "name": "Helm of Excellence",
     "description": "Blocks the first headshot taken (1x).",
     "category": "Defensive",
@@ -348,6 +362,7 @@
   },
   {
     "key": "stoneform_plate",
+    "icon": "stoneform_plate",
     "name": "Stoneform Plate",
     "description": "+75 bonus armor & helmet, but -10% speed.",
     "category": "Defensive",
@@ -383,6 +398,7 @@
   },
   {
     "key": "extended_magazine",
+    "icon": "extended_magazine",
     "name": "Extended Magazine",
     "description": "+50% magazine size for primary & secondary weapons (persists across reloads until death).",
     "category": "Offensive",
@@ -409,6 +425,7 @@
   },
   {
     "key": "steady_grip",
+    "icon": "steady_grip",
     "name": "Steady Grip",
     "description": "Eliminates weapon recoil for 18 seconds (1 per round, instant activation while alive).",
     "category": "Offensive",
@@ -432,6 +449,7 @@
   },
   {
     "key": "mirror_shield",
+    "icon": "mirror_shield",
     "name": "Mirror Shield",
     "description": "25% chance when hit to reflect 6-12 damage back to the attacker.",
     "category": "Defensive",
@@ -457,6 +475,7 @@
   },
   {
     "key": "antidote",
+    "icon": "antidote",
     "name": "Antidote",
     "description": "Reduce poison skill damage by 30% until death.",
     "category": "Resistances",
@@ -480,6 +499,7 @@
   },
   {
     "key": "fireproof_vest",
+    "icon": "fireproof_vest",
     "name": "Fireproof Vest",
     "description": "Reduce fire skill damage by 30% until death.",
     "category": "Resistances",
@@ -503,6 +523,7 @@
   },
   {
     "key": "rubber_gloves",
+    "icon": "rubber_gloves",
     "name": "Rubber Gloves",
     "description": "Reduce lightning skill damage by 30% until death.",
     "category": "Resistances",
@@ -526,6 +547,7 @@
   },
   {
     "key": "arcane_barrier",
+    "icon": "arcane_barrier",
     "name": "Arcane Barrier",
     "description": "Absorb 40 damage. Recharge 10 points/s after 5s without a hit.",
     "category": "Defensive",
@@ -550,6 +572,7 @@
   },
   {
     "key": "holy_water",
+    "icon": "holy_water",
     "name": "Holy Water",
     "description": "Instantly clear WCS burns, poison ticks, freeze and temporary slows. Areas can reapply them.",
     "category": "Health & Recovery",
@@ -570,6 +593,7 @@
   },
   {
     "key": "flaming_bullets",
+    "icon": "flaming_bullets",
     "name": "Flaming Bullets",
     "description": "Bullets deal 3 extra fire damage per hit until death.",
     "category": "Offensive",
@@ -593,6 +617,7 @@
   },
   {
     "key": "berserkers_ring",
+    "icon": "berserkers_ring",
     "name": "Berserker's Ring",
     "description": "Below 30 HP, bullets deal 5 extra physical damage.",
     "category": "Offensive",
@@ -617,6 +642,7 @@
   },
   {
     "key": "bounty_contract",
+    "icon": "bounty_contract",
     "name": "Bounty Contract",
     "description": "Earn double the weapon reward for enemy kills until death.",
     "category": "Economy",
@@ -638,6 +664,7 @@
   },
   {
     "key": "pickpocket",
+    "icon": "pickpocket",
     "name": "Pickpocket",
     "description": "Steal up to $100 per weapon hit every 2s. Each victim can lose $300 per round.",
     "category": "Economy",

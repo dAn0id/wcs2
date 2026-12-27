@@ -115,7 +115,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     HudBarMode.Demo => Hud.SkillBarState.Demo(previewRace!,
                         Hud.SkillBarState.Countdown(demoEnd - Server.CurrentTime - 3f)),
                     HudBarMode.Live => Hud.SkillBarState.Capture(session!, race!,
-                        _progression.GetRequiredXp(session!.RaceLevel), _config.ItemHudEnabled),
+                        _progression.GetRequiredXp(session!.RaceLevel), _config.ItemHudEnabled, _registry, _skillHud.ExtendedIcons),
                     _ => null,
                 };
                 if (mode == HudBarMode.Demo) _skillPreview.RecordFrame();

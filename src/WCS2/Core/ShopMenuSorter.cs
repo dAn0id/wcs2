@@ -13,39 +13,19 @@ public static class ShopMenuSorter
     internal static bool IsOwned(ItemDefinition item, int count)
         => item.Duration != ItemDuration.Instant && item.MaxCount > 0 && count >= item.MaxCount;
 
-    private static readonly HashSet<string> Icons = new(StringComparer.OrdinalIgnoreCase)
+    // Accept both the short item icon key and the full key shown in the menu gallery.
+    internal static string IconKey(string key)
     {
-        "amulet_of_the_cat",
-        "antidote",
-        "arcane_barrier",
-        "belt_of_vitality",
-        "berserkers_ring",
-        "boots_of_speed",
-        "cloak_of_shadows",
-        "custom",
-        "pickpocket",
-        "bounty_contract",
-        "extended_magazine",
-        "fireproof_vest",
-        "flaming_bullets",
-        "gem_of_life",
-        "helm_of_excellence",
-        "holy_water",
-        "mirror_shield",
-        "orb_of_frost",
-        "rubber_gloves",
-        "rune_of_wisdom",
-        "scroll_of_respawn",
-        "sock_of_feathers",
-        "softlanding_boots",
-        "steady_grip",
-        "stoneform_plate",
-        "talisman_of_evasion",
-        "tome_of_experience",
-        "vampire_dagger",
-    };
+        key = key.Trim();
+        return key.StartsWith("shop_", StringComparison.OrdinalIgnoreCase) ? key[5..] : key;
+    }
 
-    internal static string Icon(string key) => Icons.Contains(key) ? "shop_" + key.ToLowerInvariant() : "shop_custom";
+    internal static string Icon(string key, string? configured = null, bool extendedIcons = false)
+    {
+        var name = string.IsNullOrWhiteSpace(configured) ? key : IconKey(configured);
+        return ShopIcons.ByKey.TryGetValue(name, out var icon) && (extendedIcons || !icon.RequiresV2)
+            ? icon.Css : "shop_custom";
+    }
 
     internal static string Category(ItemDefinition item)
         => string.IsNullOrWhiteSpace(item.Category) ? "Shop" : item.Category.Trim();

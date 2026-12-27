@@ -35,6 +35,11 @@ public sealed class ItemDefinition
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
 
+    // Optional shop artwork shared by the purchase list and equipped item bar.
+    // Omit to use the item key. New artwork such as coin_purse requires UI 2.
+    [JsonPropertyName("icon")]
+    public string? Icon { get; set; }
+
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 
@@ -115,6 +120,13 @@ public sealed class ItemDefinition
     /// </summary>
     public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
+        if (!string.IsNullOrWhiteSpace(Icon) && !Core.ShopIcons.ByKey.ContainsKey(Core.ShopMenuSorter.IconKey(Icon)))
+        {
+            const string message = "Unknown shop icon. Using shop_custom. See hud/menu-icons.html for valid shop keys.";
+            logger?.LogWarning("[WCS2] Shop item '{Key}' icon: {Message}", Key, message);
+            onWarning?.Invoke("icon", message);
+        }
+
         // Existing servers retain items.json on update. Honor custom prices, but
         // migrate the previous stock rune price for all shop and rebuy paths.
         if (Cost == 9000 && string.Equals(Key, "rune_of_wisdom", StringComparison.OrdinalIgnoreCase))
