@@ -1,4 +1,4 @@
-"""Propose only consensus TraceShape updates verified against this run's Linux build."""
+"""Propose complete, independently rechecked fallback updates for a single Linux build."""
 import hashlib
 import json
 import os
@@ -7,49 +7,44 @@ import re
 import subprocess
 import tempfile
 
-from signatures import TRACKER, download, gh, linux_entry, local_pattern, normalize, tracker_revision
+from signatures import gh, normalize
 
 CONFIG = Path("src/WCS2/configs/gamedata.json")
-PROJECTS = ("CS2Fixes", "cs2kz-metamod")
+FIELDS = {
+    "TraceShape": "trace_shape",
+    "GameTraceManager": "game_trace_manager",
+    "CTraceFilter": "trace_filter_vtable",
+}
 
 
-def consensus(revision):
-    patterns = set()
-    for project in PROJECTS:
-        url = f"https://raw.githubusercontent.com/{TRACKER}/{revision}/.github/docs/{project}.md"
-        status, pattern = linux_entry(download(url).decode(), "TraceShape")
-        if status != "\u2705":
-            return None
-        patterns.add(normalize(pattern))
-    return patterns.pop() if len(patterns) == 1 else None
+def replace_patterns(source, patterns):
+    # Preserve comments, whitespace, RIP metadata and unaffected entries byte for byte.
+    for name, pattern in patterns.items():
+        field = re.compile(r'"' + FIELDS[name] + r'"\s*:\s*\{\s*"pattern"\s*:\s*"([^"]+)"')
+        match, = field.finditer(source)
+        source = source[:match.start(1)] + normalize(pattern) + source[match.end(1):]
+    return source
 
 
-def replace_pattern(source, pattern):
-    # Preserve comments, whitespace and every other key byte for byte.
-    field = re.compile(r'("trace_shape"\s*:\s*\{\s*"pattern"\s*:\s*")([^"]+)(")')
-    match, = field.finditer(source)
-    if normalize(match[2]) != local_pattern():
-        raise ValueError("Unexpected TraceShape entry")
-    return source[:match.start(2)] + normalize(pattern) + source[match.end(2):]
-
-
-def verified(config, build):
+def compare(config, build, *, generate=False):
     library = Path(f"depots/2347773/{build}/game/csgo/bin/linuxsteamrt64/libserver.so").resolve()
     checker = Path(".github/binary-check/bin/Release/net10.0/BinaryCheck.dll").resolve()
     with tempfile.TemporaryDirectory() as work:
         candidate = Path(work) / "gamedata.json"
         candidate.write_bytes(config)
-        subprocess.run(["dotnet", str(checker), str(library), str(candidate)], cwd=work, check=True,
+        command = ["dotnet", str(checker), str(library), str(candidate)]
+        if generate:
+            command.append("--propose")
+        subprocess.run(command, cwd=work, check=True,
                        env={k: v for k, v in os.environ.items() if k != "GH_TOKEN"})
-        result = json.loads((Path(work) / "result.json").read_text())
-        return result["failed"] == [] and len(result["rows"]) == 3
+        return json.loads((Path(work) / "result.json").read_text())
 
 
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def draft(repo, build, config, revision):
+def draft(repo, build, config, failed):
     base = os.environ["GITHUB_SHA"]
     if gh("api", f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha") != base:
         return None
@@ -61,7 +56,8 @@ def draft(repo, build, config, revision):
         if not pr["isCrossRepository"]:
             return pr["url"] if pr["state"] == "OPEN" else None
 
-    title = f"fix(gamedata): update Linux TraceShape for CS2 build {build}"
+    names = ", ".join(failed)
+    title = f"fix(gamedata): update Linux {names} for CS2 build {build}"
     git("switch", "--detach", base)
     CONFIG.write_bytes(config)
     git("add", "--", CONFIG.as_posix())
@@ -79,8 +75,8 @@ def draft(repo, build, config, revision):
     else:
         git(*auth, "push", "origin", f"HEAD:{ref}")
     body = (
-        f"Linux manifest **{os.environ['MANIFEST']}**. Only the TraceShape fallback changes.\n\n"
-        f"[CS2Fixes and cs2kz-metamod references](https://github.com/{TRACKER}/tree/{revision}/.github/docs) agree. "
+        f"Linux manifest **{os.environ['MANIFEST']}**. Updated fallbacks: {names}.\n\n"
+        "The workflow derived these patterns from the dynamic resolver in the public Linux build. "
         f"[Offline verification](https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}) "
         "matched all three dynamic targets with the proposed file.\n\n"
         "Please test on WCS #2 and review manually before merging."
@@ -89,15 +85,17 @@ def draft(repo, build, config, revision):
               "--title", title, "--body", body)
 
 
-def propose(repo, failed):
-    if failed != ["TraceShape"] or os.environ.get("GITHUB_REF") != "refs/heads/main":
+def propose(repo, failed, candidates):
+    if not failed or os.environ.get("GITHUB_REF") != "refs/heads/main":
         return None
-    revision = tracker_revision()
-    pattern = consensus(revision)
-    if not pattern or pattern == local_pattern():
+    if set(failed) != candidates.keys() or not candidates.keys() <= FIELDS.keys():
         return None
-    config = replace_pattern(CONFIG.read_bytes().decode(), pattern).encode()
+    source = CONFIG.read_bytes()
+    config = replace_patterns(source.decode(), candidates).encode()
     build = os.environ["BUILD"]
-    if not verified(config, build):
+    if config == source:
         return None
-    return draft(repo, build, config, revision)
+    result = compare(config, build)
+    if result["failed"] or len(result["rows"]) != 3:
+        return None
+    return draft(repo, build, config, failed)

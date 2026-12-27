@@ -10,4 +10,8 @@
     <Compile Include="../../src/WCS2/Services/ElfSymbolResolver.cs" />
     <Compile Include="../../src/WCS2/Config/GamedataConfig.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ELFSharp" Version="2.16.0" />
+    <PackageReference Include="Iced" Version="1.21.0" />
+  </ItemGroup>
 </Project>

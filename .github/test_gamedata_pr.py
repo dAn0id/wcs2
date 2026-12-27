@@ -5,51 +5,68 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import binary_report
 import gamedata_pr as pr
-from test_signatures import document
+from signatures import local_pattern
 
 
 @patch.dict(os.environ, GITHUB_REF="refs/heads/main", BUILD="123", MANIFEST="456", GITHUB_RUN_ID="789")
 class ProposalTests(unittest.TestCase):
-    def test_only_trace_shape_on_main(self):
-        for failures in ([], ["CTraceFilter"], ["TraceShape", "GameTraceManager"]):
-            self.assertIsNone(pr.propose("a/b", failures))
+    def test_require_exact_set_and_main(self):
+        for failures, candidates in [
+            ([], {}), (["CTraceFilter"], {}), (["unknown"], {"unknown": "AA"}),
+            (["TraceShape"], {"TraceShape": "AA", "CTraceFilter": "BB"}),
+            (["TraceShape", "GameTraceManager"], {"TraceShape": "AA"}),
+        ]:
+            self.assertIsNone(pr.propose("a/b", failures, candidates))
         os.environ["GITHUB_REF"] = "refs/heads/test"
-        self.assertIsNone(pr.propose("a/b", ["TraceShape"]))
-
-    def test_require_two_matching_healthy_sources(self):
-        first = document().encode()
-        with patch.object(pr, "download", return_value=first):
-            self.assertEqual(pr.consensus("revision"), "AB ? CD")
-        for other in (first.replace(b"AB", b"AC"), document("unknown").encode()):
-            with patch.object(pr, "download", side_effect=[first, other]):
-                self.assertIsNone(pr.consensus("revision"))
+        self.assertIsNone(pr.propose("a/b", ["TraceShape"], {"TraceShape": "AA"}))
 
     def test_preserve_other_settings(self):
         source = pr.CONFIG.read_bytes().decode()
-        self.assertEqual(pr.replace_pattern(source, "AB ?? CD"),
-                         source.replace(pr.local_pattern(), "AB ? CD", 1))
+        self.assertEqual(pr.replace_patterns(source, {"TraceShape": "AB ?? CD"}),
+                         source.replace(local_pattern(), "AB ? CD", 1))
         with self.assertRaises(ValueError):
-            pr.replace_pattern(source, 'AB " CD')
+            pr.replace_patterns(source, {"CTraceFilter": 'AB " CD'})
+        with self.assertRaises(ValueError):
+            pr.replace_patterns(source + source, {"GameTraceManager": "AA"})
 
-    @patch.object(pr, "tracker_revision", return_value="revision")
-    @patch.object(pr, "consensus", return_value="AB ? CD")
-    @patch.object(pr, "verified", return_value=False)
+    @patch.object(pr, "compare")
     @patch.object(pr, "draft")
-    def test_gate_on_full_validation(self, draft, verified, consensus, revision):
-        pr.propose("a/b", ["TraceShape"])
+    def test_gate_on_full_validation(self, draft, compare):
+        patterns = {key: "AB ? CD" for key in pr.FIELDS}
+        compare.return_value = {"rows": ["a", "b", "c"], "failed": ["CTraceFilter"]}
+        pr.propose("a/b", list(patterns), patterns)
         draft.assert_not_called()
-        verified.return_value = True
-        pr.propose("a/b", ["TraceShape"])
+        compare.return_value["failed"] = []
+        pr.propose("a/b", list(patterns), patterns)
         draft.assert_called_once()
-        self.assertEqual(draft.call_args.args[2], verified.call_args.args[0])
+        self.assertEqual(draft.call_args.args[2], compare.call_args.args[0])
+
+    @patch.object(binary_report, "report")
+    @patch.object(pr, "draft")
+    @patch.dict(os.environ, GITHUB_REPOSITORY="a/b", PUBLISH_ALERT="true", GITHUB_STEP_SUMMARY="summary")
+    def test_incomplete_repair_reports_issue_only(self, draft, report):
+        original = Path.cwd()
+        with tempfile.TemporaryDirectory() as work:
+            try:
+                os.chdir(work)
+                result = {"failed": ["TraceShape", "CTraceFilter"], "rows": [],
+                          "candidates": {"TraceShape": "AA"}}
+                Path("result.json").write_text(json.dumps(result))
+                with self.assertRaises(SystemExit):
+                    binary_report.main()
+                draft.assert_not_called()
+                report.assert_called_once()
+            finally:
+                os.chdir(original)
 
     @patch.dict(os.environ, GITHUB_SHA="current")
     def test_no_duplicate_or_reopened_pull(self):
         for state in ("OPEN", "CLOSED", "MERGED"):
             pulls = [{"state": state, "url": "link", "isCrossRepository": False}]
             with patch.object(pr, "gh", side_effect=["current", json.dumps(pulls)]):
-                self.assertEqual(pr.draft("a/b", "123", b"new", "rev"), "link" if state == "OPEN" else None)
+                self.assertEqual(pr.draft("a/b", "123", b"new", ["TraceShape", "CTraceFilter"]), "link" if state == "OPEN" else None)
 
     @patch.object(pr, "gh")
     def test_draft_only_with_local_git_remote(self, gh):
@@ -68,7 +85,7 @@ class ProposalTests(unittest.TestCase):
                 base = pr.git("rev-parse", "HEAD")
                 os.environ["GITHUB_SHA"] = base
                 gh.side_effect = [base, "[]", "link"]
-                self.assertEqual(pr.draft("a/b", "123", b"new", "rev"), "link")
+                self.assertEqual(pr.draft("a/b", "123", b"new", ["TraceShape", "CTraceFilter"]), "link")
                 args = gh.call_args.args
                 self.assertEqual(args[:2], ("pr", "create"))
                 self.assertIn("--draft", args)

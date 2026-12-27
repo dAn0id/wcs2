@@ -4,7 +4,8 @@ using Microsoft.Extensions.Logging;
 using WCS2.Config;
 using WCS2.Services;
 
-if (args.Length != 2 || !OperatingSystem.IsLinux())
+bool propose = args.Length == 3 && args[2] == "--propose";
+if ((!propose && args.Length != 2) || !OperatingSystem.IsLinux())
     throw new ArgumentException("Expected a Linux server library and gamedata.json on Linux.");
 
 using var loggerFactory = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Warning));
@@ -25,10 +26,15 @@ var resolved = module.ResolveDynamic(config.Dynamic.TraceShapeVprofString, confi
 var signatures = config.LinuxSignatures;
 var rows = new List<string>();
 var failed = new List<string>();
+var candidates = new Dictionary<string, string>();
+TraceFallbacks? generator = null;
+bool complete = module.Bounds.ContainsAddress(resolved.TraceShapeAddress)
+             && module.Bounds.ContainsAddress(resolved.GameTraceManagerAddress)
+             && module.Bounds.ContainsAddress(resolved.TraceFilterVtableAddress);
 Check("TraceShape", resolved.TraceShapeAddress, signatures.TraceShape);
 Check("GameTraceManager", resolved.GameTraceManagerAddress, signatures.GameTraceManager);
 Check("CTraceFilter", resolved.TraceFilterVtableAddress, signatures.TraceFilterVtable);
-File.WriteAllText("result.json", JsonSerializer.Serialize(new { rows, failed }));
+File.WriteAllText("result.json", JsonSerializer.Serialize(new { rows, failed, candidates }));
 
 void Check(string name, IntPtr address, SignatureEntry entry)
 {
@@ -40,5 +46,10 @@ void Check(string name, IntPtr address, SignatureEntry entry)
     string row = $"| {name} | {(dynamicOk ? "OK" : "missing")} | {(staticOk ? "OK" : "missing")} | {status} |";
     Console.WriteLine(row);
     rows.Add(row);
-    if (!match) failed.Add(name);
+    if (match) return;
+    failed.Add(name);
+    if (!propose || !complete) return;
+    generator ??= new TraceFallbacks(args[0]);
+    if (generator.Generate(module, name, address, entry) is { } pattern)
+        candidates.Add(name, pattern);
 }

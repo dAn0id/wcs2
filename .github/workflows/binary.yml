@@ -12,6 +12,7 @@ on:
       - .github/binary_report.py
       - .github/gamedata_pr.py
       - .github/test_gamedata_pr.py
+      - .github/simulate_gamedata.py
       - .github/signatures.py
       - src/WCS2/configs/gamedata.json
       - src/WCS2/Config/GamedataConfig.cs
@@ -59,7 +60,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         with:
           path: result.json
-          key: binary-${{ steps.steam.outputs.build }}-${{ steps.steam.outputs.manifest }}-${{ hashFiles('.github/workflows/binary.yml', '.github/binary-check/*.cs*', 'src/WCS2/configs/gamedata.json', 'src/WCS2/Config/GamedataConfig.cs', 'src/WCS2/Services/ElfSymbolResolver.cs') }}
+          key: binary-${{ steps.steam.outputs.build }}-${{ steps.steam.outputs.manifest }}-${{ hashFiles('.github/workflows/binary.yml', '.github/binary-check/*.cs*', '.github/binary-check/packages.lock.json', '.github/simulate_gamedata.py', 'src/WCS2/configs/gamedata.json', 'src/WCS2/Config/GamedataConfig.cs', 'src/WCS2/Services/ElfSymbolResolver.cs') }}
 
       - uses: actions/setup-dotnet@v5
         if: steps.previous.outputs.cache-hit != 'true'
@@ -76,7 +77,14 @@ jobs:
           echo "$library" > files.txt
           timeout 300 dd/DepotDownloader -app 730 -depot 2347773 -manifest "$MANIFEST" -filelist files.txt
           test -s "depots/2347773/$BUILD/$library"
-          dotnet run --project .github/binary-check -c Release -- "depots/2347773/$BUILD/$library" src/WCS2/configs/gamedata.json
+          dotnet restore .github/binary-check --locked-mode
+          dotnet run --project .github/binary-check -c Release --no-restore -- "depots/2347773/$BUILD/$library" src/WCS2/configs/gamedata.json --propose
+
+      - name: Simulate all fallback failures on a healthy build
+        if: steps.previous.outputs.cache-hit != 'true'
+        env:
+          BUILD: ${{ steps.steam.outputs.build }}
+        run: python3 .github/simulate_gamedata.py
 
       - name: Report results and propose verified changes on main
         env:
@@ -87,7 +95,7 @@ jobs:
           PUBLISH_ALERT: ${{ github.ref == 'refs/heads/main' }}
         run: python3 .github/binary_report.py
 
-      # Recheck failures so a later tracker update can repair the same build.
+      # Recheck failures so a later run can retry verification or PR creation.
       - uses: actions/cache/save@v4
         if: github.event_name != 'workflow_dispatch' && steps.previous.outputs.cache-hit != 'true'
         with:

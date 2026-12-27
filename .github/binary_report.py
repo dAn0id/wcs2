@@ -1,4 +1,4 @@
-"""Only completed symbol comparisons should create issues, including cached failures."""
+"""Report unresolved builds and request a draft only for fully verified repairs."""
 import json
 import os
 import subprocess
@@ -31,7 +31,7 @@ def main():
     if result["failed"]:
         if os.environ.get("PUBLISH_ALERT") == "true":
             try:
-                url = propose(repo, result["failed"])
+                url = propose(repo, result["failed"], result.get("candidates", {}))
             except (ValueError, OSError, subprocess.CalledProcessError) as error:
                 print(f"Draft unavailable ({type(error).__name__}). See the check logs.")
                 url = None
