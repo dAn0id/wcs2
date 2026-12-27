@@ -51,6 +51,15 @@ public sealed class StrictConfigValidationTests : IDisposable
     // --- 1. Bundled Config Validation ---
 
     [Fact]
+    public void RaceBuilder_HtmlIsValidUtf8()
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html");
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        string html = utf8.GetString(File.ReadAllBytes(path));
+        Assert.DoesNotContain("\uFFFD", html);
+    }
+
+    [Fact]
     public void BundledConfigs_PassStrictValidationWithZeroWarningsOrErrors()
     {
         string configDir = FindBundledConfigDir();

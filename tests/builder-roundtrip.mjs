@@ -5,6 +5,7 @@ const read = path => readFileSync(new URL("../src/WCS2/" + path, import.meta.url
 const html = read("configs/races/wcs2-race-builder.html");
 const section = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
 const roundTrip = new Function("raw", "const SKILL_ICONS = {};" +
+  section("const ICON_COLORS =", "function automaticColor(") +
   section("function skillIcon(", "let state =") +
   section("function sanitizeStringArray(", "function interpolateLevels(") +
   section("function normalizeAction(", "function validateAction(") +
@@ -17,7 +18,7 @@ const race = {
   categories:["Example"], allowed_weapons:["ak47"], restricted_weapons:["awp"],
   spawn_actions:[action], death_actions:[action], round_start_actions:[action], round_end_actions:[action],
   custom_handler:"handler", skills:[{key:"one", name:"One", description:"One", trigger:"PlayerSpawn",
-    max_level:8, required_level:1, actions:[action]}]
+    icon_color:"blue", max_level:8, required_level:1, actions:[action]}]
 };
 const fields = [...read("Config/RaceDefinition.cs").split("public int GetEffectiveMaxLevel")[0]
   .matchAll(/JsonPropertyName\("([^"]+)"\)/g)].map(m => m[1]);

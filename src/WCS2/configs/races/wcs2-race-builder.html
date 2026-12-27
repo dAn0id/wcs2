@@ -3664,7 +3664,7 @@
               </div>
 
               <details class="skill-icons">
-                <summary>Skill Icon <strong data-icon-label>${s.icon || "Automatic · " + automaticIcon(s)}</strong></summary>
+                <summary>Skill Icon <strong data-icon-label>${s.icon || "Automatic Â· " + automaticIcon(s)}</strong></summary>
                 <label class="icon-palette">Icon color
                   <select data-icon-color>
                     <option value="">Automatic</option>
@@ -3831,7 +3831,7 @@
       function refreshIcons() {
         const color = iconColor(s);
         const label = icons.querySelector("[data-icon-label]");
-        label.textContent = (s.icon || "Automatic · " + automaticIcon(s)) + " · " + color;
+        label.textContent = (s.icon || "Automatic Â· " + automaticIcon(s)) + " Â· " + color;
         label.style.color = ICON_COLORS[color][2];
         icons.querySelectorAll("[data-icon-key]").forEach(button => {
           paintIcon(button.querySelector("img"), button.dataset.iconKey || automaticIcon(s), color);
