@@ -249,12 +249,29 @@ def inspect(root, profile="preserve"):
     states = {}
     for name, markers in MARKERS.items():
         missing = []
+        review = False
         for pattern in markers:
-            candidates = root.glob(pattern) if "*" in pattern else [root / pattern]
-            if not any(safe(root, p.relative_to(root)).is_file() and p.stat().st_size
-                       for p in candidates):
+            try:
+                candidates = list(root.glob(pattern)) if "*" in pattern else [root / pattern]
+            except (ValueError, OSError) as error:
+                review = True
                 missing.append(pattern)
-        if not missing:
+                print(f"  {pattern}: {error}")
+                continue
+            found = False
+            for candidate in candidates:
+                try:
+                    if safe(root, candidate.relative_to(root)).is_file() \
+                            and candidate.stat().st_size:
+                        found = True
+                except (ValueError, OSError) as error:
+                    review = True
+                    print(f"  {pattern}: {error}")
+            if not found:
+                missing.append(pattern)
+        if review:
+            states[name] = "Review"
+        elif not missing:
             states[name] = "Detected"
         elif len(missing) == len(markers):
             states[name] = "Not detected"
@@ -1122,7 +1139,11 @@ def install_wizard(args):
     lock = os.open(game, os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     check_stopped(game)
-    if safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists():
+    try:
+        css_detected = safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists()
+    except (ValueError, OSError):
+        css_detected = False  # inspect() below reports the component as Review.
+    if css_detected:
         if menu("CounterStrikeSharp detected", ["Continue package setup", "Admin setup only"]):
             if configure_admin(game):
                 print("Start CS2 to activate admin access.")

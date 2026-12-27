@@ -1,5 +1,7 @@
 """Run with python3 test_setup.py on Linux."""
+from contextlib import redirect_stdout
 from pathlib import Path
+import io
 import json
 import subprocess
 import tempfile
@@ -187,6 +189,66 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(check(events[1:]), 1)
         self.assertEqual(check(events + events[1:2]), 1)
         self.assertEqual(cfg.read_bytes(), original.encode())
+
+    def test_doctor_unsafe_markers(self):
+        for case in ("file link", "linked parent", "directory", "glob link"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                game = Path(tmp) / "game"
+                root = game / "csgo"
+                root.mkdir(parents=True)
+                option = setup.OPTIONS[4]
+                marker = root / setup.MARKERS[option][0]
+                reason = "Refusing a symbolic link"
+                if case == "file link":
+                    marker.parent.mkdir(parents=True)
+                    target = Path(tmp) / "real.dll"
+                    target.write_bytes(b"test")
+                    marker.symlink_to(target)
+                elif case == "linked parent":
+                    external = Path(tmp) / "plugins"
+                    (external / "WCS2").mkdir(parents=True)
+                    (external / "WCS2/WCS2.dll").write_bytes(b"test")
+                    (root / setup.CSS).mkdir(parents=True)
+                    (root / setup.CSS / "plugins").symlink_to(
+                        external, target_is_directory=True)
+                elif case == "directory":
+                    marker.mkdir(parents=True)
+                    reason = "Expected a regular file"
+                else:
+                    option = setup.OPTIONS[1]
+                    pattern = next(p for p in setup.MARKERS[option] if "*" in p)
+                    marker = root / pattern.replace("10.*", "10.0.0")
+                    marker.parent.mkdir(parents=True)
+                    target = Path(tmp) / "real.so"
+                    target.write_bytes(b"test")
+                    marker.symlink_to(target)
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    result = setup.doctor(game)
+                output = stream.getvalue()
+                self.assertEqual(result, 1)
+                self.assertIn("FAIL", output)
+                self.assertIn(f"{option} [Review]", output)
+                self.assertIn(reason, output)
+                self.assertIn(str(marker), output)
+                self.assertIn(setup.OPTIONS[0], output)
+                self.assertNotIn("Traceback", output)
+
+    def test_wizard_symlink_marker_blocks_selected_review(self):
+        from types import SimpleNamespace
+        api = self.root / setup.CSS / "api/CounterStrikeSharp.API.dll"
+        api.parent.mkdir(parents=True)
+        target = self.stage / "real.dll"
+        target.write_bytes(b"test")
+        api.symlink_to(target)
+        stream = io.StringIO()
+        with patch("setup.assume_owner"), patch("setup.check_stopped"), \
+                patch("setup.select", return_value=[setup.OPTIONS[1]]), \
+                redirect_stdout(stream):
+            with self.assertRaisesRegex(ValueError, "Review this setting first"):
+                setup.install_wizard(
+                    SimpleNamespace(game=self.root.parent, profile="preserve"))
+        self.assertIn("Refusing a symbolic link", stream.getvalue())
 
     def test_conflict(self):
         (self.root / "example.so").write_bytes(b"old")
