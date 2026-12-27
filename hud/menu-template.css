@@ -21,3 +21,8 @@
 .ListItem.ui_locked { opacity: 0.65; }
 .ListItem.ui_hover:hover { background-color: #655041; }
 .UiMeter { width: 0px; height: 3px; vertical-align: bottom; background-color: #73d5ff; }
+.ListItem.ui_brown .ListName { color: #ffe5d1; }
+.ListItem.ui_skill .ShopIcon { border-radius: 5px; background-color: #55220e; border: 2px solid #ff9847; wash-color: #ffe5d1; }
+.ListItem.ui_skill.ui_red .ShopIcon { background-color: #501417; border-color: #ff6464; wash-color: #ffdddd; }
+.ListItem.ui_skill.ui_blue .ShopIcon { background-color: #092846; border-color: #63beff; wash-color: #b9e3ff; }
+.ListItem.ui_skill.ui_gold .ShopIcon { background-color: #493108; border-color: #ffcc4b; wash-color: #fff2a8; }

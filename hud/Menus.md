@@ -53,15 +53,19 @@ Use UTF-8 JSON. Files may contain comments. Unknown fields and duplicate propert
 | detail, labelKey, detailKey | Optional secondary text and translations. |
 | visible, disabled, adminOnly | Defaults are true, false and false. Admin actions always require permission. Existing shop and progression handlers retain their own checks. |
 | icon | Optional key from the [icon gallery](menu-icons.html). Unknown valid keys log a warning and show info. |
-| color | default, red, blue, gold or green. |
+| color | default, red, blue, brown, gold or green. |
 | active, selected, progress | Optional state flags and integer 0–100, rounded down to ten-point steps. Visual options require UI 2. |
 
 Actions are `open_menu`, `back`, `close`, `original_main` (classic WCS menu), `show_rank`, `show_session`, `show_top`, `players`, `shop`, `settings`, `skills`, `my_skills`, `change_race`, `race_info`, `prestige`, `level_bank`, `help` and `admin`. A confirmation page links two actions and never grants extra privileges. New game behavior requires a plugin handler.
 
 Titles and captions accept 80 characters, detail and translation values 160. Expanded text is capped to the destination length. Translation lookup uses the player's two-letter CSS language, then `ui.json` language, then the inline fallback. Define translations as `{"de":{"scores":"Punktestand"}}` under `translations`. Supported placeholders are `{player.name}`, `{player.total}`, `{player.rank}`, `{race.level}`, `{race.xp}`, `{race.points}` and `{server.name}`. Rank is the last result of My Rank in the current session on this map. It displays a dash until fetched. Reopen to refresh.
 
+## Skill colors
+
+All 88 motifs support red, blue, brown and gold independently of the trigger. In race JSON use `"icon": "meteor", "icon_color": "blue"`. Leave icon_color unset for automatic selection. In a menu entry use `"icon": "skill_meteor", "color": "blue"`. Color never changes the trigger or cooldown. Version 1 displays a star for the eight new motifs. See the [palette preview](skill-palettes.html).
+
 ## Asset sources
 
-The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs plus [24 reserve designs](reserve-preview.html) for future skills, items and menus. The reserve designs are registered for menu use only. New skills and shop effects require separate gameplay and HUD integration. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs use only M, L and Z path commands. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
+The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs plus [24 reserve designs](reserve-preview.html) for future skills, items and menus. The eight additional skill motifs also work in the version 2 HUD, skill allocation and Race Builder. Other reserve designs are menu artwork. Gameplay is unchanged. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs use only M, L and Z path commands. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
 
 See the [local build and acceptance notes](Panorama-Acceptance.md).

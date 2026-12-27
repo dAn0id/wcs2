@@ -55,6 +55,7 @@
   "classes": [
     "ui_active",
     "ui_blue",
+    "ui_brown",
     "ui_compact",
     "ui_confirm",
     "ui_detail",
@@ -211,6 +212,7 @@
     "ui_locked",
     "ui_red",
     "ui_selected",
+    "ui_skill",
     "ui_step_0",
     "ui_step_1",
     "ui_step_10",

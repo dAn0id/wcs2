@@ -205,12 +205,17 @@ internal readonly record struct SkillVisual(string Caption, string Icon)
         };
     }
 
+    internal static bool IsExtra(string icon) =>
+        !Icons.Contains(icon) && Menus.MenuIcons.Keys.Contains("skill_" + icon);
+
+    internal static string ForLayout(string icon, bool v2) => !v2 && IsExtra(icon) ? "star" : icon;
+
     internal static SkillVisual Resolve(SkillDefinition skill)
     {
         bool known = Known.TryGetValue(skill.Key, out var visual);
         string caption = known ? visual.Caption : string.IsNullOrWhiteSpace(skill.Name) ? skill.Key : skill.Name;
         string? icon = skill.Icon?.Trim().ToLowerInvariant();
-        if (icon != null && Icons.Contains(icon)) return new(caption, icon);
+        if (icon != null && (Icons.Contains(icon) || IsExtra(icon))) return new(caption, icon);
 
         foreach (var action in skill.Actions)
             if (action?.Type is { } type && PrimitiveIcons.TryGetValue(type.Trim(), out var automatic))

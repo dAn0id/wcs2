@@ -11,6 +11,43 @@ namespace WCS2.Tests;
 public class AllRaceHudTests
 {
     [Fact]
+    public void EverySkillMotifSupportsAllFourPalettesWithEitherTrigger()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "hud/menu-contract.json")))
+            root = root.Parent;
+        var hud = Path.Combine(root!.FullName, "hud");
+        using var contract = JsonDocument.Parse(File.ReadAllText(Path.Combine(hud, "menu-contract.json")));
+        var builder = File.ReadAllText(Path.Combine(root.FullName, "src/WCS2/configs/races/wcs2-race-builder.html"));
+        var styles = Path.Combine(hud, "panorama/styles/custom_game");
+        var bar = File.ReadAllText(Path.Combine(styles, "wcs2_hud.css")) + File.ReadAllText(Path.Combine(styles, "wcs2_hud_v2.css"));
+        var spend = File.ReadAllText(Path.Combine(styles, "wcs2_spend.css")) + File.ReadAllText(Path.Combine(styles, "wcs2_menus_v2.css"));
+        var icons = contract.RootElement.GetProperty("icons").EnumerateObject().Where(i => i.Name.StartsWith("skill_")).ToArray();
+        Assert.True(icons.Length >= 88);
+        foreach (var icon in icons)
+        {
+            string key = icon.Name[6..];
+            string path = icon.Value.GetString()!;
+            var svg = File.ReadAllText(Path.Combine(hud, "panorama/images/custom_game", path)).ReplaceLineEndings("\n");
+            Assert.Contains($"\"{key}\": \"{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg))}\"", builder);
+            Assert.Contains(".Art." + key + " ", bar);
+            Assert.Contains(".Glyph." + key + " ", spend);
+            Assert.Equal(path.StartsWith("wcs2_ui/") ? "star" : key, SkillVisual.ForLayout(key, false));
+            foreach (var color in new[] { "red", "blue", "brown", "gold" })
+            foreach (bool ultimate in new[] { true, false })
+            {
+                var skill = new SkillDefinition { Key = "custom", Icon = key, IconColor = color,
+                    Trigger = ultimate ? SkillTrigger.PlayerUltimate : SkillTrigger.PlayerAttacker };
+                var slot = SkillSlot.Create(skill, 1, 0);
+                Assert.Equal(key, SkillVisual.ForLayout(slot.Icon, true));
+                Assert.Equal(key, PanoramaMenus.Icon(skill));
+                Assert.Equal(color, slot.IconColor);
+                Assert.Equal(ultimate, slot.Ultimate);
+            }
+        }
+    }
+
+    [Fact]
     public void ServerDefinedSkillsKeepNamesAndUseEffectsAndTriggers()
     {
         var race = new RaceDefinition { Key = "third_party", Name = "Example", Skills = [

@@ -241,6 +241,8 @@ internal sealed partial class PanoramaMenus
             if (index >= list.Buttons.Count) break;
             var button = list.Buttons[index];
             string id = $"listPick{i}";
+            if (button.Icon?.StartsWith("skill_", StringComparison.Ordinal) == true && MenuIcons.Keys.Contains(button.Icon))
+                flags.Add((id, "ui_skill"));
             if (button.Selected) flags.Add((id, "ui_selected"));
             if (button.Active) flags.Add((id, "ui_active"));
             flags.Add((id, button.Disabled ? "ui_locked" : "ui_hover"));

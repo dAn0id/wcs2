@@ -34,7 +34,9 @@ foreach (var prefix in new[] { "panorama/", "materials/wcs2/", "particles/wcs2/"
 
 var contract = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "menu-contract.json")));
 var additions = new List<string> { "panorama/layout/custom_game/wcs2_menus_v2.vxml_c",
-    "panorama/styles/custom_game/wcs2_menus_v2.vcss_c" };
+    "panorama/styles/custom_game/wcs2_menus_v2.vcss_c",
+    "panorama/layout/custom_game/wcs2_hud_v2.vxml_c",
+    "panorama/styles/custom_game/wcs2_hud_v2.vcss_c" };
 foreach (var icon in contract.RootElement.GetProperty("icons").EnumerateObject())
 {
     var path = "panorama/images/custom_game/" + Path.ChangeExtension(icon.Value.GetString(), "vsvg_c");

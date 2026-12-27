@@ -13,7 +13,8 @@ $Destination = (Resolve-Path -LiteralPath $Destination).Path
 Copy-Item -LiteralPath "$PSScriptRoot\panorama" -Destination $source -Recurse
 @($source,$game) | Set-Content "$Destination\build-paths.txt"
 $inputs = @(Get-ChildItem "$source\panorama\images\custom_game\wcs2_ui\*.svg") +
-    @(Get-Item "$source\panorama\styles\custom_game\wcs2_menus_v2.css", "$source\panorama\layout\custom_game\wcs2_menus_v2.xml")
+    @(Get-Item "$source\panorama\styles\custom_game\wcs2_menus_v2.css", "$source\panorama\layout\custom_game\wcs2_menus_v2.xml",
+        "$source\panorama\styles\custom_game\wcs2_hud_v2.css", "$source\panorama\layout\custom_game\wcs2_hud_v2.xml")
 foreach ($inputFile in $inputs) {
     & $compiler -i $inputFile.FullName -r *> "$Destination\$($inputFile.Name).log"
     if ($LASTEXITCODE) { throw "Compile failed for $inputFile" }

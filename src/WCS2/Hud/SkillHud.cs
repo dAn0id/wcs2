@@ -55,13 +55,23 @@ internal sealed class SkillHud : IDisposable
     }
     public void Disconnect(ulong id) => _centered.Remove(id);
     public bool Ready => _entity is { IsValid: true };
+    internal bool ExtendedIcons { get; private set; }
+    internal string ActiveLayout => ExtendedIcons ? "panorama/layout/custom_game/wcs2_hud_v2.xml" : Layout;
+
+    internal void SelectLayout(bool extended)
+    {
+        if (extended == ExtendedIcons) return;
+        Dispose();
+        ExtendedIcons = extended;
+    }
+
     public void Start()
     {
         if (Ready) return;
         _cache.Clear();
         _entity = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout")
             ?? throw new InvalidOperationException("custom_hud_layout unavailable");
-        _entity.StrLayout = Layout;
+        _entity.StrLayout = ActiveLayout;
         _entity.DispatchSpawn();
     }
 
@@ -226,7 +236,7 @@ internal sealed class SkillHud : IDisposable
                 continue;
             }
             var skill = bar.Slots[start + i];
-            Variant($"wcsIcon{i}", skill.Icon);
+            Variant($"wcsIcon{i}", SkillVisual.ForLayout(skill.Icon, ExtendedIcons));
             Text($"wcsCaption{i}", skill.Name);
             Flag($"wcsSlot{i}", "Ultimate", skill.Ultimate);
             Flag($"wcsSlot{i}", "IconRed", skill.IconColor == "red");

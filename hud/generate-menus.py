@@ -1,5 +1,6 @@
 """Generate UI v2 from the unchanged v1 controls. Run with Python 3.10+."""
 from pathlib import Path
+import base64
 import json
 import re
 import sys
@@ -47,6 +48,29 @@ save(layout / 'wcs2_menus_v2.xml', xml)
 css = (root / 'menu-template.css').read_text(encoding='utf-8')
 for key, path in icons.items():
     css += f'.ListItem.ui_icon_{key} .ShopIcon {{ background-image: url("s2r://panorama/images/custom_game/{path[:-3]}vsvg"); }}\n'
+# The HUD and allocation view share the same monochrome artwork and palette.
+extras = {key[6:]: path for key, path in icons.items()
+          if key.startswith('skill_') and path.startswith('wcs2_ui/')}
+hud_css = ''
+for key, path in extras.items():
+    rule = f' {{ background-image: url("s2r://panorama/images/custom_game/{path[:-3]}vsvg"); }}\n'
+    css += f'.Glyph.{key}' + rule
+    hud_css += f'.Art.{key}' + rule
+save(styles / 'wcs2_hud_v2.css', hud_css)
+hud_xml = (layout / 'wcs2_hud.xml').read_text(encoding='utf-8')
+save(layout / 'wcs2_hud_v2.xml', hud_xml.replace('</styles>',
+    '<include src="s2r://panorama/styles/custom_game/wcs2_hud_v2.vcss_c" /></styles>'))
+
+# Preserve the legacy encoding outside the ASCII icon dictionary.
+builder = root.parent / 'src/WCS2/configs/races/wcs2-race-builder.html'
+data = builder.read_bytes()
+start = data.index(b'  const SKILL_ICONS = {')
+end = data.index(b'  };', start)
+encoded = {key[6:]: base64.b64encode((images / path).read_text(encoding='utf-8').encode()).decode()
+           for key, path in icons.items() if key.startswith('skill_')}
+table = '  const SKILL_ICONS = {\n' + ',\n'.join(f'    "{k}": "{v}"' for k, v in encoded.items()) + '\n'
+builder.write_bytes(data[:start] + table.encode() + data[end:])
+
 for i in range(11):
     css += f'.ListItem.ui_step_{i} .UiMeter {{ width: {i*10}%; }}\n'
 save(styles / 'wcs2_menus_v2.css', css)

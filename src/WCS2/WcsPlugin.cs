@@ -445,7 +445,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                          _panorama.Ready, _panorama.OpenCount, _panorama.Clicks,
                          _skillPreview.Requests, _skillPreview.Frames, _hudFailed,
                          _config.CustomPlayerModelsEnabled, _models.Status, _models.Detail,
-                         _models.Advice, _skillHud.Ready, Hud.SkillHud.Layout))
+                         _models.Advice, _skillHud.Ready, _skillHud.ActiveLayout))
                 info.ReplyToCommand(line);
         });
 
@@ -3836,7 +3836,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var next = MenuCatalog.Load(configDir);
         foreach (var issue in next.Issues)
             Logger.LogWarning("[WCS2] {Issue}", issue.FormatLine());
-        if (!_menus.InstallMenus(next))
+        if (_menus.InstallMenus(next))
+            _skillHud.SelectLayout(next.Settings.UiVersion == 2);
+        else
         {
             const string text = "Invalid menus. Keeping previous definitions. Run wcs_reload validate.";
             Logger.LogWarning("[WCS2] {Message}", text);

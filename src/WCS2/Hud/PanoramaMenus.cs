@@ -522,7 +522,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         Dictionary<int, string> Icons) BuildRenderPlan(
         RaceDefinition race, PlayerSession session, bool main, int page,
         IReadOnlyDictionary<int, string> previousIcons,
-        bool prestigeReady, bool centered, bool isAdmin)
+        bool prestigeReady, bool centered, bool isAdmin, bool extendedIcons = false)
     {
         var ops = new List<RenderOp>();
         void Text(string id, string value) => ops.Add(RenderOp.TextOp(id, value));
@@ -562,7 +562,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             Flag($"spRow{row}", "absent", index >= skills.Count);
             if (index >= skills.Count) continue;
             var sk = skills[index];
-            string icon = Icon(sk);
+            string icon = SkillVisual.ForLayout(Icon(sk), extendedIcons);
             if (previousIcons.TryGetValue(row, out string? previous) && previous != icon)
                 Flag($"spArt{row}", previous, false);
             Flag($"spArt{row}", icon, true);
@@ -587,7 +587,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         var plan = BuildRenderPlan(v.Race, v.Session, v.Main, v.Page, IconsForSlot(_icons, p.Slot),
             v.Main && progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _),
             v.Main && hud.Centered(p.SteamID),
-            v.Main && menus.IsWcsAdmin(p));
+            v.Main && menus.IsWcsAdmin(p), hud.ExtendedIcons);
         CommitRenderPlan(v, plan, _icons, p.Slot);
         ApplyRenderPlan(plan.Ops,
             (id, value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value),
