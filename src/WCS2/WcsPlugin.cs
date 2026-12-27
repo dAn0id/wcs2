@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.7.1";
+    public override string ModuleVersion => "3.7.2";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -283,7 +283,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
         _menus.ClosePanel = _panorama.Close;
-        LoadMenuDefinitions(configDir, null);
+        LoadMenuDefinitions(configDir, null, startup: true);
         _menus.ResetPanels = _panorama.Dispose;
         try { RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click); }
         catch (Exception ex)
@@ -3831,9 +3831,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
 
-    private void LoadMenuDefinitions(string configDir, CCSPlayerController? caller)
+    private void LoadMenuDefinitions(string configDir, CCSPlayerController? caller, bool startup = false)
     {
-        var next = MenuCatalog.Load(configDir);
+        var next = startup
+            ? UiVersionMigration.LoadForStartup(configDir,
+                message => Logger.LogInformation("[WCS2] {Message}", message),
+                ex => Logger.LogWarning(ex, "[WCS2] UI migration incomplete. Using the current file and retrying on next startup."))
+            : MenuCatalog.Load(configDir);
         foreach (var issue in next.Issues)
             Logger.LogWarning("[WCS2] {Issue}", issue.FormatLine());
         if (_menus.InstallMenus(next))

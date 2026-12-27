@@ -68,7 +68,7 @@ page = f"""# Icon Reference
 
 **{len(icons)} icons** · [Skills and primitives ({len(skills)})](#skills-and-primitives) · [Shop items ({len(shop)})](#shop-items) · [Race portraits ({len(races)})](#race-portraits) · [Menus ({len(menus)})](#menus)
 
-**Compatibility** — Race portraits require WCS2 3.7.1 and UI 2. Configurable shop icons and JSON menus require WCS2 3.7.0 or later. UI 2 also requires the matching Workshop package. The default is UI 1.
+**Compatibility** — Race portraits require WCS2 3.7.1 and UI 2. Configurable shop icons and JSON menus require WCS2 3.7.0 or later. UI 2 also requires the matching Workshop package. UI 2 is the default from WCS2 3.7.2 onward. UI 1 remains available as a fallback.
 
 ## Which key do I use?
 
@@ -83,7 +83,7 @@ page = f"""# Icon Reference
 
 Copy a key into the existing object's `icon` field. Keep the object's own `key`, action and trigger. Artwork does not grant an effect or create a new item. Use `wcs_reload validate` before `wcs_reload`. Reopen the menu after reloading.
 
-The **UI** column applies to the skill bar, skill allocation or equipped items and shop. **Every menu icon requires UI 2**, including artwork also available in UI 1. Set `uiVersion` in `configs/ui.json` only after verifying client assets.
+The **UI** column applies to the skill bar, skill allocation or equipped items and shop. **Every menu icon requires UI 2**, including artwork also available in UI 1. Check the active layout with `wcs_ui_status`. [UI selection and migration](https://github.com/dAn0id/wcs2/blob/main/hud/Menus.md#ui-selection)
 
 ## Skills and primitives
 

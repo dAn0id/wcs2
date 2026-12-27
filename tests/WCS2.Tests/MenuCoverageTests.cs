@@ -419,6 +419,7 @@ public class MenuCoverageTests : IDisposable
     [Fact]
     public void RacePortraits_CoverBothMenusAndFavoritesOnlyOnUi2()
     {
+        Screen.SetField(menus.Catalog, "Settings", new MenuSettings { UiVersion = 1 });
         menus.OpenRaceInfoCategories(Player);
         Assert.Empty(Panel.ShopIcons);
         Screen.SetField(menus.Catalog, "Settings", new MenuSettings { UiVersion = 2 });

@@ -15,7 +15,7 @@ internal sealed record MenuButton(string Id, string Label, string Action, string
 
 internal sealed class MenuSettings
 {
-    public int UiVersion { get; init; } = 1;
+    public int UiVersion { get; init; } = 2;
     public string? Main { get; init; }
     public string Language { get; init; } = "en";
     public string Theme { get; init; } = "classic";

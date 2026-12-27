@@ -4,6 +4,12 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.2] - 2026-12-27
+
+- Panorama UI 2 is now the default. Make sure the server and clients have the current [Workshop package](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356).
+- At the first valid startup, WCS2 backs up existing UI 1 settings and changes only `uiVersion` to 2. A persistent marker prevents future migrations.
+- To return to UI 1 after the migration, set `"uiVersion": 1` in `configs/ui.json` and run `wcs_reload`. See [UI selection](https://github.com/dAn0id/wcs2/blob/v3.7.2/hud/Menus.md#ui-selection) for details.
+
 ## [3.7.1] - 2026-12-27
 
 - Show race portraits in the Panorama UI 2 lists for `!changerace`, favorites and `!raceinfo`. Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients. UI 1 remains the default.

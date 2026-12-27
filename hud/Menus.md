@@ -32,9 +32,11 @@ A successful reload replaces the complete menu catalog and closes open Panorama 
 
 ## UI selection
 
-[ui.json](../src/WCS2/configs/ui.json) defaults to `uiVersion: 1`. The original main menu and Workshop layout stay active. Configured pages use standard lists and degrade to the existing classic styles when Panorama is unavailable.
+WCS2 3.7.2 defaults to UI 2. Update the Workshop package on the server and clients before upgrading. At plugin startup, after successful menu validation, WCS2 switches an existing `uiVersion` of 1 to 2 once. It preserves comments and custom settings and saves the original as `configs/ui.json.pre-ui2.bak`. Installations already using UI 2 also receive the `configs/.wcs-ui2-migrated` marker. Keep it when moving an installation.
 
-Switch to `uiVersion: 2` only after verifying that all clients have the new resources. Set `main` to a page ID (default `main`), `theme` to classic, ice or ember and `size` to normal, compact or large. The new path is `panorama/layout/custom_game/wcs2_menus_v2.xml`. WCS2 cannot verify client rendering from a Workshop ID or entity. Use `!wcsclose` to release capture. Revert to 1 and reload before rolling back assets. No player data conversion is needed.
+To use the original layout, set `"uiVersion": 1` in [configs/ui.json](../src/WCS2/configs/ui.json) after migration. Run `wcs_reload validate`, `wcs_reload` and `wcs_ui_status`. This choice survives restarts. To stay on UI 1 before the first startup, create the empty marker file in advance and explicitly set version 1. Neither validation nor reload triggers migration.
+
+Set `main` to a page ID (default `main`), `theme` to classic, ice or ember and `size` to normal, compact or large. The new path is `panorama/layout/custom_game/wcs2_menus_v2.xml`. WCS2 cannot verify client rendering from a Workshop ID or entity. Use `!wcsclose` to release capture. Revert to 1 and reload before rolling back assets. No player data conversion is needed.
 
 ## Schema 1
 

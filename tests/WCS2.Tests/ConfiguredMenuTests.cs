@@ -97,7 +97,7 @@ public partial class MenuWorkflowTests
     }
 
     [Fact]
-    public void UpgradeSeedsMissingPagesOnlyAndOptInLocalizesHome()
+    public void UpgradeSeedsMissingPagesOnlyAndDefaultLocalizesHome()
     {
         using var temp = new Folder();
         var defaults = Path.Combine(temp.FullName, "defaults/configs");
@@ -108,9 +108,8 @@ public partial class MenuWorkflowTests
         registry.EnsureConfigsSeeded(temp.FullName);
         var dir = Path.Combine(temp.FullName, "configs");
         Assert.True(menus.InstallMenus(MenuCatalog.Load(dir)));
-        Assert.False(menus.OpenHome(Player));
-        var settings = Path.Combine(dir, "ui.json");
-        File.WriteAllText(settings, File.ReadAllText(settings).Replace("\"uiVersion\": 1", "\"uiVersion\": 2"));
+        Assert.Equal(2, menus.Catalog.Settings.UiVersion);
+        Assert.True(menus.OpenHome(Player));
         PutPage(dir, "profile", new MenuButton("back", "Custom", "back"));
         registry.EnsureConfigsSeeded(temp.FullName);
         Assert.True(menus.InstallMenus(MenuCatalog.Load(dir)));

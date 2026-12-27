@@ -40,7 +40,8 @@ public partial class MenuWorkflowTests
             Assert.Equal(extra ? "shop_custom" : icon.Name,
                 Assert.Single(SkillBarState.EquippedIcons(equipped, true, registry, false)));
         }
-        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        File.WriteAllText(Path.Combine(temp.FullName, "ui.json"), """{"uiVersion":1}""");
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(temp.FullName)));
         item.Icon = "coin_purse";
         menus.OpenShopMenu(Player);
         Assert.Equal("shop_custom", Page.ShopIcons[Option("Belt of Vitality (")]);
