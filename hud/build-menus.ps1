@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Cs2, [Parameter(Mandatory)][string]$Destination,
-    [Parameter(Mandatory)][string]$Baseline)
+    [Parameter(Mandatory)][string]$Baseline, [switch]$MenusOnly)
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $Cs2 'game\bin\win64\resourcecompiler.exe'
 if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw "Missing $compiler" }
@@ -15,9 +15,14 @@ Copy-Item -LiteralPath "$PSScriptRoot\panorama" -Destination $source -Recurse
 $inputs = @(Get-ChildItem "$source\panorama\images\custom_game\wcs2_ui\*.svg") +
     @(Get-Item "$source\panorama\styles\custom_game\wcs2_menus_v2.css", "$source\panorama\layout\custom_game\wcs2_menus_v2.xml",
         "$source\panorama\styles\custom_game\wcs2_hud_v2.css", "$source\panorama\layout\custom_game\wcs2_hud_v2.xml")
+$packOptions = @()
+if ($MenusOnly) {
+    $inputs = @($inputs | Where-Object BaseName -eq 'wcs2_menus_v2')
+    $packOptions = @('--menus-only')
+}
 foreach ($inputFile in $inputs) {
     & $compiler -i $inputFile.FullName -r *> "$Destination\$($inputFile.Name).log"
     if ($LASTEXITCODE) { throw "Compile failed for $inputFile" }
 }
-dotnet run --project "$PSScriptRoot\MenuPack" -c Release -- $Baseline $game $Destination
+dotnet run --project "$PSScriptRoot\MenuPack" -c Release -- $Baseline $game $Destination @packOptions
 if ($LASTEXITCODE) { throw 'MenuPack failed' }

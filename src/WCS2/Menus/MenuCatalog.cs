@@ -17,6 +17,8 @@ internal sealed class MenuSettings
 {
     public int UiVersion { get; init; } = 2;
     public string? Main { get; init; }
+    public bool SessionAlias { get; init; }
+    public bool Dashboard { get; init; } = true;
     public string Language { get; init; } = "en";
     public string Theme { get; init; } = "classic";
     public string Size { get; init; } = "normal";
@@ -34,6 +36,7 @@ internal sealed class MenuCatalog
     internal readonly Dictionary<string, MenuPage> Pages = new(StringComparer.Ordinal);
     internal MenuSettings Settings { get; private set; } = new();
     internal readonly List<ConfigValidationIssue> Issues = new();
+    internal bool StockHome { get; private set; }
     internal bool Valid => !Issues.Any(i => i.Severity == ConfigValidationSeverity.Error);
 
     private static readonly JsonSerializerOptions Options = new()
@@ -80,6 +83,13 @@ internal sealed class MenuCatalog
                 if (!Id(page.Id) || !c.Pages.TryAdd(page.Id, page))
                     c.Error(file, "id", $"Invalid or duplicate menu id '{page.Id}'.");
                 else files.Add(page.Id, file);
+                // Upgrade only the unedited shipped page. Keep customized layouts and actions intact.
+                if (page.Id == "main" && c.Settings.Main == page.Id)
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(path).Replace("\r\n","\n"));
+                    c.StockHome = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) ==
+                        "998E38CFF82C93B190BFBA4DC88E1C472BC57A53ADBB36570125E0D1914B7F4C";
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

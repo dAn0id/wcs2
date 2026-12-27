@@ -269,8 +269,10 @@ public sealed class ProgressionService : ISessionProvider
         });
     }
 
-    public void OnRoundStart()
+    public void OnRoundStart(bool warmup = false)
     {
+        foreach (var session in _sessionsBySlot.Values)
+            if (session.IsLoaded && !session.IsBot && !warmup) session.MapSession.StartRound();
         _minPlayersNotifiedThisRound.Clear();
         _reviveContracts.Clear();
         _predictions.Clear();
@@ -1119,7 +1121,9 @@ public sealed class ProgressionService : ISessionProvider
 
     private void OnLevelUp(CCSPlayerController player, PlayerSession session, RaceDefinition race, int levelsGained, int oldTotalLevel, bool suppressVfx = false)
     {
-        _effects.PrintChat(player, $"{ChatColors.Gold}LEVEL UP! {ChatColors.Default}{race.Name} is now level {ChatColors.Green}{session.RaceLevel}{ChatColors.Default} ({session.UnusedPoints} unspent skill points — type !spendskills).");
+        int points = session.CurrentProgress.SpendablePoints(race);
+        string hint = points > 0 ? $" ({points} skill points available - type !spendskills)" : "";
+        _effects.PrintChat(player, $"{ChatColors.Gold}LEVEL UP! {ChatColors.Default}{race.Name} is now level {ChatColors.Green}{session.RaceLevel}{ChatColors.Default}{hint}.");
 
         if (_config.LevelUpEffect && World.PawnAlive(player) && World.PlayerOrigin(player) is { } origin)
         {
@@ -1194,7 +1198,7 @@ public sealed class ProgressionService : ISessionProvider
 
         session.CurrentProgress.Unused--;
         session.SetSkillLevel(skill.Key, curLvl + 1);
-        feedback = $"Upgraded {skill.Name} to level {curLvl + 1}/{skill.MaxLevel}. ({session.UnusedPoints} points left)";
+        feedback = $"Upgraded {skill.Name} to level {curLvl + 1}/{skill.MaxLevel}. ({session.CurrentProgress.SpendablePoints(race)} points left)";
         return true;
     }
 
@@ -1505,7 +1509,11 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
         if (fireEvent)
             OnSkillsReset?.Invoke(player, session);
-        _effects.PrintChat(player, $"Skills reset! You have {ChatColors.Green}{session.UnusedPoints}{ChatColors.Default} skill points to spend (!spendskills).");
+        var race = _registry.GetRace(session.CurrentRaceKey);
+        int points = race == null ? 0 : session.CurrentProgress.SpendablePoints(race);
+        _effects.PrintChat(player, points > 0
+            ? $"Skills reset! You have {ChatColors.Green}{points}{ChatColors.Default} skill points to spend (!spendskills)."
+            : "Skills reset!");
     }
 
     internal static void ResetAllocation(PlayerSession session)
@@ -1603,7 +1611,7 @@ public sealed class ProgressionService : ISessionProvider
             return false;
         }
 
-        if (!TryRefundSingleSkillPoint(session.CurrentProgress, skill.Key, out int newLevel, out int newUnused))
+        if (!TryRefundSingleSkillPoint(session.CurrentProgress, skill.Key, out int newLevel, out _))
         {
             feedback = $"{skill.Name} is already at level 0.";
             return false;
@@ -1613,7 +1621,7 @@ public sealed class ProgressionService : ISessionProvider
         SaveSession(session);
         OnSkillsReset?.Invoke(player, session);
 
-        feedback = $"Refunded 1 point from {ChatColors.Gold}{skill.Name}{ChatColors.Default} (now {newLevel}/{skill.MaxLevel}, {ChatColors.Green}{newUnused}{ChatColors.Default} pts unused).";
+        feedback = $"Refunded 1 point from {ChatColors.Gold}{skill.Name}{ChatColors.Default} (now {newLevel}/{skill.MaxLevel}, {ChatColors.Green}{session.CurrentProgress.SpendablePoints(race)}{ChatColors.Default} pts available).";
         return true;
     }
 

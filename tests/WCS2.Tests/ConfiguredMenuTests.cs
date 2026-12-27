@@ -31,6 +31,235 @@ public partial class MenuWorkflowTests
     }
 
     [Fact]
+    public void CardSummariesFitWithoutSplittingWordsOrUnicode()
+    {
+        Assert.Empty(WcsMenuService.CardSummary(null, 72));
+        Assert.Equal("Extra health", WcsMenuService.CardSummary(" Extra\n health ", 72));
+        Assert.Equal("Extra health\u2026", WcsMenuService.CardSummary("Extra health on spawn", 15));
+        Assert.Equal("abc\U0001F600\u2026", WcsMenuService.CardSummary("abc\U0001F600def", 5));
+    }
+
+    [Theory]
+    [InlineData("Change Race", "grid_3")]
+    [InlineData("Skills", "hero_4")]
+    [InlineData("Shop", "sidebar")]
+    [InlineData("Prestige", "hero_2")]
+    [InlineData("Player Profile", "banner")]
+    [InlineData("Level Bank", "banner")]
+    [InlineData("Settings & Commands", "hero_3")]
+    public void DashboardOpensRealPanels(string label, string layout)
+    {
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        Assert.True(menus.OpenHome(Player));
+        var home = Page;
+        PanoramaMenus.BuildListRenderPlan(1, home, new());
+        Click(label);
+        Assert.Same(home, Page.PrevMenu);
+        Assert.Equal(layout, Page.Layout);
+        var plan = PanoramaMenus.BuildListRenderPlan(1, Page, new());
+        Assert.NotEmpty(Page.ItemOptions);
+        if (layout is "grid_3" or "hero_4")
+        {
+            var race = registry.GetRace(session.CurrentRaceKey)!;
+            var option = Option(layout == "grid_3" ? race.Name : race.Skills[0].Name);
+            var expected = layout == "grid_3" ? race.Description : race.Skills[0].Description;
+            Assert.False(string.IsNullOrWhiteSpace(expected));
+            int slot = Page.ItemOptions.IndexOf(option);
+            Assert.Contains(plan, op => op.Id == $"listSummary{slot}" && op.Text == expected);
+            Assert.Contains(($"listPick{slot}", "ui_summary"), PanoramaMenus.MenuClasses(Page, menus.Catalog.Settings));
+        }
+        var flags = PanoramaMenus.MenuClasses(Page, menus.Catalog.Settings);
+        Assert.Contains(("listWindow", "ui_" + layout), flags);
+        Assert.DoesNotContain(("listWindow", "ui_no_footer"), flags);
+        if (label == "Player Profile")
+        {
+            Click("Human Alliance");
+            Assert.Equal("dashboard", Page.Layout);
+            Assert.Equal(6, Page.ItemOptions.Count);
+        }
+        if (label == "Settings & Commands")
+        {
+            Click("Settings");
+            Assert.Equal("split", Page.Layout);
+        }
+    }
+
+    [Fact]
+    public async Task StatisticsReadOnlyViewsUseDatabaseRowsAndActualRank()
+    {
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        async Task<StatsView> Loaded(string layout)
+        {
+            Assert.Equal(layout, Page.Layout);
+            Assert.Empty(Page.ItemOptions);
+            for (int i = 0; i < 200 && Page.BeforeRender != null; i++)
+            {
+                await Task.Delay(5);
+                Page.BeforeRender?.Invoke();
+            }
+            Assert.Null(Page.BeforeRender);
+            Assert.DoesNotContain("unavailable", Page.Context!);
+            return Assert.IsType<StatsView>(Page.Stats);
+        }
+        menus.ShowTopPlayers(Player);
+        Assert.Empty((await Loaded("stats_top")).Lines);
+        saves.Overall.Add(new() { Name = "Leader", TotalLevel = 100 });
+        saves.Overall.Add(new() { Name = "Tester", SteamId = session.SteamId, TotalLevel = 50 });
+        menus.ShowTopPlayers(Player);
+        var overall = await Loaded("stats_top");
+        Assert.True(overall.Lines[1].Self);
+        Assert.Equal(50, overall.Lines[1].Percent);
+        saves.ByRace.Add(new() { Name = "Tester", SteamId = session.SteamId, Level = 0, Prestige = 2 });
+        menus.ShowTopPlayersByRace(Player,session.CurrentRaceKey);
+        Assert.Equal(0, Assert.Single((await Loaded("stats_top")).Lines).Percent);
+        menus.ShowMyRank(Player);
+        var rank = await Loaded("stats_rank");
+        Assert.Equal("#4", rank.Metrics[0].Value);
+        Assert.Equal(6, rank.Lines.Length);
+        Assert.All(rank.Lines, line => Assert.Empty(line.Note));
+    }
+
+    [Fact]
+    public void SessionViewRendersLiveBarsAndClearsEmptySlots()
+    {
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        progression.OnRoundStart(true);
+        Assert.Empty(session.MapSession.Samples());
+        progression.OnRoundStart();
+        session.MapSession.RecordXpAward(123,1);
+        menus.SessionView(Player);
+        Assert.Equal("stats_session", Page.Layout);
+        var ops = PanoramaMenus.BuildListRenderPlan(1, Page, new());
+        Assert.Contains(ops, op => op.Id == "chartValue0" && op.Text == "123");
+        Assert.Contains(ops, op => op.Id == "chartSlot1" && op.Flag == "absent" && op.On);
+        Assert.Contains(("chartBar0", "ui_pct_100"), PanoramaMenus.MenuClasses(Page, menus.Catalog.Settings));
+        Assert.Empty(Page.ItemOptions);
+    }
+
+    [Fact]
+    public void DashboardRoutesAdminAndProtectsRootTools()
+    {
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        screen.Admin = true;
+        menus.OpenAdminMenu(Player);
+        Assert.Equal("admin_hub", Page.Layout);
+        Assert.NotEqual(CS2MenuManager.API.Enum.DisableOption.None, Option("Updates").DisableOption);
+        Click("Players");
+        Assert.Equal("admin_roster", Page.Layout);
+        Click("All Online Players");
+        Assert.Equal("admin_grants", Page.Layout);
+        Click("Give +1 Level");
+        Assert.Equal("admin_confirm", Page.Layout);
+        Click("Cancel");
+        Assert.Equal("admin_grants", Page.Layout);
+        menus.OpenAdminMenu(Player);
+        Click("Players");
+        Click("Player1");
+        Assert.Equal("admin_player", Page.Layout);
+        Click("Reset Skills");
+        Assert.Equal("admin_confirm", Page.Layout);
+        screen.Admin = false;
+        Assert.NotEqual(PanoramaMenus.ListClickAction.Select, PanoramaMenus.PlanListClick(Page,"listPick2",false).Action);
+    }
+
+    [Fact]
+    public void SessionChartIncludesCurrentRoundAndResets()
+    {
+        var stats = new MapSessionStats();
+        for (int i = 1; i <= 14; i++)
+        {
+            stats.StartRound();
+            stats.RecordXpAward(i, 0);
+        }
+        Assert.Equal(Enumerable.Range(3,12).Select(i => (i,i)), stats.Samples());
+        stats.Reset();
+        Assert.Empty(stats.Samples());
+        Assert.Equal(0, StatsView.Percent(1,0));
+    }
+
+    [Fact]
+    public void TwoRefundsThenBackRestoreSkillsAndReleaseTileLayout()
+    {
+        var race = registry.GetRace(session.CurrentRaceKey)!;
+        session.CurrentProgress.Level = 35;
+        session.CurrentProgress.Unused = 3;
+        foreach (var skill in race.Skills) session.SetSkillLevel(skill.Key, skill.MaxLevel);
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        Assert.True(menus.OpenHome(Player));
+        var active = new HashSet<(string Id, string Name)>();
+        void Render(string layout)
+        {
+            PanoramaMenus.BuildListRenderPlan(1, Page, new());
+            var target = PanoramaMenus.MenuClasses(Page, menus.Catalog.Settings);
+            PanoramaMenus.SyncClasses(active, target, (_, _, _) => { });
+            Assert.Contains(("listWindow", "ui_" + layout), active);
+            if (layout != "tiles") Assert.DoesNotContain(("listWindow", "ui_tiles"), active);
+        }
+
+        Click("Skills");
+        Render("hero_4");
+        Click("Refund a Skill Point");
+        Render("tiles");
+        Click(race.Skills[0].Name);
+        Click(race.Skills[0].Name);
+        Render("tiles");
+        Assert.Equal(PanoramaMenus.ListClickAction.BackToParent,
+            PanoramaMenus.PlanListClick(Page, "listBack", false).Action);
+        Assert.IsType<PanoramaList>(Page.PrevMenu).Reopen!();
+        Render("hero_4");
+        Assert.Equal("6 / 8", Page.Details[Option(race.Skills[0].Name)]);
+        Assert.Equal(2, session.CurrentProgress.SpendablePoints(race));
+        screen.Admin = true;
+        menus.OpenAdminMenu(Player);
+        Render("admin_hub");
+        Assert.True(menus.OpenHome(Player));
+        Render("hero_3");
+        Assert.Contains("30 / 32", Page.Details[Option("Skills")]);
+    }
+
+    [Fact]
+    public void MaxedHumanKeepsSurplusAndUsesPanorama()
+    {
+        var race = registry.GetRace(session.CurrentRaceKey)!;
+        session.CurrentProgress.Level = 35;
+        session.CurrentProgress.Unused = 3;
+        foreach (var skill in race.Skills) session.SetSkillLevel(skill.Key, skill.MaxLevel);
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        Assert.True(menus.OpenHome(Player));
+        var home = Page;
+        PanoramaMenus.BuildListRenderPlan(1, home, new());
+        Assert.Equal("hero_3", home.Layout);
+        Assert.True(home.HideFooter);
+        Assert.Equal("32 / 32  ·  MAX", home.Details[Option("Skills")]);
+        Assert.Equal(6, PanoramaMenus.ListIndex("listPick6",0,home.ItemOptions.Count,home.Capacity));
+        Click("Skills");
+        Assert.Equal("hero_4",Page.Layout);
+        Assert.All(Page.ItemOptions.Take(5), o =>
+            Assert.NotEqual(CS2MenuManager.API.Enum.DisableOption.None, o.DisableOption));
+        Assert.True(menus.OpenHome(Player));
+        home = Page;
+        Click("Settings & Commands");
+        Assert.Same(home, Page.PrevMenu);
+        Click("Skills");
+        Click("Spend Skills");
+        Assert.Equal("hero_4",Page.Layout);
+
+        var plan = PanoramaMenus.BuildRenderPlan(race, session, false, 0, new Dictionary<int, string>(), false, false, false);
+        Assert.Equal(0, plan.Points);
+        Assert.Contains(plan.Ops, x => x.Id == "spAll" && x.Flag == "blocked" && x.On);
+        Assert.False(PanoramaMenus.PlanSpendClick("spAll", 0, race, session).SpendAll);
+        Assert.Equal(-1, PanoramaMenus.PlanSpendClick("spAdd0", 0, race, session).SkillIndex);
+        Assert.Equal(PanoramaMenus.SpendAction.Refund, PanoramaMenus.PlanSpendClick("spRefund", 0, race, session).Action);
+        Assert.Equal(3, session.UnusedPoints);
+
+        Assert.True(progression.TryRefundSkill(Player, race.Skills[0].Key, out _));
+        Assert.Equal(4, session.UnusedPoints);
+        Assert.Equal(1, session.CurrentProgress.SpendablePoints(race));
+        Assert.False(PanoramaMenus.PlanSpendClick("spAll", 0, race, session).SpendAll);
+        Assert.Equal(0, PanoramaMenus.PlanSpendClick("spAdd0", 0, race, session).SkillIndex);
+    }
+
+    [Fact]
     public void PlayerInfoUsesRealListAndNavigation()
     {
         var pages = MenuCatalog.Load(MenuDir());
@@ -112,6 +341,9 @@ public partial class MenuWorkflowTests
         Assert.True(menus.OpenHome(Player));
         PutPage(dir, "profile", new MenuButton("back", "Custom", "back"));
         registry.EnsureConfigsSeeded(temp.FullName);
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(dir)));
+        var ui = Path.Combine(dir, "ui.json");
+        File.WriteAllText(ui, File.ReadAllText(ui).Replace("\"dashboard\": true", "\"dashboard\": false"));
         Assert.True(menus.InstallMenus(MenuCatalog.Load(dir)));
         screen.Locale = "de";
         Assert.True(menus.OpenHome(Player));
@@ -247,6 +479,93 @@ public partial class MenuWorkflowTests
         {
             var svg = File.ReadAllBytes(Path.Combine(root, "hud/panorama/images/custom_game/wcs2_ui", key + ".svg"));
             Assert.Equal(svg, portraits.RootElement.GetProperty(key).GetBytesFromBase64());
+        }
+    }
+
+    [Fact]
+    public void PreparedWorkshopLayoutsFitWithoutOverlappingOrChangingDefaultCapacity()
+    {
+        var hud = Path.GetFullPath(Path.Combine(MenuDir(), "../../../hud"));
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(hud, "menu-contract.json")));
+        var xml = XDocument.Load(Path.Combine(hud, "panorama/layout/custom_game/wcs2_menus_v2.xml"));
+        var css = File.ReadAllText(Path.Combine(hud, "panorama/styles/custom_game/wcs2_menus_v2.css"));
+        var layouts = doc.RootElement.GetProperty("preparedLayouts");
+        Assert.Equal(20, layouts.EnumerateObject().Count());
+        Assert.DoesNotContain("right-wrap", css);
+        Assert.Contains(".ListWindow .Rows { flow-children: none;", css);
+        for (int i = 0; i < 6; i++)
+        {
+            Assert.Contains($".ui_tiles .Slot{i} {{ margin-left: {347*(i%2)}px; margin-top: {138*(i/2)}px;", css);
+            Assert.Contains($".ListWindow .Slot{i} {{ margin-left: 0px; margin-top: {72*i}px;", css);
+        }
+        Assert.Equal(12, layouts.EnumerateObject().Count(p => p.Name.StartsWith("admin_", StringComparison.Ordinal)));
+        Assert.Contains(".ListItem.Slot6, .ListItem .SlotBadge { visibility: collapse;", css);
+        Assert.Contains(".ui_hero_3 .Slot6.ui_extra { visibility: visible;", css);
+        foreach (var layout in layouts.EnumerateObject())
+        {
+            Assert.Contains(".ui_" + layout.Name + " ", css);
+            int capacity = PanoramaList.CapacityFor(layout.Name);
+            Assert.Equal(layout.Value.GetArrayLength(), capacity);
+            for (int i = 0; i < capacity; ++i)
+                Assert.Equal(capacity + i, PanoramaMenus.ListIndex($"listPick{i}", 1, 2 * capacity, capacity));
+            Assert.Equal(-1, PanoramaMenus.ListIndex($"listPick{capacity}", 0, capacity + 1, capacity));
+            var boxes = new List<(int X, int Y, int Right, int Bottom)>();
+            foreach (var rect in layout.Value.EnumerateArray())
+            {
+                int i = boxes.Count;
+                var button = xml.Descendants("Button").Single(b => (string?)b.Attribute("id") == $"listPick{i}");
+                Assert.Equal($"ListItem Slot{i}", (string?)button.Attribute("class"));
+                foreach (var field in new[] { "Name", "Detail", "Badge" })
+                    Assert.Contains(button.Elements("Label"), e => (string?)e.Attribute("id") == $"list{field}{i}"
+                        && (string?)e.Attribute("text") == "{s:text}");
+                int x = rect[0].GetInt32(), y = rect[1].GetInt32(), w = rect[2].GetInt32(), h = rect[3].GetInt32();
+                Assert.InRange(w, 1, 694);
+                Assert.InRange(h, 1, 426);
+                Assert.InRange(x, 0, 694 - w);
+                Assert.InRange(y, 0, 426 - h);
+                Assert.DoesNotContain(boxes, b => x < b.Right && x + w > b.X && y < b.Bottom && y + h > b.Y);
+                if (layout.Name != "sidebar")
+                    Assert.Contains($".ui_{layout.Name} .Slot{i} {{ margin-left: {x}px; margin-top: {y}px; width: {w}px; height: {h}px;", css);
+                boxes.Add((x, y, x + w, y + h));
+            }
+            Assert.Equal(capacity, boxes.Count);
+            for (int i = capacity; i < PanoramaList.Rows; i++)
+                Assert.Contains($".ui_{layout.Name} .Slot{i} {{ visibility: collapse;", css);
+            if (layout.Name.StartsWith("admin_", StringComparison.Ordinal))
+                Assert.DoesNotContain(layout.Name, MenuCatalog.Layouts);
+        }
+    }
+
+    [Fact]
+    public void StatisticsAreOptInAndExposeReadOnlyRowsAndChartValues()
+    {
+        var hud = Path.GetFullPath(Path.Combine(MenuDir(), "../../../hud"));
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(hud, "menu-contract.json")));
+        var stats = doc.RootElement.GetProperty("statistics");
+        var xml = XDocument.Load(Path.Combine(hud, "panorama/layout/custom_game/wcs2_menus_v2.xml"));
+        var css = File.ReadAllText(Path.Combine(hud, "panorama/styles/custom_game/wcs2_menus_v2.css"));
+        var panel = xml.Descendants("Panel").Single(e => (string?)e.Attribute("class") == "Stats");
+        Assert.All(panel.DescendantsAndSelf(), e => Assert.Equal("false", (string?)e.Attribute("hittest")));
+        Assert.All(panel.Descendants("Label"), e => Assert.Equal("{s:text}", (string?)e.Attribute("text")));
+        Assert.Contains(".Stats { visibility: collapse;", css);
+        foreach (var mode in stats.GetProperty("modes").EnumerateArray())
+        {
+            Assert.Contains($".ui_{mode} .Rows {{ visibility: collapse;", css);
+            Assert.Contains($".ui_{mode} .Stats {{ visibility: visible;", css);
+        }
+        var ids = panel.Descendants().Attributes("id").Select(a => a.Value).ToHashSet();
+        Assert.Equal(10, stats.GetProperty("rows").GetInt32());
+        Assert.Equal(12, stats.GetProperty("columns").GetInt32());
+        for (int i = 0; i < 10; i++)
+            foreach (string field in new[] { "Row", "Index", "Name", "Note", "Value", "Fill" })
+                Assert.Contains($"stat{field}{i}", ids);
+        for (int i = 0; i < 12; i++)
+            foreach (string field in new[] { "Slot", "Bar", "Key", "Value" })
+                Assert.Contains($"chart{field}{i}", ids);
+        for (int i = 0; i <= 100; i++)
+        {
+            Assert.Contains($".StatFill.ui_pct_{i} {{ width: {i}%; }}", css);
+            Assert.Contains($".ChartBar.ui_pct_{i} {{ height: {i}%; }}", css);
         }
     }
 

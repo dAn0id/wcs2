@@ -160,7 +160,7 @@ public sealed partial class WcsMenuService
             menu.ItemOptions.Add(option);
             SetOptionDescription(menu, option, list.Details.GetValueOrDefault(option));
         }
-        if (list.Admin) DisplayAdminMenu(menu, p, list.Page * PanoramaList.Rows);
+        if (list.Admin) DisplayAdminMenu(menu, p, list.Page * list.Capacity);
         else menu.Display(p, 30);
     }
 
@@ -740,7 +740,9 @@ public sealed partial class WcsMenuService
 
     // --- Player Menus (Main, Races, Skills, Shop) ---
 
-    public void OpenMainMenu(CCSPlayerController player)
+    public void OpenMainMenu(CCSPlayerController player) => OpenCommands(player, null);
+
+    private void OpenCommands(CCSPlayerController player, IMenu? parent)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
@@ -750,11 +752,12 @@ public sealed partial class WcsMenuService
             ? $"WCS Menu | {race.Name}{prestigeBadge} (Lvl {session.RaceLevel})"
             : "WCS Main Menu";
 
-        var menu = CreateMenu(player, subtitle, classic: true);
+        int points = session == null || race == null ? 0 : session.CurrentProgress.SpendablePoints(race);
+        var menu = CreateMenu(player, subtitle, parent, classic: parent == null);
         menu.AddItem("Change Race", (p, _) => OpenChangeRaceCategories(p, menu));
-        menu.AddItem($"Spend Skills ({session?.UnusedPoints ?? 0} pts)", (p, _) =>
+        menu.AddItem($"Spend Skills ({points} pts)", (p, _) =>
         {
-            OpenSpendSkillsMenu(p, menu);
+            OpenSkills(p, menu);
         });
         menu.AddItem("Show My Skills", (p, _) => PrintMySkills(p));
         menu.AddItem("Reset Skills", (p, _) => _progression.ResetSkills(p));
@@ -805,6 +808,63 @@ public sealed partial class WcsMenuService
             : $"Prestige: {race.Name}";
         var menu = CreateMenu(player, title, prev);
 
+        void ApplyPrestige(CCSPlayerController p)
+        {
+            ClosePanel?.Invoke(p);
+            var curSession = _progression.GetTypedSession(p);
+            if (curSession == null || !curSession.CurrentRaceKey.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _effects.PrintChat(p, "Your active race changed. Reopen !prestige to confirm.");
+                Runtime.Close(p);
+                return;
+            }
+
+            if (!_progression.TryPrestigeCurrentRace(p, out string msg, out int newPrestige, out int bankAwarded))
+            {
+                _effects.PrintChat(p, msg);
+                Runtime.Close(p);
+                return;
+            }
+
+            _effects.PlayNotificationSound(p, "UI.XP.LevelUp");
+            if (_config.LevelUpEffect && World.PawnAlive(p) && World.CloneOrigin(p) is { } origin)
+            {
+                _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
+                _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
+                _effects.PlaySkillFx(SkillFx.Prestige, origin, p);
+                _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.2f);
+                _effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.8f);
+            }
+
+            _effects.PrintChat(p, msg);
+            Runtime.PrintAll(
+                $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{World.Name(p)}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
+            Runtime.Close(p);
+        }
+
+        if (menu is PanoramaList preview && Rich(player))
+        {
+            preview.Title = "Prestige";
+            preview.Context = race.Name + "   /   Review before confirming";
+            preview.Layout = "hero_2";
+            var (used,max) = Ranks(session,race);
+            Card(preview,"Next Prestige","trophy",null,$"Tier {(long)curPrestige+1}","gold");
+            Card(preview,"Level Bank","bank",null,$"+{_config.PrestigeBankBonus} levels","green");
+            Card(preview,"Skill ranks","talent_tree",a => OpenSkills(a,preview),$"{used} / {max} invested",
+                badge: used == max ? "MAX" : null, meter:$"ui_step_{StatsView.Percent(used,max)/10}");
+            Card(preview,"Race reset","refresh",null,"Your race level and allocated skills will reset.");
+            Card(preview,"Continue","next",canPrestige ? a => Confirm(a,preview,"Confirm Prestige?",race.Name,
+                "Reset race level and skills",q =>
+                {
+                    if (_progression.GetTypedSession(q) != session || session.CurrentRaceKey != openedRaceKey
+                        || session.CurrentRacePrestige != curPrestige) return;
+                    ApplyPrestige(q);
+                }) : null,canPrestige ? "Review the final confirmation" : reason,"red");
+            Card(preview,"Cancel","back",a => ReturnTo(a,prev),"Keep your current progression");
+            preview.Display(player,30);
+            return;
+        }
+
         if (canPrestige)
         {
             long nextPrestige = (long)curPrestige + 1;
@@ -814,38 +874,7 @@ public sealed partial class WcsMenuService
                 DisableOption.DisableShowNumber);
             SetOptionDescription(menu, infoOpt, "All unlocked races stay safe (Total Level preserved).");
 
-            var confirmOpt = menu.AddItem($">> Confirm Prestige (★{nextPrestige})", (p, _) =>
-            {
-                var curSession = _progression.GetTypedSession(p);
-                if (curSession == null || !curSession.CurrentRaceKey.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    _effects.PrintChat(p, "Your active race changed. Reopen !prestige to confirm.");
-                    Runtime.Close(p);
-                    return;
-                }
-
-                if (!_progression.TryPrestigeCurrentRace(p, out string msg, out int newPrestige, out int bankAwarded))
-                {
-                    _effects.PrintChat(p, msg);
-                    Runtime.Close(p);
-                    return;
-                }
-
-                _effects.PlayNotificationSound(p, "UI.XP.LevelUp");
-                if (_config.LevelUpEffect && World.PawnAlive(p) && World.CloneOrigin(p) is { } origin)
-                {
-                    _effects.DrawHelix(origin, 56f, 110f, System.Drawing.Color.BlueViolet, System.Drawing.Color.Gold, 1.6f, 3.0f, doubleHelix: true, turns: 1.75f);
-                    _effects.DrawPillar(origin, 52f, 220f, System.Drawing.Color.Gold, 1.5f, rays: 5, width: 3.5f);
-                    _effects.PlaySkillFx(SkillFx.Prestige, origin, p);
-                    _effects.SpawnParticle(origin, "particles/ui/ui_electric_exp_glow.vpcf", 2.2f);
-                    _effects.SpawnParticle(origin, "particles/explosions_fx/explosion_smokegrenade_distort.vpcf", 1.8f);
-                }
-
-                _effects.PrintChat(p, msg);
-                Runtime.PrintAll(
-                    $" {ChatColors.Gold}{_config.ChatPrefix} {ChatColors.LightBlue}{World.Name(p)}{ChatColors.Default} prestiged {ChatColors.Green}{openedRaceName}{ChatColors.Default} to {ChatColors.Gold}★{newPrestige}{ChatColors.Default} (+{bankAwarded} Level Bank)!");
-                Runtime.Close(p);
-            });
+            var confirmOpt = menu.AddItem($">> Confirm Prestige (★{nextPrestige})", (p, _) => ApplyPrestige(p));
             SetOptionDescription(
                 menu,
                 confirmOpt,
@@ -898,7 +927,7 @@ public sealed partial class WcsMenuService
             panel.ShopIcons[option] = icon;
     }
 
-    public void OpenChangeRaceCategories(CCSPlayerController player, IMenu? prev = null, string? searchFilter = null)
+    public void OpenChangeRaceCategories(CCSPlayerController player, IMenu? prev = null, string? searchFilter = null, bool categories = false)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
 
@@ -924,6 +953,11 @@ public sealed partial class WcsMenuService
             return;
         }
 
+        if (!categories && Rich(player))
+        {
+            OpenRaceListMenu(player,"All races",_registry.Races.ToList(),prev);
+            return;
+        }
         var menu = CreateMenu(player, "Select Race Category", prev);
         var session = _progression.GetTypedSession(player);
 
@@ -1031,11 +1065,29 @@ public sealed partial class WcsMenuService
                 _effects.PrintChat(p, feedback);
             }, disable);
             SetRaceIcon(menu, option, r);
+            if (menu is PanoramaList grid && Rich(player))
+            {
+                grid.Title = "Change Race";
+                grid.Context = "WCS2   /   " + title;
+                grid.Layout = "grid_3";
+                option.Text = r.Name;
+                grid.Details[option] = restricted || !unlocked ? status : $"Level {myLvl}{prestigeTag}{featuredTag}";
+                grid.Cards[option] = new(isCurrent ? "blue" : null, isCurrent ? "CURRENT" : restricted || !unlocked ? "LOCKED" : null,
+                    Summary: CardSummary(r.Description, 88));
+            }
         }
         menu.Display(player, 30);
     }
 
+    internal Func<ulong, bool>? HudCentered;
+    internal Action<ulong>? ToggleHud;
     internal Func<CCSPlayerController, bool>? ShowSpendPanel { get; set; }
+
+    private void OpenSkills(CCSPlayerController player, IMenu? parent)
+    {
+        if (!SkillBoard(player,parent) && (!UsesPanorama(player) || ShowSpendPanel?.Invoke(player) != true))
+            OpenSpendSkillsMenu(player, parent);
+    }
 
     public void OpenSpendSkillsMenu(CCSPlayerController player, IMenu? prev = null)
     {
@@ -1044,13 +1096,11 @@ public sealed partial class WcsMenuService
         var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
         if (session == null || race == null) return;
 
-        static bool HasAnyUpgradableSkill(RaceDefinition r, PlayerSession s)
-            => r.Skills.Any(sk => s.GetSkillLevel(sk.Key) < sk.MaxLevel && s.RaceLevel >= sk.RequiredLevel);
-
         static bool HasAnyRefundableSkill(RaceDefinition r, PlayerSession s)
             => r.Skills.Any(sk => s.GetSkillLevel(sk.Key) > 0);
 
-        bool canSpend = session.UnusedPoints > 0 && HasAnyUpgradableSkill(race, session);
+        int points = session.CurrentProgress.SpendablePoints(race);
+        bool canSpend = points > 0;
         bool canRefund = HasAnyRefundableSkill(race, session);
 
         if (!canSpend && !canRefund)
@@ -1070,13 +1120,13 @@ public sealed partial class WcsMenuService
         }
 
         string openedRaceKey = race.Key;
-        var menu = CreateMenu(player, $"Spend Skills ({session.UnusedPoints} pts) - {race.Name}", prev, classic: true);
+        var menu = CreateMenu(player, $"Spend Skills ({points} pts) - {race.Name}", prev, classic: true);
         var skillOptions = new List<(SkillDefinition Skill, ItemOption Option)>(race.Skills.Count);
 
         ItemOption? spendAllOpt = null;
-        if (session.UnusedPoints >= 2)
+        if (points >= 2)
         {
-            spendAllOpt = menu.AddItem($">> Spend All Evenly ({session.UnusedPoints} pts)", (p, _) =>
+            spendAllOpt = menu.AddItem($">> Spend All Evenly ({points} pts)", (p, _) =>
             {
                 var curSession = _progression.GetTypedSession(p);
                 var curRace = curSession != null ? _registry.GetRace(curSession.CurrentRaceKey) : null;
@@ -1126,7 +1176,7 @@ public sealed partial class WcsMenuService
 
                 if (!curRace.Key.Equals(openedRaceKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (curSession.UnusedPoints > 0 && HasAnyUpgradableSkill(curRace, curSession))
+                    if (curSession.CurrentProgress.SpendablePoints(curRace) > 0)
                         OpenSpendSkillsMenu(p, prev);
                     else
                         Runtime.Close(p);
@@ -1139,7 +1189,8 @@ public sealed partial class WcsMenuService
 
                 var s2 = _progression.GetTypedSession(p);
                 var r2 = s2 != null ? _registry.GetRace(s2.CurrentRaceKey) : null;
-                if (s2 == null || r2 == null || s2.UnusedPoints <= 0 || !HasAnyUpgradableSkill(r2, s2))
+                int remaining = s2 == null || r2 == null ? 0 : s2.CurrentProgress.SpendablePoints(r2);
+                if (s2 == null || r2 == null || remaining == 0)
                 {
                     if (s2 != null && r2 != null && r2.Skills.All(sDef => s2.GetSkillLevel(sDef.Key) >= sDef.MaxLevel))
                     {
@@ -1158,11 +1209,11 @@ public sealed partial class WcsMenuService
                 // Keep WasdMenu open in-place so the cursor stays on the same skill (press F repeatedly without pressing S)
                 if (Runtime.ActiveWasd(p) is WasdMenuInstance activeWasd && ReferenceEquals(activeWasd.Menu, menu))
                 {
-                    menu.Title = $"Spend Skills ({s2.UnusedPoints} pts) - {r2.Name}";
+                    menu.Title = $"Spend Skills ({remaining} pts) - {r2.Name}";
                     if (spendAllOpt != null)
                     {
-                        spendAllOpt.Text = $">> Spend All Evenly ({s2.UnusedPoints} {(s2.UnusedPoints == 1 ? "pt" : "pts")})";
-                        spendAllOpt.DisableOption = s2.UnusedPoints >= 2 ? DisableOption.None : DisableOption.DisableShowNumber;
+                        spendAllOpt.Text = $">> Spend All Evenly ({remaining} {(remaining == 1 ? "pt" : "pts")})";
+                        spendAllOpt.DisableOption = remaining >= 2 ? DisableOption.None : DisableOption.DisableShowNumber;
                     }
                     foreach (var (sDef, opt) in skillOptions)
                     {
@@ -1297,9 +1348,16 @@ public sealed partial class WcsMenuService
 
                 if (r2.Skills.Any(sDef => s2.GetSkillLevel(sDef.Key) > 0))
                     OpenRefundSkillMenu(p, prev);
-                else if (!UsesPanorama(p) || ShowSpendPanel?.Invoke(p) != true)
-                    OpenSpendSkillsMenu(p, prev);
+                else
+                    OpenSkills(p, prev is PanoramaList { Reopen: not null } board ? board.PrevMenu : prev);
             });
+            if (menu is PanoramaList refund && Rich(player))
+            {
+                refund.Title = "Refund a Skill Point";
+                refund.Context = race.Name;
+                refund.Layout = "tiles";
+                refund.ShopIcons[opt] = "ui_icon_skill_" + Hud.PanoramaMenus.Icon(sk);
+            }
             SetOptionDescription(menu, opt, $"Refund 1 point from {sk.Name} (currently {cur}/{sk.MaxLevel}).");
         }
 
@@ -1346,6 +1404,7 @@ public sealed partial class WcsMenuService
         var panel = menu as PanoramaList;
         if (panel != null)
         {
+            if (Rich(player)) panel.Layout = "sidebar";
             panel.ShopTabs = tabs;
             panel.ShopTab = tab;
             panel.ShopPage = tab / PanoramaList.TabsPerPage;
@@ -1357,10 +1416,10 @@ public sealed partial class WcsMenuService
         void Reopen(CCSPlayerController p) => OpenShopPage(p, prev, tab, panel?.Page ?? 0, inCategory);
         var shopOptions = new List<(ItemDefinition Item, ItemOption Option)>(_registry.Items.Count);
 
-        (string Label, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
+        (string Tag, DisableOption Disable) FormatShopOption(ItemDefinition it, PlayerSession? s, int currentMoney, bool isAlive)
         {
             if (s != null && _shop.InventoryFull(s, it))
-                return ($"{it.Name} ([FULL])", DisableOption.DisableShowNumber);
+                return ("[FULL]", DisableOption.DisableShowNumber);
             int owned = s?.GetItemCount(it.Key) ?? 0;
             int roundCount = s?.GetRoundPurchaseCount(it.Key) ?? 0;
             int totalLvl = s?.TotalLevel ?? 0;
@@ -1375,7 +1434,7 @@ public sealed partial class WcsMenuService
                 : needDead ? "[DEAD]"
                 : $"${it.Cost}";
             var disable = buyable && !warmup ? DisableOption.None : DisableOption.DisableShowNumber;
-            return ($"{it.Name} ({tag})", disable);
+            return (tag, disable);
         }
 
         int headerOffset = 0;
@@ -1404,7 +1463,7 @@ public sealed partial class WcsMenuService
         SetOptionDescription(menu, autoBuyOpt, "Automatically rebuy your last non-instant shop items on spawn.");
         headerOffset++;
 
-        if (session != null && (session.LastPurchasedItems.Count > 0 || (panel != null && tab != 0)))
+        if (session != null && (session.LastPurchasedItems.Count > 0 || (panel != null && (tab != 0 || panel.Layout == "sidebar"))))
         {
             var rebuyOpt = menu.AddItem(">> Rebuy Last Items", (p, _) =>
             {
@@ -1417,7 +1476,7 @@ public sealed partial class WcsMenuService
         }
 
         // Old Workshop layouts can still buy and rebuy from the plain All Items view.
-        if (panel != null && tab != 0)
+        if (panel != null && (tab != 0 || panel.Layout == "sidebar"))
         {
             panel.AutoBuy = autoBuyOpt;
             if (headerOffset == 2) panel.Rebuy = menu.ItemOptions[1];
@@ -1455,12 +1514,25 @@ public sealed partial class WcsMenuService
                 int balance = World.Account(player) ?? 0;
                 warmup = World.Warmup;
                 menu.Title = warmup ? "WCS Shop (Warmup - View Only)" : $"WCS Shop (${balance})";
+                if (panel.Layout == "sidebar")
+                {
+                    panel.Context = $"{tabs[tab]}   /   Balance ${Number(balance)}";
+                    menu.Title = warmup ? "Shop (Warmup - View Only)" : "WCS Shop";
+                }
                 while (panel.ItemOptions.Count > headerOffset)
                     panel.ItemOptions.RemoveAt(panel.ItemOptions.Count - 1);
                 foreach (var (item, option) in shopOptions)
                 {
                     if (ShopMenuSorter.IsOwned(item, current?.GetItemCount(item.Key) ?? 0)) continue;
-                    (option.Text, option.DisableOption) = FormatShopOption(item, current, balance, World.PawnAlive(player));
+                    var (tag, disabled) = FormatShopOption(item, current, balance, World.PawnAlive(player));
+                    option.DisableOption = disabled;
+                    option.Text = $"{item.Name} ({tag})";
+                    if (panel.Layout == "sidebar")
+                    {
+                        option.Text = item.Name;
+                        panel.Cards[option] = new(item.Cost > balance ? "red" : null,
+                            tag.StartsWith('$') ? "$" + Number(item.Cost) : tag);
+                    }
                     panel.ItemOptions.Add(option);
                 }
                 if (panel.ItemOptions.Count == headerOffset) panel.ItemOptions.Add(empty);
@@ -1480,7 +1552,8 @@ public sealed partial class WcsMenuService
         foreach (var it in orderedItems)
         {
             if (panel == null && ShopMenuSorter.IsOwned(it, session?.GetItemCount(it.Key) ?? 0)) continue;
-            var (label, disable) = FormatShopOption(it, session, money, playerAlive);
+            var (tag, disable) = FormatShopOption(it, session, money, playerAlive);
+            string label = $"{it.Name} ({tag})";
             var itemOpt = menu.AddItem(label, (p, _) =>
             {
                 _shop.TryBuyItem(p, it.Key, out var feedback);
@@ -1654,7 +1727,8 @@ public sealed partial class WcsMenuService
                 || r.Name.Contains(raceQuery, StringComparison.OrdinalIgnoreCase));
             if (found != null)
             {
-                PrintRaceInfo(player, found);
+                if (Rich(player)) RaceDetails(player,found,prev);
+                else PrintRaceInfo(player, found);
                 return;
             }
         }
@@ -1666,6 +1740,14 @@ public sealed partial class WcsMenuService
             var r = race;
             int myPrestige = session?.GetRacePrestige(r.Key) ?? 0;
             string prestigeTag = myPrestige > 0 ? $" ★{myPrestige}" : string.Empty;
+            if (menu is PanoramaList grid && Rich(player))
+            {
+                grid.Layout = "grid_3";
+                grid.Context = "WCS2   /   All races";
+                Card(grid,r.Name,RaceIconClass(r,2)!,a => RaceDetails(a,r,grid),
+                    $"Level {session!.GetOrPeekRaceProgress(r.Key).Level}{prestigeTag}", summary: CardSummary(r.Description, 88));
+                continue;
+            }
             var option = menu.AddItem($"{r.Name}{prestigeTag} (Req {r.RequiredLevel})", (p, _) => PrintRaceInfo(p, r));
             SetRaceIcon(menu, option, r);
         }
@@ -1779,6 +1861,17 @@ public sealed partial class WcsMenuService
                 var s = _progression.GetTypedSession(target);
                 var r = s != null ? _registry.GetRace(s.CurrentRaceKey) : null;
                 if (s == null || r == null) return;
+                if (menu is PanoramaList parent && Rich(viewer))
+                {
+                    var profile = Board(viewer, World.Name(target), "dashboard", parent, $"Total level {s.TotalLevel}");
+                    Card(profile,r.Name,RaceIconClass(r,2)!,null,$"Level {s.RaceLevel}  ·  Prestige {s.CurrentRacePrestige}","blue");
+                    foreach (var skill in r.Skills)
+                        Card(profile,skill.Name,"skill_" + Hud.PanoramaMenus.Icon(skill),null,
+                            skill.Description,badge:$"{s.GetSkillLevel(skill.Key)} / {skill.MaxLevel}");
+                    Card(profile,"Top 10","rank",a => ShowTopPlayersByRace(a,r.Key,profile),r.Name);
+                    profile.Display(viewer,30);
+                    return;
+                }
                 string racePrestige = s.CurrentRacePrestige > 0 ? $" {ChatColors.Gold}★{s.CurrentRacePrestige}{ChatColors.Default}" : string.Empty;
                 string totalPrestige = s.TotalPrestige > 0 ? $", Total ★{s.TotalPrestige}" : string.Empty;
                 _effects.PrintChat(viewer, $"{ChatColors.Gold}{World.Name(target)}{ChatColors.Default} — Race: {ChatColors.Green}{r.Name}{racePrestige}{ChatColors.Default} (Lvl {s.RaceLevel}, Total Lvl {s.TotalLevel}{totalPrestige})");
@@ -1856,6 +1949,12 @@ public sealed partial class WcsMenuService
                 menu.AddItem("All Race Skills Already Maxable", (_, _) => { }, DisableOption.DisableShowNumber);
             }
         }
+        if (menu is PanoramaList bank && Rich(player))
+        {
+            bank.Title = "Level Bank";
+            bank.Context = $"{race.Name}   /   {session.BankLevel} saved levels";
+            Decorate(bank, "banner", "bank", "progress");
+        }
         menu.Display(player, 30);
     }
 
@@ -1866,7 +1965,19 @@ public sealed partial class WcsMenuService
         var session = _progression.GetTypedSession(player);
         if (session == null) return;
 
-        var menu = CreateMenu(player, "WCS Settings", settings: true);
+        var menu = CreateMenu(player, "WCS Settings", prev, settings: true);
+        if (menu is PanoramaList settings && Rich(player))
+        {
+            settings.Title = "Settings";
+            settings.Layout = "split";
+            if (HudCentered != null && ToggleHud != null)
+                Card(settings, "HUD Position", "settings", p =>
+                {
+                    ToggleHud(World.SteamId(p));
+                    OpenSettingsMenu(p, prev);
+                }, HudCentered(World.SteamId(player)) ? "Bottom Center" : "Bottom Right");
+            settings.Context = "WCS2   /   Controls & display";
+        }
         if (menu is not PanoramaList)
         {
             var legacy = menu.AddItem($"Classic Style: {MenuPreference.Label(MenuPreference.Legacy(session.MenuType))}", (p, _) =>
@@ -2046,11 +2157,18 @@ public sealed partial class WcsMenuService
         });
         SetOptionDescription(menu, spectatorOpt, "Show race, level & prestige of the player you spectate (enabled by default).");
 
+        if (menu is PanoramaList controls && controls.Layout == "split")
+        {
+            foreach (var item in controls.ItemOptions)
+                controls.ShopIcons[item] = "ui_icon_" + (item.Text.StartsWith("Shop") ? "shop" :
+                    item.Text.StartsWith("Inspect") ? "keybinds" : "settings");
+        }
         menu.Display(player, 30);
     }
 
-    public void ShowTopPlayers(CCSPlayerController player)
+    public void ShowTopPlayers(CCSPlayerController player, IMenu? parent = null)
     {
+        if (Rich(player)) { TopView(player,null,parent); return; }
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
@@ -2098,7 +2216,7 @@ public sealed partial class WcsMenuService
     }
 
     // WCS-64: per-race Top 10 leaderboard (!wcstop <race>) ordered by Prestige DESC, Level DESC, XP DESC
-    public void ShowTopPlayersByRace(CCSPlayerController player, string query)
+    public void ShowTopPlayersByRace(CCSPlayerController player, string query, IMenu? parent = null)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
 
@@ -2118,6 +2236,7 @@ public sealed partial class WcsMenuService
 
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
+        if (Rich(player)) { TopView(player,race,parent); return; }
         string raceKey = race!.Key;
         string raceName = race.Name;
 
@@ -2152,7 +2271,7 @@ public sealed partial class WcsMenuService
         });
     }
 
-    public void ShowMyRank(CCSPlayerController player)
+    public void ShowMyRank(CCSPlayerController player, IMenu? parent = null)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         var session = _progression.GetTypedSession(player);
@@ -2161,6 +2280,7 @@ public sealed partial class WcsMenuService
         int slot = World.Slot(player);
         ulong steamId = session.SteamId;
         var race = _registry.GetRace(session.CurrentRaceKey);
+        if (race != null && Rich(player)) { RankView(player,session,race,parent); return; }
         int reqXp = _progression.GetRequiredXp(session.RaceLevel);
         string prestigePart = session.CurrentRacePrestige > 0 ? $" {ChatColors.Gold}★{session.CurrentRacePrestige}{ChatColors.Default}" : string.Empty;
 
@@ -2194,7 +2314,7 @@ public sealed partial class WcsMenuService
     public static readonly IReadOnlyList<string> HelpLines =
     [
         "Chat (Core): !wcs, !wcsclose, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
-        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !gift, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcsinfo, !wcstop [race], !wcsrank, !wcssession, !predict (!twin / !ctwin), !quest",
+        "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !gift, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcsinfo, !wcstop [race], !wcsrank, !wcssession (!session if enabled), !predict (!twin / !ctwin), !quest",
         "HUD: !skillpreview [race_key], !orcpreview (15 second demo)",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
@@ -2215,7 +2335,7 @@ public sealed partial class WcsMenuService
         if (menu is PanoramaList list)
         {
             list.Admin = true;
-            list.Page = Math.Max(0, targetIndex ?? 0) / PanoramaList.Rows;
+            list.Page = Math.Max(0, targetIndex ?? 0) / list.Capacity;
         }
         menu.Display(admin, AdminMenuTime);
         if (menu is not WasdMenu) return;
@@ -2246,6 +2366,12 @@ public sealed partial class WcsMenuService
         if (!IsWcsAdmin(admin))
         {
             _effects.PrintChat(admin, "You do not have WCS admin permissions.");
+            return;
+        }
+
+        if (Rich(admin))
+        {
+            AdminHome(admin, prev, focusReload);
             return;
         }
 
@@ -2439,8 +2565,10 @@ public sealed partial class WcsMenuService
                 if (!IsWcsAdmin(caller)) return;
                 _effects.PrintChat(caller, Runtime.WorkshopReload(map));
             });
+            AdminLayout(a, confirm, "admin_confirm", "map", "back", "refresh");
             DisplayAdminMenu(confirm, a);
         });
+        AdminLayout(admin, menu, "admin_workshop", "map", "next", "refresh");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2560,6 +2688,7 @@ public sealed partial class WcsMenuService
         });
         notifOpt.PostSelectAction = PostSelectAction.Nothing;
 
+        AdminLayout(admin, menu, "admin_settings", "settings", "settings", "settings", "guild", "report", "settings", "info");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2653,6 +2782,12 @@ public sealed partial class WcsMenuService
         AddPreset("2x XP (Unlimited)", 2.0f, 0);
         AddPreset("Reset to 1x (Default)", 1.0f, 0);
 
+        if (menu is PanoramaList panel && Rich(admin))
+        {
+            panel.ItemOptions.Remove(statusOpt);
+            panel.BeforeRender = () => panel.Context = FormatStatusRow();
+        }
+        AdminLayout(admin, menu, "admin_event", "calendar", "calendar", "calendar", "calendar", "calendar", "refresh");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2671,15 +2806,31 @@ public sealed partial class WcsMenuService
         if (diffs.Count == 0)
         {
             menu.AddItem("All Default Races & Items Are Up to Date", (_, _) => { }, DisableOption.DisableShowNumber);
+            AdminLayout(admin, menu, "admin_sync", "report");
             DisplayAdminMenu(menu, admin);
             return;
         }
 
-        var allOpt = menu.AddItem($"Install All New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
-        SetOptionDescription(menu, allOpt, "Install all new/updated defaults & reload races/items.");
+        void AddReview()
+        {
+            var allOpt = menu.AddItem($"Install All New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
+            SetOptionDescription(menu, allOpt, "Install all new/updated defaults & reload races/items.");
+        }
 
+        bool cards = menu is PanoramaList && Rich(admin);
+        if (!cards) AddReview();
+        int change = 0;
         foreach (var diff in diffs)
         {
+            if (cards && change % 4 == 0)
+            {
+                var validate = menu.AddItem("Validate Configs", (a, _) =>
+                {
+                    if (Runtime.IsRoot(_updater, a)) _validateConfigs(a);
+                });
+                validate.PostSelectAction = PostSelectAction.Nothing;
+                SetOptionDescription(menu, validate, "Dry run without changing live configs");
+            }
             var d = diff;
             int itemIndex = menu.ItemOptions.Count;
             string tag = d.IsNew ? "[NEW]" : "[UPDATED]";
@@ -2688,8 +2839,11 @@ public sealed partial class WcsMenuService
             SetOptionDescription(menu, opt, d.IsNew
                 ? "Not yet installed in configs/ — copy from defaults/."
                 : "Differs from defaults/ — overwrite configs/ with default.");
+            ++change;
+            if (cards && (change % 4 == 0 || change == diffs.Count)) AddReview();
         }
 
+        AdminLayout(admin, menu, "admin_sync", "report");
         DisplayAdminMenu(menu, admin, restoreIndex);
     }
 
@@ -2727,6 +2881,7 @@ public sealed partial class WcsMenuService
         SetOptionDescription(menu, confirm, diff.IsNew
             ? $"Create configs/{diff.RelativePath} from the bundled default."
             : $"Replace configs/{diff.RelativePath} with the default. Local changes will be lost.");
+        AdminLayout(admin, menu, "admin_confirm", "report", "back", "refresh");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2754,6 +2909,7 @@ public sealed partial class WcsMenuService
         SetOptionDescription(menu, yesOpt, "Overwrites modified default races/items in configs/.");
         menu.AddItem("Cancel", (a, _) => OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu));
 
+        AdminLayout(admin, menu, "admin_confirm", "report", "back", "refresh");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2828,6 +2984,13 @@ public sealed partial class WcsMenuService
             OpenUpdateConfirmMenu(a, menu);
         });
 
+        if (menu is PanoramaList updates && Rich(admin))
+        {
+            var summary = Card(updates, "Stable Release", "report", null, "Check GitHub before installing", "blue");
+            updates.ItemOptions.Remove(summary);
+            updates.ItemOptions.Insert(0, summary);
+        }
+        AdminLayout(admin, menu, "admin_updates", "report", "info", "report", "refresh", "next");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2858,6 +3021,7 @@ public sealed partial class WcsMenuService
         });
         menu.AddItem("Cancel", (a, _) => OpenUpdatesMenu(a, prev?.PrevMenu));
 
+        AdminLayout(admin, menu, "admin_confirm", "report", "back", "refresh");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -2928,6 +3092,15 @@ public sealed partial class WcsMenuService
                     item.PostSelectAction = PostSelectAction.Close;
                     return;
                 }
+                if (menu is PanoramaList group && group.Layout == "admin_grants")
+                {
+                    Confirm(a, group, "Grant to all players?", label, "Applies to all loaded players online at confirmation", q =>
+                    {
+                        action(q);
+                        ReturnTo(q, group);
+                    });
+                    return;
+                }
                 action(a);
             });
             opt.PostSelectAction = PostSelectAction.Nothing;
@@ -2970,6 +3143,9 @@ public sealed partial class WcsMenuService
         AddPersistentAllAction("Give +10 Bank Levels (All)", a => GrantBankLevelsToAll(a, 10));
         AddPersistentAllAction("Give +32 Bank Levels (All)", a => GrantBankLevelsToAll(a, 32));
 
+        if (menu is PanoramaList grants && Rich(admin))
+            Card(grants, "Cancel", "back", a => ReturnTo(a, prev));
+        AdminLayout(admin, menu, "admin_grants", "progress", "rank", "rank", "bank", "bank", "back");
         DisplayAdminMenu(menu, admin);
     }
 
@@ -3048,6 +3224,11 @@ public sealed partial class WcsMenuService
             }
         });
 
+        if (menu is PanoramaList playerBoard && Rich(admin))
+        {
+            PlayerBoard(admin, initialTarget, playerBoard, targetSlot, targetSteamId);
+            return;
+        }
         DisplayAdminMenu(menu, admin);
     }
 
@@ -3088,6 +3269,7 @@ public sealed partial class WcsMenuService
             });
             opt.PostSelectAction = PostSelectAction.Nothing;
         }
+        AdminLayout(admin, menu, "tiles", "guild");
         DisplayAdminMenu(menu, admin);
     }
 }

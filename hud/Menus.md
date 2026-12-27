@@ -3,6 +3,18 @@
 The server supplies text, order, navigation and approved actions. CS2 renders precompiled controls.
 There is no client scripting, remote image loading or arbitrary console command execution.
 
+See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 3.8.0 dashboard, five JSON page layouts and a working configuration.
+
+## Built-in dashboard
+
+Install the matching Workshop assets on servers and clients before enabling the new plugin.
+With UI 2 and the bundled, unchanged main page, `!wcs` opens Change Race, Skills and
+Shop above Prestige, Player Profile, Level Bank and Settings & Commands. The built-in
+screens use English. Custom main pages keep their configured links and translations.
+Set `"dashboard": false` in `configs/ui.json` to use the previous UI 2 pages.
+Use `!wcsadmin` for the admin hub. The alternate console is under Settings & Commands → Help → Administration.
+The classic renderer remains available when Panorama is unavailable.
+
 ## Add a page without rebuilding
 
 1. Open `WCS2/configs/menus/player_info.json`. Append this object to the existing `entries` array with a separating comma.
@@ -85,3 +97,40 @@ All 96 motifs support red, blue, brown and gold independently of the trigger. In
 The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs plus 48 reserve designs in [series 1](reserve-preview.html) and [series 2](reserve-preview-02.html) for future skills, items and menus. The 16 additional skill motifs also work in the version 2 HUD, skill allocation and Race Builder. The 16 additional shop designs also work in the version 2 shop and item bar. Gameplay is unchanged. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs use only M, L and Z path commands. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
 
 See the [local build and acceptance notes](Panorama-Acceptance.md).
+
+## Built-in admin layouts
+
+These layouts are controlled by the plugin and excluded from
+the active JSON layout allowlist. The order of rectangles in `preparedLayouts` in
+`menu-contract.json` corresponds to zero-based list slots. Coordinates are relative
+to the 694 x 426 content area. Apply one window class (`ui_` plus key) at a time.
+
+| Key | Slots | Suggested order |
+|---|---:|---|
+| admin_hub | 6 | Players, XP event, settings, updates, configs, maintenance |
+| admin_console | 6 | Four server rows, players, XP event |
+| admin_roster | 6 | Five individual players, separate group action |
+| admin_player | 6 | Target, race, XP, bank, reset, deduction |
+| admin_grants | 6 | Three XP/level rewards, two bank rewards, cancel |
+| admin_event | 6 | Short presets, longer presets, unlimited, reset |
+| admin_sync | 6 | Validation, four changes, install review |
+| admin_updates | 5 | Status, installed version, available version, check, review |
+| admin_settings | 6 | Two featured controls and two columns of settings |
+| admin_workshop | 3 | Download status, enable downloads, reload review |
+| admin_confirm | 3 | Impact summary, cancel, confirm |
+| admin_backup | 4 | SQLite backup, validation, Workshop, plugin reload |
+
+The server checks permission, target identity and confirmations. Run
+`python hud/generate-menus.py` and use `build-menus.ps1 -MenusOnly` with an existing
+UI 2 baseline to build a local package with only the layout and stylesheet changes.
+
+## Statistics
+
+`!wcsrank` uses three metrics and six detail rows. `!wcstop` shows up to ten
+players with bars relative to first place. `!wcstop <race>` preserves prestige,
+level and XP ordering and scales levels to the highest level shown.
+`!wcssession` shows XP, levels gained, K/D, human kills and deaths and up to
+twelve recent rounds including the current round. Round sampling begins on a
+non-warmup round start. Map changes and disconnects clear the in-memory history.
+Set `"sessionAlias": true` in `configs/ui.json` before plugin startup to also
+register `!session` if no other stats plugin owns the command.

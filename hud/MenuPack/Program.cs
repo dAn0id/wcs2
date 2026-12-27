@@ -2,7 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using ValvePak;
 
-if (args.Length != 3) throw new ArgumentException("Expected baseline _dir.vpk, compiler output and clean destination.");
+bool menusOnly = args.Length == 4 && args[3] == "--menus-only";
+if (args.Length != 3 && !menusOnly) throw new ArgumentException("Expected baseline _dir.vpk, compiler output, clean destination and optional --menus-only.");
 var destination = args[2];
 var target = Path.Combine(Directory.CreateDirectory(Path.Combine(destination, "package")).FullName, Path.GetFileName(args[0]));
 if (Directory.EnumerateFiles(Path.GetDirectoryName(target)!).Any()) throw new IOException("Package directory must be empty.");
@@ -28,7 +29,8 @@ void Manifest(string file, SortedDictionary<string, byte[]> data) => Save(file,
 
 var files = Read(args[0]);
 Manifest("baseline.json", files);
-var baseline = files.Keys.ToHashSet();
+var original = new SortedDictionary<string, byte[]>(files, StringComparer.Ordinal);
+var baseline = original.Keys.ToHashSet();
 foreach (var prefix in new[] { "panorama/", "materials/wcs2/", "particles/wcs2/", "models/" })
     if (!baseline.Any(x => x.StartsWith(prefix, StringComparison.Ordinal))) throw new IOException($"Incomplete baseline {prefix}");
 
@@ -43,11 +45,18 @@ foreach (var icon in contract.RootElement.GetProperty("icons").EnumerateObject()
     if (path.Contains("/wcs2_ui/")) additions.Add(path);
     else if (!baseline.Contains(path)) throw new IOException($"Missing original icon {path}");
 }
+if (menusOnly)
+{
+    foreach (var path in additions)
+        if (!baseline.Contains(path)) throw new IOException($"Incomplete UI 2 baseline: {path}");
+    additions.RemoveAll(path => !path.Contains("/wcs2_menus_v2."));
+}
 foreach (var path in additions)
 {
     var bytes = File.ReadAllBytes(Path.Combine(args[1], path));
     if (bytes.Length == 0) throw new IOException(path);
-    files.Add(path, bytes);
+    if (menusOnly) files[path] = bytes;
+    else files.Add(path, bytes);
 }
 using (var package = new Package())
 {
@@ -59,8 +68,8 @@ var check = Read(target);
 Manifest("candidate.json", check);
 var added = check.Keys.Except(baseline).ToArray();
 var removed = baseline.Except(check.Keys).ToArray();
-var changed = baseline.Where(p => check.ContainsKey(p) && !files[p].SequenceEqual(check[p])).ToArray();
+var changed = baseline.Where(p => check.ContainsKey(p) && !original[p].SequenceEqual(check[p])).ToArray();
 Save("diff.json", new { added, changed, removed });
 if (files.Count != check.Count || files.Any(e => !check[e.Key].SequenceEqual(e.Value)))
     throw new IOException("Round-trip mismatch");
-Console.WriteLine($"Verified {check.Count} entries including {baseline.Count} unchanged original resources.");
+Console.WriteLine($"Verified {check.Count} entries including {baseline.Count - changed.Length} unchanged original resources.");

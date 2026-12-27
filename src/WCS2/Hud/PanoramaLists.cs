@@ -11,13 +11,13 @@ internal sealed partial class PanoramaMenus
 {
     private readonly Dictionary<(int Slot, int Row), string> _shopIcons = new();
 
-    internal static int ListIndex(string id, int page, int count)
+    internal static int ListIndex(string id, int page, int count, int capacity = PanoramaList.Rows)
     {
-        if (count < 1 || page < 0 || page > (count - 1) / PanoramaList.Rows ||
+        if (capacity < 1 || count < 1 || page < 0 || page > (count - 1) / capacity ||
             id.Length != 9 || !id.StartsWith("listPick", StringComparison.Ordinal)) return -1;
         int offset = id[8] - '0';
-        if (offset < 0 || offset >= PanoramaList.Rows) return -1;
-        int index = page * PanoramaList.Rows + offset;
+        if (offset < 0 || offset >= capacity) return -1;
+        int index = page * capacity + offset;
         return index < count ? index : -1;
     }
 
@@ -140,7 +140,7 @@ internal sealed partial class PanoramaMenus
             case "listPrev": return new(ListClickAction.Page, list.Page - 1);
             case "listNext": return new(ListClickAction.Page, list.Page + 1);
         }
-        int index = ListIndex(id, list.Page, list.ItemOptions.Count);
+        int index = ListIndex(id, list.Page, list.ItemOptions.Count, list.Capacity);
         if (index < 0) return new(ListClickAction.Ignore, -1);
         var option = list.ItemOptions[index];
         if (option.DisableOption != DisableOption.None || (list.Admin && !isAdmin))
@@ -215,7 +215,12 @@ internal sealed partial class PanoramaMenus
             SelectShopTab: index => list.SelectShopTab?.Invoke(index),
             Close: () => Close(p),
             Home: () => Home(p),
-            BackToParent: () => OpenList(p, (PanoramaList)list.PrevMenu!),
+            BackToParent: () =>
+            {
+                var parent = (PanoramaList)list.PrevMenu!;
+                if (parent.Reopen != null) parent.Reopen();
+                else OpenList(p, parent);
+            },
             Select: index =>
             {
                 var option = list.ItemOptions[index];
@@ -231,7 +236,29 @@ internal sealed partial class PanoramaMenus
     internal static HashSet<(string Id, string Name)> MenuClasses(PanoramaList list, MenuSettings ui)
     {
         var flags = new HashSet<(string, string)>();
-        if (list.Definition == null || list.Buttons == null || ui.UiVersion != 2) return flags;
+        if (ui.UiVersion != 2) return flags;
+        if (list.Layout is { } layout)
+        {
+            flags.Add(("listWindow", "ui_" + layout));
+            list.Stats?.Bars(flags);
+            if (list.HideFooter) flags.Add(("listWindow", "ui_no_footer"));
+            for (int i = 0; i < list.Capacity; ++i)
+            {
+                int at = list.Page * list.Capacity + i;
+                if (at >= list.ItemOptions.Count) break;
+                string row = $"listPick{i}";
+                if (i == 6) flags.Add((row, "ui_extra"));
+                var option = list.ItemOptions[at];
+                if (option.DisableOption == DisableOption.None) flags.Add((row, "ui_hover"));
+                if (!list.Cards.TryGetValue(option, out var card)) continue;
+                if (card.Tone != null) flags.Add((row, "ui_panel_" + card.Tone));
+                if (!string.IsNullOrEmpty(card.Badge)) flags.Add((row, "ui_badge"));
+                if (!string.IsNullOrEmpty(card.Summary)) flags.Add((row, "ui_summary"));
+                if (card.Meter != null) flags.Add((row, card.Meter));
+            }
+            return flags;
+        }
+        if (list.Definition == null || list.Buttons == null) return flags;
         flags.Add(("listWindow", "ui_" + list.Definition.Layout));
         if (ui.Theme != "classic") flags.Add(("listWindow", "ui_" + ui.Theme));
         if (ui.Size != "normal") flags.Add(("listWindow", "ui_" + ui.Size));
@@ -307,7 +334,7 @@ internal sealed partial class PanoramaMenus
             sent[key] = enabled.ToString();
         }
         int count = list.ItemOptions.Count;
-        int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
+        int pages = Math.Max(1, (count + list.Capacity - 1) / list.Capacity);
         list.Page = Math.Clamp(list.Page, 0, pages - 1);
         Text("listTitle", list.Title);
         Flag("listWindow", "shopping", list.ShopTabs != null);
@@ -328,16 +355,17 @@ internal sealed partial class PanoramaMenus
             Flag("shopPrev", "absent", start == 0);
             Flag("shopNext", "absent", start + PanoramaList.TabsPerPage >= tabs.Length);
         }
-        Text("listContext", list.ShopTabs != null ? $"WCS2   /   {list.ShopTabs[list.ShopTab]}" : count == 0 ? "No Entries Available" :
-            list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} Options");
+        Text("listContext", list.Context ?? (list.ShopTabs != null ? $"WCS2   /   {list.ShopTabs[list.ShopTab]}" : count == 0 ? "No Entries Available" :
+            list.Admin ? "WCS2   /   Administration" : $"WCS2   /   {count} Options"));
         Flag("listPages", "absent", pages == 1);
         Flag("listPrev", "blocked", list.Page == 0);
         Flag("listNext", "blocked", list.Page == pages - 1);
         Text("listPage", $"{list.Page + 1} / {pages}");
-        Flag("listBack", "absent", list.PrevMenu is not PanoramaList);
-        for (int i = 0; i < PanoramaList.Rows; i++)
+        Flag("listBack", "absent", list.PrevMenu is not PanoramaList && list.Layout == null);
+        list.Stats?.Render(Text, Flag);
+        for (int i = 0; i < list.Capacity; i++)
         {
-            int index = list.Page * PanoramaList.Rows + i;
+            int index = list.Page * list.Capacity + i;
             string row = $"listPick{i}";
             Flag(row, "absent", index >= count);
             if (index >= count)
@@ -354,6 +382,12 @@ internal sealed partial class PanoramaMenus
                 continue;
             }
             var option = list.ItemOptions[index];
+            if (list.Layout != null)
+            {
+                var card = list.Cards.GetValueOrDefault(option);
+                Text($"listBadge{i}", card?.Badge ?? "");
+                if (!string.IsNullOrEmpty(card?.Summary)) Text($"listSummary{i}", card.Summary);
+            }
             var key = (slot, i);
             var icon = list.ShopIcons.GetValueOrDefault(option);
             if (shopIcons.TryGetValue(key, out var previous) && previous != icon)
@@ -370,7 +404,13 @@ internal sealed partial class PanoramaMenus
             string detail = list.Details.GetValueOrDefault(option) ?? "";
             Flag(row, "single", detail.Length == 0);
             Flag(row, "blocked", option.DisableOption != DisableOption.None);
-            Text($"listName{i}", option.Text);
+            // CS2 resolves dialog strings as tokens. "Back" is the direction ("Hinten").
+            Text($"listName{i}", option.Text switch
+            {
+                "Back" => "settings_return",
+                "Shop" => "Shop\u200B",
+                _ => option.Text
+            });
             Text($"listDetail{i}", detail);
         }
         return ops;

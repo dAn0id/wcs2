@@ -35,6 +35,21 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal Dictionary<ItemOption, string> ShopIcons { get; } = new();
     internal readonly Dictionary<string, string> Sent = new();
     internal Action? BeforeRender;
+    internal string? Layout, Context;
+    internal bool HideFooter;
+    internal Action? Reopen;
+    internal int Capacity => CapacityFor(Layout);
+    internal static int CapacityFor(string? layout) => layout switch
+    {
+        "hero_3" => 7,
+        "admin_confirm" or "admin_workshop" => 3,
+        "admin_backup" => 4,
+        "admin_updates" => 5,
+        _ => Rows
+    };
+    private Dictionary<ItemOption, CardStyle>? _cards;
+    internal Dictionary<ItemOption, CardStyle> Cards => _cards ??= new();
+    internal StatsView? Stats;
     internal int Page;
     internal bool Admin;
     internal bool Settings;
@@ -50,7 +65,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     public override void Display(CCSPlayerController player, int time) => show(player, this);
     public override void DisplayAt(CCSPlayerController player, int firstItem, int time)
     {
-        Page = Math.Max(0, firstItem / Rows);
+        Page = Math.Max(0, firstItem / Capacity);
         show(player, this);
     }
 }

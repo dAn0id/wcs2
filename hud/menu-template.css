@@ -2,11 +2,14 @@
 .ListWindow.ui_ember { background-color: #321811fa; }
 .ui_home .ListItem { border-left: 4px solid #ffac68; }
 .ui_detail .ListItem { background-color: #233344; }
-.ui_confirm .Rows { margin-top: 195px; }
+.ui_confirm .Rows { margin-top: 195px; height: 170px; }
 .ui_confirm .ListItem { height: 82px; border: 1px solid #cf995e; }
 .ui_list .ListItem { border-radius: 4px; }
-.ui_tiles .Rows { flow-children: right-wrap; width: 700px; }
-.ui_tiles .ListItem { width: 340px; height: 132px; margin-right: 7px; }
+/* Shared buttons must never enter a wrapping flow. Panorama can retain
+   the wrapped offsets on the next page even after ui_tiles is removed. */
+.ListWindow .Rows { flow-children: none; width: 694px; height: 426px; }
+.ListWindow .ListItem { margin-bottom: 0px; }
+.ui_tiles .ListItem { width: 340px; height: 132px; }
 .ui_tiles .ListItem .ListName { width: 245px; margin-top: 28px; }
 .ui_tiles .ListItem.single .ListName { margin-top: 52px; }
 .ui_tiles .ListItem .ListDetail { width: 245px; margin-top: 56px; height: 64px; }
@@ -26,3 +29,30 @@
 .ListItem.ui_skill.ui_red .ShopIcon { background-color: #501417; border-color: #ff6464; wash-color: #ffdddd; }
 .ListItem.ui_skill.ui_blue .ShopIcon { background-color: #092846; border-color: #63beff; wash-color: #b9e3ff; }
 .ListItem.ui_skill.ui_gold .ShopIcon { background-color: #493108; border-color: #ffcc4b; wash-color: #fff2a8; }
+.ListItem .CardSummary { visibility: collapse; font-size: 14px; color: #ddcfc2; white-space: normal; text-overflow: shrink; text-align: center; }
+.ListItem.ui_summary .CardSummary { visibility: visible; }
+.ui_tiles .ListItem.ui_summary .CardSummary { margin-left: 58px; margin-top: 77px; width: 245px; height: 50px; text-align: left; }
+.ui_tiles .ListItem.ui_summary .ListDetail { height: 20px; }
+.ListItem.Slot6, .ListItem .SlotBadge { visibility: collapse; }
+.ui_hero_3 .Slot6.ui_extra { visibility: visible; }
+.ui_hero_3 .Slot6.absent { visibility: collapse; }
+.ListItem.ui_badge .SlotBadge { visibility: visible; horizontal-align: right; margin-right: 32px; margin-top: 5px; width: 78px; height: 20px; font-size: 15px; font-weight: bold; color: #ffda7c; text-align: center; white-space: nowrap; text-overflow: shrink; }
+.ListItem.ui_panel_blue { background-color: #102f46; border: 1px solid #4e97c7; }
+.ListItem.ui_panel_green { background-color: #143a33; border: 1px solid #68caaa; }
+.ListItem.ui_panel_gold { background-color: #532811; border: 1px solid #d87b39; }
+.ListItem.ui_panel_red { background-color: #491c20; border: 1px solid #df7774; }
+.ListWindow.ui_no_footer .Footer { visibility: collapse; }
+.ListWindow.ui_no_footer { height: 536px; }
+
+.ui_no_footer .ListItem.ui_panel_blue .ListDetail { color: #91d4ff; }
+.ui_no_footer .ListItem.ui_panel_green .ListDetail { color: #8edabd; }
+.ui_no_footer .ListItem.ui_panel_gold .ListDetail { color: #ffba82; }
+.ui_no_footer .ListItem.single .ListName { font-size: 18px; }
+.ui_grid_3 .ListItem.ui_panel_blue .ShopIcon, .ui_hero_4 .ListItem.blocked .ShopIcon,
+.ui_hero_2 .ListItem.blocked .ShopIcon, .ui_sidebar .ListItem.blocked .ShopIcon,
+.ui_admin_confirm .ListItem.blocked .ShopIcon, .ui_admin_player .ListItem.blocked .ShopIcon { opacity: 1; }
+.ui_grid_3 .ListItem.ui_panel_blue .ListName, .ui_hero_4 .ListItem.blocked .ListName,
+.ui_hero_2 .ListItem.blocked .ListName, .ui_sidebar .ListItem.blocked .ListName,
+.ui_admin_confirm .ListItem.blocked .ListName, .ui_admin_player .ListItem.blocked .ListName { color: #fff5ea; }
+.ui_no_footer .Rows { height: 414px; }
+.ListWindow.ui_hero_3.ui_no_footer { height: 518px; }

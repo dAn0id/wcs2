@@ -32,6 +32,7 @@ public partial class MenuWorkflowTests
 
     private sealed class Screen : MenuRuntime
     {
+        internal override string MapName => "de_dust2";
         public bool Admin;
         public string Locale = "en";
         internal override string Language(CCSPlayerController player) => Locale;
@@ -68,9 +69,17 @@ public partial class MenuWorkflowTests
     public class Saves : DispatchProxy
     {
         public int Count;
+        public List<TopPlayerEntry> Overall = [];
+        public List<RaceTopPlayerEntry> ByRace = [];
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            Assert.Equal(nameof(IWcsRepository.EnqueueSavePlayer), method!.Name);
+            switch (method!.Name)
+            {
+                case nameof(IWcsRepository.GetTopPlayersAsync): return Task.FromResult(Overall);
+                case nameof(IWcsRepository.GetTopPlayersByRaceAsync): return Task.FromResult(ByRace);
+                case nameof(IWcsRepository.GetPlayerRankAsync): return Task.FromResult((4, 286, 782));
+            }
+            Assert.Equal(nameof(IWcsRepository.EnqueueSavePlayer), method.Name);
             Count++;
             return true;
         }

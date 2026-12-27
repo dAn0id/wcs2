@@ -4,6 +4,24 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.8.0] - Unreleased
+
+### Upgrade
+
+Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients before installing the plugin. Keep your active configs. The new dashboard opens with Panorama UI 2 and the unchanged stock main page. Set `"dashboard": false` in `configs/ui.json` to keep the previous UI 2 menu flow.
+
+### Added
+
+- Player dashboard with race selection, skill allocation, shop, prestige, profile, level bank and command shortcuts. Race and skill cards show short descriptions.
+- Admin dashboard with player tools, XP events, server settings and maintenance actions.
+- Personal rank, overall and race leaderboards, and map session statistics with a round-by-round XP chart. Enable the optional `!session` alias with `"sessionAlias": true`.
+- [Menu layouts and examples](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for server administrators and plugin developers.
+
+### Fixed
+
+- Returning from skill refunds and switching between menu layouts no longer leaves tiles overlapping.
+- Back controls use the CS2 navigation translation. The German label reads “Zurück”.
+
 ## [3.7.2] - 2026-12-27
 
 - Panorama UI 2 is now the default. Make sure the server and clients have the current [Workshop package](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356).

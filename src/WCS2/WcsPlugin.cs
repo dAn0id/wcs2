@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.7.2";
+    public override string ModuleVersion => "3.8.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -282,6 +282,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
+        _menus.HudCentered = id => _skillHud.Centered(id);
+        _menus.ToggleHud = id => _skillHud.ToggleAnchor(id);
         _menus.ClosePanel = _panorama.Close;
         LoadMenuDefinitions(configDir, null, startup: true);
         _menus.ResetPanels = _panorama.Dispose;
@@ -1210,7 +1212,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _damageNumbers.Clear();
             _roundGeneration++;
             _skillHud.ClearToasts();
-            _progression.OnRoundStart();
+            _progression.OnRoundStart(Skills.Primitives.SkillWorld.Live.Warmup);
             _multikills = _config.MultikillXp > 0 ? new MultikillTracker() : null;
             if (_multikills != null)
                 foreach (var p in Utilities.GetPlayers())
@@ -2408,7 +2410,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else
                 _menus.ShowTopPlayersByRace(p, query);
         });
-        AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _progression.ShowMapSessionStats(p); });
+        AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _menus.SessionView(p); });
+        if (_menus.Catalog.Settings.SessionAlias)
+            AddCommand("css_session", "Show your WCS map session", (p, _) => { if (p != null) _menus.SessionView(p); });
         // Deliberately no css_rank alias: !rank collides with stats plugins
         // (gameWE, HLstatsX). Players use !wcsrank (or !showxp) instead.
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });

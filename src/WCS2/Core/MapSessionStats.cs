@@ -16,6 +16,19 @@ public sealed class MapSessionStats
     public int XpGained { get; private set; }
     public int LevelsGained { get; private set; }
 
+    private readonly Queue<(int Round, int Xp)> _rounds = new();
+    private int _round, _startXp;
+    public void StartRound()
+    {
+        if (_round > 0) _rounds.Enqueue((_round, XpGained - _startXp));
+        if (_rounds.Count >= 12) _rounds.Dequeue();
+        ++_round;
+        _startXp = XpGained;
+    }
+
+    internal (int Round, int Xp)[] Samples() => _round == 0 ? [] :
+        [.. _rounds, (_round, XpGained - _startXp)];
+
     public void RecordKill() => Kills++;
 
     public void RecordDeath() => Deaths++;
@@ -30,6 +43,8 @@ public sealed class MapSessionStats
 
     public void Reset()
     {
+        _rounds.Clear();
+        _round = _startXp = 0;
         Kills = 0;
         Deaths = 0;
         XpGained = 0;

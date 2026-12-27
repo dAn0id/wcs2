@@ -20,58 +20,223 @@
           <Button id="shopNext" class="Control Next"><Label text="&#8250;" hittest="false" /></Button>
         </Panel>
       </Panel>
+      <Panel class="Stats" hittest="false">
+      <Panel class="Metrics" hittest="false">
+      <Panel class="Metric" hittest="false">
+      <Label id="metricKey0" class="MetricKey" text="{s:text}" hittest="false" />
+      <Label id="metricValue0" class="MetricValue" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel class="Metric" hittest="false">
+      <Label id="metricKey1" class="MetricKey" text="{s:text}" hittest="false" />
+      <Label id="metricValue1" class="MetricValue" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel class="Metric" hittest="false">
+      <Label id="metricKey2" class="MetricKey" text="{s:text}" hittest="false" />
+      <Label id="metricValue2" class="MetricValue" text="{s:text}" hittest="false" />
+      </Panel>
+      </Panel>
+      <Panel class="StatList" hittest="false">
+      <Panel id="statRow0" class="StatRow" hittest="false">
+      <Label id="statIndex0" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName0" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote0" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue0" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill0" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow1" class="StatRow" hittest="false">
+      <Label id="statIndex1" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName1" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote1" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue1" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill1" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow2" class="StatRow" hittest="false">
+      <Label id="statIndex2" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName2" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote2" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue2" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill2" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow3" class="StatRow" hittest="false">
+      <Label id="statIndex3" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName3" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote3" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue3" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill3" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow4" class="StatRow" hittest="false">
+      <Label id="statIndex4" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName4" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote4" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue4" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill4" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow5" class="StatRow" hittest="false">
+      <Label id="statIndex5" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName5" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote5" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue5" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill5" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow6" class="StatRow" hittest="false">
+      <Label id="statIndex6" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName6" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote6" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue6" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill6" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow7" class="StatRow" hittest="false">
+      <Label id="statIndex7" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName7" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote7" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue7" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill7" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow8" class="StatRow" hittest="false">
+      <Label id="statIndex8" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName8" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote8" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue8" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill8" class="StatFill" hittest="false" /></Panel></Panel>
+      <Panel id="statRow9" class="StatRow" hittest="false">
+      <Label id="statIndex9" class="StatIndex" text="{s:text}" hittest="false" />
+      <Label id="statName9" class="StatName" text="{s:text}" hittest="false" />
+      <Label id="statNote9" class="StatNote" text="{s:text}" hittest="false" />
+      <Label id="statValue9" class="StatValue" text="{s:text}" hittest="false" />
+      <Panel class="StatTrack" hittest="false"><Panel id="statFill9" class="StatFill" hittest="false" /></Panel></Panel>
+      </Panel>
+      <Panel class="StatChart" hittest="false">
+      <Label id="chartTitle" class="ChartTitle" text="{s:text}" hittest="false" />
+      <Panel class="Columns" hittest="false">
+      <Panel id="chartSlot0" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar0" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue0" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey0" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot1" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar1" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue1" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey1" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot2" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar2" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue2" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey2" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot3" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar3" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue3" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey3" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot4" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar4" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue4" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey4" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot5" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar5" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue5" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey5" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot6" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar6" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue6" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey6" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot7" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar7" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue7" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey7" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot8" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar8" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue8" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey8" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot9" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar9" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue9" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey9" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot10" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar10" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue10" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey10" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      <Panel id="chartSlot11" class="ChartSlot" hittest="false">
+      <Panel class="Plot" hittest="false"><Panel id="chartBar11" class="ChartBar" hittest="false" /></Panel>
+      <Label id="chartValue11" class="ChartValue" text="{s:text}" hittest="false" />
+      <Label id="chartKey11" class="ChartKey" text="{s:text}" hittest="false" />
+      </Panel>
+      </Panel>
+      </Panel>
+      </Panel>
       <Panel class="Rows">
-        <Button id="listPick0" class="ListItem">
+        <Button id="listPick0" class="ListItem Slot0">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="01" hittest="false" />
+          <Label id="listSummary0" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge0" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName0" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail0" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
-        <Button id="listPick1" class="ListItem">
+        <Button id="listPick1" class="ListItem Slot1">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="02" hittest="false" />
+          <Label id="listSummary1" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge1" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName1" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail1" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
-        <Button id="listPick2" class="ListItem">
+        <Button id="listPick2" class="ListItem Slot2">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="03" hittest="false" />
+          <Label id="listSummary2" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge2" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName2" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail2" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
-        <Button id="listPick3" class="ListItem">
+        <Button id="listPick3" class="ListItem Slot3">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="04" hittest="false" />
+          <Label id="listSummary3" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge3" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName3" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail3" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
-        <Button id="listPick4" class="ListItem">
+        <Button id="listPick4" class="ListItem Slot4">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="05" hittest="false" />
+          <Label id="listSummary4" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge4" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName4" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail4" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
-        <Button id="listPick5" class="ListItem">
+        <Button id="listPick5" class="ListItem Slot5">
           <Panel class="UiMeter" hittest="false" />
           <Panel class="ShopIcon" hittest="false" />
           <Label class="Ordinal" text="06" hittest="false" />
+          <Label id="listSummary5" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge5" class="SlotBadge" text="{s:text}" hittest="false" />
           <Label id="listName5" class="ListName" text="{s:text}" hittest="false" />
           <Label id="listDetail5" class="ListDetail" text="{s:text}" hittest="false" />
           <Label class="Arrow" text="&#8250;" hittest="false" />
         </Button>
+        <Button id="listPick6" class="ListItem Slot6">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="07" hittest="false" />
+          <Label id="listSummary6" class="CardSummary" text="{s:text}" hittest="false" />
+          <Label id="listBadge6" class="SlotBadge" text="{s:text}" hittest="false" />
+          <Label id="listName6" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail6" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
       </Panel>
       <Panel class="Footer">
-        <Button id="listBack" class="Control"><Label text="Back" hittest="false" /></Button>
+        <Button id="listBack" class="Control"><Label text="#settings_return" hittest="false" /></Button>
         <Button id="listHome" class="Control Refund"><Label text="Main Menu" hittest="false" /></Button>
         <Button id="shopAuto" class="Control ShopAuto"><Label id="shopAutoText" text="{s:text}" hittest="false" /></Button>
         <Button id="shopRebuy" class="Control ShopRebuy"><Label text="Rebuy" hittest="false" /></Button>

@@ -94,6 +94,9 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal void ForgetState(int slot)
     {
         _views.Remove(slot);
+        _menuClasses.Remove(slot);
+        foreach (var key in _shopIcons.Keys.Where(k => k.Slot == slot).ToArray())
+            _shopIcons.Remove(key);
         _health.Forget(slot);
     }
 
@@ -132,7 +135,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         _layout.DispatchSpawn();
     }
 
-    public bool Open(CCSPlayerController p) => OpenScreen(p, false);
+    public bool Open(CCSPlayerController p) => menus.SkillBoard(p) || OpenScreen(p, false);
     public bool OpenMain(CCSPlayerController p) => menus.OpenHome(p) || OpenScreen(p, true);
 
     internal enum ExistingViewOutcome { Proceed, BlockedByFailure, AlreadyOpen }
@@ -251,7 +254,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal static bool ViewStateChanged(
         int viewLevel, int viewPoints, IReadOnlyList<int> viewRanks,
         PlayerSession session, RaceDefinition race)
-        => viewLevel != session.RaceLevel || viewPoints != session.UnusedPoints
+        => viewLevel != session.RaceLevel || viewPoints != session.CurrentProgress.SpendablePoints(race)
            || race.Skills.Where((skill, i) => viewRanks[i] != session.GetSkillLevel(skill.Key)).Any();
 
     public void Tick()
@@ -317,7 +320,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             case "spPrev":
                 return new(SpendAction.Render, Math.Max(0, page - 1), -1, false);
             case "spAll":
-                return new(SpendAction.Render, page, -1, session.UnusedPoints >= 2);
+                return new(SpendAction.Render, page, -1, session.CurrentProgress.SpendablePoints(race) >= 2);
             default:
                 int index = SkillIndex(button, page, count);
                 if (index < 0) return new(SpendAction.Ignore, page, -1, false);
@@ -530,7 +533,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
         var skills = race.Skills;
         int level = session.RaceLevel;
-        int points = session.UnusedPoints;
+        int points = session.CurrentProgress.SpendablePoints(race);
         var ranks = new int[skills.Count];
         for (int i = 0; i < skills.Count; i++) ranks[i] = session.GetSkillLevel(skills[i].Key);
         var icons = new Dictionary<int, string>();

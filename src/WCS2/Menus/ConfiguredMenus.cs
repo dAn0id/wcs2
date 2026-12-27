@@ -35,7 +35,7 @@ public sealed partial class WcsMenuService
     }
 
     internal bool OpenHome(CCSPlayerController player)
-        => Catalog.Settings.UiVersion == 2 && OpenConfigured(player, Catalog.Settings.Main);
+        => Catalog.Settings.UiVersion == 2 && (Dashboard(player) || OpenConfigured(player, Catalog.Settings.Main));
 
     internal bool InstallMenus(MenuCatalog next)
     {
@@ -58,6 +58,8 @@ public sealed partial class WcsMenuService
         var catalog = Catalog;
         int slot = World.Slot(player);
         var ui = catalog.Settings;
+        var race = _registry.GetRace(session.CurrentRaceKey);
+        int points = race == null ? 0 : session.CurrentProgress.SpendablePoints(race);
         string lang = ui.Translations.Count == 0 ? ui.Language : Runtime.Language(player);
         string Format(string? key, string fallback, int limit = 80)
         {
@@ -70,7 +72,7 @@ public sealed partial class WcsMenuService
                 "player.total" => session.TotalLevel.ToString(),
                 "race.level" => session.RaceLevel.ToString(),
                 "race.xp" => session.RaceXp.ToString(),
-                "race.points" => session.UnusedPoints.ToString(),
+                "race.points" => points.ToString(),
                 "server.name" => Runtime.ServerName,
                 _ => "-"
             }, limit);
@@ -107,14 +109,14 @@ public sealed partial class WcsMenuService
                             previous.Display(p, 30);
                         }
                         break;
-                    case "show_rank": ShowMyRank(p); break;
-                    case "show_session": _progression.ShowMapSessionStats(p); break;
-                    case "show_top": ShowTopPlayers(p); break;
-                    case "original_main": ClosePanel?.Invoke(p); OpenMainMenu(p); break;
+                    case "show_rank": ShowMyRank(p, menu); break;
+                    case "show_session": SessionView(p, menu); break;
+                    case "show_top": ShowTopPlayers(p, menu); break;
+                    case "original_main": OpenCommands(p, menu); break;
                     case "players": OpenPlayerInfoMenu(p, menu, includePages: false); break;
                     case "shop": OpenShopMenu(p, menu); break;
                     case "settings": OpenSettingsMenu(p, menu); break;
-                    case "skills": OpenSpendSkillsMenu(p, menu); break;
+                    case "skills": OpenSkills(p, menu); break;
                     case "my_skills": PrintMySkills(p); break;
                     case "change_race": OpenChangeRaceCategories(p, menu); break;
                     case "race_info": OpenRaceInfoCategories(p, menu); break;

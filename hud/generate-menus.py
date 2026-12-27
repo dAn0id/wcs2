@@ -44,6 +44,18 @@ xml = (layout / 'wcs2_spend.xml').read_text(encoding='utf-8')
 xml = xml.replace('</styles>', '<include src="s2r://panorama/styles/custom_game/wcs2_menus_v2.vcss_c" /></styles>')
 xml = xml.replace('<Panel class="ShopIcon"', '<Panel class="UiMeter" hittest="false" />\n          <Panel class="ShopIcon"')
 assert xml.count('class="UiMeter"') == 6
+# Keep the six public slots intact. Slot 6 is opt-in for hero_3 only.
+last = re.search(r'        <Button id="listPick5".*?</Button>', xml, re.S).group()
+extra = last.replace('Pick5', 'Pick6').replace('Name5', 'Name6').replace('Detail5', 'Detail6').replace('"06"', '"07"')
+xml = xml.replace(last, last + '\n' + extra)
+xml = xml.replace('text="Back"', 'text="#settings_return"')
+for i in range(7):
+    xml = xml.replace(f'id="listPick{i}" class="ListItem"', f'id="listPick{i}" class="ListItem Slot{i}"')
+    name = f'<Label id="listName{i}"'
+    xml = xml.replace(name, f'<Label id="listSummary{i}" class="CardSummary" text="{{s:text}}" hittest="false" />\n          ' + name)
+    xml = xml.replace(name, f'<Label id="listBadge{i}" class="SlotBadge" text="{{s:text}}" hittest="false" />\n          ' + name)
+from menu_stats import stats_xml, stats_css, stats_contract
+xml = xml.replace('<Panel class="Rows">', stats_xml() + '\n      <Panel class="Rows">', 1)
 save(layout / 'wcs2_menus_v2.xml', xml)
 css = (root / 'menu-template.css').read_text(encoding='utf-8')
 for key, path in icons.items():
@@ -90,8 +102,13 @@ builder.write_bytes(data[:start] + table.encode() + data[end:])
 
 for i in range(11):
     css += f'.ListItem.ui_step_{i} .UiMeter {{ width: {i*10}%; }}\n'
+from menu_layouts import layouts, layout_css
+css += layout_css() + stats_css()
 save(styles / 'wcs2_menus_v2.css', css)
 contract = dict(schemaVersion=1, uiVersion=2, layouts=['home','list','tiles','detail','confirm'],
+    statistics=stats_contract, preparedLayouts=layouts, optionalSlot=dict(button='listPick6', label='listName6', detail='listDetail6'),
+    summaries=[f'listSummary{i}' for i in range(7)],
+    badges=[f'listBadge{i}' for i in range(7)],
     rows=6, tabs=8, window='listWindow', title='listTitle', variable='text',
     controls=['listBack','listPrev','listNext','listClose','listHome'],
     slots=[dict(button=f'listPick{i}',label=f'listName{i}',detail=f'listDetail{i}') for i in range(6)],

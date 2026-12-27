@@ -1,5 +1,7 @@
 {
   "uiVersion": 2,
+  "dashboard": true,
+  "sessionAlias": false,
   "main": "main",
   "theme": "classic",
   "size": "normal",

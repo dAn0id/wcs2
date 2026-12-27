@@ -44,18 +44,14 @@ internal sealed record SkillBarState(string RaceKey, string RaceName, int Level,
 
         var progress = session.GetOrPeekRaceProgress(race.Key);
         var slots = new List<SkillSlot>(race.Skills.Count);
-        int spendable = 0;
         foreach (var skill in race.Skills)
         {
             int level = progress.Skills.GetValueOrDefault(skill.Key);
-            // Match TrySpendSkill even when uncapped races have surplus points.
-            if (progress.Level >= skill.RequiredLevel && level < skill.MaxLevel && spendable < progress.Unused)
-                spendable += Math.Min(progress.Unused - spendable, skill.MaxLevel - level);
             int seconds = level > 0 && session.IsOnCooldown(skill.Key, out float remaining)
                 ? Countdown(remaining) : 0;
             slots.Add(SkillSlot.Create(skill, level, seconds));
         }
-        return new(race.Key, race.Name, progress.Level, progress.DisplayPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, spendable)
+        return new(race.Key, race.Name, progress.Level, progress.DisplayPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, progress.SpendablePoints(race))
         { Items = EquippedIcons(session, itemHudEnabled, registry, extendedIcons) };
     }
 

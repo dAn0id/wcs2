@@ -88,17 +88,19 @@ public sealed class HelpCommandsConsistencyTests
     }
 
     [Fact]
-    public void GenericStatsCommands_AreNotRegistered_OnlyWcsPrefixedVariants()
+    public void GenericStatsCommands_AreNotRegisteredByDefault()
     {
         // !rank / !session / !top / !top10 collide with stats plugins
-        // (gameWE, HLstatsX); only the wcs-prefixed variants may exist.
+        // (gameWE, HLstatsX); allow an explicit opt-in for !session.
         string pluginSource = File.ReadAllText(FindWcsPluginSourcePath());
         var registered = RegisteredCssCommandRegex
             .Matches(pluginSource)
             .Select(m => m.Groups[1].Value)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string generic in new[] { "css_rank", "css_session", "css_top", "css_top10" })
+        Assert.False(new WCS2.Menus.MenuSettings().SessionAlias);
+        Assert.Matches(@"if \(_menus.Catalog.Settings.SessionAlias\)\s+AddCommand\(""css_session""", pluginSource);
+        foreach (string generic in new[] { "css_rank", "css_top", "css_top10" })
             Assert.DoesNotContain(generic, registered);
 
         foreach (string wcs in new[] { "css_wcsrank", "css_wcssession", "css_wcstop", "css_showxp" })

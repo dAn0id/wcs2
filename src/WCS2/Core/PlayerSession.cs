@@ -17,6 +17,21 @@ public sealed class RaceProgress
     public int PrestigeLevels { get; set; }
     public int DisplayPrestige => (int)Math.Min(int.MaxValue, (long)Prestige + PrestigeGranted);
 
+    // Uncapped races can earn more points than their unlocked skills can accept.
+    internal int SpendablePoints(Config.RaceDefinition race)
+    {
+        int points = 0;
+        foreach (var skill in race.Skills)
+        {
+            if (points >= Unused) break;
+            if (Level < skill.RequiredLevel) continue;
+            int rank = Skills.GetValueOrDefault(skill.Key);
+            if (rank < skill.MaxLevel)
+                points += Math.Min(Unused - points, skill.MaxLevel - rank);
+        }
+        return points;
+    }
+
     public void GrantPrestige(int delta)
         => PrestigeGranted = (int)Math.Clamp((long)PrestigeGranted + delta, 0, int.MaxValue);
 
