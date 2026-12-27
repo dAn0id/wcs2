@@ -12,7 +12,7 @@ namespace WCS2.Menus;
 /// WasdMenu subclass that renders a compact description (and optional next-level preview)
 /// for ONLY the currently highlighted option right above the keybind footer bar.
 /// </summary>
-public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : WasdMenu(title, plugin)
+public class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : WasdMenu(title, plugin)
 {
     // CS2MenuManager enforces config.toml's select key when ForceConfigSettings=true unless its private backing field is updated directly
     private static readonly FieldInfo? SelectKeyBackingField =
@@ -27,15 +27,17 @@ public sealed class WcsDescriptionWasdMenu(string title, BasePlugin plugin) : Wa
     public void SetPlayerSelectKey(string? key)
     {
         string normalized = string.Equals(key, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
-        WasdMenu_SelectKey = normalized;
         if (SelectKeyBackingField != null)
         {
+            // The backing field is the stored value; setting it directly also
+            // avoids the property setter's ConfigManager (native game dir) read.
             SelectKeyBackingField.SetValue(this, normalized);
         }
         else if (Interlocked.Exchange(ref _loggedMissingSelectKeyField, 1) == 0)
         {
             Plugin.Logger.LogWarning(
                 "[WCS2] WcsDescriptionWasdMenu: CS2MenuManager field 'BaseMenu._wasdMenuSelectKey' was not found via reflection; per-player select key override may be ignored when ForceConfigSettings=true.");
+            WasdMenu_SelectKey = normalized;
         }
     }
 
@@ -120,27 +122,28 @@ internal sealed class WcsDescriptionWasdMenuInstance(CCSPlayerController player,
         if (!descMenu.Details.TryGetValue(selected, out var info))
             return;
 
+        DisplayString = InsertDescription(DisplayString, info.Description, info.Detail);
+    }
+
+    // Splices the highlighted option's description/preview above the footer
+    // line (after the final <br>), HTML-encoded and width-clamped.
+    internal static string InsertDescription(string displayString, string? description, string? detail)
+    {
         string extraBlock = string.Empty;
-        if (!string.IsNullOrWhiteSpace(info.Description))
-            extraBlock += $"<font class='fontSize-s' color='#b8d8f8'>{TruncateAndEncode(info.Description)}</font><br>\n";
-        if (!string.IsNullOrWhiteSpace(info.Detail))
-            extraBlock += $"<font class='fontSize-s' color='#88ff88'>{TruncateAndEncode(info.Detail)}</font><br>\n";
+        if (!string.IsNullOrWhiteSpace(description))
+            extraBlock += $"<font class='fontSize-s' color='#b8d8f8'>{TruncateAndEncode(description)}</font><br>\n";
+        if (!string.IsNullOrWhiteSpace(detail))
+            extraBlock += $"<font class='fontSize-s' color='#88ff88'>{TruncateAndEncode(detail)}</font><br>\n";
 
         if (extraBlock.Length == 0)
-            return;
+            return displayString;
 
-        // Insert right after the final <br> (immediately above the keybind footer line)
-        int lastBr = DisplayString.LastIndexOf("<br>", StringComparison.Ordinal);
-        if (lastBr >= 0)
-        {
-            int insertPos = lastBr + 4;
-            while (insertPos < DisplayString.Length && (DisplayString[insertPos] == '\r' || DisplayString[insertPos] == '\n'))
-                insertPos++;
-            DisplayString = DisplayString.Insert(insertPos, extraBlock);
-        }
-        else
-        {
-            DisplayString += extraBlock;
-        }
+        int lastBr = displayString.LastIndexOf("<br>", StringComparison.Ordinal);
+        if (lastBr < 0)
+            return displayString + extraBlock;
+        int insertPos = lastBr + 4;
+        while (insertPos < displayString.Length && (displayString[insertPos] == '\r' || displayString[insertPos] == '\n'))
+            insertPos++;
+        return displayString.Insert(insertPos, extraBlock);
     }
 }

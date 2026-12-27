@@ -88,7 +88,7 @@ public sealed partial class EffectsService
     {
         if (!player.IsValid || SkillEffects.Sound(fx) is not { } sound) return;
         var key = (player.Slot, fx);
-        float now = Server.CurrentTime;
+        float now = Now;
         if (_lastCue.TryGetValue(key, out float last) && now >= last && now - last < (fx is SkillFx.Heal or SkillFx.Dressing ? 6f : 0.6f)) return;
         _lastCue[key] = now;
         if (fx is not (SkillFx.Rewind or SkillFx.Slam))
@@ -110,7 +110,7 @@ public sealed partial class EffectsService
         }
 
         PlayWorld(player, origin, "Gloves.Swish", 0.18f, emitter);
-        void Echo(float delay, string cue, float gain) => _plugin.AddTimer(delay, () =>
+        void Echo(float delay, string cue, float gain) => AddTimer(delay, () =>
         {
             var current = Utilities.GetPlayerFromSlot(slot);
             if (current is { IsValid: true } && current.SteamID == steamId && current.Handle == player.Handle)
@@ -137,7 +137,7 @@ public sealed partial class EffectsService
             if (listener != null && effect is (SkillFx.Devotion or SkillFx.Bubbles or SkillFx.Shield or SkillFx.IceArmor or SkillFx.Thorns or SkillFx.Reflect or SkillFx.Dodge))
             {
                 var key = (listener.Slot, effect);
-                float now = Server.CurrentTime;
+                float now = Now;
                 if (_lastImpact.TryGetValue(key, out float last) && now >= last && now - last < .28f) return;
                 _lastImpact[key] = now;
             }
@@ -207,10 +207,10 @@ public sealed partial class EffectsService
                 }
                 float rootLife = timing.Duration > 0 ? timing.Remaining : 1.31f;
                 float growthStep = MathF.Min(0.09f, rootLife / 8f);
-                float start = Server.CurrentTime;
+                float start = Now;
                 Animate(4, growthStep, j =>
                 {
-                    float remaining = rootLife - (Server.CurrentTime - start);
+                    float remaining = rootLife - (Now - start);
                     if (remaining < 0.1f) return;
                     for (int i = 0; i < 4; i++)
                         DrawBeamPoints(Root(i, j - 1), Root(i, j), Color.FromArgb(215, 94, 122 + j * 24, 49), 6 - j, remaining);
@@ -247,7 +247,7 @@ public sealed partial class EffectsService
                 });
             }
         }
-        catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to display {Effect}", effect); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Unable to display {Effect}", effect); }
     }
 
     internal void PreviewVortex(Vector center, CCSPlayerController player, float duration)
@@ -265,7 +265,7 @@ public sealed partial class EffectsService
         if (slice <= 0.001f) return;
         int frames = Math.Clamp((int)MathF.Round(slice / 0.05f), 1, 40);
         float step = slice / frames;
-        float start = Server.CurrentTime;
+        float start = Now;
         Vector Point(float t, int arm)
         {
             var point = SkillEffects.Spiral(t, arm);
@@ -273,7 +273,7 @@ public sealed partial class EffectsService
         }
         void Frame(int j)
         {
-            float age = Server.CurrentTime - start;
+            float age = Now - start;
             if (age >= slice || timing.Remaining - age < 0.05f) return;
             float a = SkillEffects.VortexPhase(timing, j * step);
             float b = SkillEffects.VortexPhase(timing, (j + 1) * step);
@@ -294,12 +294,12 @@ public sealed partial class EffectsService
     {
         int step = 0;
         CounterStrikeSharp.API.Modules.Timers.Timer? timer = null;
-        timer = _plugin.AddTimer(interval, () =>
+        timer = AddTimer(interval, () =>
         {
             try { frame(++step); }
             catch (Exception ex)
             {
-                _plugin.Logger.LogWarning(ex, "Stopping skill effect");
+                Logger.LogWarning(ex, "Stopping skill effect");
                 step = steps;
             }
             if (step >= steps) timer?.Kill();

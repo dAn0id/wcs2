@@ -43,10 +43,10 @@ public sealed class TeleportService : ITeleportService
 
     public void MarkUnloaded() => _unloaded = true;
 
-    private static bool IsFiniteVec(Vector? v)
+    internal static bool IsFiniteVec(Vector? v)
         => v != null && float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
-    private static bool IsFiniteAngles(QAngle? a)
+    internal static bool IsFiniteAngles(QAngle? a)
         => a != null && float.IsFinite(a.X) && float.IsFinite(a.Y) && float.IsFinite(a.Z);
 
     // --- Crosshair & Line-of-Sight Queries ---
@@ -399,7 +399,7 @@ public sealed class TeleportService : ITeleportService
         return !check.StartInSolid && !check.DidHit;
     }
 
-    private static Vector3 ComputeSurfaceAdjustedOrigin(Vector3 hitPoint, Vector3 normal, bool didHit, float hullHeight)
+    internal static Vector3 ComputeSurfaceAdjustedOrigin(Vector3 hitPoint, Vector3 normal, bool didHit, float hullHeight)
     {
         if (!didHit)
             return hitPoint - new Vector3(0f, 0f, hullHeight * 0.5f);
@@ -433,7 +433,7 @@ public sealed class TeleportService : ITeleportService
     }
 
     // Converts Source engine Euler angles (pitch down = +X, yaw CCW = +Y) into a unit forward vector.
-    private static Vector3 GetAimDirection(QAngle angles)
+    internal static Vector3 GetAimDirection(QAngle angles)
     {
         float pitchRad = angles.X * (MathF.PI / 180f);
         float yawRad = angles.Y * (MathF.PI / 180f);

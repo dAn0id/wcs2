@@ -251,7 +251,7 @@ public sealed class ProgressionService : ISessionProvider
             retryDisconnectedSnapshot();
             return;
         }
-        Server.NextFrame(() =>
+        World.NextFrame(() =>
         {
             if (_unloaded)
             {
@@ -325,8 +325,8 @@ public sealed class ProgressionService : ISessionProvider
                     SaveSession(session);
                 }
 
-                var player = Utilities.GetPlayerFromSlot(session.Slot);
-                if (player != null && player.IsValid)
+                var player = World.Find(session.Slot);
+                if (player != null && World.EntityValid(player))
                 {
                     ApplyClanTag(player, session);
                     var fallbackRace = _registry.GetRace(fallbackKey);
@@ -394,11 +394,11 @@ public sealed class ProgressionService : ISessionProvider
     public IReadOnlyList<CCSPlayerController> GetAlivePlayers(CsTeam? team = null)
     {
         var list = new List<CCSPlayerController>();
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.Connected != PlayerConnectedState.Connected) continue;
-            if (!p.PawnIsAlive) continue;
-            if (team.HasValue && p.Team != team.Value) continue;
+            if (p == null || !World.EntityValid(p) || !World.Connected(p)) continue;
+            if (!World.PawnAlive(p)) continue;
+            if (team.HasValue && World.Team(p) != team.Value) continue;
             list.Add(p);
         }
         return list;
@@ -424,12 +424,12 @@ public sealed class ProgressionService : ISessionProvider
     // Ensures a valid session exists for the player, evicting stale slot occupants or triggering async DB hydration
     public void EnsureSession(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid) return;
-        int slot = player.Slot;
-        ulong steamId = player.SteamID;
-        bool isBot = player.IsBot || player.IsHLTV || steamId == 0;
+        if (player == null || !World.EntityValid(player)) return;
+        int slot = World.Slot(player);
+        ulong steamId = World.SteamId(player);
+        bool isBot = World.IsBot(player) || World.IsHltv(player) || steamId == 0;
 
-        AttachSession(slot, steamId, isBot, player.PlayerName, player.PawnIsAlive,
+        AttachSession(slot, steamId, isBot, World.Name(player), World.PawnAlive(player),
             session => LoadHumanFromDb(player, session, attempt: 0));
     }
 
@@ -606,7 +606,7 @@ public sealed class ProgressionService : ISessionProvider
                 if (_unloaded) return;
 
                 // Hydrate session immediately before running optional rank query so spawn skills are never delayed
-                Server.NextFrame(() =>
+                World.NextFrame(() =>
                 {
                     if (_unloaded || session.DbLoadGeneration != loadGen) return;
                     if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
@@ -615,14 +615,14 @@ public sealed class ProgressionService : ISessionProvider
                         return;
                     }
 
-                    var p = Utilities.GetPlayerFromSlot(slot);
-                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId)
+                    var p = World.Find(slot);
+                    if (p == null || !World.EntityValid(p) || World.IsBot(p) || World.SteamId(p) != steamId)
                     {
                         cur.IsLoadingFromDb = false;
                         return;
                     }
 
-                    cur.PlayerName = p.PlayerName ?? playerName;
+                    cur.PlayerName = World.Name(p) ?? playerName;
 
                     if (data.Player == null)
                     {
@@ -649,7 +649,7 @@ public sealed class ProgressionService : ISessionProvider
 
                         // If the player spawned before DB hydration finished (even if their saved race equals the default race),
                         // re-apply their real race skills, lifecycle actions, and shop items now.
-                        if (p.PawnIsAlive && (spawnedBeforeLoad || !cur.CurrentRaceKey.Equals(placeholderRace, StringComparison.OrdinalIgnoreCase)))
+                        if (World.PawnAlive(p) && (spawnedBeforeLoad || !cur.CurrentRaceKey.Equals(placeholderRace, StringComparison.OrdinalIgnoreCase)))
                         {
                             var loadedRace = _registry.GetRace(cur.CurrentRaceKey);
                             if (loadedRace != null)
@@ -669,12 +669,12 @@ public sealed class ProgressionService : ISessionProvider
                         if (_unloaded) return;
                         if (rank > 0 && rank <= _config.TopAnnouncementLimit)
                         {
-                            Server.NextFrame(() =>
+                            World.NextFrame(() =>
                             {
                                 if (_unloaded) return;
                                 if (!_sessionsBySlot.TryGetValue(slot, out var cur) || !ReferenceEquals(cur, session))
                                     return;
-                                Server.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{PrestigeDisplay.Name(cur.PlayerName, cur.TotalPrestige)} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
+                                World.PrintToChatAll($" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightBlue}{PrestigeDisplay.Name(cur.PlayerName, cur.TotalPrestige)} {ChatColors.Default}(Rank #{rank}/{totalPlayers}, Total Lvl {cur.TotalLevel}) connected!");
                             });
                         }
                     }
@@ -701,13 +701,13 @@ public sealed class ProgressionService : ISessionProvider
                 {
                     await Task.Delay(2000);
                     if (_unloaded) return;
-                    Server.NextFrame(() =>
+                    World.NextFrame(() =>
                     {
                         if (_unloaded || session.DbLoadGeneration != loadGen) return;
                         if (_sessionsBySlot.TryGetValue(slot, out var cur) && ReferenceEquals(cur, session) && !cur.IsLoaded)
                         {
-                            var p = Utilities.GetPlayerFromSlot(slot);
-                            if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
+                            var p = World.Find(slot);
+                            if (p != null && World.EntityValid(p) && !World.IsBot(p) && World.SteamId(p) == steamId)
                             {
                                 LoadHumanFromDb(p, cur, attempt + 1);
                                 return;
@@ -718,13 +718,13 @@ public sealed class ProgressionService : ISessionProvider
                 }
                 else
                 {
-                    Server.NextFrame(() =>
+                    World.NextFrame(() =>
                     {
                         if (_unloaded || session.DbLoadGeneration != loadGen) return;
                         session.IsLoadingFromDb = false;
                         session.LastLoadFailedAt = DateTimeOffset.UtcNow;
-                        var p = Utilities.GetPlayerFromSlot(slot);
-                        if (p != null && p.IsValid && !p.IsBot && p.SteamID == steamId)
+                        var p = World.Find(slot);
+                        if (p != null && World.EntityValid(p) && !World.IsBot(p) && World.SteamId(p) == steamId)
                             _effects.PrintChat(p, $"{ChatColors.LightRed}Warning: Failed to load your WCS2 profile from the database. Retrying automatically shortly.");
                     });
                 }
@@ -759,9 +759,9 @@ public sealed class ProgressionService : ISessionProvider
 
     public void OnPlayerDisconnect(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid) return;
-        _forgottenSessions.ClearBySteamId(player.SteamID);
-        OnPlayerDisconnectBySlot(player.Slot);
+        if (player == null || !World.EntityValid(player)) return;
+        _forgottenSessions.ClearBySteamId(World.SteamId(player));
+        OnPlayerDisconnectBySlot(World.Slot(player));
     }
 
     public void OnPlayerDisconnectBySlot(int slot)
@@ -791,21 +791,21 @@ public sealed class ProgressionService : ISessionProvider
     /// </summary>
     public bool UnloadForgottenOnlineSession(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid || player.IsBot) return false;
+        if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
 
         // Tombstone prevents subsequent EventPlayerSpawn -> EnsureSession calls in this
         // connection from re-loading pre-delete data or auto-creating a fresh profile.
-        _forgottenSessions.MarkForgotten(player.SteamID, player.Slot);
+        _forgottenSessions.MarkForgotten(World.SteamId(player), World.Slot(player));
 
         PlayerSession? removed = null;
-        if (_sessionsBySlot.TryGetValue(player.Slot, out var bySlot) && !bySlot.IsBot && bySlot.SteamId == player.SteamID)
+        if (_sessionsBySlot.TryGetValue(World.Slot(player), out var bySlot) && !bySlot.IsBot && bySlot.SteamId == World.SteamId(player))
         {
-            _sessionsBySlot.Remove(player.Slot);
+            _sessionsBySlot.Remove(World.Slot(player));
             removed = bySlot;
         }
-        if (_sessionsBySteam.TryGetValue(player.SteamID, out var bySteam))
+        if (_sessionsBySteam.TryGetValue(World.SteamId(player), out var bySteam))
         {
-            _sessionsBySteam.Remove(player.SteamID);
+            _sessionsBySteam.Remove(World.SteamId(player));
             if (removed == null)
             {
                 _sessionsBySlot.Remove(bySteam.Slot);
@@ -813,11 +813,11 @@ public sealed class ProgressionService : ISessionProvider
             }
         }
 
-        _nemesis.RemovePlayer(player.SteamID);
-        _mostWanted.RemovePlayer(player.SteamID);
-        _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
-        _predictions.RemovePlayer(player.SteamID);
-        _spawnRacesThisRound.Remove(player.SteamID);
+        _nemesis.RemovePlayer(World.SteamId(player));
+        _mostWanted.RemovePlayer(World.SteamId(player));
+        _reviveContracts.OnPlayerDisconnectOrTeamChange(World.SteamId(player));
+        _predictions.RemovePlayer(World.SteamId(player));
+        _spawnRacesThisRound.Remove(World.SteamId(player));
         if (removed == null) return false;
 
         removed.DbLoadGeneration++;
@@ -862,7 +862,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void ApplyClanTag(CCSPlayerController player, PlayerSession session)
     {
-        if (!_config.RaceClanTag || !player.IsValid) return;
+        if (!_config.RaceClanTag || !World.EntityValid(player)) return;
         player.Clan = PrestigeDisplay.ScoreboardTag(session.TotalPrestige);
         Utilities.SetStateChanged(player, "CCSPlayerController", "m_szClan");
     }
@@ -878,12 +878,12 @@ public sealed class ProgressionService : ISessionProvider
     public static bool ShouldAwardMatchXp(int minPlayersForXp, int connectedHumans, bool enforceMinPlayers = true)
         => !enforceMinPlayers || minPlayersForXp <= 0 || connectedHumans >= minPlayersForXp;
 
-    private static int CountConnectedHumanPlayers()
+    private int CountConnectedHumanPlayers()
     {
         int count = 0;
-        foreach (var pl in Utilities.GetPlayers())
+        foreach (var pl in World.Players())
         {
-            if (pl != null && pl.IsValid && !pl.IsBot && !pl.IsHLTV && pl.Connected == PlayerConnectedState.Connected)
+            if (pl != null && World.EntityValid(pl) && !World.IsBot(pl) && !World.IsHltv(pl) && World.Connected(pl))
                 count++;
         }
         return count;
@@ -916,7 +916,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public int GiveXp(CCSPlayerController player, int baseXp, string? reason, bool applyEventMultiplier, bool enforceMinPlayers)
     {
-        if (baseXp <= 0 || player == null || !player.IsValid) return 0;
+        if (baseXp <= 0 || player == null || !World.EntityValid(player)) return 0;
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return 0;
 
@@ -1030,7 +1030,7 @@ public sealed class ProgressionService : ISessionProvider
 
     private void GiveLevelsInternal(CCSPlayerController player, int levels, bool suppressVfx)
     {
-        if (levels == 0 || player == null || !player.IsValid) return;
+        if (levels == 0 || player == null || !World.EntityValid(player)) return;
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return;
         var race = _registry.GetRace(session.CurrentRaceKey);
@@ -1098,7 +1098,7 @@ public sealed class ProgressionService : ISessionProvider
         removedPoints = 0;
         raceName = string.Empty;
 
-        if (player == null || !player.IsValid) return false;
+        if (player == null || !World.EntityValid(player)) return false;
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return false;
         var race = _registry.GetRace(session.CurrentRaceKey);
@@ -1121,7 +1121,7 @@ public sealed class ProgressionService : ISessionProvider
     {
         _effects.PrintChat(player, $"{ChatColors.Gold}LEVEL UP! {ChatColors.Default}{race.Name} is now level {ChatColors.Green}{session.RaceLevel}{ChatColors.Default} ({session.UnusedPoints} unspent skill points — type !spendskills).");
 
-        if (_config.LevelUpEffect && player.PawnIsAlive && player.PlayerPawn.Value?.AbsOrigin is { } origin)
+        if (_config.LevelUpEffect && World.PawnAlive(player) && World.PlayerOrigin(player) is { } origin)
         {
             if (!suppressVfx)
             {
@@ -1488,7 +1488,7 @@ public sealed class ProgressionService : ISessionProvider
         var session = GetTypedSession(player);
         if (session == null || (!session.IsBot && !session.IsLoaded)) return;
 
-        if (_config.ResetskillsNextRound && player.PawnIsAlive)
+        if (_config.ResetskillsNextRound && World.PawnAlive(player))
         {
             session.PendingSkillReset = true;
             _effects.PrintChat(player, "Your skills will be reset at the start of next round.");
@@ -1621,7 +1621,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public bool CheckTeamConstraintsForBot(CCSPlayerController bot, RaceDefinition targetRace)
     {
-        if (targetRace.RestrictTeam > 0 && (int)bot.Team == targetRace.RestrictTeam)
+        if (targetRace.RestrictTeam > 0 && (int)World.Team(bot) == targetRace.RestrictTeam)
             return false;
         if (targetRace.TeamLimit > 0 && CountSameTeamUsingRace(bot, targetRace.Key) >= targetRace.TeamLimit)
             return false;
@@ -1633,15 +1633,15 @@ public sealed class ProgressionService : ISessionProvider
     {
         return _sessionsBySlot.Values.Count(s =>
         {
-            if (s.Slot == player.Slot)
+            if (s.Slot == World.Slot(player))
                 return false;
             bool matchesCurrent = s.CurrentRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase);
             bool matchesPending = !string.IsNullOrEmpty(s.PendingRaceKey)
                                   && s.PendingRaceKey.Equals(raceKey, StringComparison.OrdinalIgnoreCase);
             if (!matchesCurrent && !matchesPending)
                 return false;
-            var other = Utilities.GetPlayerFromSlot(s.Slot);
-            return other != null && other.IsValid && other.Connected == PlayerConnectedState.Connected && other.Team == player.Team;
+            var other = World.Find(s.Slot);
+            return other != null && World.EntityValid(other) && World.Connected(other) && World.Team(other) == World.Team(player);
         });
     }
 
@@ -1652,7 +1652,7 @@ public sealed class ProgressionService : ISessionProvider
             reason = $"{targetRace.Name} requires Total Level {targetRace.RequiredLevel} (you have {session.TotalLevel}).";
             return false;
         }
-        if (targetRace.RestrictTeam > 0 && (int)player.Team == targetRace.RestrictTeam)
+        if (targetRace.RestrictTeam > 0 && (int)World.Team(player) == targetRace.RestrictTeam)
         {
             reason = $"{targetRace.Name} is restricted for your team.";
             return false;
@@ -1683,7 +1683,7 @@ public sealed class ProgressionService : ISessionProvider
 
     internal bool RestrictedHere(string key, bool forceAdmin = false)
         => _config.MapRaceRestrictions.Count > 0 &&
-           IsMapRestricted(_config.MapRaceRestrictions, Server.MapName, key, forceAdmin);
+           IsMapRestricted(_config.MapRaceRestrictions, World.MapName, key, forceAdmin);
 
     public bool TryChangeRace(CCSPlayerController player, string raceKey, bool forceAdmin, out string feedback)
     {
@@ -1703,7 +1703,7 @@ public sealed class ProgressionService : ISessionProvider
 
         if (RestrictedHere(targetRace.Key, forceAdmin))
         {
-            feedback = $"{targetRace.Name} is disabled on {Server.MapName}.";
+            feedback = $"{targetRace.Name} is disabled on {World.MapName}.";
             return false;
         }
 
@@ -1720,7 +1720,7 @@ public sealed class ProgressionService : ISessionProvider
             }
         }
 
-        if (_config.ChangeraceNextRound && player.PawnIsAlive && !forceAdmin)
+        if (_config.ChangeraceNextRound && World.PawnAlive(player) && !forceAdmin)
         {
             session.PendingRaceKey = targetRace.Key;
             feedback = $"You will change to {targetRace.Name} on next spawn.";
@@ -1743,7 +1743,7 @@ public sealed class ProgressionService : ISessionProvider
 
         if (RestrictedHere(targetRace.Key))
         {
-            _effects.PrintChat(player, $"Pending race change cancelled: {targetRace.Name} is disabled on {Server.MapName}.");
+            _effects.PrintChat(player, $"Pending race change cancelled: {targetRace.Name} is disabled on {World.MapName}.");
             return;
         }
 
@@ -1919,27 +1919,27 @@ public sealed class ProgressionService : ISessionProvider
 
     public void AwardKillXp(CCSPlayerController attacker, CCSPlayerController victim, string weapon, bool headshot)
     {
-        if (!attacker.IsValid || !victim.IsValid || attacker.Slot == victim.Slot) return;
-        if (!_config.FfaEnabled && attacker.Team == victim.Team) return;
+        if (!World.EntityValid(attacker) || !World.EntityValid(victim) || World.Slot(attacker) == World.Slot(victim)) return;
+        if (!_config.FfaEnabled && World.Team(attacker) == World.Team(victim)) return;
 
         var attSession = GetTypedSession(attacker);
         var vicSession = GetTypedSession(victim);
         if (attSession == null) return;
 
-        var (xp, parts, levelBonus) = CalculateKillXp(victim.IsBot, weapon, headshot,
+        var (xp, parts, levelBonus) = CalculateKillXp(World.IsBot(victim), weapon, headshot,
             attSession.RaceLevel, vicSession?.RaceLevel ?? 0);
 
         // Nemesis bounty (WCS-53): human-vs-human only; bots never build or pay a bounty.
         // nemesis_kills <= 0 disables tracking entirely inside the tracker.
-        if (!attacker.IsBot && !victim.IsBot)
+        if (!World.IsBot(attacker) && !World.IsBot(victim))
         {
-            switch (_nemesis.RecordKill(attacker.SteamID, victim.SteamID, _config.NemesisKills))
+            switch (_nemesis.RecordKill(World.SteamId(attacker), World.SteamId(victim), _config.NemesisKills))
             {
                 case NemesisKillResult.NemesisMarked:
                     _effects.PrintChat(victim,
-                        $"{ChatColors.LightRed}{attacker.PlayerName} is your nemesis{ChatColors.Default} ({_config.NemesisKills} kills in a row). Kill them for +{_config.NemesisBonusXp} bonus XP!");
+                        $"{ChatColors.LightRed}{World.Name(attacker)} is your nemesis{ChatColors.Default} ({_config.NemesisKills} kills in a row). Kill them for +{_config.NemesisBonusXp} bonus XP!");
                     _effects.PrintChat(attacker,
-                        $"You are now {ChatColors.LightRed}{victim.PlayerName}'s nemesis{ChatColors.Default}.");
+                        $"You are now {ChatColors.LightRed}{World.Name(victim)}'s nemesis{ChatColors.Default}.");
                     break;
                 case NemesisKillResult.Revenge:
                     if (_config.NemesisBonusXp > 0)
@@ -1948,9 +1948,9 @@ public sealed class ProgressionService : ISessionProvider
                         parts.Add("nemesis revenge");
                     }
                     _effects.PrintChat(attacker,
-                        $"{ChatColors.Green}Revenge!{ChatColors.Default} You killed your nemesis {victim.PlayerName}.");
+                        $"{ChatColors.Green}Revenge!{ChatColors.Default} You killed your nemesis {World.Name(victim)}.");
                     _effects.PrintChat(victim,
-                        $"{attacker.PlayerName} got their revenge on you. Nemesis streak reset.");
+                        $"{World.Name(attacker)} got their revenge on you. Nemesis streak reset.");
                     break;
             }
         }
@@ -1960,7 +1960,7 @@ public sealed class ProgressionService : ISessionProvider
         // only marks the race dirty; the regular batched saves persist it, except
         // a tier-up, which saves immediately so the one-time reward cannot be
         // paid twice after a crash/reconnect.
-        if (!attacker.IsBot && !victim.IsBot && attSession.IsLoaded
+        if (!World.IsBot(attacker) && !World.IsBot(victim) && attSession.IsLoaded
             && _config.MasteryKillThresholds.Count > 0)
         {
             var prog = attSession.CurrentProgress;
@@ -2000,21 +2000,21 @@ public sealed class ProgressionService : ISessionProvider
     public void HandleMostWantedDeath(CCSPlayerController? attacker, CCSPlayerController victim)
     {
         int threshold = _config.BountyStreakThreshold;
-        if (threshold <= 0 || victim == null || !victim.IsValid) return;
+        if (threshold <= 0 || victim == null || !World.EntityValid(victim)) return;
 
-        bool attackerValid = attacker != null && attacker.IsValid;
-        ulong attackerId = attackerValid ? attacker!.SteamID : 0;
-        bool attackerIsBot = !attackerValid || attacker!.IsBot;
+        bool attackerValid = attacker != null && World.EntityValid(attacker);
+        ulong attackerId = attackerValid ? World.SteamId(attacker!) : 0;
+        bool attackerIsBot = !attackerValid || World.IsBot(attacker!);
         bool isTeamKill = attackerValid
-            && attacker!.Slot != victim.Slot
+            && World.Slot(attacker!) != World.Slot(victim)
             && !_config.FfaEnabled
-            && attacker.Team == victim.Team;
+            && World.Team(attacker!) == World.Team(victim);
 
         var outcome = _mostWanted.RecordKillEvent(
             attackerId,
-            victim.SteamID,
+            World.SteamId(victim),
             attackerIsBot,
-            victim.IsBot,
+            World.IsBot(victim),
             isTeamKill,
             threshold);
 
@@ -2022,10 +2022,10 @@ public sealed class ProgressionService : ISessionProvider
         {
             int bountyXp = _config.BountyXp;
             int awardedXp = bountyXp > 0
-                ? GiveXp(attacker!, bountyXp, $"most-wanted bounty ({victim.PlayerName})", applyEventMultiplier: false)
+                ? GiveXp(attacker!, bountyXp, $"most-wanted bounty ({World.Name(victim)})", applyEventMultiplier: false)
                 : 0;
-            Server.PrintToChatAll(FormatBountyClaimedMessage(
-                _config.ChatPrefix, attacker!.PlayerName, victim.PlayerName,
+            World.PrintToChatAll(FormatBountyClaimedMessage(
+                _config.ChatPrefix, World.Name(attacker!), World.Name(victim),
                 outcome.VictimStreakBeforeDeath, awardedXp));
         }
 
@@ -2034,8 +2034,8 @@ public sealed class ProgressionService : ISessionProvider
             string rewardHint = _config.BountyXp > 0
                 ? $" Eliminate them for +{ChatColors.Green}{_config.BountyXp}{ChatColors.Default} bonus XP!"
                 : string.Empty;
-            Server.PrintToChatAll(
-                $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightRed}MOST WANTED: {ChatColors.Yellow}{attacker!.PlayerName}{ChatColors.Default} is on a {outcome.AttackerNewStreak}-kill streak!{rewardHint}");
+            World.PrintToChatAll(
+                $" {ChatColors.Green}{_config.ChatPrefix} {ChatColors.LightRed}MOST WANTED: {ChatColors.Yellow}{World.Name(attacker!)}{ChatColors.Default} is on a {outcome.AttackerNewStreak}-kill streak!{rewardHint}");
         }
     }
 
@@ -2043,21 +2043,21 @@ public sealed class ProgressionService : ISessionProvider
 
     public void RecordReviveContract(CCSPlayerController reviver, CCSPlayerController revived)
     {
-        if (_config.ReviveContractXp <= 0 || reviver == null || !reviver.IsValid || revived == null || !revived.IsValid)
+        if (_config.ReviveContractXp <= 0 || reviver == null || !World.EntityValid(reviver) || revived == null || !World.EntityValid(revived))
             return;
-        _reviveContracts.RecordRevive(reviver.SteamID, revived.SteamID, reviver.IsBot, revived.IsBot, _config.ReviveContractXp);
+        _reviveContracts.RecordRevive(World.SteamId(reviver), World.SteamId(revived), World.IsBot(reviver), World.IsBot(revived), _config.ReviveContractXp);
     }
 
     public void OnReviveContractPlayerDied(CCSPlayerController victim)
     {
-        if (victim != null && victim.IsValid && !victim.IsBot)
-            _reviveContracts.OnPlayerDeath(victim.SteamID);
+        if (victim != null && World.EntityValid(victim) && !World.IsBot(victim))
+            _reviveContracts.OnPlayerDeath(World.SteamId(victim));
     }
 
     public void OnReviveContractPlayerLeft(CCSPlayerController player)
     {
-        if (player != null && player.IsValid && !player.IsBot)
-            _reviveContracts.OnPlayerDisconnectOrTeamChange(player.SteamID);
+        if (player != null && World.EntityValid(player) && !World.IsBot(player))
+            _reviveContracts.OnPlayerDisconnectOrTeamChange(World.SteamId(player));
     }
 
     public void ResetReviveContracts() => _reviveContracts.Clear();
@@ -2074,17 +2074,17 @@ public sealed class ProgressionService : ISessionProvider
         var teamBySteamId = new Dictionary<ulong, int>();
         var playerBySteamId = new Dictionary<ulong, CCSPlayerController>();
 
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+            if (p == null || !World.EntityValid(p) || World.IsBot(p) || World.IsHltv(p) || !World.Connected(p))
                 continue;
-            if (p.Team != CsTeam.Terrorist && p.Team != CsTeam.CounterTerrorist)
+            if (World.Team(p) != CsTeam.Terrorist && World.Team(p) != CsTeam.CounterTerrorist)
                 continue;
 
-            teamBySteamId[p.SteamID] = (int)p.Team;
-            playerBySteamId[p.SteamID] = p;
-            if (p.PawnIsAlive)
-                survivingHumans.Add(p.SteamID);
+            teamBySteamId[World.SteamId(p)] = (int)World.Team(p);
+            playerBySteamId[World.SteamId(p)] = p;
+            if (World.PawnAlive(p))
+                survivingHumans.Add(World.SteamId(p));
         }
 
         var winners = _reviveContracts.EvaluateRoundEnd(survivingHumans, teamBySteamId);
@@ -2101,7 +2101,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void HandlePrediction(CCSPlayerController player, int? explicitTeam, string? rawArg)
     {
-        if (player == null || !player.IsValid || player.IsBot)
+        if (player == null || !World.EntityValid(player) || World.IsBot(player))
             return;
 
         if (_config.PredictionXp <= 0)
@@ -2117,7 +2117,7 @@ public sealed class ProgressionService : ISessionProvider
         }
         else if (string.IsNullOrWhiteSpace(rawArg))
         {
-            if (_predictions.TryGetPrediction(player.SteamID, out int current))
+            if (_predictions.TryGetPrediction(World.SteamId(player), out int current))
                 _effects.PrintChat(player, $"Your prediction is locked: {ChatColors.Gold}{PredictionTracker.FormatTeamName(current)}{ChatColors.Default} win this round.");
             else
                 _effects.PrintChat(player, $"Usage: {ChatColors.Yellow}!twin{ChatColors.Default} or {ChatColors.Yellow}!ctwin{ChatColors.Default} (or !predict t | !predict ct) while dead/spectating for +{ChatColors.Green}{_config.PredictionXp} XP{ChatColors.Default}.");
@@ -2129,13 +2129,13 @@ public sealed class ProgressionService : ISessionProvider
             return;
         }
 
-        if (player.PawnIsAlive)
+        if (World.PawnAlive(player))
         {
             _effects.PrintChat(player, "Only dead players and spectators can predict the round winner.");
             return;
         }
 
-        if (!_predictions.TryPlacePrediction(player.SteamID, team, player.IsBot, isAlive: false, _config.PredictionXp, out int existingTeam))
+        if (!_predictions.TryPlacePrediction(World.SteamId(player), team, World.IsBot(player), isAlive: false, _config.PredictionXp, out int existingTeam))
         {
             if (existingTeam != 0)
                 _effects.PrintChat(player, $"Prediction already locked this round: {ChatColors.Gold}{PredictionTracker.FormatTeamName(existingTeam)}{ChatColors.Default}.");
@@ -2147,9 +2147,9 @@ public sealed class ProgressionService : ISessionProvider
 
     public void MaybeHintPredictionOnDeath(CCSPlayerController victim, bool isWarmup)
     {
-        if (isWarmup || _config.PredictionXp <= 0 || victim == null || !victim.IsValid || victim.IsBot || victim.IsHLTV)
+        if (isWarmup || _config.PredictionXp <= 0 || victim == null || !World.EntityValid(victim) || World.IsBot(victim) || World.IsHltv(victim))
             return;
-        if (!_predictHintShownThisRound.Add(victim.SteamID))
+        if (!_predictHintShownThisRound.Add(World.SteamId(victim)))
             return;
         _effects.PrintChat(victim, $"Predict the round winner while waiting: {ChatColors.Yellow}!twin{ChatColors.Default} or {ChatColors.Yellow}!ctwin{ChatColors.Default} (+{ChatColors.Green}{_config.PredictionXp} XP{ChatColors.Default}).");
     }
@@ -2167,11 +2167,11 @@ public sealed class ProgressionService : ISessionProvider
             return;
 
         var winnerSet = new HashSet<ulong>(winners);
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+            if (p == null || !World.EntityValid(p) || World.IsBot(p) || World.IsHltv(p) || !World.Connected(p))
                 continue;
-            if (!winnerSet.Remove(p.SteamID))
+            if (!winnerSet.Remove(World.SteamId(p)))
                 continue;
 
             int awarded = GiveXp(p, _config.PredictionXp, "correct round prediction", applyEventMultiplier: false, enforceMinPlayers: true);
@@ -2189,10 +2189,10 @@ public sealed class ProgressionService : ISessionProvider
     /// </summary>
     public void RecordSpawnRaceForDiversity(CCSPlayerController player, string raceKey, bool raceEnabled, bool isWarmup)
     {
-        if (!_config.TeamDiversityBonus || isWarmup || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+        if (!_config.TeamDiversityBonus || isWarmup || player == null || !World.EntityValid(player) || World.IsBot(player) || World.IsHltv(player))
             return;
-        _spawnRacesThisRound.TryAdd(player.SteamID,
-            new TeamDiversityBonusHelper.Entry(player.SteamID, (int)player.Team, raceKey, IsBot: false, RaceEnabled: raceEnabled));
+        _spawnRacesThisRound.TryAdd(World.SteamId(player),
+            new TeamDiversityBonusHelper.Entry(World.SteamId(player), (int)World.Team(player), raceKey, IsBot: false, RaceEnabled: raceEnabled));
     }
 
     public void EvaluateTeamDiversityAtRoundEnd(bool isWarmup)
@@ -2207,14 +2207,14 @@ public sealed class ProgressionService : ISessionProvider
             return;
 
         var eligibleSet = new HashSet<ulong>(eligible);
-        foreach (var p in Utilities.GetPlayers())
+        foreach (var p in World.Players())
         {
-            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Connected != PlayerConnectedState.Connected)
+            if (p == null || !World.EntityValid(p) || World.IsBot(p) || World.IsHltv(p) || !World.Connected(p))
                 continue;
-            if (!eligibleSet.Remove(p.SteamID))
+            if (!eligibleSet.Remove(World.SteamId(p)))
                 continue;
 
-            int distinct = distinctByTeam.TryGetValue((int)p.Team, out int d) ? d : _config.TeamDiversityMinRaces;
+            int distinct = distinctByTeam.TryGetValue((int)World.Team(p), out int d) ? d : _config.TeamDiversityMinRaces;
             int awarded = GiveXp(p, _config.TeamDiversityBonusXp, $"team race diversity ({distinct} races)",
                 applyEventMultiplier: false, enforceMinPlayers: true);
             if (awarded > 0)
@@ -2226,7 +2226,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void ShowMapSessionStats(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid || player.IsBot)
+        if (player == null || !World.EntityValid(player) || World.IsBot(player))
             return;
 
         var session = GetTypedSession(player);
@@ -2245,7 +2245,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void RecordDailyQuestEvent(CCSPlayerController player, DailyQuestEvent ev, bool isWarmup)
     {
-        if (_config.DailyQuestXp <= 0 || isWarmup || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+        if (_config.DailyQuestXp <= 0 || isWarmup || player == null || !World.EntityValid(player) || World.IsBot(player) || World.IsHltv(player))
             return;
 
         if (_config.MinPlayersForXp > 0 && !ShouldAwardMatchXp(_config.MinPlayersForXp, CountConnectedHumanPlayers(), enforceMinPlayers: true))
@@ -2273,7 +2273,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public void ShowDailyQuestStatus(CCSPlayerController player)
     {
-        if (player == null || !player.IsValid || player.IsBot)
+        if (player == null || !World.EntityValid(player) || World.IsBot(player))
             return;
 
         if (_config.DailyQuestXp <= 0)
@@ -2295,7 +2295,7 @@ public sealed class ProgressionService : ISessionProvider
 
     public string? BuildRoundStartQuestToastHtml(CCSPlayerController player)
     {
-        if (_config.DailyQuestXp <= 0 || player == null || !player.IsValid || player.IsBot || player.IsHLTV)
+        if (_config.DailyQuestXp <= 0 || player == null || !World.EntityValid(player) || World.IsBot(player) || World.IsHltv(player))
             return null;
 
         var session = GetTypedSession(player);

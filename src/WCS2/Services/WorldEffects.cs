@@ -50,7 +50,7 @@ public sealed partial class EffectsService
                 if (self) EmitRaw(listener, sound, volume);
                 else emitter.EmitSound(sound, new RecipientFilter(listener), volume: volume);
             }
-            catch (Exception ex) { _plugin.Logger.LogWarning(ex, "Unable to play {Sound} for listener", sound); }
+            catch (Exception ex) { Logger.LogWarning(ex, "Unable to play {Sound} for listener", sound); }
         }
     }
 
