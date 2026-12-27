@@ -2385,8 +2385,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 _menus.ShowTopPlayersByRace(p, query);
         });
         AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _progression.ShowMapSessionStats(p); });
+        // Deliberately no css_rank alias: !rank collides with stats plugins
+        // (gameWE, HLstatsX). Players use !wcsrank (or !showxp) instead.
         AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
-        AddCommand("css_rank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
         AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
         AddCommand("css_predict", "Predict round winner while dead/spectating: !predict t|ct", (p, info) =>
         {
