@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "profile",
+  "layout": "detail",
+  "title": "{player.name}  /  Level {race.level}",
+  "titleKey": "profile",
+  "entries": [
+    {
+      "id": "my_skills",
+      "label": "My skills",
+      "labelKey": "btn_my_skills",
+      "action": "my_skills",
+      "icon": "progress",
+      "detail": "XP {race.xp}  /  SP {race.points}",
+      "color": "blue"
+    },
+    {
+      "id": "show_rank",
+      "label": "My WCS rank",
+      "labelKey": "btn_show_rank",
+      "action": "show_rank",
+      "icon": "rank",
+      "detail": "{server.name}  /  {player.rank}"
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "labelKey": "btn_back",
+      "action": "back",
+      "icon": "back"
+    }
+  ]
+}

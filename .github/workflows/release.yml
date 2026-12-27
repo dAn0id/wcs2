@@ -73,6 +73,10 @@ jobs:
           test -f stage/WCS2/defaults/configs/gamedata.json
           test -f stage/WCS2/ValvePak.dll
           test -f stage/WCS2/defaults/configs/items.json
+          test -f stage/WCS2/defaults/configs/ui.json
+          for page in main spielerinfos statistik profile leave; do
+            test -f "stage/WCS2/defaults/configs/menus/$page.json"
+          done
           test -f stage/WCS2/defaults/configs/races/wcs2-race-builder.html
           RACE_COUNT=$(find stage/WCS2/defaults/configs/races -maxdepth 1 -name '*.json' | wc -l)
           echo "Bundled default race JSON files: ${RACE_COUNT}"

@@ -3,17 +3,30 @@
   "id": "spielerinfos",
   "layout": "list",
   "title": "Player information",
+  "titleKey": "spielerinfos",
   "entries": [
     {
-      "id": "rank",
+      "id": "show_rank",
       "label": "My WCS rank",
-      "action": "show_rank"
+      "labelKey": "btn_show_rank",
+      "action": "show_rank",
+      "icon": "rank"
     },
     {
-      "id": "more",
+      "id": "statistik",
       "label": "More statistics",
+      "labelKey": "btn_statistik",
       "action": "open_menu",
-      "target": "statistik"
+      "target": "statistik",
+      "icon": "stats"
+    },
+    {
+      "id": "profile",
+      "label": "Profile",
+      "labelKey": "btn_profile",
+      "action": "open_menu",
+      "target": "profile",
+      "icon": "info"
     }
   ]
 }

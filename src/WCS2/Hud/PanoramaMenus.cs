@@ -127,12 +127,13 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         if (Ready) return;
         _layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout")
             ?? throw new InvalidOperationException("No spend layout entity");
-        _layout.StrLayout = Layout;
+        _layout.StrLayout = menus.Catalog.Settings.UiVersion == 2
+            ? "panorama/layout/custom_game/wcs2_menus_v2.xml" : Layout;
         _layout.DispatchSpawn();
     }
 
     public bool Open(CCSPlayerController p) => OpenScreen(p, false);
-    public bool OpenMain(CCSPlayerController p) => OpenScreen(p, true);
+    public bool OpenMain(CCSPlayerController p) => menus.OpenHome(p) || OpenScreen(p, true);
 
     internal enum ExistingViewOutcome { Proceed, BlockedByFailure, AlreadyOpen }
 
@@ -685,6 +686,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     {
         _icons.Clear();
         _shopIcons.Clear();
+        _menuClasses.Clear();
         if (Ready) _layout!.Remove();
         _layout = null;
     }

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "main",
+  "layout": "home",
+  "title": "WCS2  /  {player.name}",
+  "titleKey": "main",
+  "entries": [
+    {
+      "id": "change_race",
+      "label": "Change race",
+      "labelKey": "btn_change_race",
+      "action": "change_race",
+      "icon": "next"
+    },
+    {
+      "id": "skills",
+      "label": "Spend skills ({race.points})",
+      "labelKey": "btn_skills",
+      "action": "skills",
+      "icon": "progress",
+      "color": "gold"
+    },
+    {
+      "id": "shop",
+      "label": "Shop",
+      "labelKey": "btn_shop",
+      "action": "shop",
+      "icon": "shop"
+    },
+    {
+      "id": "spielerinfos",
+      "label": "Player information",
+      "labelKey": "btn_spielerinfos",
+      "action": "open_menu",
+      "target": "spielerinfos",
+      "icon": "info"
+    },
+    {
+      "id": "settings",
+      "label": "Settings",
+      "labelKey": "btn_settings",
+      "action": "settings",
+      "icon": "settings"
+    },
+    {
+      "id": "original_main",
+      "label": "All commands",
+      "labelKey": "btn_original_main",
+      "action": "original_main",
+      "icon": "home"
+    },
+    {
+      "id": "admin",
+      "label": "Administration",
+      "labelKey": "btn_admin",
+      "action": "admin",
+      "icon": "admin",
+      "adminOnly": true
+    },
+    {
+      "id": "leave",
+      "label": "Close menu",
+      "labelKey": "btn_leave",
+      "action": "open_menu",
+      "target": "leave",
+      "icon": "back"
+    }
+  ]
+}

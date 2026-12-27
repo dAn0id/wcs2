@@ -1,0 +1,32 @@
+{
+  "uiVersion": 1,
+  "main": "main",
+  "theme": "classic",
+  "size": "normal",
+  "language": "en",
+  "translations": {
+    "de": {
+      "spielerinfos": "Spielerinfos",
+      "btn_show_rank": "Mein WCS-Rang",
+      "btn_statistik": "Weitere Statistiken",
+      "btn_profile": "Profil",
+      "statistik": "Statistik",
+      "btn_show_session": "Diese Sitzung",
+      "btn_show_top": "Top 10",
+      "btn_back": "Zurück",
+      "main": "WCS2  /  {player.name}",
+      "btn_change_race": "Rasse wechseln",
+      "btn_skills": "Skills vergeben ({race.points})",
+      "btn_shop": "Shop",
+      "btn_spielerinfos": "Spielerinfos",
+      "btn_settings": "Einstellungen",
+      "btn_original_main": "Alle Optionen",
+      "btn_admin": "Administration",
+      "btn_leave": "Menü schließen",
+      "profile": "{player.name}  /  Level {race.level}",
+      "btn_my_skills": "Meine Skills",
+      "leave": "WCS2 schließen?",
+      "btn_close": "Schließen"
+    }
+  }
+}

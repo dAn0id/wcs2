@@ -1,5 +1,7 @@
 # WCS2 Panorama HUD and skill allocation
 
+[Configure server-defined menus](Menus.md) · [Icon gallery](menu-icons.html)
+
 [See the Panorama menus](../SCREENSHOTS.md#player-menus)
 
 **Skill effects** See [Human Rift](Human-Rift.md) for Workshop setup and particle testing. The server mount supplies both the HUD and particle assets.

@@ -1,0 +1,166 @@
+<root>
+  <styles><include src="s2r://panorama/styles/custom_game/wcs2_spend.vcss_c" /><include src="s2r://panorama/styles/custom_game/wcs2_menus_v2.vcss_c" /></styles>
+  <Panel class="SpendScreen" hittest="false">
+    <Panel id="listWindow" class="SpendWindow ListWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label id="listTitle" class="Heading ListTitle" text="{s:text}" />
+      <Label id="listContext" class="Subheading" text="{s:text}" />
+      <Button id="listClose" class="Control Close"><Label text="&#215;" hittest="false" /></Button>
+      <Panel class="ShopRail">
+        <Button id="shopTab0" class="ShopTab"><Label id="shopLabel0" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab1" class="ShopTab"><Label id="shopLabel1" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab2" class="ShopTab"><Label id="shopLabel2" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab3" class="ShopTab"><Label id="shopLabel3" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab4" class="ShopTab"><Label id="shopLabel4" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab5" class="ShopTab"><Label id="shopLabel5" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab6" class="ShopTab"><Label id="shopLabel6" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopTab7" class="ShopTab"><Label id="shopLabel7" text="{s:text}" hittest="false" /></Button>
+        <Panel class="ShopPager">
+          <Button id="shopPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
+          <Button id="shopNext" class="Control Next"><Label text="&#8250;" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+      <Panel class="Rows">
+        <Button id="listPick0" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="01" hittest="false" />
+          <Label id="listName0" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail0" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick1" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="02" hittest="false" />
+          <Label id="listName1" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail1" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick2" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="03" hittest="false" />
+          <Label id="listName2" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail2" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick3" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="04" hittest="false" />
+          <Label id="listName3" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail3" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick4" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="05" hittest="false" />
+          <Label id="listName4" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail4" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+        <Button id="listPick5" class="ListItem">
+          <Panel class="UiMeter" hittest="false" />
+          <Panel class="ShopIcon" hittest="false" />
+          <Label class="Ordinal" text="06" hittest="false" />
+          <Label id="listName5" class="ListName" text="{s:text}" hittest="false" />
+          <Label id="listDetail5" class="ListDetail" text="{s:text}" hittest="false" />
+          <Label class="Arrow" text="&#8250;" hittest="false" />
+        </Button>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="listBack" class="Control"><Label text="Back" hittest="false" /></Button>
+        <Button id="listHome" class="Control Refund"><Label text="Main Menu" hittest="false" /></Button>
+        <Button id="shopAuto" class="Control ShopAuto"><Label id="shopAutoText" text="{s:text}" hittest="false" /></Button>
+        <Button id="shopRebuy" class="Control ShopRebuy"><Label text="Rebuy" hittest="false" /></Button>
+        <Panel id="listPages" class="Pages">
+          <Button id="listPrev" class="Control Prev"><Label text="&#8249;" hittest="false" /></Button>
+          <Label id="listPage" class="Page" text="{s:text}" />
+          <Button id="listNext" class="Control Next"><Label text="&#8250;" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+    </Panel>
+    <Panel id="mainWindow" class="SpendWindow MainWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label class="Heading" text="Warcraft: Source" />
+      <Label id="mainRace" class="Subheading" text="{s:text}" />
+      <Button id="mainClose" class="Control Close"><Label text="×" hittest="false" /></Button>
+      <Button id="mainSpend" class="Hero Orange"><Panel class="Glyph crit" hittest="false" /><Label text="Spend Skills" hittest="false" /><Label id="mainPoints" class="Detail" text="{s:text}" hittest="false" /></Button>
+      <Button id="mainRaceChange" class="Hero Blue"><Panel class="Glyph guard" hittest="false" /><Label text="Change Race" hittest="false" /><Label class="Detail" text="Browse Races" hittest="false" /></Button>
+      <Panel class="Group Column0">
+        <Label class="Section" text="Race" />
+        <Button id="mainSkills" class="Nav"><Label text="Show My Skills" hittest="false" /></Button>
+        <Button id="mainReset" class="Nav"><Label text="Reset Skills" hittest="false" /></Button>
+        <Button id="mainPrestige" class="Nav"><Label id="titlePrestige" text="{s:text}" hittest="false" /></Button>
+        <Button id="mainRaceInfo" class="Nav"><Label text="Race Info" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Group Column1">
+        <Label class="Section" text="Progression" />
+        <Button id="mainShop" class="Nav"><Label text="Item Shop" hittest="false" /></Button>
+        <Button id="mainBank" class="Nav"><Label id="titleBank" text="{s:text}" hittest="false" /></Button>
+        <Button id="mainRank" class="Nav"><Label text="My Rank &amp; XP" hittest="false" /></Button>
+        <Button id="mainTop" class="Nav"><Label text="Top 10" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Group Column2">
+        <Label class="Section" text="Server" />
+        <Button id="mainPlayers" class="Nav"><Label text="Player Info" hittest="false" /></Button>
+        <Button id="mainSettings" class="Nav"><Label text="Settings" hittest="false" /></Button>
+        <Button id="mainHelp" class="Nav"><Label text="Help" hittest="false" /></Button>
+        <Button id="mainAdmin" class="Nav"><Label text="Administration" hittest="false" /></Button>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="mainAnchor" class="Control Anchor"><Label id="anchorLabel" text="{s:text}" hittest="false" /></Button>
+      </Panel>
+    </Panel>
+    <Panel id="spWindow" class="SpendWindow" hittest="true">
+      <Panel class="TopLine" />
+      <Label class="Heading" text="Spend Skills" />
+      <Label id="spRace" class="Subheading" text="{s:text}" />
+      <Label id="spPoints" class="Balance" text="{s:text}" />
+      <Button id="spClose" class="Control Close"><Label text="×" hittest="false" /></Button>
+      <Panel class="Rows">
+        <Panel id="spRow0" class="Skill">
+          <Panel class="Badge"><Panel id="spArt0" class="Glyph" /></Panel>
+          <Label id="spName0" class="Name" text="{s:text}" />
+          <Label id="spDesc0" class="Desc" text="{s:text}" />
+          <Label id="spRank0" class="Rank" text="{s:text}" />
+          <Button id="spAdd0" class="Control Add"><Label id="spCost0" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow1" class="Skill">
+          <Panel class="Badge"><Panel id="spArt1" class="Glyph" /></Panel>
+          <Label id="spName1" class="Name" text="{s:text}" />
+          <Label id="spDesc1" class="Desc" text="{s:text}" />
+          <Label id="spRank1" class="Rank" text="{s:text}" />
+          <Button id="spAdd1" class="Control Add"><Label id="spCost1" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow2" class="Skill">
+          <Panel class="Badge"><Panel id="spArt2" class="Glyph" /></Panel>
+          <Label id="spName2" class="Name" text="{s:text}" />
+          <Label id="spDesc2" class="Desc" text="{s:text}" />
+          <Label id="spRank2" class="Rank" text="{s:text}" />
+          <Button id="spAdd2" class="Control Add"><Label id="spCost2" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+        <Panel id="spRow3" class="Skill">
+          <Panel class="Badge"><Panel id="spArt3" class="Glyph" /></Panel>
+          <Label id="spName3" class="Name" text="{s:text}" />
+          <Label id="spDesc3" class="Desc" text="{s:text}" />
+          <Label id="spRank3" class="Rank" text="{s:text}" />
+          <Button id="spAdd3" class="Control Add"><Label id="spCost3" text="{s:text}" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+      <Panel class="Footer">
+        <Button id="spAll" class="Control Even"><Label text="Spend Evenly" hittest="false" /></Button>
+        <Button id="spRefund" class="Control Refund"><Label text="Refund Point" hittest="false" /></Button>
+        <Button id="spHome" class="Control Home"><Label text="Main Menu" hittest="false" /></Button>
+        <Button id="spClassic" class="Control Classic"><Label text="Settings" hittest="false" /></Button>
+        <Panel id="spPages" class="Pages">
+          <Button id="spPrev" class="Control Prev"><Label text="‹" hittest="false" /></Button>
+          <Label id="spPage" class="Page" text="{s:text}" />
+          <Button id="spNext" class="Control Next"><Label text="›" hittest="false" /></Button>
+        </Panel>
+      </Panel>
+    </Panel>
+  </Panel>
+</root>

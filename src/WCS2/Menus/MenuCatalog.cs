@@ -29,9 +29,8 @@ internal sealed class MenuCatalog
     internal static readonly string[] Layouts = ["home", "list", "tiles", "detail", "confirm"];
     internal static readonly string[] Actions = ["open_menu", "back", "show_rank", "show_session", "show_top",
         "players", "shop", "settings", "skills", "my_skills", "change_race", "race_info", "prestige",
-        "level_bank", "help", "admin", "close"];
+        "level_bank", "original_main", "help", "admin", "close"];
     internal static readonly string[] Colors = ["default", "red", "blue", "gold", "green"];
-    internal static readonly string[] Icons = ["info", "rank", "stats", "progress", "admin", "back", "next", "home", "settings", "shop"];
     internal readonly Dictionary<string, MenuPage> Pages = new(StringComparer.Ordinal);
     internal MenuSettings Settings { get; private set; } = new();
     internal readonly List<ConfigValidationIssue> Issues = new();
@@ -72,10 +71,10 @@ internal sealed class MenuCatalog
         var files = new Dictionary<string, string>();
         try
         {
-            if (Directory.Exists(folder))
-            foreach (string path in Directory.EnumerateFiles(folder, "*.json").Take(129))
+            int count = 0;
+            foreach (string path in Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.json") : [])
             {
-                if (files.Count >= 128) { c.Error("menus", "$", "Maximum 128 pages."); break; }
+                if (++count > 128) { c.Error("menus", "$", "Maximum 128 pages."); break; }
                 string file = "menus/" + Path.GetFileName(path);
                 if (c.Read<MenuPage>(dir, file) is not { } page) continue;
                 if (!Id(page.Id) || !c.Pages.TryAdd(page.Id, page))
@@ -126,7 +125,8 @@ internal sealed class MenuCatalog
                 if (e.Action == "open_menu" ? e.Target == null || !Pages.ContainsKey(e.Target) : e.Target != null)
                     Error(file, loc, $"Missing, invalid or unexpected target '{e.Target}'.");
                 if (!Colors.Contains(e.Color) || e.Progress is < 0 or > 100) Error(file, loc, "Invalid color or progress.");
-                if (e.Icon != null && !Icons.Contains(e.Icon))
+                if (e.Icon != null && !Id(e.Icon)) Error(file, loc, "Expected an icon key.");
+                else if (e.Icon != null && !MenuIcons.Keys.Contains(e.Icon))
                     Issues.Add(new(ConfigValidationSeverity.Warning, file, loc, $"Unknown icon '{e.Icon}', using info."));
             }
         }
@@ -145,6 +145,15 @@ internal sealed class MenuCatalog
     }
 
     private static bool Key(string? key) => key == null || Id(key);
+    internal static string Expand(string text, Func<string, string> value, int limit)
+    {
+        var result = Regex.Replace(text, @"\{([^{}]+)\}", m => value(m.Groups[1].Value));
+        result = Regex.Replace(result, @"[<>\p{Cc}]", " ");
+        if (result.Length <= limit) return result;
+        return result[..(char.IsHighSurrogate(result[limit - 1]) ? limit - 1 : limit)];
+    }
+
     private static bool Text(string? text, int max) => !string.IsNullOrWhiteSpace(text) && text.Length <= max &&
+        !Regex.IsMatch(Regex.Replace(text, @"\{(player\.(name|rank|total)|race\.(level|xp|points)|server\.name)\}", ""), "[{}]") &&
         !text.Any(char.IsControl) && text.IndexOfAny(['<','>']) < 0;
 }

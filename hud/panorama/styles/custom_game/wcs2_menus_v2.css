@@ -1,0 +1,152 @@
+.ListWindow.ui_ice { background-color: #102430fa; }
+.ListWindow.ui_ember { background-color: #321811fa; }
+.ui_home .ListItem { border-left: 4px solid #ffac68; }
+.ui_detail .ListItem { background-color: #233344; }
+.ui_confirm .Rows { margin-top: 195px; }
+.ui_confirm .ListItem { height: 82px; border: 1px solid #cf995e; }
+.ui_list .ListItem { border-radius: 4px; }
+.ui_tiles .Rows { flow-children: right-wrap; width: 700px; }
+.ui_tiles .ListItem { width: 340px; height: 132px; margin-right: 7px; }
+.ui_tiles .ListItem .ListName { width: 245px; margin-top: 28px; }
+.ui_tiles .ListItem.single .ListName { margin-top: 52px; }
+.ui_tiles .ListItem .ListDetail { width: 245px; margin-top: 56px; height: 64px; }
+.ui_compact .ListItem .ListName { font-size: 17px; }
+.ui_large .ListItem .ListName { font-size: 23px; }
+.ListItem.ui_active { background-color: #214638; }
+.ListItem.ui_selected { border: 2px solid #8adfff; }
+.ListItem.ui_red .ListName { color: #ff9186; }
+.ListItem.ui_blue .ListName { color: #91dfff; }
+.ListItem.ui_green .ListName { color: #95efb0; }
+.ListItem.ui_gold .ListName { color: #ffda7c; }
+.ListItem.ui_locked { opacity: 0.65; }
+.ListItem.ui_hover:hover { background-color: #655041; }
+.UiMeter { width: 0px; height: 3px; vertical-align: bottom; background-color: #73d5ff; }
+.ListItem.ui_icon_skill_aim_explosion .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/aim_explosion.vsvg"); }
+.ListItem.ui_icon_skill_aoe_freeze .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/aoe_freeze.vsvg"); }
+.ListItem.ui_icon_skill_archon .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/archon.vsvg"); }
+.ListItem.ui_icon_skill_armor .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/armor.vsvg"); }
+.ListItem.ui_icon_skill_arrow .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/arrow.vsvg"); }
+.ListItem.ui_icon_skill_attack_speed .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/attack_speed.vsvg"); }
+.ListItem.ui_icon_skill_aura .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/aura.vsvg"); }
+.ListItem.ui_icon_skill_axe .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/axe.vsvg"); }
+.ListItem.ui_icon_skill_beam .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/beam.vsvg"); }
+.ListItem.ui_icon_skill_beam_ring .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/beam_ring.vsvg"); }
+.ListItem.ui_icon_skill_blitz .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/blitz.vsvg"); }
+.ListItem.ui_icon_skill_bounty_contract .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/bounty_contract.vsvg"); }
+.ListItem.ui_icon_skill_bullet .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/bullet.vsvg"); }
+.ListItem.ui_icon_skill_burn_immunity .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/burn_immunity.vsvg"); }
+.ListItem.ui_icon_skill_burst .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/burst.vsvg"); }
+.ListItem.ui_icon_skill_cash_to_health .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/cash_to_health.vsvg"); }
+.ListItem.ui_icon_skill_cheat_death .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/cheat_death.vsvg"); }
+.ListItem.ui_icon_skill_claws .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/claws.vsvg"); }
+.ListItem.ui_icon_skill_clock .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/clock.vsvg"); }
+.ListItem.ui_icon_skill_crit .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/crit.vsvg"); }
+.ListItem.ui_icon_skill_cross .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/cross.vsvg"); }
+.ListItem.ui_icon_skill_crystal .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/crystal.vsvg"); }
+.ListItem.ui_icon_skill_damage_absorb .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/damage_absorb.vsvg"); }
+.ListItem.ui_icon_skill_dash .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/dash.vsvg"); }
+.ListItem.ui_icon_skill_decoy_teleport .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/decoy_teleport.vsvg"); }
+.ListItem.ui_icon_skill_drop .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/drop.vsvg"); }
+.ListItem.ui_icon_skill_drop_weapon .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/drop_weapon.vsvg"); }
+.ListItem.ui_icon_skill_elemental_weapon .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/elemental_weapon.vsvg"); }
+.ListItem.ui_icon_skill_energy_shield .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/energy_shield.vsvg"); }
+.ListItem.ui_icon_skill_evasion .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/evasion.vsvg"); }
+.ListItem.ui_icon_skill_explosive_molotov .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/explosive_molotov.vsvg"); }
+.ListItem.ui_icon_skill_eye .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/eye.vsvg"); }
+.ListItem.ui_icon_skill_fade .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/fade.vsvg"); }
+.ListItem.ui_icon_skill_fall_dmg_immunity .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/fall_dmg_immunity.vsvg"); }
+.ListItem.ui_icon_skill_fang .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/fang.vsvg"); }
+.ListItem.ui_icon_skill_flame .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/flame.vsvg"); }
+.ListItem.ui_icon_skill_freeze_immunity .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/freeze_immunity.vsvg"); }
+.ListItem.ui_icon_skill_give_levels .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/give_levels.vsvg"); }
+.ListItem.ui_icon_skill_give_weapon .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/give_weapon.vsvg"); }
+.ListItem.ui_icon_skill_guard .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/guard.vsvg"); }
+.ListItem.ui_icon_skill_hammer .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/hammer.vsvg"); }
+.ListItem.ui_icon_skill_headshot_block .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/headshot_block.vsvg"); }
+.ListItem.ui_icon_skill_heart .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/heart.vsvg"); }
+.ListItem.ui_icon_skill_hex_chicken .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/hex_chicken.vsvg"); }
+.ListItem.ui_icon_skill_infinite_ammo .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/infinite_ammo.vsvg"); }
+.ListItem.ui_icon_skill_instant_restock .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/instant_restock.vsvg"); }
+.ListItem.ui_icon_skill_longjump .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/longjump.vsvg"); }
+.ListItem.ui_icon_skill_mask .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/mask.vsvg"); }
+.ListItem.ui_icon_skill_message .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/message.vsvg"); }
+.ListItem.ui_icon_skill_moon .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/moon.vsvg"); }
+.ListItem.ui_icon_skill_nade .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/nade.vsvg"); }
+.ListItem.ui_icon_skill_pickpocket .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/pickpocket.vsvg"); }
+.ListItem.ui_icon_skill_player_scale .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/player_scale.vsvg"); }
+.ListItem.ui_icon_skill_portal .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/portal.vsvg"); }
+.ListItem.ui_icon_skill_quake .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/quake.vsvg"); }
+.ListItem.ui_icon_skill_random_enemy_drain .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/random_enemy_drain.vsvg"); }
+.ListItem.ui_icon_skill_reflect_damage .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/reflect_damage.vsvg"); }
+.ListItem.ui_icon_skill_regen .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/regen.vsvg"); }
+.ListItem.ui_icon_skill_reinc .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/reinc.vsvg"); }
+.ListItem.ui_icon_skill_rewind .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/rewind.vsvg"); }
+.ListItem.ui_icon_skill_roots .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/roots.vsvg"); }
+.ListItem.ui_icon_skill_set_clip_ammo .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/set_clip_ammo.vsvg"); }
+.ListItem.ui_icon_skill_shake .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/shake.vsvg"); }
+.ListItem.ui_icon_skill_silent_footsteps .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/silent_footsteps.vsvg"); }
+.ListItem.ui_icon_skill_skull .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/skull.vsvg"); }
+.ListItem.ui_icon_skill_snow .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/snow.vsvg"); }
+.ListItem.ui_icon_skill_sound .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/sound.vsvg"); }
+.ListItem.ui_icon_skill_spark .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/spark.vsvg"); }
+.ListItem.ui_icon_skill_spirit_walk .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/spirit_walk.vsvg"); }
+.ListItem.ui_icon_skill_splash_damage .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/splash_damage.vsvg"); }
+.ListItem.ui_icon_skill_star .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/star.vsvg"); }
+.ListItem.ui_icon_skill_steal_cash .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/steal_cash.vsvg"); }
+.ListItem.ui_icon_skill_swap .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/swap.vsvg"); }
+.ListItem.ui_icon_skill_target .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/target.vsvg"); }
+.ListItem.ui_icon_skill_teleport_dash .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/teleport_dash.vsvg"); }
+.ListItem.ui_icon_skill_ultimate_immunity .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/ultimate_immunity.vsvg"); }
+.ListItem.ui_icon_skill_venom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/venom.vsvg"); }
+.ListItem.ui_icon_skill_vortex .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/vortex.vsvg"); }
+.ListItem.ui_icon_skill_wind .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/wind.vsvg"); }
+.ListItem.ui_icon_skill_wing .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2/wing.vsvg"); }
+.ListItem.ui_icon_shop_amulet_of_the_cat .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_amulet_of_the_cat.vsvg"); }
+.ListItem.ui_icon_shop_antidote .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_antidote.vsvg"); }
+.ListItem.ui_icon_shop_arcane_barrier .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_arcane_barrier.vsvg"); }
+.ListItem.ui_icon_shop_belt_of_vitality .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_belt_of_vitality.vsvg"); }
+.ListItem.ui_icon_shop_berserkers_ring .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_berserkers_ring.vsvg"); }
+.ListItem.ui_icon_shop_boots_of_speed .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_boots_of_speed.vsvg"); }
+.ListItem.ui_icon_shop_bounty_contract .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_bounty_contract.vsvg"); }
+.ListItem.ui_icon_shop_cloak_of_shadows .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_cloak_of_shadows.vsvg"); }
+.ListItem.ui_icon_shop_custom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_custom.vsvg"); }
+.ListItem.ui_icon_shop_extended_magazine .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_extended_magazine.vsvg"); }
+.ListItem.ui_icon_shop_fireproof_vest .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_fireproof_vest.vsvg"); }
+.ListItem.ui_icon_shop_flaming_bullets .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_flaming_bullets.vsvg"); }
+.ListItem.ui_icon_shop_gem_of_life .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_gem_of_life.vsvg"); }
+.ListItem.ui_icon_shop_helm_of_excellence .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_helm_of_excellence.vsvg"); }
+.ListItem.ui_icon_shop_holy_water .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_holy_water.vsvg"); }
+.ListItem.ui_icon_shop_mirror_shield .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_mirror_shield.vsvg"); }
+.ListItem.ui_icon_shop_orb_of_frost .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_orb_of_frost.vsvg"); }
+.ListItem.ui_icon_shop_pickpocket .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_pickpocket.vsvg"); }
+.ListItem.ui_icon_shop_rubber_gloves .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_rubber_gloves.vsvg"); }
+.ListItem.ui_icon_shop_rune_of_wisdom .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_rune_of_wisdom.vsvg"); }
+.ListItem.ui_icon_shop_scroll_of_respawn .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_scroll_of_respawn.vsvg"); }
+.ListItem.ui_icon_shop_sock_of_feathers .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_sock_of_feathers.vsvg"); }
+.ListItem.ui_icon_shop_softlanding_boots .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_softlanding_boots.vsvg"); }
+.ListItem.ui_icon_shop_steady_grip .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_steady_grip.vsvg"); }
+.ListItem.ui_icon_shop_stoneform_plate .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_stoneform_plate.vsvg"); }
+.ListItem.ui_icon_shop_talisman_of_evasion .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_talisman_of_evasion.vsvg"); }
+.ListItem.ui_icon_shop_tome_of_experience .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_tome_of_experience.vsvg"); }
+.ListItem.ui_icon_shop_vampire_dagger .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_shop/shop_vampire_dagger.vsvg"); }
+.ListItem.ui_icon_admin .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/admin.vsvg"); }
+.ListItem.ui_icon_back .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/back.vsvg"); }
+.ListItem.ui_icon_home .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/home.vsvg"); }
+.ListItem.ui_icon_info .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/info.vsvg"); }
+.ListItem.ui_icon_next .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/next.vsvg"); }
+.ListItem.ui_icon_progress .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/progress.vsvg"); }
+.ListItem.ui_icon_rank .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/rank.vsvg"); }
+.ListItem.ui_icon_settings .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/settings.vsvg"); }
+.ListItem.ui_icon_shop .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop.vsvg"); }
+.ListItem.ui_icon_stats .ShopIcon { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/stats.vsvg"); }
+.ListItem.ui_step_0 .UiMeter { width: 0%; }
+.ListItem.ui_step_1 .UiMeter { width: 10%; }
+.ListItem.ui_step_2 .UiMeter { width: 20%; }
+.ListItem.ui_step_3 .UiMeter { width: 30%; }
+.ListItem.ui_step_4 .UiMeter { width: 40%; }
+.ListItem.ui_step_5 .UiMeter { width: 50%; }
+.ListItem.ui_step_6 .UiMeter { width: 60%; }
+.ListItem.ui_step_7 .UiMeter { width: 70%; }
+.ListItem.ui_step_8 .UiMeter { width: 80%; }
+.ListItem.ui_step_9 .UiMeter { width: 90%; }
+.ListItem.ui_step_10 .UiMeter { width: 100%; }

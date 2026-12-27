@@ -1,0 +1,23 @@
+.ListWindow.ui_ice { background-color: #102430fa; }
+.ListWindow.ui_ember { background-color: #321811fa; }
+.ui_home .ListItem { border-left: 4px solid #ffac68; }
+.ui_detail .ListItem { background-color: #233344; }
+.ui_confirm .Rows { margin-top: 195px; }
+.ui_confirm .ListItem { height: 82px; border: 1px solid #cf995e; }
+.ui_list .ListItem { border-radius: 4px; }
+.ui_tiles .Rows { flow-children: right-wrap; width: 700px; }
+.ui_tiles .ListItem { width: 340px; height: 132px; margin-right: 7px; }
+.ui_tiles .ListItem .ListName { width: 245px; margin-top: 28px; }
+.ui_tiles .ListItem.single .ListName { margin-top: 52px; }
+.ui_tiles .ListItem .ListDetail { width: 245px; margin-top: 56px; height: 64px; }
+.ui_compact .ListItem .ListName { font-size: 17px; }
+.ui_large .ListItem .ListName { font-size: 23px; }
+.ListItem.ui_active { background-color: #214638; }
+.ListItem.ui_selected { border: 2px solid #8adfff; }
+.ListItem.ui_red .ListName { color: #ff9186; }
+.ListItem.ui_blue .ListName { color: #91dfff; }
+.ListItem.ui_green .ListName { color: #95efb0; }
+.ListItem.ui_gold .ListName { color: #ffda7c; }
+.ListItem.ui_locked { opacity: 0.65; }
+.ListItem.ui_hover:hover { background-color: #655041; }
+.UiMeter { width: 0px; height: 3px; vertical-align: bottom; background-color: #73d5ff; }

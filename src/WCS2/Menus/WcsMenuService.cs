@@ -152,6 +152,7 @@ public sealed partial class WcsMenuService
     internal void ShowClassicList(CCSPlayerController p, PanoramaList list)
     {
         if (list.Admin && !IsWcsAdmin(p)) return;
+        if (list.Definition != null) { OpenConfigured(p, list.Definition.Id, list.PrevMenu, classic: true); return; }
         if (list.Settings) { OpenSettingsMenu(p); return; }
         var menu = CreateMenu(p, list.Title, list.PrevMenu, classic: true);
         foreach (var option in list.ItemOptions)
@@ -1734,11 +1735,11 @@ public sealed partial class WcsMenuService
             _effects.PrintChat(player, line);
     }
 
-    public void OpenPlayerInfoMenu(CCSPlayerController player, IMenu? prev = null)
+    public void OpenPlayerInfoMenu(CCSPlayerController player, IMenu? prev = null, bool includePages = true)
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         var menu = CreateMenu(player, "Player Info", prev);
-        if (Catalog.Pages.TryGetValue("spielerinfos", out var info))
+        if (includePages && Catalog.Pages.TryGetValue("spielerinfos", out var info))
             menu.AddItem(info.Title, (p, _) => OpenConfigured(p, info.Id, menu));
         foreach (var p in World.Players().Where(x => x != null && World.EntityValid(x) && World.Connected(x)))
         {
@@ -2157,6 +2158,7 @@ public sealed partial class WcsMenuService
                 {
                     var p = ResolveVerifiedTarget(slot, steamId, isBot: false);
                     if (p == null) return;
+                    if (_progression.GetTypedSession(p) == session) _ranks[slot] = (session, rank);
                     _effects.PrintChat(p, $"Your Rank: {ChatColors.Gold}#{rank}/{totalPlayers}{ChatColors.Default} (Total Level: {ChatColors.Green}{totalLevel}{ChatColors.Default})");
                 });
             }

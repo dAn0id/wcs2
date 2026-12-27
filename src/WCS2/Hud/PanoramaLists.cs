@@ -226,9 +226,55 @@ internal sealed partial class PanoramaMenus
             }));
     }
 
+    private readonly Dictionary<int, HashSet<(string Id, string Name)>> _menuClasses = new();
+
+    internal static HashSet<(string Id, string Name)> MenuClasses(PanoramaList list, MenuSettings ui)
+    {
+        var flags = new HashSet<(string, string)>();
+        if (list.Definition == null || list.Buttons == null || ui.UiVersion != 2) return flags;
+        flags.Add(("listWindow", "ui_" + list.Definition.Layout));
+        if (ui.Theme != "classic") flags.Add(("listWindow", "ui_" + ui.Theme));
+        if (ui.Size != "normal") flags.Add(("listWindow", "ui_" + ui.Size));
+        for (int i = 0; i < PanoramaList.Rows; i++)
+        {
+            int index = list.Page * PanoramaList.Rows + i;
+            if (index >= list.Buttons.Count) break;
+            var button = list.Buttons[index];
+            string id = $"listPick{i}";
+            if (button.Selected) flags.Add((id, "ui_selected"));
+            if (button.Active) flags.Add((id, "ui_active"));
+            flags.Add((id, button.Disabled ? "ui_locked" : "ui_hover"));
+            if (button.Color != "default") flags.Add((id, "ui_" + button.Color));
+            if (button.Progress is int n) flags.Add((id, $"ui_step_{n / 10}"));
+        }
+        return flags;
+    }
+
+    internal static void SyncClasses(HashSet<(string Id, string Name)> previous,
+        HashSet<(string Id, string Name)> current, Action<string, string, bool> write)
+    {
+        foreach (var flag in previous.Except(current).ToArray())
+        {
+            write(flag.Id, flag.Name, false);
+            previous.Remove(flag);
+        }
+        foreach (var flag in current.Except(previous))
+        {
+            write(flag.Id, flag.Name, true);
+            previous.Add(flag);
+        }
+    }
+
     private void RenderList(CCSPlayerController player, PanoramaList list)
     {
         var ops = BuildListRenderPlan(player.Slot, list, _shopIcons);
+        if (menus.Catalog.Settings.UiVersion == 2)
+        {
+            if (!_menuClasses.TryGetValue(player.Slot, out var previous))
+                _menuClasses[player.Slot] = previous = new();
+            SyncClasses(previous, MenuClasses(list, menus.Catalog.Settings),
+                (id, name, enabled) => _layout!.SetHasClassForPlayer(player, id, name, enabled));
+        }
         ApplyRenderPlan(ops, list.Sent,
             (id, value) => _layout!.SetDialogVariableStringForPlayer(player, id, "text", value),
             (id, name, enabled) => _layout!.SetHasClassForPlayer(player, id, name, enabled));
@@ -292,7 +338,19 @@ internal sealed partial class PanoramaMenus
             int index = list.Page * PanoramaList.Rows + i;
             string row = $"listPick{i}";
             Flag(row, "absent", index >= count);
-            if (index >= count) continue;
+            if (index >= count)
+            {
+                if (list.Buttons != null || shopIcons.ContainsKey((slot, i)))
+                {
+                    if (shopIcons.Remove((slot, i), out var old)) Flag(row, old, false);
+                    Flag(row, "product", false);
+                    Flag(row, "blocked", false);
+                    Flag(row, "single", false);
+                    Text($"listName{i}", "");
+                    Text($"listDetail{i}", "");
+                }
+                continue;
+            }
             var option = list.ItemOptions[index];
             var key = (slot, i);
             var icon = list.ShopIcons.GetValueOrDefault(option);

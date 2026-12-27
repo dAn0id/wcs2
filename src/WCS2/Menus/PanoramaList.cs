@@ -39,6 +39,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal bool Admin;
     internal bool Settings;
     internal MenuPage? Definition;
+    internal List<MenuButton>? Buttons;
     internal string[]? ShopTabs;
     internal ItemOption? AutoBuy, Rebuy;
     internal int ShopTab;

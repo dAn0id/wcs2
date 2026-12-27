@@ -1,23 +1,31 @@
 {
   "schemaVersion": 1,
   "id": "statistik",
-  "layout": "list",
+  "layout": "tiles",
   "title": "Statistics",
+  "titleKey": "statistik",
   "entries": [
     {
-      "id": "session",
+      "id": "show_session",
       "label": "This session",
-      "action": "show_session"
+      "labelKey": "btn_show_session",
+      "action": "show_session",
+      "icon": "stats"
     },
     {
-      "id": "top",
+      "id": "show_top",
       "label": "Top 10",
-      "action": "show_top"
+      "labelKey": "btn_show_top",
+      "action": "show_top",
+      "icon": "rank",
+      "color": "gold"
     },
     {
       "id": "back",
       "label": "Back",
-      "action": "back"
+      "labelKey": "btn_back",
+      "action": "back",
+      "icon": "back"
     }
   ]
 }

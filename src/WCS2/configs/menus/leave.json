@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "leave",
+  "layout": "confirm",
+  "title": "Close WCS2?",
+  "titleKey": "leave",
+  "entries": [
+    {
+      "id": "close",
+      "label": "Close",
+      "labelKey": "btn_close",
+      "action": "close",
+      "icon": "next",
+      "color": "red"
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "labelKey": "btn_back",
+      "action": "back",
+      "icon": "back"
+    }
+  ]
+}

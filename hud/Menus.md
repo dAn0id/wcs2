@@ -1,0 +1,67 @@
+# Server-defined WCS2 menus
+
+The server supplies text, order, navigation and approved actions. CS2 renders precompiled controls.
+There is no client scripting, remote image loading or arbitrary console command execution.
+
+## Add a page without rebuilding
+
+1. Open `WCS2/configs/menus/spielerinfos.json`. Append this object to the existing `entries` array with a separating comma.
+
+```json
+{ "id": "scores", "label": "Scoreboard", "action": "open_menu", "target": "scores", "icon": "stats" }
+```
+
+2. Save this file as `WCS2/configs/menus/scores.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "scores",
+  "layout": "list",
+  "title": "Scores for {player.name}",
+  "entries": [
+    { "id": "top", "label": "Top 10", "action": "show_top", "icon": "rank", "color": "gold" },
+    { "id": "back", "label": "Back", "action": "back", "icon": "back" }
+  ]
+}
+```
+
+3. Run `wcs_reload validate` in the server console. Correct any errors before using `wcs_reload`. Check `wcs_ui_status` and open `!wcsinfo` → Scoreboard → Back. This example works with the original list layout. Existing UI text translations may override changes to fallback labels.
+
+A successful reload replaces the complete menu catalog and closes open Panorama pages. An invalid catalog leaves the last good definitions active. On first startup with invalid menus WCS2 retains its original menu. Other parts of the existing WCS reload operate independently. Edit active files under `configs`. The plugin seeds missing files from `defaults/configs` and preserves existing JSON. Remove unwanted links from your own menu instead of deleting bundled pages, which are seeded again.
+
+## UI selection
+
+[ui.json](../src/WCS2/configs/ui.json) defaults to `uiVersion: 1`. The original main menu and Workshop layout stay active. Configured pages use standard lists and degrade to the existing classic styles when Panorama is unavailable.
+
+Switch to `uiVersion: 2` only after verifying that all clients have the new resources. Set `main` to a page ID (default `main`), `theme` to classic, ice or ember and `size` to normal, compact or large. The new path is `panorama/layout/custom_game/wcs2_menus_v2.xml`. WCS2 cannot verify client rendering from a Workshop ID or entity. Use `!wcsclose` to release capture. Revert to 1 and reload before rolling back assets. No player data conversion is needed.
+
+## Schema 1
+
+Use UTF-8 JSON. Files may contain comments. Unknown fields and duplicate properties are rejected. Each file has a 64 KiB limit. Use up to 128 pages. IDs and translation keys must match `[a-z][a-z0-9_]{0,47}`. Page IDs must be unique across files. Entry IDs must be unique within their page. Up to eight linked pages are allowed. Use back to return. Cyclic targets are rejected.
+
+| Page field | Meaning |
+| --- | --- |
+| schemaVersion, id, title, entries | Required. Version 1, ID, fallback title and 1–96 buttons. |
+| layout | list by default. home, tiles, detail and confirm use the same six paged slots. confirm takes exactly two entries. |
+| titleKey | Optional translation key. |
+
+| Button field | Meaning |
+| --- | --- |
+| id, label, action | Required. ID, fallback caption and registered handler. |
+| target | Required only for open_menu. Must resolve to a page ID. |
+| detail, labelKey, detailKey | Optional secondary text and translations. |
+| visible, disabled, adminOnly | Defaults are true, false and false. Admin actions always require permission. Existing shop and progression handlers retain their own checks. |
+| icon | Optional key from the [icon gallery](menu-icons.html). Unknown valid keys log a warning and show info. |
+| color | default, red, blue, gold or green. |
+| active, selected, progress | Optional state flags and integer 0–100, rounded down to ten-point steps. Visual options require UI 2. |
+
+Actions are `open_menu`, `back`, `close`, `original_main` (classic WCS menu), `show_rank`, `show_session`, `show_top`, `players`, `shop`, `settings`, `skills`, `my_skills`, `change_race`, `race_info`, `prestige`, `level_bank`, `help` and `admin`. A confirmation page links two actions and never grants extra privileges. New game behavior requires a plugin handler.
+
+Titles and captions accept 80 characters, detail and translation values 160. Expanded text is capped to the destination length. Translation lookup uses the player's two-letter CSS language, then `ui.json` language, then the inline fallback. Define translations as `{"de":{"scores":"Punktestand"}}` under `translations`. Supported placeholders are `{player.name}`, `{player.total}`, `{player.rank}`, `{race.level}`, `{race.xp}`, `{race.points}` and `{server.name}`. Rank is the last result of My Rank in the current session on this map. It displays a dash until fetched. Reopen to refresh.
+
+## Asset sources
+
+The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs are path data in the generator. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
+
+See the [local build and acceptance notes in German](Panorama-Abnahme.md).

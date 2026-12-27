@@ -292,6 +292,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _menus.PanoramaAvailable = _ => false;
         }
         RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
+        RegisterListener<Listeners.OnClientDisconnect>(_menus.ForgetMenu);
+        RegisterListener<Listeners.OnMapEnd>(_menus.ResetMenus);
         RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
         AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
         _engine = new SkillExecutionEngine(this) { HasSkillHud = HasSkillHud, OnSkillTriggered = _skillHud.OnSkillTriggered };
@@ -415,6 +417,13 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     return;
                 }
             }
+        });
+        AddCommand("wcs_ui_status", "Show menu configuration status", (p, info) =>
+        {
+            if (p != null && !_menus.IsWcsAdmin(p)) return;
+            var catalog = _menus.Catalog;
+            var ui = catalog.Settings;
+            info.ReplyToCommand($"[WCS2] schema=1 ui={ui.UiVersion} pages={catalog.Pages.Count} main={(ui.UiVersion == 2 ? ui.Main ?? "original" : "original")} theme={ui.Theme} size={ui.Size} lastErrors={_menus.LastErrors} warnings={catalog.Issues.Count}. Client assets unverified.");
         });
         AddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
         {
@@ -2313,14 +2322,22 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     {
         AddCommand("css_wcsclose", "Close the active WCS Panorama menu", (p, _) =>
         {
-            if (p is { IsValid: true }) _panorama.Close(p);
+            if (p is { IsValid: true })
+            {
+                _panorama.Close(p);
+                _menus.CloseConfigured(p);
+            }
         });
 
         // Menus & Information
         void MainMenuCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null || !p.IsValid || p.IsBot) return;
-            if (!_menus.UsesPanorama(p) || !_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
+            if (!_menus.UsesPanorama(p))
+            {
+                if (!_menus.OpenHome(p)) _menus.OpenMainMenu(p);
+            }
+            else if (!_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
             DrawSkillHud();
         }
         AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);

@@ -33,6 +33,9 @@ public partial class MenuWorkflowTests
     private sealed class Screen : MenuRuntime
     {
         public bool Admin;
+        public string Locale = "en";
+        internal override string Language(CCSPlayerController player) => Locale;
+        internal override string ServerName => "Test";
         public PanoramaList? Current;
         internal override bool HasPermission(CCSPlayerController player, string permission)
             => Admin && permission == "@wcs/admin";
@@ -53,6 +56,8 @@ public partial class MenuWorkflowTests
                     field.SetValue(list, show ?? ((_, panel) => Current = panel));
                 else if (field.FieldType == typeof(Dictionary<ItemOption, string>))
                     field.SetValue(list, new Dictionary<ItemOption, string>());
+                else if (field.FieldType == typeof(Dictionary<string, string>))
+                    field.SetValue(list, new Dictionary<string, string>());
                 else if (field.FieldType == typeof(List<ItemOption>))
                     field.SetValue(list, new List<ItemOption>());
             }
@@ -77,6 +82,7 @@ public partial class MenuWorkflowTests
     private readonly WcsConfig config = new() { AllowInspectUltimateBind = true, ItemHudEnabled = true, SkillSounds = true };
     private readonly WcsMenuService menus;
     private readonly PlayerSession session;
+    private readonly ProgressionService progression;
     private readonly Saves saves;
     private readonly ShopService shop;
     private int reloads, validations;
@@ -99,7 +105,7 @@ public partial class MenuWorkflowTests
         registry.LoadAll(Path.Combine(root.FullName, "src/WCS2/configs"));
         var repo = DispatchProxy.Create<IWcsRepository, Saves>();
         saves = (Saves)repo;
-        var progression = new ProgressionService(null!, config, registry, repo, game.Effects, NullLogger.Instance) { World = game };
+        progression = new ProgressionService(null!, config, registry, repo, game.Effects, NullLogger.Instance) { World = game };
         progression.AttachSession(1, 101, false, "Tester", false, s => s.IsLoaded = true);
         session = Assert.IsType<PlayerSession>(progression.GetTypedSession(Player));
         session.CurrentRaceKey = registry.Races.First(r => r.Name == "Human Alliance").Key;

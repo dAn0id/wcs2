@@ -10,6 +10,9 @@ namespace WCS2.Menus;
 // CS2MenuManager reads the native game directory even when constructing an empty menu.
 internal class MenuRuntime
 {
+    internal virtual string Language(CCSPlayerController player)
+        => CounterStrikeSharp.API.Core.Translations.PlayerLanguageExtensions.GetLanguage(player).TwoLetterISOLanguageName;
+    internal virtual string ServerName => CounterStrikeSharp.API.Modules.Cvars.ConVar<string>.Find("hostname")?.Value ?? "CS2";
     internal virtual bool HasPermission(CCSPlayerController player, string permission)
         => AdminManager.PlayerHasPermissions(player, permission);
     internal virtual bool IsRoot(UpdateService updater, CCSPlayerController player) => updater.IsRootAdmin(player);
