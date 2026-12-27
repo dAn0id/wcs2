@@ -10,9 +10,10 @@ public sealed class ProgressionAwardTests
     private readonly WcsConfig config = new() { XpInterval = 100 };
 
     [Theory]
-    [InlineData(0, 3, 50)]
-    [InlineData(2, 2, 0)]
-    public void SurplusXp_RollsOverUntilCap(int cap, int expectedLevel, int remainder)
+    [InlineData(0, 3, 50, 300)]
+    // WCS-140: at the cap the 250 surplus XP are discarded, only 50 are credited.
+    [InlineData(2, 2, 0, 50)]
+    public void SurplusXp_RollsOverUntilCap(int cap, int expectedLevel, int remainder, int expectedCredited)
     {
         var progress = session.CurrentProgress;
         progress.Xp = 50;
@@ -22,9 +23,41 @@ public sealed class ProgressionAwardTests
         Assert.Equal(expectedLevel, progress.Level);
         Assert.Equal(expectedLevel, progress.Unused);
         Assert.Equal(remainder, progress.Xp);
+        Assert.Equal(expectedCredited, award.Total);
         Assert.Equal(expectedLevel - 1, session.MapSession.LevelsGained);
-        Assert.Equal(300, session.MapSession.XpGained);
+        Assert.Equal(expectedCredited, session.MapSession.XpGained);
         Assert.Single(session.ToDbRecords(dirtyRacesOnly: true).Races);
+    }
+
+    [Fact]
+    public void CapSurplus_OnlyMissingXpCredited()
+    {
+        // WCS-140 (codex): 10 XP short of max level, +500 requested -> 10 credited.
+        var progress = session.CurrentProgress;
+        progress.Xp = 90;
+        var award = ProgressionService.ApplyXp(session, 2, 500, 1, false, config);
+        Assert.Equal(10, award.Total);
+        Assert.Equal(2, progress.Level);
+        Assert.Equal(0, progress.Xp);
+        Assert.Equal(10, session.MapSession.XpGained);
+    }
+
+    [Fact]
+    public void CapSurplus_RestedBonusDoesNotInflateCreditedXp()
+    {
+        // WCS-140: rested bonus counts toward the gain, but the cap still limits
+        // the credited amount to the 10 XP actually missing.
+        var progress = session.CurrentProgress;
+        progress.Xp = 90;
+        session.RestedXp = 50;
+        config.RestedXpEnabled = true;
+        config.RestedXpGainedBase = 10;
+        config.RestedXpGainedPercent = 0;
+        var award = ProgressionService.ApplyXp(session, 2, 5, 1, false, config);
+        Assert.Equal(10, award.Rested);
+        Assert.Equal(10, award.Total);
+        Assert.Equal(2, progress.Level);
+        Assert.Equal(0, progress.Xp);
     }
 
     [Fact]

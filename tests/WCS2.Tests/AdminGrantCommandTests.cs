@@ -97,3 +97,49 @@ public sealed class AdminGrantCommandTests
         Assert.Empty(PlayerInfo.MatchNameIndices(names, "nobody"));
     }
 }
+
+/// <summary>
+/// WCS-140: admin XP grants report/audit only XP actually credited. 0 XP (max level
+/// or race no longer in the registry) is a failure without a success audit; rested
+/// bonus (awarded &gt; requested) and cap surplus (awarded &lt; requested) report the
+/// credited amount; bulk grants count successes and skipped targets separately.
+/// </summary>
+public sealed class AdminXpGrantOutcomeTests
+{
+    [Fact]
+    public void ZeroAwarded_IsFailureNotSuccess()
+    {
+        Assert.False(AdminXpGrantOutcome.IsSuccess(0));
+        string message = AdminXpGrantOutcome.FormatSingle("Daniel", 500, 0);
+        Assert.StartsWith("No XP credited to Daniel", message);
+        Assert.Contains("requested +500 XP", message);
+        Assert.DoesNotContain("Gave", message);
+    }
+
+    [Theory]
+    [InlineData(500, 500, "Gave +500 XP to Daniel.")]
+    [InlineData(500, 550, "Gave +550 XP to Daniel (requested +500 XP).")] // rested bonus
+    [InlineData(500, 10, "Gave +10 XP to Daniel (requested +500 XP).")] // cap surplus discarded
+    public void PositiveAwarded_ReportsCreditedAmount(int requested, int awarded, string expected)
+    {
+        Assert.True(AdminXpGrantOutcome.IsSuccess(awarded));
+        Assert.Equal(expected, AdminXpGrantOutcome.FormatSingle("Daniel", requested, awarded));
+    }
+
+    [Fact]
+    public void Bulk_AllSkipped_IsFailure()
+    {
+        string message = AdminXpGrantOutcome.FormatBulk(100, targets: 3, succeeded: 0, totalAwarded: 0);
+        Assert.StartsWith("No XP credited to any of the 3", message);
+        Assert.DoesNotContain("Gave XP to", message);
+    }
+
+    [Fact]
+    public void Bulk_PartialSuccess_CountsSkippedAndTotal()
+    {
+        string message = AdminXpGrantOutcome.FormatBulk(100, targets: 3, succeeded: 2, totalAwarded: 210);
+        Assert.Contains("Gave XP to 2 of 3", message);
+        Assert.Contains("+210 XP total", message);
+        Assert.Contains("1 skipped", message);
+    }
+}

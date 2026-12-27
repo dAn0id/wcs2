@@ -58,3 +58,36 @@ public static class AdminGrantCommand
         return true;
     }
 }
+
+/// <summary>
+/// Pure outcome reporting for admin XP grants (WCS-140). <c>GiveXp</c> returns the XP
+/// actually credited: 0 at max level or for a race no longer in the registry, more
+/// than requested with a rested bonus, less when the level cap discards the surplus.
+/// Callers must only audit/report success when something was credited.
+/// </summary>
+public static class AdminXpGrantOutcome
+{
+    /// <summary>True when a grant credited XP and may be audited as a success.</summary>
+    public static bool IsSuccess(int awarded) => awarded > 0;
+
+    /// <summary>Admin-facing result of a single-target grant.</summary>
+    public static string FormatSingle(string targetName, int requested, int awarded)
+        => IsSuccess(awarded)
+            ? awarded == requested
+                ? $"Gave +{awarded} XP to {targetName}."
+                : $"Gave +{awarded} XP to {targetName} (requested +{requested} XP)."
+            : $"No XP credited to {targetName} (requested +{requested} XP): " +
+              "target is at max level or its race is unavailable.";
+
+    /// <summary>Admin-facing result of a grant to all online players.</summary>
+    public static string FormatBulk(int requestedPerPlayer, int targets, int succeeded, int totalAwarded)
+    {
+        if (succeeded <= 0)
+            return $"No XP credited to any of the {targets} online player(s) " +
+                   $"(requested +{requestedPerPlayer} XP each): all are at max level or their race is unavailable.";
+        int skipped = targets - succeeded;
+        string skippedPart = skipped > 0 ? $", {skipped} skipped (max level or race unavailable)" : string.Empty;
+        return $"Gave XP to {succeeded} of {targets} online player(s) " +
+               $"(+{totalAwarded} XP total, requested +{requestedPerPlayer} XP each{skippedPart}).";
+    }
+}

@@ -889,9 +889,10 @@ public sealed class ProgressionService : ISessionProvider
         return count;
     }
 
-    // Returns the XP actually awarded (0 when nothing was granted: invalid/unloaded
-    // session, min_players_for_xp not met, or race already at max level), so callers
-    // that announce a reward never claim XP that was not paid out (WCS-81).
+    // Returns the XP actually credited (0 when nothing was granted: invalid/unloaded
+    // session, min_players_for_xp not met, or race already at max level; less than
+    // requested when the cap discards surplus, more with a rested bonus), so callers
+    // that announce a reward never claim XP that was not paid out (WCS-81, WCS-140).
     public int GiveXp(CCSPlayerController player, int baseXp, string? reason = null)
         => GiveXp(player, baseXp, reason, applyEventMultiplier: true, enforceMinPlayers: true);
 
@@ -954,7 +955,12 @@ public sealed class ProgressionService : ISessionProvider
                 : "";
             string restedPart = bonusRested > 0 ? $" (+{bonusRested} rested)" : "";
             string reasonPart = string.IsNullOrEmpty(reason) ? "" : $" for {reason}";
-            _effects.PrintChat(player, $"You gained {ChatColors.Green}+{scaledBaseXp} XP{eventPart}{featuredPart}{restedPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
+            // WCS-140: at the level cap part of the gain is discarded; report only
+            // the XP actually credited instead of the scaled/rested components.
+            string gainPart = totalGain < scaledBaseXp + bonusRested
+                ? $"+{totalGain} XP (max level reached, surplus discarded)"
+                : $"+{scaledBaseXp} XP{eventPart}{featuredPart}{restedPart}";
+            _effects.PrintChat(player, $"You gained {ChatColors.Green}{gainPart}{ChatColors.Default}{reasonPart}. ({prog.Xp}/{GetRequiredXp(prog.Level)})");
 
             if (levelsGained > 0)
             {
@@ -1002,14 +1008,21 @@ public sealed class ProgressionService : ISessionProvider
             levelsGained++;
         }
 
+        // WCS-140: surplus XP past the level cap is discarded, so only the remainder
+        // of the gain counts as actually credited (callers report/audit this amount).
+        int discarded = 0;
         if (maxLevel > 0 && prog.Level >= maxLevel)
+        {
+            discarded = prog.Xp;
             prog.Xp = 0;
+        }
+        int credited = Math.Max(0, totalGain - discarded);
 
         // WCS-98: count XP/level-ups actually granted (post multiplier/rested/min-players)
         if (!session.IsBot)
-            session.MapSession.RecordXpAward(totalGain, levelsGained);
+            session.MapSession.RecordXpAward(credited, levelsGained);
 
-        return (totalGain, scaledBaseXp, bonusRested, featuredApplied, levelsGained, oldTotalLevel);
+        return (credited, scaledBaseXp, bonusRested, featuredApplied, levelsGained, oldTotalLevel);
     }
 
     public void GiveLevels(CCSPlayerController player, int levels)
