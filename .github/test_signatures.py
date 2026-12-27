@@ -4,7 +4,7 @@ from unittest.mock import patch
 import signatures as monitor
 
 
-def document(status="✅", name="TraceShape"):
+def document(status="✅", name="CCSPlayer_ItemServices_CanAcquire"):
     return f"""### {name}
 
 <table>
@@ -31,10 +31,10 @@ class SignatureTests(unittest.TestCase):
         fetch.assert_called_once()
 
     def test_linux_only_and_normalized_wildcards(self):
-        self.assertIsNone(monitor.check(document(), "TraceShape", monitor.normalize("ab ? cd")))
+        self.assertIsNone(monitor.check(document(), "CCSPlayer_ItemServices_CanAcquire", monitor.normalize("ab ? cd")))
 
-    def test_changed_fallback(self):
-        self.assertIn("differs", monitor.check(document(), "TraceShape", "FF"))
+    def test_changed_dependency(self):
+        self.assertIn("differs", monitor.check(document(), "CCSPlayer_ItemServices_CanAcquire", "FF"))
 
     def test_dependency_status(self):
         name = "GetCSWeaponDataFromKey"
@@ -54,7 +54,7 @@ class SignatureTests(unittest.TestCase):
     def test_unreliable_data_is_not_a_mismatch(self):
         for doc in ("", document("unknown"), document() * 2, document().replace("Linux", "Windows")):
             with self.assertRaises(ValueError):
-                monitor.check(doc, "TraceShape", "FF")
+                monitor.check(doc, "CCSPlayer_ItemServices_CanAcquire", "FF")
 
     @patch("signatures.gh", side_effect=["", "issue-url"])
     def test_new_issue(self, gh):

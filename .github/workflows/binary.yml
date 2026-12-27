@@ -1,4 +1,4 @@
-name: CS2 Binary Compatibility
+name: CS2 Compatibility
 
 on:
   schedule:
@@ -14,6 +14,10 @@ on:
       - .github/test_gamedata_pr.py
       - .github/simulate_gamedata.py
       - .github/signatures.py
+      - .github/test_signatures.py
+      - .github/badges.py
+      - .github/compatibility_badge.py
+      - .github/test_compatibility_badge.py
       - src/WCS2/configs/gamedata.json
       - src/WCS2/Config/GamedataConfig.cs
       - src/WCS2/Services/ElfSymbolResolver.cs
@@ -28,6 +32,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    outputs:
+      checked: ${{ steps.binary.outputs.checked }}
     permissions:
       contents: write
       pull-requests: write
@@ -39,7 +45,7 @@ jobs:
 
       - name: Test signature and draft PR safeguards
         run: |
-          python3 .github/test_signatures.py
+          python3 .github/test_compatibility_badge.py
           python3 .github/test_gamedata_pr.py
 
       - name: Identify the public Steam build and Linux manifest
@@ -55,7 +61,7 @@ jobs:
           echo "build=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "manifest=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: previous
         if: github.event_name != 'workflow_dispatch'
         with:
@@ -68,6 +74,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Compare dynamic resolution with all three static fallbacks
+        id: binary
         if: steps.previous.outputs.cache-hit != 'true'
         env:
           BUILD: ${{ steps.steam.outputs.build }}
@@ -79,6 +86,7 @@ jobs:
           test -s "depots/2347773/$BUILD/$library"
           dotnet restore .github/binary-check --locked-mode
           dotnet run --project .github/binary-check -c Release --no-restore -- "depots/2347773/$BUILD/$library" src/WCS2/configs/gamedata.json --propose
+          echo "checked=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Simulate all fallback failures on a healthy build
         if: steps.previous.outputs.cache-hit != 'true'
@@ -96,8 +104,58 @@ jobs:
         run: python3 .github/binary_report.py
 
       # Recheck failures so a later run can retry verification or PR creation.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: github.event_name != 'workflow_dispatch' && steps.previous.outputs.cache-hit != 'true'
         with:
           path: result.json
           key: ${{ steps.previous.outputs.cache-primary-key }}
+
+  dependencies:
+    name: CounterStrikeSharp Linux references
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 .github/test_signatures.py
+      - name: Compare both weapon functions and report discrepancies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_ALERT: 'true'
+        run: python3 .github/signatures.py
+
+  badge:
+    needs: [verify, dependencies]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    concurrency: publish-badges
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: badges
+          path: published
+      - name: Publish combined status and last binary check time
+        env:
+          CHECKED: ${{ needs.verify.outputs.checked }}
+          BINARY: ${{ needs.verify.result }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+        run: |
+          python3 .github/compatibility_badge.py
+          cd published
+          git add compatibility.svg
+          if test -f compatibility-checked.txt; then git add compatibility-checked.txt; fi
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update CS2 compatibility badge for $GITHUB_SHA"
+          git push origin HEAD:badges

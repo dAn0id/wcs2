@@ -12,8 +12,6 @@ TRACKER = "ianlucas/cs2-signatures"
 GAMEDATA = "https://gamedata.cssharp.dev/latest.json"
 TITLE = "[Signature Health] Review CS2 Linux signatures"
 CHECKS = {
-    "CS2Fixes": ["TraceShape"],
-    "cs2kz-metamod": ["TraceShape"],
     "CounterStrikeSharp": ["CCSPlayer_ItemServices_CanAcquire", "GetCSWeaponDataFromKey"],
 }
 
@@ -74,8 +72,6 @@ def check(doc, name, expected):
     if status != "✅":
         raise ValueError("Unknown tracker status")
     if normalize(pattern) != expected:
-        if name == "TraceShape":
-            return "static WCS2 fallback differs from the reference"
         return f"[CounterStrikeSharp gamedata]({GAMEDATA}) differs from the tracker"
     return None
 
@@ -107,7 +103,6 @@ def tracker_revision():
 def main():
     request = Request(GAMEDATA, headers={"User-Agent": "WCS2-Signature-Health/1.0 (+https://github.com/dAn0id/wcs2)"})
     expected = css_patterns(json.loads(download(request)))
-    expected["TraceShape"] = local_pattern()
     sha = tracker_revision()
     findings, errors = [], []
     for project, names in CHECKS.items():
@@ -129,7 +124,7 @@ def main():
         repo = os.environ.get("GITHUB_REPOSITORY")
         if repo and os.environ.get("PUBLISH_ALERT") == "true":
             body = "\n".join(findings) + (
-                f"\n\n[Check logs](https://github.com/{repo}/actions/workflows/signatures.yml) · Linux server\n\n"
+                f"\n\n[Check logs](https://github.com/{repo}/actions/workflows/binary.yml) · Linux server\n\n"
                 "Verify the affected references against the deployed CS2 and CounterStrikeSharp versions. "
                 "A difference alone does not establish a runtime failure. No signatures were changed."
             )
