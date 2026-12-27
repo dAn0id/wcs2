@@ -4,12 +4,38 @@
 
 # WCS2 for Counter-Strike 2
 
-| <sub>Category</sub> | <sub>Status</sub> |
-| --- | --- |
-| <sub>Release</sub> | [![Latest release](https://img.shields.io/github/v/release/dAn0id/wcs2)](https://github.com/dAn0id/wcs2/releases/latest) [![Release downloads](https://img.shields.io/github/downloads/dAn0id/wcs2/total)](https://github.com/dAn0id/wcs2/releases) |
-| <sub>Platform</sub> | ![Platform](https://img.shields.io/badge/platform-Linux%20x64-orange) ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4) |
-| <sub>Build and tests</sub> | [![Build and tests](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml) [![Passed .NET tests](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/tests.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml) [![WCS2 line coverage](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/coverage.svg)](https://github.com/dAn0id/wcs2/actions/workflows/ci.yml) |
-| <sub>CS2 compatibility</sub> | [![CS2 Compatibility](https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/compatibility.svg)](https://github.com/dAn0id/wcs2/actions/workflows/binary.yml)<br><sub>Checks three Linux server trace symbols and two CounterStrikeSharp references. The timestamp shows the last run against the server binary.</sub> |
+<table cellpadding="2" cellspacing="0">
+  <tr>
+    <th scope="row" align="left"><sub>Release</sub></th>
+    <td>
+      <a href="https://github.com/dAn0id/wcs2/releases/latest"><img height="17" alt="Latest release" src="https://img.shields.io/github/v/release/dAn0id/wcs2"></a>
+      <a href="https://github.com/dAn0id/wcs2/releases"><img height="17" alt="Release downloads" src="https://img.shields.io/github/downloads/dAn0id/wcs2/total"></a>
+    </td>
+  </tr>
+  <tr>
+    <th scope="row" align="left"><sub>Platform</sub></th>
+    <td>
+      <img height="17" alt="Platform" src="https://img.shields.io/badge/platform-Linux%20x64-orange">
+      <img height="17" alt=".NET" src="https://img.shields.io/badge/.NET-10.0-512BD4">
+    </td>
+  </tr>
+  <tr>
+    <th scope="row" align="left"><sub>Tests</sub></th>
+    <td>
+      <a href="https://github.com/dAn0id/wcs2/actions/workflows/ci.yml"><img height="17" alt="Build and tests" src="https://github.com/dAn0id/wcs2/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+      <a href="https://github.com/dAn0id/wcs2/actions/workflows/ci.yml"><img height="17" alt="Passed .NET tests" src="https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/tests.svg"></a>
+      <a href="https://github.com/dAn0id/wcs2/actions/workflows/ci.yml"><img height="17" alt="WCS2 line coverage" src="https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/coverage.svg"></a>
+    </td>
+  </tr>
+  <tr>
+    <th scope="row" align="left"><sub>CS2</sub></th>
+    <td>
+      <a href="https://github.com/dAn0id/wcs2/actions/workflows/binary.yml"><img height="17" alt="CS2 Compatibility" src="https://raw.githubusercontent.com/dAn0id/wcs2/refs/heads/badges/compatibility.svg"></a>
+      <br><sub>3 Linux symbols and 2 CounterStrikeSharp checks.</sub>
+      <br><sub>Time shown is the last binary test (UTC).</sub>
+    </td>
+  </tr>
+</table>
 
 Choose a race, earn XP and build your skills across matches. WCS2 brings 21 playable races, a shop, prestige ranks and custom abilities to **Linux x64 CS2 dedicated servers**. Players spend skill points in Panorama and track cooldowns on a live skill bar.
 
