@@ -2,7 +2,7 @@ name: CS2 Compatibility
 
 on:
   schedule:
-    - cron: '43 */6 * * *'
+    - cron: '43 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -61,9 +61,10 @@ jobs:
           echo "build=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "manifest=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
 
+      # Only pushes may reuse results. Scheduled and manual runs always scan libserver.so.
       - uses: actions/cache/restore@v6
         id: previous
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         with:
           path: result.json
           key: binary-${{ steps.steam.outputs.build }}-${{ steps.steam.outputs.manifest }}-${{ hashFiles('.github/workflows/binary.yml', '.github/binary-check/*.cs*', '.github/binary-check/packages.lock.json', '.github/simulate_gamedata.py', 'src/WCS2/configs/gamedata.json', 'src/WCS2/Config/GamedataConfig.cs', 'src/WCS2/Services/ElfSymbolResolver.cs') }}
@@ -105,7 +106,7 @@ jobs:
 
       # Recheck failures so a later run can retry verification or PR creation.
       - uses: actions/cache/save@v6
-        if: github.event_name != 'workflow_dispatch' && steps.previous.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.previous.outputs.cache-hit != 'true'
         with:
           path: result.json
           key: ${{ steps.previous.outputs.cache-primary-key }}
