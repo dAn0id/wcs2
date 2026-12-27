@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "spielerinfos",
+  "layout": "list",
+  "title": "Player information",
+  "entries": [
+    {
+      "id": "rank",
+      "label": "My WCS rank",
+      "action": "show_rank"
+    },
+    {
+      "id": "more",
+      "label": "More statistics",
+      "action": "open_menu",
+      "target": "statistik"
+    }
+  ]
+}

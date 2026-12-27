@@ -282,6 +282,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
+        _menus.ClosePanel = _panorama.Close;
+        LoadMenuDefinitions(configDir, null);
+        _menus.ResetPanels = _panorama.Dispose;
         try { RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click); }
         catch (Exception ex)
         {
@@ -2321,6 +2324,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             DrawSkillHud();
         }
         AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
+        AddCommand("css_wcsinfo", "Open configured player information", (p, _) =>
+        {
+            if (p != null && !_menus.OpenConfigured(p, "spielerinfos")) _menus.OpenPlayerInfoMenu(p);
+        });
         AddCommand("css_wcsmenu", "Open WCS main menu", MainMenuCmd);
         void ChangeRaceCmd(CCSPlayerController? p, CommandInfo info)
         {
@@ -3784,6 +3791,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _effects.UpdateConfig(_config);
         _bots.UpdateConfig(_config);
         _menus.UpdateConfig(_config);
+        LoadMenuDefinitions(configDir, caller);
         _shop.MaxItems = _config.ShopMaxItems;
         _registry.LoadAll(configDir);
         _progression.ValidateSessionRacesAfterReload();
@@ -3804,6 +3812,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _config.UseNativeTrace, gamedata.ResolutionMode, _tracer.IsAvailable);
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
+    }
+
+    private void LoadMenuDefinitions(string configDir, CCSPlayerController? caller)
+    {
+        var next = MenuCatalog.Load(configDir);
+        foreach (var issue in next.Issues)
+            Logger.LogWarning("[WCS2] {Issue}", issue.FormatLine());
+        if (!_menus.InstallMenus(next))
+        {
+            const string text = "Invalid menus. Keeping previous definitions. Run wcs_reload validate.";
+            Logger.LogWarning("[WCS2] {Message}", text);
+            if (caller != null) _effects.PrintChat(caller, text);
+        }
     }
 
     // Dry-run config validation using a disposable RaceRegistry; never seeds files or mutates live state/sessions

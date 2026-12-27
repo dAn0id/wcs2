@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "statistik",
+  "layout": "list",
+  "title": "Statistics",
+  "entries": [
+    {
+      "id": "session",
+      "label": "This session",
+      "action": "show_session"
+    },
+    {
+      "id": "top",
+      "label": "Top 10",
+      "action": "show_top"
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "action": "back"
+    }
+  ]
+}

@@ -15,7 +15,7 @@ using Xunit;
 
 namespace WCS2.Tests;
 
-public class MenuWorkflowTests
+public partial class MenuWorkflowTests
 {
     private sealed class Lobby : PrimitiveScenario
     {

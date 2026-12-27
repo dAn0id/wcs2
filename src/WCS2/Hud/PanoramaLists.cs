@@ -69,6 +69,7 @@ internal sealed partial class PanoramaMenus
     public void OpenList(CCSPlayerController player, PanoramaList list)
     {
         bool valid = player.IsValid;
+        if (valid) menus.ResumeConfigured(player.Slot, list);
         bool isBot = valid && player.IsBot;
         bool eligible = valid && !isBot;
         var route = RouteOpenList(valid, isBot, list.Admin,
@@ -77,7 +78,7 @@ internal sealed partial class PanoramaMenus
         int? preservedPage = null;
         if (route == OpenListRoute.Panorama &&
             _views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
-            ShouldPreserveListPage(true, list.ShopTabs != null, previous.Title == list.Title,
+            ShouldPreserveListPage(true, list.ShopTabs != null, previous.Title == list.Title && previous.Definition == list.Definition,
                 previous.Admin == list.Admin, list.Page))
             preservedPage = previous.Page;
         ExecuteOpenList(route, list, preservedPage, new OpenListHandlers(

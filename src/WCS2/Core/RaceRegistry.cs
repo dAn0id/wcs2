@@ -570,6 +570,7 @@ public sealed class RaceRegistry
         IReadOnlyCollection<string> knownHandlers)
     {
         var issues = new List<ConfigValidationIssue>();
+        issues.AddRange(Menus.MenuCatalog.Load(configDir).Issues);
         var scratch = new RaceRegistry(NullLogger.Instance);
 
         WcsConfig cfg = scratch.LoadConfigInternal(configDir, fallback: null, issues);

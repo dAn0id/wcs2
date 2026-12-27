@@ -13,6 +13,8 @@ internal class MenuRuntime
     internal virtual bool HasPermission(CCSPlayerController player, string permission)
         => AdminManager.PlayerHasPermissions(player, permission);
     internal virtual bool IsRoot(UpdateService updater, CCSPlayerController player) => updater.IsRootAdmin(player);
+    internal virtual bool Active(CCSPlayerController player, BaseMenu menu)
+        => ReferenceEquals(MenuManager.GetActiveMenu(player)?.Menu, menu);
     internal virtual void Close(CCSPlayerController player) => MenuManager.CloseActiveMenu(player);
     internal virtual WasdMenuInstance? ActiveWasd(CCSPlayerController player)
         => MenuManager.GetActiveMenu(player) as WasdMenuInstance;
