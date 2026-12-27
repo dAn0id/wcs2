@@ -21,17 +21,71 @@ internal sealed partial class PanoramaMenus
         return index < count ? index : -1;
     }
 
+    internal enum OpenListRoute { Ignore, Classic, Panorama }
+
+    // Bots/invalid players and non-admins opening admin lists are ignored;
+    // players without Panorama get the classic list instead.
+    internal static OpenListRoute RouteOpenList(bool playerValid, bool isBot,
+        bool adminList, bool isAdmin, bool usesPanorama)
+    {
+        if (!playerValid || isBot || (adminList && !isAdmin)) return OpenListRoute.Ignore;
+        return usesPanorama ? OpenListRoute.Panorama : OpenListRoute.Classic;
+    }
+
+    // Reopening the same non-shop list keeps its page (refresh after a
+    // select); a fresh list instance starts at page 0 unless it says so.
+    internal static bool ShouldPreserveListPage(bool hasCurrentList, bool newHasShopTabs,
+        bool sameTitle, bool sameAdmin, int newPage)
+        => hasCurrentList && !newHasShopTabs && sameTitle && sameAdmin && newPage == 0;
+
+    internal enum OpenListOutcome { Ignored, Classic, Opened, ClassicAfterFailure, Unavailable }
+
+    internal sealed record OpenListHandlers(
+        Action Classic, Func<bool> Open, Func<bool> UsesPanorama, Action Unavailable);
+
+    // Applies the open route: page preservation and a fresh Sent cache for
+    // Panorama opens, classic fallback when the Panorama open fails and the
+    // player has no Panorama after all, otherwise an unavailable notice.
+    internal static OpenListOutcome ExecuteOpenList(OpenListRoute route,
+        PanoramaList list, int? preservedPage, OpenListHandlers handlers)
+    {
+        switch (route)
+        {
+            case OpenListRoute.Ignore: return OpenListOutcome.Ignored;
+            case OpenListRoute.Classic: handlers.Classic(); return OpenListOutcome.Classic;
+        }
+        if (preservedPage is { } page) list.Page = page;
+        list.Sent.Clear();
+        if (handlers.Open()) return OpenListOutcome.Opened;
+        if (!handlers.UsesPanorama())
+        {
+            handlers.Classic();
+            return OpenListOutcome.ClassicAfterFailure;
+        }
+        handlers.Unavailable();
+        return OpenListOutcome.Unavailable;
+    }
+
     public void OpenList(CCSPlayerController player, PanoramaList list)
     {
-        if (!player.IsValid || player.IsBot || (list.Admin && !menus.IsWcsAdmin(player))) return;
-        if (!menus.UsesPanorama(player)) { menus.ShowClassicList(player, list); return; }
-        if (_views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
-            list.ShopTabs == null && previous.Title == list.Title && previous.Admin == list.Admin && list.Page == 0)
-            list.Page = previous.Page;
-        list.Sent.Clear();
-        if (OpenScreen(player, false, list)) return;
-        if (!menus.UsesPanorama(player)) menus.ShowClassicList(player, list);
-        else player.PrintToChat("[WCS2] Menu unavailable. Retry after your profile loads.");
+        bool valid = player.IsValid;
+        bool isBot = valid && player.IsBot;
+        bool eligible = valid && !isBot;
+        var route = RouteOpenList(valid, isBot, list.Admin,
+            eligible && list.Admin && menus.IsWcsAdmin(player),
+            eligible && menus.UsesPanorama(player));
+        int? preservedPage = null;
+        if (route == OpenListRoute.Panorama &&
+            _views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
+            ShouldPreserveListPage(true, list.ShopTabs != null, previous.Title == list.Title,
+                previous.Admin == list.Admin, list.Page))
+            preservedPage = previous.Page;
+        ExecuteOpenList(route, list, preservedPage, new OpenListHandlers(
+            Classic: () => menus.ShowClassicList(player, list),
+            Open: () => OpenScreen(player, false, list),
+            UsesPanorama: () => menus.UsesPanorama(player),
+            Unavailable: () => player.PrintToChat(
+                "[WCS2] Menu unavailable. Retry after your profile loads.")));
     }
 
     private void Home(CCSPlayerController p)
@@ -40,74 +94,169 @@ internal sealed partial class PanoramaMenus
         if (!menus.UsesPanorama(p) || !OpenMain(p)) menus.OpenMainMenu(p);
     }
 
-    private void ListClick(CCSPlayerController p, PanoramaList list, string id)
+    internal enum ListClickAction
+    {
+        Ignore, ShopControl, ShopPage, ShopTab, Close, Home, BackToParent,
+        Page, Select
+    }
+
+    // Index carries the shop control (0=auto-buy, 1=rebuy), the new shop/list
+    // page, the shop tab, or the selected option, per action.
+    internal readonly record struct ListClickPlan(ListClickAction Action, int Index);
+
+    internal static ListClickPlan PlanListClick(PanoramaList list, string id, bool isAdmin)
     {
         if (list.ShopTabs is { } tabs && id.StartsWith("shop", StringComparison.Ordinal))
         {
             if (id is "shopAuto" or "shopRebuy")
             {
                 var control = id == "shopAuto" ? list.AutoBuy : list.Rebuy;
-                if (control?.DisableOption == DisableOption.None) control.OnSelect?.Invoke(p, control);
-                return;
+                return control?.DisableOption == DisableOption.None
+                    ? new(ListClickAction.ShopControl, id == "shopAuto" ? 0 : 1)
+                    : new(ListClickAction.Ignore, -1);
             }
             if (id is "shopPrev" or "shopNext")
-            {
-                list.ShopPage = Math.Clamp(list.ShopPage + (id == "shopNext" ? 1 : -1), 0,
-                    (tabs.Length - 1) / PanoramaList.TabsPerPage);
-                RenderList(p, list);
-            }
-            else if (id.Length == 8 && id.StartsWith("shopTab", StringComparison.Ordinal))
+                return new(ListClickAction.ShopPage, Math.Clamp(
+                    list.ShopPage + (id == "shopNext" ? 1 : -1), 0,
+                    (tabs.Length - 1) / PanoramaList.TabsPerPage));
+            if (id.Length == 8 && id.StartsWith("shopTab", StringComparison.Ordinal))
             {
                 int offset = id[7] - '0';
                 int tabIndex = list.ShopPage * PanoramaList.TabsPerPage + offset;
                 if (offset >= 0 && offset < PanoramaList.TabsPerPage && tabIndex < tabs.Length)
-                    list.SelectShopTab?.Invoke(tabIndex);
+                    return new(ListClickAction.ShopTab, tabIndex);
             }
-            return;
+            return new(ListClickAction.Ignore, -1);
         }
         switch (id)
         {
-            case "listClose": Close(p); return;
-            case "listHome": Home(p); return;
+            case "listClose": return new(ListClickAction.Close, -1);
+            case "listHome": return new(ListClickAction.Home, -1);
             case "listBack":
-                if (list.PrevMenu is PanoramaList parent) OpenList(p, parent);
-                else Home(p);
-                return;
-            case "listPrev": list.Page--; RenderList(p, list); return;
-            case "listNext": list.Page++; RenderList(p, list); return;
+                return list.PrevMenu is PanoramaList
+                    ? new(ListClickAction.BackToParent, -1)
+                    : new(ListClickAction.Home, -1);
+            case "listPrev": return new(ListClickAction.Page, list.Page - 1);
+            case "listNext": return new(ListClickAction.Page, list.Page + 1);
         }
         int index = ListIndex(id, list.Page, list.ItemOptions.Count);
-        if (index < 0) return;
+        if (index < 0) return new(ListClickAction.Ignore, -1);
         var option = list.ItemOptions[index];
-        if (option.DisableOption != DisableOption.None || (list.Admin && !menus.IsWcsAdmin(p))) return;
-        option.OnSelect?.Invoke(p, option);
-        // Handlers can replace the active view. Never close the replacement.
-        if (!_views.TryGetValue(p.Slot, out var active) || !ReferenceEquals(active.List, list)) return;
-        if (option.PostSelectAction == PostSelectAction.Close || MenuManager.GetActiveMenu(p) != null)
+        if (option.DisableOption != DisableOption.None || (list.Admin && !isAdmin))
+            return new(ListClickAction.Ignore, -1);
+        return new(ListClickAction.Select, index);
+    }
+
+    internal enum AfterSelectAction { KeepReplacement, Close, ResetAndRender, Render }
+
+    // Handlers can replace the active view; never close the replacement.
+    // A classic menu opened by the handler also closes the Panorama list.
+    internal static AfterSelectAction PlanAfterSelect(bool sameListStillActive,
+        PostSelectAction postSelect, bool hasActiveMenu)
+    {
+        if (!sameListStillActive) return AfterSelectAction.KeepReplacement;
+        if (postSelect == PostSelectAction.Close || hasActiveMenu)
+            return AfterSelectAction.Close;
+        return postSelect == PostSelectAction.Reset
+            ? AfterSelectAction.ResetAndRender
+            : AfterSelectAction.Render;
+    }
+
+    internal sealed record ListClickHandlers(
+        Action<int> ShopControl, Action Render, Action<int> SelectShopTab,
+        Action Close, Action Home, Action BackToParent,
+        Func<int, (bool SameActive, bool HasActiveMenu)> Select);
+
+    // Applies a list-click plan: page/tab state updates before rendering,
+    // and after a select the replacement-view rules decide close vs render.
+    internal static AfterSelectAction? ExecuteListClick(
+        ListClickPlan plan, PanoramaList list, ListClickHandlers handlers)
+    {
+        switch (plan.Action)
         {
-            Close(p);
-            return;
+            case ListClickAction.Ignore: return null;
+            case ListClickAction.ShopControl: handlers.ShopControl(plan.Index); return null;
+            case ListClickAction.ShopPage:
+                list.ShopPage = plan.Index;
+                handlers.Render();
+                return null;
+            case ListClickAction.ShopTab: handlers.SelectShopTab(plan.Index); return null;
+            case ListClickAction.Close: handlers.Close(); return null;
+            case ListClickAction.Home: handlers.Home(); return null;
+            case ListClickAction.BackToParent: handlers.BackToParent(); return null;
+            case ListClickAction.Page:
+                list.Page = plan.Index;
+                handlers.Render();
+                return null;
         }
-        if (option.PostSelectAction == PostSelectAction.Reset) list.Page = 0;
-        RenderList(p, list);
+        var option = list.ItemOptions[plan.Index];
+        var (sameActive, hasActiveMenu) = handlers.Select(plan.Index);
+        var after = PlanAfterSelect(sameActive, option.PostSelectAction, hasActiveMenu);
+        switch (after)
+        {
+            case AfterSelectAction.Close: handlers.Close(); break;
+            case AfterSelectAction.ResetAndRender: list.Page = 0; handlers.Render(); break;
+            case AfterSelectAction.Render: handlers.Render(); break;
+        }
+        return after;
+    }
+
+    private void ListClick(CCSPlayerController p, PanoramaList list, string id)
+    {
+        var plan = PlanListClick(list, id, list.Admin && menus.IsWcsAdmin(p));
+        ExecuteListClick(plan, list, new ListClickHandlers(
+            ShopControl: index =>
+            {
+                var control = index == 0 ? list.AutoBuy : list.Rebuy;
+                control?.OnSelect?.Invoke(p, control);
+            },
+            Render: () => RenderList(p, list),
+            SelectShopTab: index => list.SelectShopTab?.Invoke(index),
+            Close: () => Close(p),
+            Home: () => Home(p),
+            BackToParent: () => OpenList(p, (PanoramaList)list.PrevMenu!),
+            Select: index =>
+            {
+                var option = list.ItemOptions[index];
+                option.OnSelect?.Invoke(p, option);
+                bool sameActive = _views.TryGetValue(p.Slot, out var active)
+                    && ReferenceEquals(active.List, list);
+                return (sameActive, sameActive && MenuManager.GetActiveMenu(p) != null);
+            }));
     }
 
     private void RenderList(CCSPlayerController player, PanoramaList list)
     {
+        var ops = BuildListRenderPlan(player.Slot, list, _shopIcons);
+        ApplyRenderPlan(ops, list.Sent,
+            (id, value) => _layout!.SetDialogVariableStringForPlayer(player, id, "text", value),
+            (id, name, enabled) => _layout!.SetHasClassForPlayer(player, id, name, enabled));
+    }
+
+    // Builds every dialog-variable/class write for a list render in display
+    // order, deduplicated against the list's Sent cache (a working copy, so
+    // pending writes are visible to later reads); RenderList only applies
+    // the plan, committing each cache entry after its native write. The
+    // page clamp and shop-icon tracking mutate during planning.
+    internal static List<RenderOp> BuildListRenderPlan(int slot, PanoramaList list,
+        Dictionary<(int Slot, int Row), string> shopIcons)
+    {
+        list.BeforeRender?.Invoke();
+        var sent = new Dictionary<string, string>(list.Sent);
+        var ops = new List<RenderOp>();
         void Text(string id, string value)
         {
-            if (list.Sent.GetValueOrDefault(id) == value) return;
-            _layout!.SetDialogVariableStringForPlayer(player, id, "text", value);
-            list.Sent[id] = value;
+            if (sent.GetValueOrDefault(id) == value) return;
+            ops.Add(new(id, value, null, false, id, value));
+            sent[id] = value;
         }
         void Flag(string id, string name, bool enabled)
         {
             string key = id + "." + name;
-            if (list.Sent.GetValueOrDefault(key) == enabled.ToString()) return;
-            _layout!.SetHasClassForPlayer(player, id, name, enabled);
-            list.Sent[key] = enabled.ToString();
+            if (sent.GetValueOrDefault(key) == enabled.ToString()) return;
+            ops.Add(new(id, null, name, enabled, key, enabled.ToString()));
+            sent[key] = enabled.ToString();
         }
-        list.BeforeRender?.Invoke();
         int count = list.ItemOptions.Count;
         int pages = Math.Max(1, (count + PanoramaList.Rows - 1) / PanoramaList.Rows);
         list.Page = Math.Clamp(list.Page, 0, pages - 1);
@@ -144,18 +293,18 @@ internal sealed partial class PanoramaMenus
             Flag(row, "absent", index >= count);
             if (index >= count) continue;
             var option = list.ItemOptions[index];
-            var key = (player.Slot, i);
+            var key = (slot, i);
             var icon = list.ShopIcons.GetValueOrDefault(option);
-            if (_shopIcons.TryGetValue(key, out var previous) && previous != icon)
+            if (shopIcons.TryGetValue(key, out var previous) && previous != icon)
             {
                 Flag(row, previous, false);
-                _shopIcons.Remove(key);
+                shopIcons.Remove(key);
             }
             Flag(row, "product", icon != null);
             if (icon != null)
             {
                 Flag(row, icon, true);
-                _shopIcons[key] = icon;
+                shopIcons[key] = icon;
             }
             string detail = list.Details.GetValueOrDefault(option) ?? "";
             Flag(row, "single", detail.Length == 0);
@@ -163,5 +312,6 @@ internal sealed partial class PanoramaMenus
             Text($"listName{i}", option.Text);
             Text($"listDetail{i}", detail);
         }
+        return ops;
     }
 }

@@ -169,10 +169,14 @@ public sealed class UpdateService : IDisposable
     public bool IsRootAdmin(CCSPlayerController? player)
     {
         if (player == null || !player.IsValid || player.IsBot) return false;
-        var cfg = _config;
-        if (cfg.AdminSteamIds.Contains(player.SteamID)) return true;
-        return AdminManager.PlayerHasPermissions(player, "@css/root");
+        return IsRootAdmin(player.SteamID, _config,
+            () => AdminManager.PlayerHasPermissions(player, "@css/root"));
     }
+
+    // Configured SteamIDs are root without a permission lookup; everyone
+    // else needs the @css/root permission.
+    internal static bool IsRootAdmin(ulong steamId, WcsConfig config, Func<bool> hasRootPermission)
+        => config.AdminSteamIds.Contains(steamId) || hasRootPermission();
 
     public void NotifyRootAdminOnTeamJoin(CCSPlayerController player)
     {
@@ -185,42 +189,48 @@ public sealed class UpdateService : IDisposable
         int slot = player.Slot;
         if (steamId == 0) return;
 
+        _ = Task.Run(() => NotifyAdminOnJoinAsync(steamId,
+            check: () => CheckLatestAsync(forceRefresh: false),
+            notify: (current, latest) => MarshalToMainThread(() =>
+            {
+                var p = Utilities.GetPlayerFromSlot(slot);
+                if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
+                p.PrintToChat($" {ChatColors.Red}[WCS2] Update available! Current WCS2 Version: {current}, New Version: {latest} (use !wcsadmin to update)");
+            })));
+    }
+
+    // An admin is notified at most once per map, and only marked as notified
+    // when an update was actually reported — a failed or up-to-date check
+    // leaves the next team join free to retry. Check failures are logged,
+    // never thrown into the join path.
+    internal async Task NotifyAdminOnJoinAsync(ulong steamId,
+        Func<Task<UpdateCheckResult>> check, Action<string, string> notify)
+    {
         lock (_notifyLock)
         {
             if (_notifiedAdminsThisMap.Contains(steamId))
                 return;
         }
 
-        _ = Task.Run(async () =>
+        try
         {
-            try
+            var result = await check();
+            if (!result.Success || !result.UpdateAvailable || string.IsNullOrWhiteSpace(result.LatestVersion))
+                return;
+
+            bool shouldNotify;
+            lock (_notifyLock)
             {
-                var result = await CheckLatestAsync(forceRefresh: false);
-                if (!result.Success || !result.UpdateAvailable || string.IsNullOrWhiteSpace(result.LatestVersion))
-                    return;
-
-                bool shouldNotify;
-                lock (_notifyLock)
-                {
-                    shouldNotify = _notifiedAdminsThisMap.Add(steamId);
-                }
-                if (!shouldNotify) return;
-
-                string current = result.CurrentVersion;
-                string latest = result.LatestVersion;
-
-                MarshalToMainThread(() =>
-                {
-                    var p = Utilities.GetPlayerFromSlot(slot);
-                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
-                    p.PrintToChat($" {ChatColors.Red}[WCS2] Update available! Current WCS2 Version: {current}, New Version: {latest} (use !wcsadmin to update)");
-                });
+                shouldNotify = _notifiedAdminsThisMap.Add(steamId);
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[WCS2] Background update check on Root-Admin join failed.");
-            }
-        });
+            if (!shouldNotify) return;
+
+            notify(result.CurrentVersion, result.LatestVersion);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Background update check on Root-Admin join failed.");
+        }
     }
 
     public void TriggerManualCheck(CCSPlayerController? requester)
@@ -231,50 +241,60 @@ public sealed class UpdateService : IDisposable
         int? slot = requester != null && requester.IsValid ? requester.Slot : null;
         ulong steamId = requester != null && requester.IsValid ? requester.SteamID : 0UL;
 
-        Interlocked.Increment(ref _manualChecks);
-        _ = Task.Run(async () =>
-        {
-            try
+        BeginManualCheck();
+        _ = Task.Run(() => ManualCheckAsync(slot, steamId,
+            check: () => CheckLatestAsync(forceRefresh: true),
+            notify: result => MarshalToMainThread(() =>
             {
-                var result = await CheckLatestAsync(forceRefresh: true);
-                _logger.LogInformation("[WCS2] Update check: {Status}", result.StatusMessage);
-
-                MarshalToMainThread(() =>
+                if (slot.HasValue)
                 {
-                    if (slot.HasValue)
-                    {
-                        var p = Utilities.GetPlayerFromSlot(slot.Value);
-                        if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
+                    var p = Utilities.GetPlayerFromSlot(slot.Value);
+                    if (p == null || !p.IsValid || p.IsBot || p.SteamID != steamId) return;
+                    p.PrintToChat(ManualCheckChat(result));
+                }
+                else
+                {
+                    Server.PrintToConsole($"[WCS2] {result.StatusMessage}");
+                }
+            })));
+    }
 
-                        if (result.Success && result.UpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
-                        {
-                            p.PrintToChat($" {ChatColors.Red}[WCS2] Update available! Current WCS2 Version: {result.CurrentVersion}, New Version: {result.LatestVersion} (use !wcsadmin to update)");
-                        }
-                        else if (result.Success)
-                        {
-                            p.PrintToChat($" {ChatColors.Green}[WCS2]{ChatColors.Default} {result.StatusMessage}");
-                        }
-                        else
-                        {
-                            p.PrintToChat($" {ChatColors.LightRed}[WCS2]{ChatColors.Default} {result.StatusMessage}");
-                        }
-                    }
-                    else
-                    {
-                        Server.PrintToConsole($"[WCS2] {result.StatusMessage}");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[WCS2] Manual update check encountered an unexpected error.");
-                NotifyRequester(slot, steamId, $"Update check failed: {ex.Message}", isError: true);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _manualChecks);
-            }
-        });
+    // Chat wording for a manual check: update available stands out in red,
+    // up-to-date is green, any failure is light red with the status detail.
+    internal static string ManualCheckChat(UpdateCheckResult result)
+    {
+        if (result.Success && result.UpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
+            return $" {ChatColors.Red}[WCS2] Update available! Current WCS2 Version: {result.CurrentVersion}, New Version: {result.LatestVersion} (use !wcsadmin to update)";
+        if (result.Success)
+            return $" {ChatColors.Green}[WCS2]{ChatColors.Default} {result.StatusMessage}";
+        return $" {ChatColors.LightRed}[WCS2]{ChatColors.Default} {result.StatusMessage}";
+    }
+
+    // Counted synchronously by the trigger so IsChecking is already true
+    // when it returns; ManualCheckAsync releases the count in its finally.
+    internal void BeginManualCheck() => Interlocked.Increment(ref _manualChecks);
+
+    // Manual check lifecycle: the result is always logged, and an
+    // unexpected check error is reported to the requester instead of
+    // vanishing. The caller must have called BeginManualCheck first.
+    internal async Task ManualCheckAsync(int? slot, ulong steamId,
+        Func<Task<UpdateCheckResult>> check, Action<UpdateCheckResult> notify)
+    {
+        try
+        {
+            var result = await check();
+            _logger.LogInformation("[WCS2] Update check: {Status}", result.StatusMessage);
+            notify(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Manual update check encountered an unexpected error.");
+            NotifyRequester(slot, steamId, $"Update check failed: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _manualChecks);
+        }
     }
 
     public void TriggerInstallUpdate(CCSPlayerController? requester)
@@ -1358,15 +1378,27 @@ public sealed class UpdateService : IDisposable
             if (requesterSlot.HasValue)
             {
                 var p = Utilities.GetPlayerFromSlot(requesterSlot.Value);
-                if (p == null || !p.IsValid || p.IsBot || p.SteamID != requesterSteamId) return;
-                char color = isError ? ChatColors.LightRed : ChatColors.Green;
-                p.PrintToChat($" {color}[WCS2]{ChatColors.Default} {message}");
+                bool valid = p != null && p.IsValid;
+                bool bot = valid && p!.IsBot;
+                bool matches = valid && !bot && p!.SteamID == requesterSteamId;
+                if (RequesterChat(p != null, valid, bot, matches, message, isError) is { } chat)
+                    p!.PrintToChat(chat);
             }
             else
             {
                 Server.PrintToConsole($"[WCS2] {message}");
             }
         });
+    }
+
+    // A requester who left, became a bot, or whose slot was taken over by a
+    // different SteamID gets nothing; errors are light red, progress green.
+    internal static string? RequesterChat(bool playerPresent, bool playerValid, bool isBot,
+        bool steamIdMatches, string message, bool isError)
+    {
+        if (!playerPresent || !playerValid || isBot || !steamIdMatches) return null;
+        char color = isError ? ChatColors.LightRed : ChatColors.Green;
+        return $" {color}[WCS2]{ChatColors.Default} {message}";
     }
 
     private void MarshalToMainThread(Action action)

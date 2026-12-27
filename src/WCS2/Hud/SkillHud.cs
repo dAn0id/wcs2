@@ -21,16 +21,25 @@ internal sealed class SkillHud : IDisposable
     internal static bool CanPulse(float now, float last) => now < last || now - last >= .8f;
     internal void OnSkillTriggered(int slot, string race, string skill)
     {
+        // Gate before reading the native clock: hidden bars stay untouched.
         if (!_cache.TryGetValue(slot, out var values) || values.GetValueOrDefault("wcsBar.shown") != bool.TrueString) return;
-        float now = Server.CurrentTime;
+        RecordPulse(slot, race, skill, Server.CurrentTime);
+    }
+
+    // Records a trigger flash for the visible tile; hidden bars and unknown
+    // skills record nothing, and flashes are rate-limited by CanPulse.
+    internal bool RecordPulse(int slot, string race, string skill, float now)
+    {
+        if (!_cache.TryGetValue(slot, out var values) || values.GetValueOrDefault("wcsBar.shown") != bool.TrueString) return false;
         for (int i = 0; i < Capacity; i++)
         {
             var key = (slot, i);
             if (!_visible.TryGetValue(key, out var tile) || tile.Race != race || tile.Skill != skill) continue;
-            if (CanPulse(now, tile.Last))
-                _visible[key] = (race, skill, now);
-            return;
+            if (!CanPulse(now, tile.Last)) return false;
+            _visible[key] = (race, skill, now);
+            return true;
         }
+        return false;
     }
 
     private CCSCustomHudLayout? _entity;
@@ -77,37 +86,81 @@ internal sealed class SkillHud : IDisposable
     private readonly Dictionary<(int Slot, bool Recap), ToastState> _toasts = new();
     public void ClearToasts() => _toasts.Clear();
     public void ShowToast(CCSPlayerController p, string title, string body, int seconds, bool recap)
+        => ShowToastAt(p.Slot, title, body, seconds, recap, Server.CurrentTime);
+
+    internal void ShowToastAt(int slot, string title, string body, int seconds, bool recap, float now)
     {
-        _toasts[(p.Slot, recap)] = new(title, body, Server.CurrentTime + seconds);
+        _toasts[(slot, recap)] = new(title, body, now + seconds);
     }
 
     internal static int Percent(int xp, int required) =>
         required > 0 ? (int)Math.Clamp(100L * xp / required, 0, 100) : 0;
 
+    // One dialog-variable/class write plus the cache entry it commits once
+    // the native write succeeded; Text and Flag both null is a cache-only
+    // commit (item count, xp class, tile identity).
+    internal readonly record struct DrawOp(string Id, string? Text, string? Flag, bool On,
+        string CacheKey, string CacheValue);
+
     public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1)
     {
         if (!Ready) return;
-        if (!_cache.TryGetValue(player.Slot, out var values))
-            _cache[player.Slot] = values = new();
+        var ops = BuildDrawPlan(player.Slot, bar, hideToasts, shield,
+            Server.CurrentTime, player.PawnIsAlive, Centered(player.SteamID));
+        ApplyDrawPlan(player.Slot, ops,
+            (id, value) => _entity!.SetDialogVariableStringForPlayer(player, id, "text", value),
+            (id, name, on) => _entity!.SetHasClassForPlayer(player, id, name, on));
+    }
+
+    internal void ApplyDrawPlan(int slot, IReadOnlyList<DrawOp> ops,
+        Action<string, string> text, Action<string, string, bool> flag)
+    {
+        if (!_cache.TryGetValue(slot, out var values))
+            _cache[slot] = values = new();
+        foreach (var op in ops)
+        {
+            if (op.Text != null) text(op.Id, op.Text);
+            else if (op.Flag != null) flag(op.Id, op.Flag, op.On);
+            values[op.CacheKey] = op.CacheValue;
+        }
+    }
+
+    // Builds every write for one HUD draw in display order, deduplicated
+    // against the slot cache (a working copy, so pending writes are visible
+    // to later reads exactly as the inline cache updates were). Toast,
+    // visible-tile and pulse state mutate during planning; the cache itself
+    // only commits in ApplyDrawPlan after each native write.
+    internal List<DrawOp> BuildDrawPlan(int slot, SkillBarState? bar, bool hideToasts,
+        int shield, float now, bool pawnAlive, bool centered)
+    {
+        if (!_cache.TryGetValue(slot, out var cached))
+            _cache[slot] = cached = new();
+        var values = new Dictionary<string, string>(cached);
+        var ops = new List<DrawOp>();
         void Text(string id, string value)
         {
             if (values.GetValueOrDefault(id) == value) return;
-            _entity!.SetDialogVariableStringForPlayer(player, id, "text", value);
+            ops.Add(new(id, value, null, false, id, value));
             values[id] = value;
         }
         void Flag(string id, string name, bool on)
         {
             var key = id + "." + name;
             if (values.GetValueOrDefault(key) == on.ToString()) return;
-            _entity!.SetHasClassForPlayer(player, id, name, on);
+            ops.Add(new(id, null, name, on, key, on.ToString()));
             values[key] = on.ToString();
+        }
+        void Cache(string key, string value)
+        {
+            ops.Add(new(key, null, null, false, key, value));
+            values[key] = value;
         }
         void Toast(bool recap, string id)
         {
-            var key = (player.Slot, recap);
+            var key = (slot, recap);
             if (_toasts.TryGetValue(key, out var item))
             {
-                if (item.Visible(Server.CurrentTime, recap, player.PawnIsAlive))
+                if (item.Visible(now, recap, pawnAlive))
                 {
                     Text(id + "Title", item.Title);
                     Text(id + "Body", item.Body);
@@ -120,24 +173,23 @@ internal sealed class SkillHud : IDisposable
         }
         Toast(true, "wcsRecap");
         Toast(false, "wcsNotice");
-        if (bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return; }
+        if (bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return ops; }
         void Variant(string id, string next)
         {
             if (values.TryGetValue(id, out var previous))
             {
                 if (previous == next) return;
-                _entity!.SetHasClassForPlayer(player, id, previous, false);
+                ops.Add(new(id, null, previous, false, id, previous));
             }
-            _entity!.SetHasClassForPlayer(player, id, next, true);
+            ops.Add(new(id, null, next, true, id, next));
             values[id] = next;
         }
-        int start = PageStart(bar.Slots.Count, Server.CurrentTime);
+        int start = PageStart(bar.Slots.Count, now);
         int count = Math.Min(Capacity, bar.Slots.Count - start);
         Text("wcsRace", bar.RaceName);
         Flag("wcsBar", "hasPoints", bar.Unspent > 0);
         if (bar.Unspent > 0) Text("wcsPoints", $"+{bar.Unspent} SP");
         Variant("wcsBar", $"size{count}");
-        bool centered = Centered(player.SteamID);
         Flag("wcsBar", "centered", centered);
         int itemCount = bar.Items.Count;
         int.TryParse(values.GetValueOrDefault("itemCount"), out int previousCount);
@@ -152,7 +204,7 @@ internal sealed class SkillHud : IDisposable
             }
         }
         for (int i = itemCount; i < previousCount; i++) Flag($"wcsItem{i}", "active", false);
-        values["itemCount"] = itemCount.ToString();
+        Cache("itemCount", itemCount.ToString());
         Flag("wcsItems", "shown", itemCount > 0);
         Text("wcsLevel", (bar.Prestige > 0 ? $"★{bar.Prestige}  " : "") + $"Lvl. {bar.Level}");
         Flag("wcsBar", "disabled", bar.Disabled);
@@ -163,14 +215,14 @@ internal sealed class SkillHud : IDisposable
         {
             if (values.TryGetValue("xp", out var old)) Flag("wcsXp", old, false);
             Flag("wcsXp", xp, true);
-            values["xp"] = xp;
+            Cache("xp", xp);
         }
         for (int i = 0; i < Capacity; ++i)
         {
             Flag($"wcsCell{i}", "unused", i >= count);
             if (i >= count)
             {
-                _visible.Remove((player.Slot, i));
+                _visible.Remove((slot, i));
                 continue;
             }
             var skill = bar.Slots[start + i];
@@ -184,9 +236,9 @@ internal sealed class SkillHud : IDisposable
             int rank = skill.Level;
             int seconds = skill.SecondsLeft;
             string tile = $"wcsSlot{i}";
-            var key = (player.Slot, tile);
+            var key = (slot, tile);
             string identity = bar.RaceKey + "/" + skill.Key;
-            var index = (player.Slot, i);
+            var index = (slot, i);
             if (!_visible.TryGetValue(index, out var visible) || visible.Race != bar.RaceKey || visible.Skill != skill.Key)
                 _visible[index] = (bar.RaceKey, skill.Key, float.NegativeInfinity);
             if (values.GetValueOrDefault(tile) != identity)
@@ -198,14 +250,14 @@ internal sealed class SkillHud : IDisposable
                 && int.TryParse(values.GetValueOrDefault($"wcsTime{i}"), out int oldTime)
                 && ShouldFlash(rank, oldRank, skill.Ultimate, seconds, oldTime))
             {
-                _pulses[key] = Server.CurrentTime + .48f;
+                _pulses[key] = now + .48f;
                 Flag(tile, "justMastered", oldRank < skill.MaxLevel && rank >= skill.MaxLevel);
             }
-            values[tile] = identity;
+            Cache(tile, identity);
             Flag(tile, "mastered", rank > 0 && rank >= skill.MaxLevel && skill.MaxLevel > 0);
-            bool upgrade = _pulses.GetValueOrDefault(key) > Server.CurrentTime;
+            bool upgrade = _pulses.GetValueOrDefault(key) > now;
             if (!upgrade) Flag(tile, "justMastered", false);
-            float age = Server.CurrentTime - _visible[index].Last;
+            float age = now - _visible[index].Last;
             Flag(tile, "pulse", upgrade || (!bar.Disabled && rank > 0 && age >= 0 && age < .42f));
             Flag($"wcsSlot{i}", "locked", rank <= 0);
             Flag($"wcsSlot{i}", "cooling", seconds > 0 && rank > 0);
@@ -213,5 +265,6 @@ internal sealed class SkillHud : IDisposable
             Text($"wcsTime{i}", seconds.ToString());
         }
         Flag("wcsBar", "shown", true);
+        return ops;
     }
 }

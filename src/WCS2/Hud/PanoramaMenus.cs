@@ -156,27 +156,52 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal static float OpenDeadline(bool adminList, float now)
         => adminList ? float.PositiveInfinity : now + 30;
 
+    internal enum OpenScreenOutcome { BlockedByFailure, AlreadyOpen, CannotOpen, Open }
+
+    // Full open decision: toggle/blocked handling for an existing view first,
+    // then the session/race/skill gates for a fresh screen.
+    internal static OpenScreenOutcome PlanOpenScreen(
+        bool hasExisting, bool availableAfterClose, bool existingHasList, bool hasList,
+        bool existingMain, bool main, bool sessionLoaded, bool raceFound, int skillCount)
+    {
+        switch (ExistingViewAction(hasExisting, availableAfterClose,
+                    existingHasList, hasList, existingMain, main))
+        {
+            case ExistingViewOutcome.BlockedByFailure: return OpenScreenOutcome.BlockedByFailure;
+            case ExistingViewOutcome.AlreadyOpen: return OpenScreenOutcome.AlreadyOpen;
+        }
+        return CanOpenScreen(sessionLoaded, raceFound, hasList, main, skillCount)
+            ? OpenScreenOutcome.Open
+            : OpenScreenOutcome.CannotOpen;
+    }
+
+    // Fresh view state: 30s deadline (admin lists never expire) and the
+    // click debounce armed so the opening click cannot fall through.
+    internal static View NewView(PlayerSession session, RaceDefinition race,
+        bool main, PanoramaList? list, float now)
+        => new(session, race, OpenDeadline(list?.Admin == true, now))
+        { Main = main, List = list, NextClick = now + 0.18f };
+
     private bool OpenScreen(CCSPlayerController p, bool main, PanoramaList? list = null)
     {
         if (!p.IsValid || p.IsBot || !menus.UsesPanorama(p)) return false;
         bool hasExisting = _views.TryGetValue(p.Slot, out var existing);
         if (hasExisting) Close(p);
-        switch (ExistingViewAction(hasExisting, Available(p.Slot),
-                    existing?.List != null, list != null, existing?.Main ?? false, main))
-        {
-            case ExistingViewOutcome.BlockedByFailure: return false;
-            case ExistingViewOutcome.AlreadyOpen: return true;
-        }
         var s = progression.GetTypedSession(p);
         var race = s == null ? null : registry.GetRace(s.CurrentRaceKey);
-        if (!CanOpenScreen(s is { IsLoaded: true }, race != null, list != null, main,
-                race?.Skills.Count ?? 0)) return false;
+        switch (PlanOpenScreen(hasExisting, Available(p.Slot),
+                    existing?.List != null, list != null, existing?.Main ?? false, main,
+                    s is { IsLoaded: true }, race != null, race?.Skills.Count ?? 0))
+        {
+            case OpenScreenOutcome.BlockedByFailure: return false;
+            case OpenScreenOutcome.AlreadyOpen: return true;
+            case OpenScreenOutcome.CannotOpen: return false;
+        }
         return Guarded(() =>
         {
             MenuManager.CloseActiveMenu(p);
             Start();
-            var view = new View(s!, race!, OpenDeadline(list?.Admin == true, Server.CurrentTime))
-                { Main = main, List = list, NextClick = Server.CurrentTime + 0.18f };
+            var view = NewView(s!, race!, main, list, Server.CurrentTime);
             RegisterView(p.Slot, view);
             Render(p, view);
             _layout!.SetHasClassForPlayer(p, view.Window, "shown", true);
@@ -321,35 +346,75 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             || v == null) return;
         try
         {
-            if (ShouldCloseOnClick(Current(p, v), button, v.List != null, v.Main)) { Close(p); return; }
-            if (Server.CurrentTime < v.NextClick) return;
-            v.NextClick = Server.CurrentTime + 0.18f;
-            v.Deadline = RefreshDeadline(v.List?.Admin == true, Server.CurrentTime, v.Deadline);
-            Clicks++;
-            if (v.List != null) { ListClick(p, v.List, button); return; }
-            if (v.Main) { MainClick(p, v, button); return; }
-            var plan = PlanSpendClick(button, v.Page, v.Race, v.Session);
-            switch (plan.Action)
-            {
-                case SpendAction.Ignore: return;
-                case SpendAction.Home: OpenMain(p); return;
-                case SpendAction.Classic: Close(p); menus.OpenSettingsMenu(p); return;
-                case SpendAction.Refund: Close(p); menus.OpenRefundSkillMenu(p); return;
-            }
-            v.Page = plan.Page;
-            if (plan.SpendAll)
-            {
-                int spent = progression.SpendAllSkillsEvenly(p, out var summary);
-                p.PrintToChat($"[WCS2] {spent} pts: {summary}");
-            }
-            else if (plan.SkillIndex >= 0)
-            {
-                progression.TrySpendSkill(p, v.Race.Skills[plan.SkillIndex].Key, out var feedback);
-                p.PrintToChat(feedback);
-            }
-            if (Current(p, v)) Render(p, v); else Close(p);
+            ExecuteClick(v, button, Server.CurrentTime, () => Current(p, v), new ClickHandlers(
+                Close: () => Close(p),
+                ListClick: () => ListClick(p, v.List!, button),
+                MainClick: () => MainClick(p, v, button),
+                OpenMain: () => OpenMain(p),
+                OpenSettings: () => menus.OpenSettingsMenu(p),
+                OpenRefund: () => menus.OpenRefundSkillMenu(p),
+                SpendAll: () =>
+                {
+                    int spent = progression.SpendAllSkillsEvenly(p, out var summary);
+                    return $"[WCS2] {spent} pts: {summary}";
+                },
+                SpendSkill: index =>
+                {
+                    progression.TrySpendSkill(p, v.Race.Skills[index].Key, out var feedback);
+                    return feedback;
+                },
+                Print: p.PrintToChat,
+                Render: () => Render(p, v)));
         }
         catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Fail(p, "click failed"); menus.OpenMainMenu(p); }
+    }
+
+    internal sealed record ClickHandlers(
+        Action Close, Action ListClick, Action MainClick, Action OpenMain,
+        Action OpenSettings, Action OpenRefund, Func<string> SpendAll,
+        Func<int, string> SpendSkill, Action<string> Print, Action Render);
+
+    internal enum ClickOutcome
+    {
+        Closed, Debounced, List, Main, Ignored, Home, Classic, Refund,
+        Rendered, ClosedAfterSpend
+    }
+
+    // One accepted Panorama click: stale views and the close button close,
+    // rapid clicks debounce without counting, every counted click refreshes
+    // the deadline (admin lists excepted), then list/main/spend routing.
+    // Spend feedback prints before the re-render; a view that went stale
+    // during the spend closes instead of rendering.
+    internal ClickOutcome ExecuteClick(View view, string button, float now,
+        Func<bool> current, ClickHandlers handlers)
+    {
+        if (ShouldCloseOnClick(current(), button, view.List != null, view.Main))
+        {
+            handlers.Close();
+            return ClickOutcome.Closed;
+        }
+        if (now < view.NextClick) return ClickOutcome.Debounced;
+        view.NextClick = now + 0.18f;
+        view.Deadline = RefreshDeadline(view.List?.Admin == true, now, view.Deadline);
+        Clicks++;
+        if (view.List != null) { handlers.ListClick(); return ClickOutcome.List; }
+        if (view.Main) { handlers.MainClick(); return ClickOutcome.Main; }
+        var plan = PlanSpendClick(button, view.Page, view.Race, view.Session);
+        switch (plan.Action)
+        {
+            case SpendAction.Ignore: return ClickOutcome.Ignored;
+            case SpendAction.Home: handlers.OpenMain(); return ClickOutcome.Home;
+            case SpendAction.Classic:
+                handlers.Close(); handlers.OpenSettings(); return ClickOutcome.Classic;
+            case SpendAction.Refund:
+                handlers.Close(); handlers.OpenRefund(); return ClickOutcome.Refund;
+        }
+        view.Page = plan.Page;
+        if (plan.SpendAll) handlers.Print(handlers.SpendAll());
+        else if (plan.SkillIndex >= 0) handlers.Print(handlers.SpendSkill(plan.SkillIndex));
+        if (current()) { handlers.Render(); return ClickOutcome.Rendered; }
+        handlers.Close();
+        return ClickOutcome.ClosedAfterSpend;
     }
 
     internal enum MainAction
@@ -382,39 +447,69 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         };
     }
 
-    private void MainClick(CCSPlayerController p, View view, string button)
+    internal sealed record MainHandlers(
+        Action Anchor, Action Spend, Action RaceChange, Action Skills, Action Reset,
+        Action Prestige, Action RaceInfo, Action Shop, Action Bank, Action Rank,
+        Action Top, Action Players, Action Settings, Action Help, Action Admin);
+
+    // Anchor toggles in place and unknown buttons are ignored; every other
+    // action closes the Panorama window before its classic menu opens, so
+    // the cursor is never captured by both at once. CloseOnly just closes.
+    internal static void ExecuteMainClick(MainAction action, Action close, MainHandlers handlers)
     {
-        var action = RouteMainClick(button, button == "mainAdmin" && menus.IsWcsAdmin(p));
-        if (action == MainAction.Anchor)
-        {
-            hud.ToggleAnchor(p.SteamID);
-            view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
-            refreshHud();
-            Render(p, view);
-            return;
-        }
+        if (action == MainAction.Anchor) { handlers.Anchor(); return; }
         if (action == MainAction.None) return;
-        Close(p);
+        close();
         switch (action)
         {
-            case MainAction.Spend: if (!Open(p)) menus.OpenSpendSkillsMenu(p); break;
-            case MainAction.RaceChange: menus.OpenChangeRaceCategories(p); break;
-            case MainAction.Skills: menus.PrintMySkills(p); break;
-            case MainAction.Reset: progression.ResetSkills(p); break;
-            case MainAction.Prestige: menus.OpenPrestigeMenu(p); break;
-            case MainAction.RaceInfo: menus.OpenRaceInfoCategories(p); break;
-            case MainAction.Shop: menus.OpenShopMenu(p); break;
-            case MainAction.Bank: menus.OpenLevelBankMenu(p); break;
-            case MainAction.Rank: menus.ShowMyRank(p); break;
-            case MainAction.Top: menus.ShowTopPlayers(p); break;
-            case MainAction.Players: menus.OpenPlayerInfoMenu(p); break;
-            case MainAction.Settings: menus.OpenSettingsMenu(p); break;
-            case MainAction.Help: menus.PrintHelp(p); break;
-            case MainAction.Admin: menus.OpenAdminMenu(p); break;
+            case MainAction.Spend: handlers.Spend(); break;
+            case MainAction.RaceChange: handlers.RaceChange(); break;
+            case MainAction.Skills: handlers.Skills(); break;
+            case MainAction.Reset: handlers.Reset(); break;
+            case MainAction.Prestige: handlers.Prestige(); break;
+            case MainAction.RaceInfo: handlers.RaceInfo(); break;
+            case MainAction.Shop: handlers.Shop(); break;
+            case MainAction.Bank: handlers.Bank(); break;
+            case MainAction.Rank: handlers.Rank(); break;
+            case MainAction.Top: handlers.Top(); break;
+            case MainAction.Players: handlers.Players(); break;
+            case MainAction.Settings: handlers.Settings(); break;
+            case MainAction.Help: handlers.Help(); break;
+            case MainAction.Admin: handlers.Admin(); break;
         }
     }
 
-    internal readonly record struct RenderOp(string Id, string? Text, string? Flag, bool On)
+    private void MainClick(CCSPlayerController p, View view, string button)
+    {
+        var action = RouteMainClick(button, button == "mainAdmin" && menus.IsWcsAdmin(p));
+        ExecuteMainClick(action, () => Close(p), new MainHandlers(
+            Anchor: () =>
+            {
+                hud.ToggleAnchor(p.SteamID);
+                view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
+                refreshHud();
+                Render(p, view);
+            },
+            Spend: () => { if (!Open(p)) menus.OpenSpendSkillsMenu(p); },
+            RaceChange: () => menus.OpenChangeRaceCategories(p),
+            Skills: () => menus.PrintMySkills(p),
+            Reset: () => progression.ResetSkills(p),
+            Prestige: () => menus.OpenPrestigeMenu(p),
+            RaceInfo: () => menus.OpenRaceInfoCategories(p),
+            Shop: () => menus.OpenShopMenu(p),
+            Bank: () => menus.OpenLevelBankMenu(p),
+            Rank: () => menus.ShowMyRank(p),
+            Top: () => menus.ShowTopPlayers(p),
+            Players: () => menus.OpenPlayerInfoMenu(p),
+            Settings: () => menus.OpenSettingsMenu(p),
+            Help: () => menus.PrintHelp(p),
+            Admin: () => menus.OpenAdminMenu(p)));
+    }
+
+    // CacheKey/CacheValue carry the deduplication entry a list render commits
+    // once its native write succeeded; spend/main plans leave them null.
+    internal readonly record struct RenderOp(string Id, string? Text, string? Flag, bool On,
+        string? CacheKey = null, string? CacheValue = null)
     {
         internal static RenderOp TextOp(string id, string value) => new(id, value, null, false);
         internal static RenderOp FlagOp(string id, string flag, bool on) => new(id, null, flag, on);
@@ -488,16 +583,11 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private void Render(CCSPlayerController p, View v)
     {
         if (v.List != null) { RenderList(p, v.List); return; }
-        var previousIcons = _icons.Where(kv => kv.Key.Slot == p.Slot)
-            .ToDictionary(kv => kv.Key.Row, kv => kv.Value);
-        var plan = BuildRenderPlan(v.Race, v.Session, v.Main, v.Page, previousIcons,
+        var plan = BuildRenderPlan(v.Race, v.Session, v.Main, v.Page, IconsForSlot(_icons, p.Slot),
             v.Main && progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _),
             v.Main && hud.Centered(p.SteamID),
             v.Main && menus.IsWcsAdmin(p));
-        v.Level = plan.Level;
-        v.Points = plan.Points;
-        Array.Copy(plan.Ranks, v.Ranks, Math.Min(plan.Ranks.Length, v.Ranks.Length));
-        foreach (var (row, icon) in plan.Icons) _icons[(p.Slot, row)] = icon;
+        CommitRenderPlan(v, plan, _icons, p.Slot);
         ApplyRenderPlan(plan.Ops,
             (id, value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value),
             (id, flag, on) => _layout!.SetHasClassForPlayer(p, id, flag, on));
@@ -505,12 +595,37 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
     internal static void ApplyRenderPlan(
         IReadOnlyList<RenderOp> ops, Action<string, string> text, Action<string, string, bool> flag)
+        => ApplyRenderPlan(ops, null, text, flag);
+
+    internal static void ApplyRenderPlan(
+        IReadOnlyList<RenderOp> ops, Dictionary<string, string>? cache,
+        Action<string, string> text, Action<string, string, bool> flag)
     {
         foreach (var op in ops)
         {
             if (op.Text != null) text(op.Id, op.Text);
             else flag(op.Id, op.Flag!, op.On);
+            if (cache != null && op.CacheKey != null) cache[op.CacheKey] = op.CacheValue!;
         }
+    }
+
+    // Previous row icons for one slot, keyed by row; other slots' icons must
+    // not leak into this player's render plan.
+    internal static Dictionary<int, string> IconsForSlot(
+        IReadOnlyDictionary<(int Slot, int Row), string> icons, int slot)
+        => icons.Where(kv => kv.Key.Slot == slot)
+            .ToDictionary(kv => kv.Key.Row, kv => kv.Value);
+
+    // Commits a render plan to the view: level/points snapshot, ranks copied
+    // up to the view's array size, row icons merged for this slot.
+    internal static void CommitRenderPlan(View view,
+        (List<RenderOp> Ops, int Level, int Points, int[] Ranks, Dictionary<int, string> Icons) plan,
+        Dictionary<(int Slot, int Row), string> icons, int slot)
+    {
+        view.Level = plan.Level;
+        view.Points = plan.Points;
+        Array.Copy(plan.Ranks, view.Ranks, Math.Min(plan.Ranks.Length, view.Ranks.Length));
+        foreach (var (row, icon) in plan.Icons) icons[(slot, row)] = icon;
     }
 
     internal static bool ShouldReleaseLayout(bool ready, bool playerValid)
@@ -524,12 +639,26 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         catch (Exception ex) { onError(ex); return false; }
     }
 
+    // Releases cursor capture and hides the window as isolated steps: a
+    // failing cursor release must still hide the window (and vice versa),
+    // with each failure reported so the slot falls back to classic menus.
+    internal static bool ReleaseView(bool hasView, bool shouldRelease,
+        Action releaseCursor, Action hideWindow, Action<Exception> onCursorError,
+        Action<Exception> onHideError)
+    {
+        if (!hasView || !shouldRelease) return false;
+        TryReleaseStep(releaseCursor, onCursorError);
+        TryReleaseStep(hideWindow, onHideError);
+        return true;
+    }
+
     public void Close(CCSPlayerController p)
     {
-        if (!TryRemoveView(p.Slot, out var view) || !ShouldReleaseLayout(Ready, p.IsValid)) return;
-        TryReleaseStep(() => _layout!.SetInputCaptureEnabled(p, false),
-            ex => { MarkFailed(p.Slot); log.LogError(ex, "Cannot release menu cursor"); });
-        TryReleaseStep(() => _layout!.SetHasClassForPlayer(p, view!.Window, "shown", false),
+        bool hasView = TryRemoveView(p.Slot, out var view);
+        ReleaseView(hasView, hasView && ShouldReleaseLayout(Ready, p.IsValid),
+            () => _layout!.SetInputCaptureEnabled(p, false),
+            () => _layout!.SetHasClassForPlayer(p, view!.Window, "shown", false),
+            ex => { MarkFailed(p.Slot); log.LogError(ex, "Cannot release menu cursor"); },
             ex => { MarkFailed(p.Slot); log.LogError(ex, "Cannot hide menu"); });
     }
 

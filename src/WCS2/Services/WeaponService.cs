@@ -114,8 +114,16 @@ public sealed class WeaponService : IWeaponService
     public void GiveWeapon(CCSPlayerController player, string weaponName)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
-        if (PlanGive(player.Slot, weaponName) is { } normalized)
-            player.GiveNamedItem(normalized);
+        ExecuteGive(player.Slot, weaponName, name => player.GiveNamedItem(name));
+    }
+
+    // Grants only the normalized, restriction-approved name; returns whether
+    // anything was given so callers/tests can distinguish a blocked give.
+    internal bool ExecuteGive(int slot, string weaponName, Action<string> give)
+    {
+        if (PlanGive(slot, weaponName) is not { } normalized) return false;
+        give(normalized);
+        return true;
     }
 
     // Designer names of the carried weapons; null marks an invalid/missing handle,
@@ -141,19 +149,33 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        var plan = PlanStrip(InventoryNames(pawn), keepKnife, keepC4);
-        // Remove via RemoveItemByDesignerName so weapons detach synchronously from MyWeapons before same-frame GiveNamedItem
-        if (ExecuteStrip(plan, player.RemoveWeapons,
-                name => player.RemoveItemByDesignerName(name)))
+        ExecuteStripWeapons(InventoryNames(pawn), keepKnife, keepC4,
+            player.RemoveWeapons,
+            name => player.RemoveItemByDesignerName(name),
+            () => InventoryNames(pawn),
+            name => player.GiveNamedItem(name));
+    }
+
+    // Strip orchestration: a full RemoveWeapons short-circuits the re-grant
+    // check (knife/C4 were not meant to survive), otherwise knife and C4 are
+    // re-granted only when the post-strip inventory actually lost them.
+    // Remove via RemoveItemByDesignerName so weapons detach synchronously
+    // from MyWeapons before same-frame GiveNamedItem.
+    internal static void ExecuteStripWeapons(
+        IReadOnlyList<string?> designerNames, bool keepKnife, bool keepC4,
+        Action removeAll, Action<string> removeByName,
+        Func<IReadOnlyList<string?>> namesAfter, Action<string> give)
+    {
+        var plan = PlanStrip(designerNames, keepKnife, keepC4);
+        if (ExecuteStrip(plan, removeAll, removeByName))
             return;
 
-        // Ensure knife and C4 remain present if requested, re-granting if stripping cleared them.
-        var after = InventoryNames(pawn);
+        var after = namesAfter();
         var regrant = PlanRegrant(keepKnife, HasKnife(after), keepC4, plan.HadC4, HasC4(after));
         if (regrant.Knife)
-            player.GiveNamedItem("weapon_knife");
+            give("weapon_knife");
         if (regrant.C4)
-            player.GiveNamedItem("weapon_c4");
+            give("weapon_c4");
     }
 
     public void StripSlotWeapons(CCSPlayerController player, bool stripPrimary, bool stripSecondary)
@@ -162,8 +184,18 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        foreach (var rawName in PlanStripSlots(InventoryNames(pawn), stripPrimary, stripSecondary))
-            player.RemoveItemByDesignerName(rawName);
+        ExecuteStripSlots(InventoryNames(pawn), stripPrimary, stripSecondary,
+            name => player.RemoveItemByDesignerName(name));
+    }
+
+    internal static int ExecuteStripSlots(
+        IReadOnlyList<string?> designerNames, bool stripPrimary, bool stripSecondary,
+        Action<string> removeByName)
+    {
+        var remove = PlanStripSlots(designerNames, stripPrimary, stripSecondary);
+        foreach (var rawName in remove)
+            removeByName(rawName);
+        return remove.Count;
     }
 
     public void DropWeapon(CCSPlayerController player, bool primaryOnly = false)
@@ -179,12 +211,23 @@ public sealed class WeaponService : IWeaponService
         var handles = pawn.WeaponServices.MyWeapons.ToList();
         int index = PrimaryWeaponIndex(MapDesignerNames(
             handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName));
-        if (index < 0) return;
-        var handle = handles[index];
-        // Equip-and-drop so the primary weapon actually drops to the ground instead of vanishing
-        if (handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw)
-            pawn.WeaponServices.ActiveWeapon.Raw = handle.Raw;
-        player.DropActiveWeapon();
+        var handle = index >= 0 ? handles[index] : null;
+        ExecuteDropPrimary(index,
+            equipPrimary: handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw,
+            equip: () => pawn.WeaponServices.ActiveWeapon.Raw = handle!.Raw,
+            drop: player.DropActiveWeapon);
+    }
+
+    // Primary-only drop: without a primary nothing drops (the active knife or
+    // pistol must stay), and a non-active primary is equipped first so it
+    // actually drops to the ground instead of vanishing.
+    internal static bool ExecuteDropPrimary(int primaryIndex, bool equipPrimary,
+        Action equip, Action drop)
+    {
+        if (primaryIndex < 0) return false;
+        if (equipPrimary) equip();
+        drop();
+        return true;
     }
 
     // --- Per-Player Weapon Restrictions ---
@@ -302,8 +345,19 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        foreach (var rawName in PlanDisallowed(InventoryNames(pawn), rule))
-            player.RemoveItemByDesignerName(rawName);
+        ExecuteEnforceRestrictions(InventoryNames(pawn), rule,
+            name => player.RemoveItemByDesignerName(name));
+    }
+
+    // Removes exactly the carried weapons the rule disallows, in inventory
+    // order, and reports how many were taken.
+    internal static int ExecuteEnforceRestrictions(
+        IReadOnlyList<string?> designerNames, RestrictionRule rule, Action<string> removeByName)
+    {
+        var disallowed = PlanDisallowed(designerNames, rule);
+        foreach (var rawName in disallowed)
+            removeByName(rawName);
+        return disallowed.Count;
     }
 
     // --- Ammo Manipulation & Loadout Snapshots ---
@@ -313,33 +367,57 @@ public sealed class WeaponService : IWeaponService
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
-        // Resolve target by slot keyword ("active", "primary"/"1st", "secondary"/"2nd") or explicit weapon name.
-        CBasePlayerWeapon? target;
+        var handles = pawn.WeaponServices.MyWeapons.ToList();
+        var names = IsActiveSlotKey(slotOrWeapon)
+            ? new List<string?>()
+            : MapDesignerNames(handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
+        ExecuteSetClipAndAmmo(names, slotOrWeapon, clip, reserve,
+            index =>
+            {
+                // Resolve target by slot keyword ("active", "primary"/"1st",
+                // "secondary"/"2nd") or explicit weapon name; a null index
+                // means the active weapon.
+                var target = index == null
+                    ? pawn.WeaponServices.ActiveWeapon?.Value
+                    : handles[index.Value]?.Value;
+                if (target == null || !target.IsValid) return null;
+                return (
+                    value =>
+                    {
+                        target.Clip1 = value;
+                        Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_iClip1");
+                    },
+                    value =>
+                    {
+                        target.ReserveAmmo[0] = value;
+                        Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_pReserveAmmo");
+                    });
+            });
+    }
+
+    // Target resolution + clamped ammo application. targetAt receives null
+    // for the active weapon or the inventory index of the matched weapon and
+    // returns its clip/reserve setters, or null when that weapon is gone or
+    // invalid — then nothing is written.
+    internal static bool ExecuteSetClipAndAmmo(
+        IReadOnlyList<string?> designerNames, string slotOrWeapon, int? clip, int? reserve,
+        Func<int?, (Action<int> SetClip, Action<int> SetReserve)?> targetAt)
+    {
+        int? index;
         if (IsActiveSlotKey(slotOrWeapon))
         {
-            target = pawn.WeaponServices.ActiveWeapon?.Value;
+            index = null;
         }
         else
         {
-            var handles = pawn.WeaponServices.MyWeapons.ToList();
-            int index = ClipTargetIndex(MapDesignerNames(
-                handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName), slotOrWeapon);
-            target = index >= 0 ? handles[index]?.Value : null;
+            int matched = ClipTargetIndex(designerNames, slotOrWeapon);
+            if (matched < 0) return false;
+            index = matched;
         }
 
-        if (target == null || !target.IsValid) return;
-
-        ApplyAmmoUpdate(PlanAmmoUpdate(clip, reserve),
-            value =>
-            {
-                target.Clip1 = value;
-                Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_iClip1");
-            },
-            value =>
-            {
-                target.ReserveAmmo[0] = value;
-                Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_pReserveAmmo");
-            });
+        if (targetAt(index) is not { } setters) return false;
+        ApplyAmmoUpdate(PlanAmmoUpdate(clip, reserve), setters.SetClip, setters.SetReserve);
+        return true;
     }
 
     /// <summary>
@@ -453,18 +531,43 @@ public sealed class WeaponService : IWeaponService
         var handles = pawn.WeaponServices.MyWeapons.ToList();
         var names = MapDesignerNames(
             handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
-        foreach (int index in ClipMultiplierIndices(names, slotOrWeapon))
-            BoostWeaponClip(handles[index]?.Value, multiplier);
+        ExecuteClipMultiplier(names, slotOrWeapon, multiplier,
+            index => BoostWeaponClip(handles[index]?.Value, multiplier));
+    }
+
+    // Boosts exactly the carried firearms matching the slot keyword or weapon
+    // name; an inactive multiplier (<= 1, NaN, infinite) boosts nothing.
+    internal static int ExecuteClipMultiplier(
+        IReadOnlyList<string?> designerNames, string? slotOrWeapon, float multiplier,
+        Action<int> boostAt)
+    {
+        if (!IsClipMultiplierActive(multiplier)) return 0;
+        var indices = ClipMultiplierIndices(designerNames, slotOrWeapon);
+        foreach (int index in indices)
+            boostAt(index);
+        return indices.Count;
     }
 
     internal static void BoostWeaponClip(CBasePlayerWeapon? weapon, float multiplier)
     {
         if (weapon == null || !weapon.IsValid) return;
-        if (PlanBoostedClip(weapon.Clip1, GetBaseMaxClip(weapon), multiplier) is { } newClip)
+        ExecuteBoostClip(weapon.Clip1, GetBaseMaxClip(weapon), multiplier, value =>
         {
-            weapon.Clip1 = newClip;
+            weapon.Clip1 = value;
             Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
-        }
+        });
+    }
+
+    // Writes the boosted clip only when the magazine actually grows: a
+    // partially spent clip, unknown base capacity or inactive multiplier
+    // must never touch the weapon.
+    internal static bool ExecuteBoostClip(int currentClip, int baseMaxClip, float multiplier,
+        Action<int> setClip)
+    {
+        if (PlanBoostedClip(currentClip, baseMaxClip, multiplier) is not { } newClip)
+            return false;
+        setClip(newClip);
+        return true;
     }
 
     public List<string> SnapshotWeapons(CCSPlayerController player)
@@ -479,9 +582,20 @@ public sealed class WeaponService : IWeaponService
     public void RestoreWeapons(CCSPlayerController player, IEnumerable<string> weapons)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
-        StripWeapons(player, keepKnife: true, keepC4: true);
-        foreach (var norm in PlanRestore(player.Slot, weapons))
-            player.GiveNamedItem(norm);
+        ExecuteRestore(player.Slot, weapons,
+            strip: () => StripWeapons(player, keepKnife: true, keepC4: true),
+            give: name => player.GiveNamedItem(name));
+    }
+
+    // Restore always strips first (keeping knife/C4), then re-grants the
+    // snapshot in order, skipping anything the current restrictions forbid.
+    internal int ExecuteRestore(int slot, IEnumerable<string> weapons, Action strip, Action<string> give)
+    {
+        strip();
+        var restore = PlanRestore(slot, weapons);
+        foreach (var norm in restore)
+            give(norm);
+        return restore.Count;
     }
 
     // --- Pure inventory/restriction planning (native loops above only apply these) ---

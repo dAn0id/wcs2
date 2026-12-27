@@ -53,13 +53,26 @@ internal static class WorkshopDownloads
     internal static string Check(string module, bool fix)
     {
         var live = ConVar<bool>.Find(Key);
+        return CheckCore(fix,
+            configure: () => Configure(WorkshopMigration.GameRoot(Server.GameDirectory, module), fix),
+            readLive: live == null ? null : () => live.Value,
+            enableLive: () => Server.ExecuteCommand(Key + " 1"),
+            print: Server.PrintToConsole);
+    }
+
+    // Decision core behind Check: the native ConVar/command/console access is
+    // injected so the status wording and error mapping can be tested without
+    // a running server. readLive is null when the ConVar does not exist.
+    internal static string CheckCore(bool fix, Func<string> configure,
+        Func<bool>? readLive, Action enableLive, Action<string> print)
+    {
         try
         {
-            string saved = Configure(WorkshopMigration.GameRoot(Server.GameDirectory, module), fix);
-            if (live == null) return $"Config {saved}, live unavailable. Check MultiAddonManager and restart CS2.";
-            if (fix && !live.Value)
-                Server.ExecuteCommand(Key + " 1");
-            bool enabled = live.Value;
+            string saved = configure();
+            if (readLive == null) return $"Config {saved}, live unavailable. Check MultiAddonManager and restart CS2.";
+            if (fix && !readLive())
+                enableLive();
+            bool enabled = readLive();
             string status = $"Config {saved}, live {(enabled ? 1 : 0)}.";
             if (fix && !enabled) return status + " Recheck live value before reloading.";
             return status + (saved == "1" && enabled ? " Reload current map to request updates." : " Run wcs_workshop fix.");
@@ -67,17 +80,17 @@ internal static class WorkshopDownloads
         catch (InvalidDataException ex) { return ex.Message; }
         catch (FileNotFoundException ex)
         {
-            Server.PrintToConsole($"[WCS2] Workshop configuration not found at {ex.FileName}");
+            print($"[WCS2] Workshop configuration not found at {ex.FileName}");
             return "Workshop config missing. Check the path in the server console.";
         }
         catch (UnauthorizedAccessException ex)
         {
-            Server.PrintToConsole($"[WCS2] {Key}: {ex.Message}");
+            print($"[WCS2] {Key}: {ex.Message}");
             return "Access denied. Check game server permissions for multiaddonmanager.cfg.";
         }
         catch (Exception ex) when (ex is IOException or ArgumentException)
         {
-            Server.PrintToConsole($"[WCS2] {Key}: {ex.Message}");
+            print($"[WCS2] {Key}: {ex.Message}");
             return "Workshop config error. Check server console.";
         }
     }
@@ -85,13 +98,22 @@ internal static class WorkshopDownloads
     internal static bool ValidMap(string map) =>
         Regex.IsMatch(map, @"\A[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\z");
 
-    internal static string Reload(string expected)
+    internal static string Reload(string expected) => ReloadCore(expected,
+        currentMap: () => Server.MapName,
+        nextFrame: Server.NextFrame,
+        execute: Server.ExecuteCommand);
+
+    // The map is re-read inside the deferred callback: a map change between
+    // scheduling and the next frame must cancel the reload instead of
+    // bouncing players back to the previous map.
+    internal static string ReloadCore(string expected, Func<string> currentMap,
+        Action<Action> nextFrame, Action<string> execute)
     {
-        if (!ValidMap(expected) || expected != Server.MapName)
+        if (!ValidMap(expected) || expected != currentMap())
             return "Map changed or unsupported name. Reload cancelled.";
-        Server.NextFrame(() =>
+        nextFrame(() =>
         {
-            if (Server.MapName == expected) Server.ExecuteCommand("changelevel " + expected);
+            if (currentMap() == expected) execute("changelevel " + expected);
         });
         return "Reloading " + expected;
     }
