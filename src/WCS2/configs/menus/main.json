@@ -28,11 +28,11 @@
       "icon": "shop"
     },
     {
-      "id": "spielerinfos",
+      "id": "player_info",
       "label": "Player information",
-      "labelKey": "btn_spielerinfos",
+      "labelKey": "btn_player_info",
       "action": "open_menu",
-      "target": "spielerinfos",
+      "target": "player_info",
       "icon": "info"
     },
     {

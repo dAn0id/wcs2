@@ -5,7 +5,7 @@ There is no client scripting, remote image loading or arbitrary console command 
 
 ## Add a page without rebuilding
 
-1. Open `WCS2/configs/menus/spielerinfos.json`. Append this object to the existing `entries` array with a separating comma.
+1. Open `WCS2/configs/menus/player_info.json`. Append this object to the existing `entries` array with a separating comma.
 
 ```json
 { "id": "scores", "label": "Scoreboard", "action": "open_menu", "target": "scores", "icon": "stats" }
@@ -62,6 +62,6 @@ Titles and captions accept 80 characters, detail and translation values 160. Exp
 
 ## Asset sources
 
-The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs are path data in the generator. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
+The [contract](menu-contract.json) maps 80 existing skill keys with the prefix `skill_`, 28 existing shop keys including their `shop_` prefix and ten navigation and status glyphs plus [24 reserve designs](reserve-preview.html) for future skills, items and menus. The reserve designs are registered for menu use only. New skills and shop effects require separate gameplay and HUD integration. Existing HUD and Race Builder keys remain unchanged. The SVG sources are in this repository under [panorama/images/custom_game](panorama/images/custom_game) with the repository [MIT license](../LICENSE). The new glyphs use only M, L and Z path commands. No external icon pack was added. Existing packaged model and effect rights are separate. New artwork, geometry and animations require a compatible Workshop build.
 
-See the [local build and acceptance notes in German](Panorama-Abnahme.md).
+See the [local build and acceptance notes](Panorama-Acceptance.md).

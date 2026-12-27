@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "statistik",
+  "id": "statistics",
   "layout": "tiles",
   "title": "Statistics",
-  "titleKey": "statistik",
+  "titleKey": "statistics",
   "entries": [
     {
       "id": "show_session",

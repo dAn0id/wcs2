@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>WCS2 · Icon Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:36px 48px;background:#10151d;color:#eef3fa;font-family:Segoe UI,sans-serif}
+header,section{display:flex;align-items:center;justify-content:space-between}
+header{border-bottom:1px solid #354251;padding-bottom:24px}
+h1{font-size:36px;letter-spacing:-1px;margin:0}b{color:#ffb673}small{font-size:16px;color:#a8b7c8}
+section{margin:25px 0 14px}h2{font-size:22px;margin:0}em{font:600 16px Consolas;color:#ffb673;margin-right:15px}
+main{display:grid;grid-template-columns:repeat(8,1fr);gap:12px}
+article{border:1px solid #313d4b;border-radius:12px;background:#1a222e;text-align:center;padding:18px 0 15px}
+i{display:inline-grid;place-items:center;width:92px;height:92px;background:#111720;border-radius:14px}
+img{width:72px}strong{display:block;font-size:17px;margin:12px 0 10px}
+footer{display:flex;align-items:center;justify-content:center;gap:8px;font:13px Consolas;color:#abbdd0}
+footer img{width:24px} .r{background:#591e27;border:2px solid #eb656a}.b{background:#102f49;border:2px solid #55b4ff}.g{background:#503509;border:2px solid #efbd45}
+</style>
+<header><h1><b>WCS2</b> &nbsp; Icon Preview</h1><small>24 new icons &nbsp; / &nbsp; 72 px and 24 px</small></header>
+<script>
+const groups=[
+['Skills & Primitives','Red · Offensive　 Blue · Defensive　 Gold · Ultimate','chain_lightning bleed armor_break silence magnet time_stop revive meteor','Chain Lightning|Bleed|Armor Break|Silence|Magnet|Time Stop|Revive|Meteor','skill_','r r r r b g b g'],
+['Shop Items','Equipment and consumables','healing_flask skeleton_key treasure_chest wizard_hat frost_axe spyglass lucky_shoe dynamite','Healing Flask|Skeleton Key|Treasure Chest|Wizard Hat|Frost Axe|Spyglass|Lucky Horseshoe|Dynamite','shop_',''],
+['Menus','Navigation and player features','trophy quests guild calendar lock map mail refresh','Achievements|Quests|Guild|Calendar|Locked|Map|Inbox|Refresh','','']]
+for(const [i,[name,tag,keys,names,prefix,colors]] of groups.entries()){
+document.write('<section><h2><em>0'+(i+1)+'</em>'+name+'</h2><small>'+tag+'</small></section><main>')
+keys.split(' ').forEach((key,j)=>{
+const img='<img src="panorama/images/custom_game/wcs2_ui/'+prefix+key+'.svg">'
+document.write('<article><i class="'+(colors.split(' ')[j]||'')+'">'+img+'</i><strong>'+names.split('|')[j]+'</strong><footer>'+img+key+'</footer></article>')})
+document.write('</main>')}
+</script>

@@ -2,6 +2,9 @@
 from pathlib import Path
 import json
 import re
+import sys
+sys.dont_write_bytecode = True
+from reserve_icons import artwork
 
 root = Path(__file__).resolve().parent
 panorama = root / 'panorama'
@@ -9,16 +12,16 @@ images = panorama / 'images/custom_game'
 layout = panorama / 'layout/custom_game'
 styles = panorama / 'styles/custom_game'
 art = {
-    'info': 'M27 9H37V19H27Z M21 25H37V49H44V56H21V49H27V32H21Z',
-    'stats': 'M6 35H19V56H6Z M25 21H38V56H25Z M44 7H57V56H44Z',
-    'rank': 'M6 15L22 26L32 7L42 26L58 15L52 44H12Z M13 49H51V56H13Z',
-    'progress': 'M6 28L32 5L58 28L52 35L32 18L12 35Z M6 49L32 26L58 49L52 56L32 39L12 56Z',
-    'admin': 'M32 4L56 13V32L50 46L32 60L14 46L8 32V13Z M32 15L18 20V32L22 40L32 48Z',
-    'back': 'M31 7L38 14L25 27H57V37H25L38 50L31 57L6 32Z',
-    'next': 'M33 7L58 32L33 57L26 50L39 37H7V27H39L26 14Z',
-    'home': 'M3 31L32 5L61 31L55 38L51 34V56H38V38H26V56H13V34L9 38Z',
-    'settings': 'M6 15H16V9H26V15H58V23H26V29H16V23H6Z M6 41H38V35H48V41H58V49H48V55H38V49H6Z',
-    'shop': 'M7 21H18V8H46V21H57V56H7Z M26 21H38V15H26Z M15 31V39H23V31Z M41 31V39H49V31Z'
+    'info': 'M27 9L37 9L37 19L27 19ZM21 25L37 25L37 49L44 49L44 56L21 56L21 49L27 49L27 32L21 32Z',
+    'stats': 'M6 35L19 35L19 56L6 56ZM25 21L38 21L38 56L25 56ZM44 7L57 7L57 56L44 56Z',
+    'rank': 'M6 15L22 26L32 7L42 26L58 15L52 44L12 44ZM13 49L51 49L51 56L13 56Z',
+    'progress': 'M6 28L32 5L58 28L52 35L32 18L12 35ZM6 49L32 26L58 49L52 56L32 39L12 56Z',
+    'admin': 'M32 4L56 13L56 32L50 46L32 60L14 46L8 32L8 13ZM32 15L18 20L18 32L22 40L32 48Z',
+    'back': 'M31 7L38 14L25 27L57 27L57 37L25 37L38 50L31 57L6 32Z',
+    'next': 'M33 7L58 32L33 57L26 50L39 37L7 37L7 27L39 27L26 14Z',
+    'home': 'M3 31L32 5L61 31L55 38L51 34L51 56L38 56L38 38L26 38L26 56L13 56L13 34L9 38Z',
+    'settings': 'M6 15L16 15L16 9L26 9L26 15L58 15L58 23L26 23L26 29L16 29L16 23L6 23ZM6 41L38 41L38 35L48 35L48 41L58 41L58 49L48 49L48 55L38 55L38 49L6 49Z',
+    'shop': 'M7 21L18 21L18 8L46 8L46 21L57 21L57 56L7 56ZM26 21L38 21L38 15L26 15ZM15 31L15 39L23 39L23 31ZM41 31L41 39L49 39L49 31Z'
 }
 
 def save(path, data):
@@ -27,6 +30,9 @@ def save(path, data):
 
 for key, path in art.items():
     save(images / f'wcs2_ui/{key}.svg', f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><path fill="#ffcc89" fill-rule="evenodd" d="{path}"/></svg>\n')
+for key, data in artwork():
+    assert key not in art
+    save(images / f'wcs2_ui/{key}.svg', data)
 icons = {}
 for group in ('wcs2', 'wcs2_shop', 'wcs2_ui'):
     for path in sorted((images / group).glob('*.svg')):

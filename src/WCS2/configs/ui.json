@@ -6,11 +6,11 @@
   "language": "en",
   "translations": {
     "de": {
-      "spielerinfos": "Spielerinfos",
+      "player_info": "Spielerinfos",
       "btn_show_rank": "Mein WCS-Rang",
-      "btn_statistik": "Weitere Statistiken",
+      "btn_statistics": "Weitere Statistiken",
       "btn_profile": "Profil",
-      "statistik": "Statistik",
+      "statistics": "Statistik",
       "btn_show_session": "Diese Sitzung",
       "btn_show_top": "Top 10",
       "btn_back": "Zurück",
@@ -18,7 +18,7 @@
       "btn_change_race": "Rasse wechseln",
       "btn_skills": "Skills vergeben ({race.points})",
       "btn_shop": "Shop",
-      "btn_spielerinfos": "Spielerinfos",
+      "btn_player_info": "Spielerinfos",
       "btn_settings": "Einstellungen",
       "btn_original_main": "Alle Optionen",
       "btn_admin": "Administration",

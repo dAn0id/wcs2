@@ -2343,7 +2343,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
         AddCommand("css_wcsinfo", "Open configured player information", (p, _) =>
         {
-            if (p != null && !_menus.OpenConfigured(p, "spielerinfos")) _menus.OpenPlayerInfoMenu(p);
+            if (p != null && !_menus.OpenConfigured(p, "player_info")) _menus.OpenPlayerInfoMenu(p);
         });
         AddCommand("css_wcsmenu", "Open WCS main menu", MainMenuCmd);
         void ChangeRaceCmd(CCSPlayerController? p, CommandInfo info)

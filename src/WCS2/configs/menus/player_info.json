@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "spielerinfos",
+  "id": "player_info",
   "layout": "list",
   "title": "Player information",
-  "titleKey": "spielerinfos",
+  "titleKey": "player_info",
   "entries": [
     {
       "id": "show_rank",
@@ -13,11 +13,11 @@
       "icon": "rank"
     },
     {
-      "id": "statistik",
+      "id": "statistics",
       "label": "More statistics",
-      "labelKey": "btn_statistik",
+      "labelKey": "btn_statistics",
       "action": "open_menu",
-      "target": "statistik",
+      "target": "statistics",
       "icon": "stats"
     },
     {

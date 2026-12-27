@@ -74,7 +74,7 @@ jobs:
           test -f stage/WCS2/ValvePak.dll
           test -f stage/WCS2/defaults/configs/items.json
           test -f stage/WCS2/defaults/configs/ui.json
-          for page in main spielerinfos statistik profile leave; do
+          for page in main player_info statistics profile leave; do
             test -f "stage/WCS2/defaults/configs/menus/$page.json"
           done
           test -f stage/WCS2/defaults/configs/races/wcs2-race-builder.html

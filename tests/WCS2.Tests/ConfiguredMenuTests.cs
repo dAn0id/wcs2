@@ -257,7 +257,11 @@ public partial class MenuWorkflowTests
         {
             Assert.Contains(icon.Name,MenuIcons.Keys);
             Assert.Contains(".ui_icon_"+icon.Name+" ",css);
-            Assert.True(File.Exists(Path.Combine(hud,"panorama/images/custom_game",icon.Value.GetString()!)));
+            var svg = XDocument.Load(Path.Combine(hud, "panorama/images/custom_game", icon.Value.GetString()!));
+            var paths = svg.Descendants().Where(node => node.Name.LocalName == "path").ToArray();
+            Assert.NotEmpty(paths);
+            foreach (var path in paths)
+                Assert.Matches(@"^\s*(M[\d. ,\s-]+(L[\d. ,\s-]+){2,}Z\s*)+$", path.Attribute("d")!.Value);
         }
     }
 }

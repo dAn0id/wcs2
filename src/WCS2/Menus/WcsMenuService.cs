@@ -1739,7 +1739,7 @@ public sealed partial class WcsMenuService
     {
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         var menu = CreateMenu(player, "Player Info", prev);
-        if (includePages && Catalog.Pages.TryGetValue("spielerinfos", out var info))
+        if (includePages && Catalog.Pages.TryGetValue("player_info", out var info))
             menu.AddItem(info.Title, (p, _) => OpenConfigured(p, info.Id, menu));
         foreach (var p in World.Players().Where(x => x != null && World.EntityValid(x) && World.Connected(x)))
         {
