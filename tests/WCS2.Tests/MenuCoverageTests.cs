@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading.Channels;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -89,7 +90,7 @@ public class MenuCoverageTests : IDisposable
         public WasdMenuInstance? ActiveInstance;
         public readonly List<string> Announcements = new();
         public readonly List<string> Console = new();
-        public readonly List<Action> Frames = new();
+        public readonly Channel<Action> Frames = Channel.CreateUnbounded<Action>();
 
         internal override bool HasPermission(CCSPlayerController player, string permission)
             => Admin && permission == "@wcs/admin";
@@ -101,8 +102,8 @@ public class MenuCoverageTests : IDisposable
         internal override void ScrollWasdUp(WasdMenuInstance wasd)
             => SetField(wasd, "CurrentChoiceIndex", (int)GetField(wasd, "CurrentChoiceIndex")! - 1);
         internal override void PrintAll(string message) => Announcements.Add(message);
-        internal override void NextFrame(Action action) { lock (Frames) Frames.Add(action); }
-        internal override void NextWorldUpdate(Action action) { lock (Frames) Frames.Add(action); }
+        internal override void NextFrame(Action action) => Frames.Writer.TryWrite(action);
+        internal override void NextWorldUpdate(Action action) => Frames.Writer.TryWrite(action);
         internal override void PrintConsole(CCSPlayerController player, string message) => Console.Add(message);
         internal override string MapName => "de_test";
         internal override string WorkshopCheck(string moduleDirectory, bool fix)
@@ -257,24 +258,12 @@ public class MenuCoverageTests : IDisposable
         s.CurrentProgress.Unused = 0;
         foreach (var skill in race.Skills) s.SetSkillLevel(skill.Key, skill.MaxLevel);
     }
-    private void RunFrames()
+    private async Task RunFrameAsync()
     {
-        // Async leaderboard/backup work marshals back through NextFrame.
-        for (int i = 0; i < 200; i++)
-        {
-            lock (screen.Frames)
-            {
-                if (screen.Frames.Count > 0)
-                {
-                    var frames = screen.Frames.ToArray();
-                    screen.Frames.Clear();
-                    foreach (var frame in frames) frame();
-                    return;
-                }
-            }
-            Thread.Sleep(10);
-        }
-        Assert.Fail("No frame callback arrived");
+        // Leave the worker thread free for the background repository call.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var frame = await screen.Frames.Reader.ReadAsync(timeout.Token);
+        frame();
     }
 
     public MenuCoverageTests()
@@ -1015,16 +1004,16 @@ public class MenuCoverageTests : IDisposable
         menus.ShowMyRank(Player);
         Assert.Null(screen.Current);
         Assert.Empty(Messages);
-        Assert.Empty(screen.Frames);
+        Assert.False(screen.Frames.Reader.TryPeek(out _));
     }
 
     // --- Leaderboards & rank ---
 
     [Fact]
-    public void TopPlayers_EmptyListAndOwnRankFooter()
+    public async Task TopPlayers_EmptyListAndOwnRankFooter()
     {
         menus.ShowTopPlayers(Player);
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("WCS Top 10 Players"));
         Assert.Contains(Messages, m => m.Contains("No ranked players recorded yet"));
 
@@ -1035,7 +1024,7 @@ public class MenuCoverageTests : IDisposable
         ];
         game.Calls.Clear();
         menus.ShowTopPlayers(Player);
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("#1") && m.Contains("Alice") && m.Contains("★2")
                                        && m.Contains("Total Lvl") && m.Contains("Human Alliance"));
         Assert.Contains(Messages, m => m.Contains("#2") && m.Contains("Bob") && m.Contains("removed_race"));
@@ -1045,12 +1034,12 @@ public class MenuCoverageTests : IDisposable
         game.Calls.Clear();
         menus.ShowTopPlayers(game.Victim);
         game.Replaced = true; // slot reused before the frame callback runs
-        RunFrames();
+        await RunFrameAsync();
         Assert.Empty(Messages);
     }
 
     [Fact]
-    public void TopPlayersByRace_UnknownAmbiguousEmptyAndList()
+    public async Task TopPlayersByRace_UnknownAmbiguousEmptyAndList()
     {
         menus.ShowTopPlayersByRace(Player, "no-such-race-404");
         Assert.Contains(Messages, m => m.Contains("Unknown race"));
@@ -1058,7 +1047,7 @@ public class MenuCoverageTests : IDisposable
         Assert.Contains(Messages, m => m.Contains("Ambiguous race"));
 
         menus.ShowTopPlayersByRace(Player, "human");
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("No ranked players recorded for Human Alliance"));
 
         repo.RaceTop =
@@ -1068,14 +1057,14 @@ public class MenuCoverageTests : IDisposable
         ];
         game.Calls.Clear();
         menus.ShowTopPlayersByRace(Player, "human_alliance");
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("WCS Top 10 — Human Alliance"));
         Assert.Contains(Messages, m => m.Contains("Alice") && m.Contains("★1") && m.Contains("Lvl") && m.Contains("900 XP"));
         Assert.Contains(Messages, m => m.Contains("Bob") && m.Contains("20"));
     }
 
     [Fact]
-    public void MyRank_PrintsSessionImmediatelyAndRankFromRepository()
+    public async Task MyRank_PrintsSessionImmediatelyAndRankFromRepository()
     {
         session.CurrentProgress.Level = 12;
         session.CurrentProgress.Xp = 40;
@@ -1085,7 +1074,7 @@ public class MenuCoverageTests : IDisposable
         menus.ShowMyRank(Player);
         Assert.Contains(Messages, m => m.Contains("Human Alliance") && m.Contains("★1")
                                        && m.Contains("Lvl 12") && m.Contains("Rested XP: 25") && m.Contains("Bank: 6"));
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("Your Rank:") && m.Contains("#3/40") && m.Contains("123"));
     }
 
@@ -1411,7 +1400,7 @@ public class MenuCoverageTests : IDisposable
     }
 
     [Fact]
-    public void Backup_SuccessDoubleClickGuardFailureAndRootGate()
+    public async Task Backup_SuccessAndDoubleClickGuard()
     {
         var gate = new TaskCompletionSource<DbBackupResult>();
         repo.Backup = () => gate.Task;
@@ -1422,13 +1411,19 @@ public class MenuCoverageTests : IDisposable
         Click("Backup SQLite Database");
         Assert.Contains(Messages, m => m.Contains("already in progress"));
         gate.SetResult(new DbBackupResult("/tmp/wcs-backup.db", 4096, 2));
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("Database backup written") && m.Contains("4096 bytes"));
         Assert.Contains(screen.Console, m => m.Contains("Database backup written"));
 
+    }
+
+    [Fact]
+    public async Task Backup_FailureAndRootGate()
+    {
+        OpenAdmin(root: true);
         repo.Backup = () => Task.FromException<DbBackupResult>(new IOException("disk full"));
         Click("Backup SQLite Database");
-        RunFrames();
+        await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("Database backup failed") && m.Contains("disk full"));
 
         screen.Root = false;
