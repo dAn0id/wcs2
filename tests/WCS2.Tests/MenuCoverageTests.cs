@@ -201,12 +201,10 @@ public class MenuCoverageTests : IDisposable
         public List<RaceTopPlayerEntry> RaceTop = new();
         public (int, int, int) Rank = (3, 40, 123);
         public bool FailQueries, FailAudit;
-        public int QueryFailures;
         public Func<Task<DbBackupResult>> Backup = () => Task.FromResult(new DbBackupResult("/tmp/wcs-backup.db", 4096, 2));
         private Task<T> Query<T>(T value)
         {
             if (!FailQueries) return Task.FromResult(value);
-            QueryFailures++;
             return Task.FromException<T>(new InvalidOperationException("db down"));
         }
         protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -1872,13 +1870,18 @@ public class MenuCoverageTests : IDisposable
     [Fact]
     public async Task Leaderboards_QueryFailurePrintsNoList()
     {
+        var log = new CapturingHttpLogger();
+        plugin.Logger = log;
         repo.FailQueries = true;
         menus.ShowTopPlayers(Player);
         menus.ShowTopPlayersByRace(Player, "Human Alliance");
         menus.ShowMyRank(Player);
-        for (int i = 0; i < 100 && repo.QueryFailures < 3; i++)
-            await Task.Delay(50);
-        Assert.Equal(3, repo.QueryFailures);
+        // Wait for all three catch blocks, not just entry into the concurrent queries.
+        await HttpTestPlugin.WaitForAsync(() =>
+            log.Contains("Failed fetching WCS Top 10 players.") &&
+            log.Contains("Failed fetching WCS Top 10 players for race") &&
+            log.Contains("Failed fetching player rank"), "leaderboard failure handlers");
+        Assert.False(screen.Frames.Reader.TryPeek(out _));
         Assert.DoesNotContain(Messages, m => m.Contains("WCS Top 10"));
         Assert.DoesNotContain(Messages, m => m.Contains("Your Rank:"));
         // The in-memory rank line still prints immediately.
