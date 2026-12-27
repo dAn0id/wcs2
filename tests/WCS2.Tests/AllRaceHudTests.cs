@@ -23,7 +23,7 @@ public class AllRaceHudTests
         var bar = File.ReadAllText(Path.Combine(styles, "wcs2_hud.css")) + File.ReadAllText(Path.Combine(styles, "wcs2_hud_v2.css"));
         var spend = File.ReadAllText(Path.Combine(styles, "wcs2_spend.css")) + File.ReadAllText(Path.Combine(styles, "wcs2_menus_v2.css"));
         var icons = contract.RootElement.GetProperty("icons").EnumerateObject().Where(i => i.Name.StartsWith("skill_")).ToArray();
-        Assert.True(icons.Length >= 88);
+        Assert.True(icons.Length >= 96);
         foreach (var icon in icons)
         {
             string key = icon.Name[6..];
