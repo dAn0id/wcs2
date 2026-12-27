@@ -88,6 +88,24 @@ public sealed class HelpCommandsConsistencyTests
     }
 
     [Fact]
+    public void GenericStatsCommands_AreNotRegistered_OnlyWcsPrefixedVariants()
+    {
+        // !rank / !session / !top / !top10 collide with stats plugins
+        // (gameWE, HLstatsX); only the wcs-prefixed variants may exist.
+        string pluginSource = File.ReadAllText(FindWcsPluginSourcePath());
+        var registered = RegisteredCssCommandRegex
+            .Matches(pluginSource)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string generic in new[] { "css_rank", "css_session", "css_top", "css_top10" })
+            Assert.DoesNotContain(generic, registered);
+
+        foreach (string wcs in new[] { "css_wcsrank", "css_wcssession", "css_wcstop", "css_showxp" })
+            Assert.Contains(wcs, registered);
+    }
+
+    [Fact]
     public void FindUndocumentedCommands_ReportsMissingCommandWhenNotInHelpOrAllowlist()
     {
         var undocumented = FindUndocumentedCommands(

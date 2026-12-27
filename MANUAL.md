@@ -270,7 +270,7 @@ WCS2 never changes the map or restarts the server as part of this check.
 | `!predict [t\|ct]`, `!twin`, `!ctwin` | Predict the round winner while dead or spectating for bonus XP (when `prediction_xp > 0`) |
 | `!wcssession` | Show your personal map-session stats (kills, deaths, K/D, XP earned, level-ups) |
 | `!playerinfo` | Inspect online players' races & levels |
-| `!wcsrank`, `!rank`, `!showxp` | Show your XP and server rank |
+| `!wcsrank`, `!showxp` | Show your XP and server rank (no `!rank` alias, to avoid colliding with stats plugins like gameWE/HLstatsX) |
 | `!wcstop [race]` | Show WCS Top 10 leaderboard (with own-rank footer outside Top 10) or Top 10 for a specific race (`!wcstop undead`) |
 | `!wcsbank [n\|all]`, `!levelbank`, `!bank [n\|all]` | Open Level Bank menu or withdraw levels directly (`!bank all` caps at open skill points needed for your current race) |
 | `!wcshelp` | Print command help |
