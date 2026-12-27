@@ -4,6 +4,15 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.12] - 2026-12-27
+
+- Use `!wcsrank` or `!showxp` to see your WCS rank. WCS2 now leaves `!rank` available for statistics plugins.
+- Admin XP grants report the amount actually credited. The updater rejects packages whose filename or plugin DLL version disagrees with the release tag.
+- Added validity checks before reading player and weapon data in HUD, spectator and combat events.
+- The SSH setup doctor flags symlink issues for review and continues checking the installation.
+- Expanded automated tests to over 80% line coverage. GitHub Actions now checks CS2 Linux compatibility hourly.
+- No Workshop update is required.
+
 ## [3.6.11] - 2026-12-26
 
 - Corrected percentages, multipliers and units in the skill upgrade preview. A lifesteal value of 0.15 now displays as 15%, and Longjump and Tackle previews respect the 3.5x cap. Skill balance is unchanged.
