@@ -102,14 +102,11 @@ internal sealed class DamageNumbers
     internal void ShowHit(CCSPlayerController? attacker, CCSPlayerController? victim, int damage,
         float fontSize, ILogger logger, bool weaponHit = false, bool shield = false)
     {
-        if (!CanShowHit(damage,
-                attacker is { IsValid: true, IsBot: false },
-                victim is { IsValid: true },
-                damage > 0 && attacker != null && victim != null && attacker.Slot == victim.Slot,
-                damage > 0 && attacker is { IsValid: true, IsBot: false } && Visible(attacker.SteamID),
-                damage > 0 && victim is { IsValid: true } &&
-                    victim.PlayerPawn.Value?.AbsOrigin != null)) return;
-        var origin = victim!.PlayerPawn.Value!.AbsOrigin!;
+        if (damage <= 0 || attacker is not { IsValid: true, IsBot: false } ||
+            victim is not { IsValid: true } || victim.PlayerPawn.Value is not { IsValid: true } pawn) return;
+        var origin = pawn.AbsOrigin;
+        if (!CanShowHit(damage, true, true, attacker.Slot == victim.Slot,
+                Visible(attacker.SteamID), origin != null) || origin == null) return;
         bool critical = ConsumeCritical(attacker!.Slot, victim!.Slot, weaponHit, Server.TickCount);
         var plan = PlanHit(damage, shield, critical, fontSize)!.Value;
         Draw(attacker!, new Vector(origin.X, origin.Y, origin.Z + plan.HeightOffset),

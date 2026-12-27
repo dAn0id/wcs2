@@ -659,13 +659,17 @@ public static class PluginEventDecisions
     /// historical: the roll is consumed even for excluded/full weapons);
     /// this decides whether the refund lands.
     /// </summary>
-    public static bool ShouldRefundClipAfterRoll(
-        float chancePercent, double roll,
-        bool weaponValid, bool weaponExcluded, int maxClip, int clip)
-        => chancePercent > 0f
-           && InfiniteAmmoLogic.RollRefund(chancePercent, roll)
-           && weaponValid && !weaponExcluded
-           && InfiniteAmmoLogic.ShouldRefundClip(maxClip, clip);
+    public static TWeapon? RefundTarget<TPawn, TWeapon>(
+        float chancePercent, double roll, TPawn pawn, Func<TPawn, TWeapon?> activeWeapon,
+        Func<TWeapon, bool> valid, Func<TWeapon, bool> excluded,
+        Func<TWeapon, int> maxClip, Func<TWeapon, int> clip) where TWeapon : class
+    {
+        // Read native fields only after each preceding guard succeeds.
+        if (!(chancePercent > 0f) || !InfiniteAmmoLogic.RollRefund(chancePercent, roll)) return null;
+        var weapon = activeWeapon(pawn);
+        if (weapon == null || !valid(weapon) || excluded(weapon)) return null;
+        return InfiniteAmmoLogic.ShouldRefundClip(maxClip(weapon), clip(weapon)) ? weapon : null;
+    }
 
     // --- Fireball launch / poison cloud staging ---
 

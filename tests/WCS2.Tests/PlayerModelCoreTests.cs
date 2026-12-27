@@ -237,8 +237,8 @@ public sealed class PlayerModelCoreTests
         h.Run(mounted: true);
         h.DrainBackground();
         Assert.Contains("verifiedModels=1", h.Models.Status);
-        Assert.True(h.Log.Entries.Any(e =>
-            e.Level == LogLevel.Debug && e.Message.Contains("Workshop package unavailable")));
+        Assert.Contains(h.Log.Entries, e =>
+            e.Level == LogLevel.Debug && e.Message.Contains("Workshop package unavailable"));
     }
 
     [Fact]

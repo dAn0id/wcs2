@@ -75,9 +75,10 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (_unloaded || !_models.NeedsUpdate) return;
         foreach (var p in Utilities.GetPlayers())
         {
-            var session = p.IsValid ? _progression.GetTypedSession(p) : null;
+            if (!p.IsValid) continue;
+            var session = _progression.GetTypedSession(p);
             if (!PluginEventDecisions.ShouldRefreshModel(
-                    p.IsValid, p.PawnIsAlive, p.IsHLTV, session != null,
+                    true, p.PawnIsAlive, p.IsHLTV, session != null,
                     session?.IsBot ?? false, session?.IsLoaded ?? false)) continue;
             _models.Apply(p, _registry.GetRace(session!.CurrentRaceKey), _config.CustomPlayerModelsEnabled, _config, Logger);
         }
@@ -90,8 +91,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             foreach (var p in Utilities.GetPlayers())
             {
-                if (!PluginEventDecisions.IsHudViewer(
-                        p.IsValid, p.IsBot, p.IsHLTV, p.Connected == PlayerConnectedState.Connected)) continue;
+                if (!p.IsValid || !PluginEventDecisions.IsHudViewer(
+                        true, p.IsBot, p.IsHLTV, p.Connected == PlayerConnectedState.Connected)) continue;
                 _skillHud.Start();
                 bool preview = _panorama.Previewing(p.Slot);
                 bool demoActive = _skillPreview.TryGetActive(p.Slot, Server.CurrentTime, out string demoKey, out float demoEnd);
@@ -139,8 +140,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         bool? warmupPeriod = _multikills == null ? null : Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
             .FirstOrDefault()?.GameRules?.WarmupPeriod;
         if (!PluginEventLogic.ShouldTrackMultikill(_multikills != null, warmupPeriod)) return;
-        bool valid = attacker != null && PluginEventDecisions.IsValidMultikillAttacker(
-            attacker.IsValid, attacker.IsBot, attacker.IsHLTV);
+        bool valid = attacker is { IsValid: true } && PluginEventDecisions.IsValidMultikillAttacker(
+            true, attacker.IsBot, attacker.IsHLTV);
         var (bonus, label) = _multikills!.Death(victim.Slot, valid ? attacker!.Slot : -1,
             valid && PluginEventDecisions.IsMultikillEnemyKill(_config.FfaEnabled, attacker!.Team, victim.Team), victim.IsBot,
             _config.FfaEnabled, Server.CurrentTime, _config.MultikillXp,
@@ -310,17 +311,17 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(slot => { _skillHud.Forget(slot); _skillPreview.Forget(slot); });
         RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
-            if (ev.Userid != null && PluginEventDecisions.ShouldResetHudOnConnect(ev.Userid.IsValid, ev.Userid.IsBot))
+            if (ev.Userid is { IsValid: true } joined && PluginEventDecisions.ShouldResetHudOnConnect(true, joined.IsBot))
                 AddTimer(1.5f, () => { if (!_unloaded) { _skillHud.Dispose(); _panorama.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
             return HookResult.Continue;
         });
         AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
         {
-            if (p != null && PluginEventDecisions.IsValidHuman(p.IsValid, p.IsBot)) StartSkillPreview(p);
+            if (p is { IsValid: true } && PluginEventDecisions.IsValidHuman(true, p.IsBot)) StartSkillPreview(p);
         });
         AddCommand("css_skillpreview", "Preview a race skill bar for 15 seconds", (p, info) =>
         {
-            if (p == null || !PluginEventDecisions.IsValidHuman(p.IsValid, p.IsBot)) return;
+            if (p is not { IsValid: true } || !PluginEventDecisions.IsValidHuman(true, p.IsBot)) return;
             var key = PluginCommandLogic.SkillPreviewKey(
                 info.ArgCount,
                 info.ArgCount > 1 ? info.GetArg(1) : null,
@@ -543,8 +544,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
             var targetPawn = player.ObserverPawn?.Value?.ObserverServices?.ObserverTarget.Value as CCSPlayerPawn;
             var target = targetPawn?.Controller?.Value?.As<CCSPlayerController>();
-            bool hasValidTarget = target != null && PluginEventDecisions.IsValidSpectatorTarget(
-                target.IsValid, target.Slot, slot, target.PawnIsAlive);
+            bool hasValidTarget = target is { IsValid: true } && PluginEventDecisions.IsValidSpectatorTarget(
+                true, target.Slot, slot, target.PawnIsAlive);
             bool menuOpen = hasValidTarget
                 && (_panorama.IsOpen(player.Slot) || CS2MenuManager.API.Class.MenuManager.GetActiveMenu(player) != null);
             bool? clearOrDefer = PluginEventLogic.SpectatorInfoClearOrDefer(
@@ -755,8 +756,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     {
                         if (_unloaded) return;
                         var p = Utilities.GetPlayerFromSlot(slot);
-                        if (p != null && PluginEventDecisions.ShouldNotifyRootAdmin(
-                                p.IsValid, p.IsBot, p.IsValid ? p.SteamID : 0UL, steamId))
+                        if (p is { IsValid: true } && PluginEventDecisions.ShouldNotifyRootAdmin(
+                                true, p.IsBot, p.SteamID, steamId))
                             _updater.NotifyRootAdminOnTeamJoin(p);
                     }, TimerFlags.STOP_ON_MAPCHANGE);
                 }
@@ -907,9 +908,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             if (victim != null && victim.IsValid && _combat.TryConsumePendingSkillKill(victim.Slot, out var pending))
             {
                 var att = Utilities.GetPlayerFromSlot(pending.AttackerSlot);
-                if (att != null && PluginEventDecisions.MatchesPendingAttacker(
-                        att.IsValid, att.IsBot, pending.AttackerIsBot,
-                        att.IsValid ? att.SteamID : 0UL, pending.AttackerSteamId))
+                if (att is { IsValid: true } && PluginEventDecisions.MatchesPendingAttacker(
+                        true, att.IsBot, pending.AttackerIsBot,
+                        pending.AttackerIsBot ? 0UL : att.SteamID, pending.AttackerSteamId))
                 {
                     ev.Attacker = att;
                     syntheticDeaths.Add(victim.Slot);
@@ -1121,14 +1122,15 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 if (infChance > 0f && PlayerStateManager.TryGetAlivePawn(player, out var firePawn))
                 {
                     double roll = _rng.NextDouble();
-                    var weapon = firePawn.WeaponServices?.ActiveWeapon?.Value;
-                    if (PluginEventDecisions.ShouldRefundClipAfterRoll(
-                            infChance, roll,
-                            weapon != null && weapon.IsValid,
-                            weapon != null && InfiniteAmmoLogic.IsExcludedWeapon(weapon.DesignerName),
-                            weapon?.VData?.MaxClip1 ?? 0, weapon?.Clip1 ?? -1))
+                    var weapon = PluginEventDecisions.RefundTarget(
+                        infChance, roll, firePawn,
+                        static pawn => pawn.WeaponServices?.ActiveWeapon?.Value,
+                        static w => w.IsValid,
+                        static w => InfiniteAmmoLogic.IsExcludedWeapon(w.DesignerName),
+                        static w => w.VData?.MaxClip1 ?? 0, static w => w.Clip1);
+                    if (weapon != null)
                     {
-                        weapon!.Clip1 += 1;
+                        weapon.Clip1 += 1;
                         Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
                     }
                 }
@@ -1174,8 +1176,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     {
                         if (_unloaded) return;
                         var p = Utilities.GetPlayerFromSlot(slot);
-                        if (p != null && PluginEventDecisions.ShouldForceKnifeSlotRecheck(
-                                p.IsValid, p.IsBot, p.PawnIsAlive, _state.IsHexKnifeOnly(p.Slot)))
+                        if (p is { IsValid: true } && PluginEventDecisions.ShouldForceKnifeSlotRecheck(
+                                true, p.IsBot, p.PawnIsAlive, _state.IsHexKnifeOnly(p.Slot)))
                             p.ExecuteClientCommand("slot3");
                     });
                 }
@@ -1200,7 +1202,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _multikills = _config.MultikillXp > 0 ? new MultikillTracker() : null;
             if (_multikills != null)
                 foreach (var p in Utilities.GetPlayers())
-                    if (PluginEventDecisions.ShouldJoinMultikillOnRoundStart(p.IsValid, p.IsBot, p.IsHLTV, p.Team))
+                    if (p.IsValid && PluginEventDecisions.ShouldJoinMultikillOnRoundStart(true, p.IsBot, p.IsHLTV, p.Team))
                         _multikills.Join(p.Slot, p.Team);
             _fireballs.Clear();
             ClearAllPoisonSmokes();
@@ -1721,8 +1723,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             try
             {
                 var decoyEnt = Utilities.GetEntityFromIndex<CBaseEntity>(entityId);
-                if (decoyEnt != null && PluginEventDecisions.ShouldRemoveDecoy(
-                        cfg.RemoveDecoy, decoyEnt.IsValid, decoyEnt.DesignerName))
+                if (decoyEnt is { IsValid: true } && PluginEventDecisions.ShouldRemoveDecoy(
+                        cfg.RemoveDecoy, true, decoyEnt.DesignerName))
                 {
                     decoyEnt.Remove();
                 }
@@ -1946,8 +1948,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             }
         }
 
-        if (attacker != null && PluginEventDecisions.ShouldRecordTotalDamage(
-                attacker.IsValid, attacker.Slot, victim.Slot, info.Damage))
+        if (attacker is { IsValid: true } && PluginEventDecisions.ShouldRecordTotalDamage(
+                true, attacker.Slot, victim.Slot, info.Damage))
         {
             _state.RecordTotalDamageDealt(victim.Slot, attacker.Slot, info.Damage);
         }
@@ -2015,7 +2017,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                     switch (PluginEventDecisions.DecideArmorRatioSource(
                                 abilityEnt != null && abilityEnt.IsValid,
                                 abilityEnt != null && abilityEnt.Handle != nint.Zero,
-                                abilityEnt?.DesignerName,
+                                abilityEnt is { IsValid: true } && abilityEnt.Handle != nint.Zero ? abilityEnt.DesignerName : null,
                                 activeWep is { IsValid: true }))
                     {
                         case ArmorRatioSource.AbilityWeapon:
@@ -2053,11 +2055,9 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             int hiddenSlot = _ctHiddenSlots[i];
             var p = Utilities.GetPlayerFromSlot(hiddenSlot);
-            var pawn = p is { IsValid: true, PawnIsAlive: true } ? p.PlayerPawn?.Value : null;
-            if (!builder.BeginPlayer(
-                    hiddenSlot, p?.Team ?? CsTeam.None,
-                    p != null && p.IsValid, p?.PawnIsAlive ?? false,
-                    pawn != null && pawn.IsValid, pawn != null ? (int)pawn.Index : 0))
+            if (p is not { IsValid: true, PawnIsAlive: true } ||
+                p.PlayerPawn?.Value is not { IsValid: true } pawn ||
+                !builder.BeginPlayer(hiddenSlot, p.Team, true, true, true, (int)pawn.Index))
                 continue;
 
             if (pawn!.WeaponServices?.MyWeapons != null)
@@ -2239,10 +2239,11 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         for (int slot = 0; slot < max; slot++)
         {
             var session = _progression.GetSessionBySlot(slot);
+            if (session is not { IsLoaded: true, IsBot: false, InspectUltimate: true }) continue;
             var p = Utilities.GetPlayerFromSlot(slot);
-            if (session == null || p == null || !PluginEventDecisions.IsInspectUltimateEligible(
+            if (p is not { IsValid: true } || !PluginEventDecisions.IsInspectUltimateEligible(
                     true, session.IsLoaded, session.IsBot, session.InspectUltimate,
-                    p.IsValid, p.PawnIsAlive, p.IsValid ? p.SteamID : 0UL, session.SteamId))
+                    true, p.PawnIsAlive, p.SteamID, session.SteamId))
                 continue;
 
             // Consume the edge while menus are open so holding confirm cannot fire on close.
@@ -4063,7 +4064,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         var attRace = attSession != null ? _registry.GetRace(attSession.CurrentRaceKey) : null;
         var attPawn = attacker.PlayerPawn?.Value;
         int attHp = PluginEventDecisions.KillRecapAttackerHp(
-            attacker.PawnIsAlive, attPawn != null && attPawn.IsValid, attPawn?.Health ?? 0);
+            attacker.PawnIsAlive, attPawn != null && attPawn.IsValid, attacker.PawnIsAlive && attPawn is { IsValid: true } ? attPawn.Health : 0);
 
         return KillRecapFormatter.BuildHtml(
             attacker.PlayerName, rawWeapon, isHeadshot,

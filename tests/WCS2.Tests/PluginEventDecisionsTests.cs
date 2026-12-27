@@ -539,16 +539,27 @@ public sealed class PluginEventDecisionsTests
     }
 
     [Fact]
-    public void ClipRefundAndStagingAndLethalSaveGates()
+    public void RefundSkipsNativeReadsAfterFailedGuards()
     {
-        // Chance 50%, roll 0.4 -> refund when weapon/clip allow it.
-        Assert.True(PluginEventDecisions.ShouldRefundClipAfterRoll(50f, 0.4, true, false, 30, 29));
-        Assert.False(PluginEventDecisions.ShouldRefundClipAfterRoll(50f, 0.6, true, false, 30, 29)); // roll missed
-        Assert.False(PluginEventDecisions.ShouldRefundClipAfterRoll(50f, 0.4, true, true, 30, 29)); // excluded
-        Assert.False(PluginEventDecisions.ShouldRefundClipAfterRoll(50f, 0.4, true, false, 30, 30)); // full
-        Assert.False(PluginEventDecisions.ShouldRefundClipAfterRoll(50f, 0.4, false, false, 30, 29));
-        Assert.False(PluginEventDecisions.ShouldRefundClipAfterRoll(0f, 0.0, true, false, 30, 29));
+        var weapon = new object();
+        object? Check(double roll, bool valid, bool excluded, int clip, float chance = 50f)
+            => PluginEventDecisions.RefundTarget(chance, roll, weapon,
+                w => chance > 0 && roll < 0.5 ? w : throw new InvalidOperationException(),
+                _ => valid, _ => valid ? excluded : throw new InvalidOperationException(),
+                _ => !excluded ? 30 : throw new InvalidOperationException(),
+                _ => !excluded ? clip : throw new InvalidOperationException());
 
+        Assert.Same(weapon, Check(0.4, true, false, 29));
+        Assert.Null(Check(0.6, true, false, 29));
+        Assert.Null(Check(0.4, true, true, 29));
+        Assert.Null(Check(0.4, true, false, 30));
+        Assert.Null(Check(0.4, false, false, 29));
+        Assert.Null(Check(0.0, true, false, 29, 0f));
+    }
+
+    [Fact]
+    public void StagingAndLethalSaveGates()
+    {
         Assert.Equal(64f, PluginEventDecisions.FireballEyeHeight(null));
         Assert.Equal(64f, PluginEventDecisions.FireballEyeHeight(0f));
         Assert.Equal(72f, PluginEventDecisions.FireballEyeHeight(72f));
