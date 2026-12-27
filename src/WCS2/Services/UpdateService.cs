@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -401,57 +403,17 @@ public sealed class UpdateService : IDisposable
                 return CacheResult(MakeError($"Could not parse current plugin version '{CurrentVersion}'.", now), configGen);
             }
 
-            string exactTagAsset = $"WCS2-{tagName.Trim()}-linux-x64.zip";
-            string? assetName = null;
-            string? browserUrl = null;
-            string? apiAssetUrl = null;
-            string? fallbackAssetName = null;
-            string? fallbackBrowserUrl = null;
-            string? fallbackApiAssetUrl = null;
-            string? sha256BrowserUrl = null;
-            string? sha256ApiUrl = null;
-
-            if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var asset in assetsEl.EnumerateArray())
-                {
-                    string name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? string.Empty) : string.Empty;
-                    string bUrl = asset.TryGetProperty("browser_download_url", out var bu) ? (bu.GetString() ?? string.Empty) : string.Empty;
-                    string aUrl = asset.TryGetProperty("url", out var au) ? (au.GetString() ?? string.Empty) : string.Empty;
-
-                    if (name.Equals(exactTagAsset, StringComparison.OrdinalIgnoreCase))
-                    {
-                        assetName = name;
-                        browserUrl = bUrl;
-                        apiAssetUrl = aUrl;
-                    }
-                    else if (fallbackAssetName == null
-                             && name.StartsWith("WCS2-", StringComparison.OrdinalIgnoreCase)
-                             && name.EndsWith("-linux-x64.zip", StringComparison.OrdinalIgnoreCase))
-                    {
-                        fallbackAssetName = name;
-                        fallbackBrowserUrl = bUrl;
-                        fallbackApiAssetUrl = aUrl;
-                    }
-                    else if (sha256BrowserUrl == null && sha256ApiUrl == null
-                             && name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
-                    {
-                        sha256BrowserUrl = bUrl;
-                        sha256ApiUrl = aUrl;
-                    }
-                }
-            }
-
-            if (assetName == null && fallbackAssetName != null)
-            {
-                assetName = fallbackAssetName;
-                browserUrl = fallbackBrowserUrl;
-                apiAssetUrl = fallbackApiAssetUrl;
-            }
+            // Only the asset named exactly after the release tag is installable.
+            // A differently-versioned WCS2-*-linux-x64.zip must never be picked as
+            // a fallback: its (valid) checksum would install the wrong version
+            // while the success message claims the tag version (WCS-139).
+            var selected = root.TryGetProperty("assets", out var assetsEl)
+                ? SelectReleaseAssets(assetsEl, tagName)
+                : new ReleaseAssets(null, null, null, null, null);
 
             bool updateAvailable = latestVer > currentVer;
             string status = updateAvailable
-                ? $"Update available: v{CurrentVersion} -> v{normalizedLatest}" + (assetName != null ? $" ({assetName})" : " (no linux-x64 .zip asset found)")
+                ? $"Update available: v{CurrentVersion} -> v{normalizedLatest}" + (selected.AssetName != null ? $" ({selected.AssetName})" : $" (no exact {ExactAssetName(tagName)} asset found)")
                 : $"WCS2 is up to date (current v{CurrentVersion}, latest v{normalizedLatest}).";
 
             return CacheResult(new UpdateCheckResult(
@@ -460,11 +422,11 @@ public sealed class UpdateService : IDisposable
                 CurrentVersion: CurrentVersion,
                 LatestVersion: normalizedLatest,
                 TagName: tagName,
-                AssetName: assetName,
-                BrowserDownloadUrl: browserUrl,
-                ApiAssetUrl: apiAssetUrl,
-                Sha256AssetBrowserUrl: sha256BrowserUrl,
-                Sha256AssetApiUrl: sha256ApiUrl,
+                AssetName: selected.AssetName,
+                BrowserDownloadUrl: selected.BrowserDownloadUrl,
+                ApiAssetUrl: selected.ApiAssetUrl,
+                Sha256AssetBrowserUrl: selected.Sha256BrowserUrl,
+                Sha256AssetApiUrl: selected.Sha256ApiUrl,
                 StatusMessage: status,
                 CheckedAtUtc: now), configGen);
         }
@@ -549,11 +511,13 @@ public sealed class UpdateService : IDisposable
                 return;
             }
 
+            string exactAssetName = ExactAssetName(check.TagName ?? $"v{check.LatestVersion}");
             if (string.IsNullOrWhiteSpace(check.AssetName)
+                || !check.AssetName.Equals(exactAssetName, StringComparison.OrdinalIgnoreCase)
                 || (string.IsNullOrWhiteSpace(check.BrowserDownloadUrl) && string.IsNullOrWhiteSpace(check.ApiAssetUrl)))
             {
                 NotifyRequester(requesterSlot, requesterSteamId,
-                    $"Release v{check.LatestVersion} has no matching WCS2-*-linux-x64.zip asset. Update aborted.",
+                    $"Release v{check.LatestVersion} has no exact {exactAssetName} asset. Update aborted.",
                     isError: true);
                 return;
             }
@@ -621,6 +585,18 @@ public sealed class UpdateService : IDisposable
             {
                 NotifyRequester(requesterSlot, requesterSteamId,
                     extractError ?? "Release archive contained no installable files. Update aborted.",
+                    isError: true);
+                return;
+            }
+
+            // The checksum only proves the archive is the one the release shipped,
+            // not that it was packaged from the tagged version. Verify the
+            // extracted assembly version before staging or installing anything,
+            // so a mis-packaged release cannot silently downgrade (WCS-139).
+            if (!TryValidateExtractedDllVersion(extractDir, check.LatestVersion, out string? dllVersionError))
+            {
+                NotifyRequester(requesterSlot, requesterSteamId,
+                    dllVersionError ?? "Extracted WCS2.dll version could not be verified. Update aborted.",
                     isError: true);
                 return;
             }
@@ -1201,6 +1177,126 @@ public sealed class UpdateService : IDisposable
         if (!Regex.IsMatch(tag, @"^[0-9]+\.[0-9]+\.[0-9]+$") || !Version.TryParse(tag, out var parsed))
             return false;
         version = parsed;
+        return true;
+    }
+
+    internal sealed record ReleaseAssets(
+        string? AssetName,
+        string? BrowserDownloadUrl,
+        string? ApiAssetUrl,
+        string? Sha256BrowserUrl,
+        string? Sha256ApiUrl);
+
+    internal static string ExactAssetName(string tagName) => $"WCS2-{tagName.Trim()}-linux-x64.zip";
+
+    /// <summary>
+    /// Picks the installable archive and the checksum file out of a release's
+    /// asset list. Only the archive named exactly after the release tag counts;
+    /// any other WCS2-*-linux-x64.zip is ignored instead of used as a fallback,
+    /// so a mis-packaged release is refused rather than silently installed
+    /// under the tag's version number (WCS-139). Internal for unit tests.
+    /// </summary>
+    internal static ReleaseAssets SelectReleaseAssets(JsonElement assets, string tagName)
+    {
+        string exactTagAsset = ExactAssetName(tagName);
+        string? assetName = null, browserUrl = null, apiAssetUrl = null;
+        string? sha256BrowserUrl = null, sha256ApiUrl = null;
+
+        if (assets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in assets.EnumerateArray())
+            {
+                string name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? string.Empty) : string.Empty;
+                string bUrl = asset.TryGetProperty("browser_download_url", out var bu) ? (bu.GetString() ?? string.Empty) : string.Empty;
+                string aUrl = asset.TryGetProperty("url", out var au) ? (au.GetString() ?? string.Empty) : string.Empty;
+
+                if (assetName == null && name.Equals(exactTagAsset, StringComparison.OrdinalIgnoreCase))
+                {
+                    assetName = name;
+                    browserUrl = bUrl;
+                    apiAssetUrl = aUrl;
+                }
+                else if (sha256BrowserUrl == null && sha256ApiUrl == null
+                         && name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                {
+                    sha256BrowserUrl = bUrl;
+                    sha256ApiUrl = aUrl;
+                }
+            }
+        }
+
+        return new ReleaseAssets(assetName, browserUrl, apiAssetUrl, sha256BrowserUrl, sha256ApiUrl);
+    }
+
+    /// <summary>
+    /// Numerically compares an assembly version (e.g. 3.6.11.0 as stamped from
+    /// the project version) with a stable release tag (e.g. v3.6.11). A missing
+    /// or zero revision matches; a nonzero revision or a preview/unsupported
+    /// tag never does. Internal for unit tests.
+    /// </summary>
+    internal static bool AssemblyVersionMatchesTag(Version assemblyVersion, string expectedVersion)
+    {
+        if (!TryParseSemVer(expectedVersion, out var expected))
+            return false;
+        return assemblyVersion.Major == expected.Major
+               && assemblyVersion.Minor == expected.Minor
+               && assemblyVersion.Build == expected.Build
+               && assemblyVersion.Revision is -1 or 0;
+    }
+
+    /// <summary>
+    /// Reads the extracted WCS2.dll's assembly metadata (without loading or
+    /// executing it) and verifies it is the WCS2 assembly at exactly the
+    /// release tag's version. Any mismatch or unreadable metadata is an error,
+    /// so the caller aborts before staging or installing anything (WCS-139).
+    /// Internal for unit tests.
+    /// </summary>
+    internal static bool TryValidateExtractedDllVersion(string extractDir, string expectedVersion, out string? error)
+    {
+        error = null;
+        string dllPath = Path.Combine(extractDir, "WCS2.dll");
+        if (!File.Exists(dllPath))
+        {
+            error = "Extracted archive is missing WCS2.dll. Update aborted.";
+            return false;
+        }
+
+        string assemblyName;
+        Version assemblyVersion;
+        try
+        {
+            using var stream = new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var peReader = new PEReader(stream);
+            if (!peReader.HasMetadata)
+            {
+                error = "Extracted WCS2.dll has no assembly metadata; its version cannot be verified. Update aborted.";
+                return false;
+            }
+
+            MetadataReader reader = peReader.GetMetadataReader();
+            AssemblyDefinition definition = reader.GetAssemblyDefinition();
+            assemblyName = reader.GetString(definition.Name);
+            assemblyVersion = definition.Version;
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or IOException or InvalidOperationException)
+        {
+            error = $"Extracted WCS2.dll version could not be read ({ex.Message}). Update aborted.";
+            return false;
+        }
+
+        if (!assemblyName.Equals("WCS2", StringComparison.OrdinalIgnoreCase))
+        {
+            error = $"Extracted WCS2.dll is assembly '{assemblyName}', not WCS2. Update aborted.";
+            return false;
+        }
+
+        if (!AssemblyVersionMatchesTag(assemblyVersion, expectedVersion))
+        {
+            error = $"Extracted WCS2.dll is version {assemblyVersion}, but the release is v{NormalizeVersionTag(expectedVersion)}. " +
+                    "Refusing to install a mis-packaged release. Update aborted.";
+            return false;
+        }
+
         return true;
     }
 
