@@ -306,7 +306,7 @@ public static class PluginEventDecisions
         => isValid && !isBot && !isHltv && connected;
 
     /// <summary>
-    /// Per-viewer HUD decision: match panel / open menu hides the bar and
+    /// Per-viewer HUD decision: match panel and ordinary menu mode hide the bar and
     /// toasts; a running demo preview wins over the live bar (but never
     /// while Panorama previewing); the live bar needs a loaded session and
     /// a known race. Toasts hide while previewing or off Panorama.
@@ -315,8 +315,11 @@ public static class PluginEventDecisions
         bool matchPanelVisible, bool previewing, bool panoramaOpen, bool classicMenuOpen,
         bool demoActive, bool demoRaceFound,
         bool pawnAlive, bool hasLoadedSession, bool raceFound,
-        bool usesPanorama)
+        bool usesPanorama, bool liveMenus = false)
     {
+        // Keep gameplay values and suppress only transient notifications during interaction.
+        if (liveMenus && !matchPanelVisible && (panoramaOpen || classicMenuOpen))
+            return (pawnAlive && hasLoadedSession && raceFound ? HudBarMode.Live : HudBarMode.None, true);
         if (matchPanelVisible || (!previewing && panoramaOpen) || classicMenuOpen)
             return (HudBarMode.Hidden, true);
         bool hideToasts = previewing || !usesPanorama;

@@ -24,6 +24,7 @@ public sealed class PlayerRecord
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
     public bool WeeklyHudEnabled { get; set; } = true;
+    public string? HudPreference { get; set; }
     public bool EffectsHudEnabled { get; set; } = true;
     public int WeeklyHudPosition { get; set; }
     public int SkillHudPosition { get; set; }

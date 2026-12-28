@@ -14,6 +14,20 @@ namespace WCS2.Tests;
 public sealed class PluginEventDecisionsTests
 {
     [Theory]
+    [InlineData(true,false,false)]
+    [InlineData(true,false,true)]
+    [InlineData(false,true,false)]
+    [InlineData(true,true,true)]
+    public void LiveHudStaysDuringMenus(bool panel, bool classic, bool preview)
+    {
+        (HudBarMode Mode,bool HideToasts) Frame(bool match, bool alive) =>
+            PluginEventDecisions.DecideHudBar(match,preview,panel,classic,true,true,alive,true,true,true,liveMenus:true);
+        Assert.Equal((HudBarMode.Live,true),Frame(false,true));
+        Assert.Equal((HudBarMode.Hidden,true),Frame(true,true));
+        Assert.Equal((HudBarMode.None,true),Frame(false,false));
+    }
+
+    [Theory]
     [InlineData(ObjectiveKind.BombPlanted, 50, 10, 50, "planting the bomb", true)]
     [InlineData(ObjectiveKind.BombPlanted, 0, 10, 0, "planting the bomb", true)]
     [InlineData(ObjectiveKind.BombPlanted, 50, 0, 50, "planting the bomb", false)]

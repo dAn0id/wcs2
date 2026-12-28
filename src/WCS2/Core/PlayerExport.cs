@@ -73,6 +73,7 @@ public static class PlayerExport
                 ["kill_recap_seconds"] = player.KillRecapSeconds,
                 ["shop_auto_buy_enabled"] = player.ShopAutoBuyEnabled,
                 ["weekly_hud_enabled"] = player.WeeklyHudEnabled,
+                ["hud_preference"] = player.HudPreference,
                 ["effects_hud_enabled"] = player.EffectsHudEnabled,
                 ["weekly_hud_position"] = player.WeeklyHudPosition,
                 ["skill_hud_position"] = player.SkillHudPosition,

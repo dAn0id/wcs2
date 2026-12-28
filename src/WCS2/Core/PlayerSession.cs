@@ -105,6 +105,7 @@ public sealed class PlayerSession : IPlayerSession
     public bool ShopAutoBuyEnabled { get; set; } = false;
     public bool WeeklyHudEnabled { get; set; } = true;
     public bool EffectsHudEnabled { get; set; } = true;
+    internal Hud.HudPreference HudPreference { get; set; }
     public int WeeklyHudPosition { get; set; }
     public int SkillHudPosition { get; set; }
 
@@ -318,6 +319,8 @@ public sealed class PlayerSession : IPlayerSession
         return false;
     }
 
+    private readonly Dictionary<string,float> _hudDurations = new(StringComparer.OrdinalIgnoreCase);
+    internal float HudDuration(string key) => _hudDurations.GetValueOrDefault(key);
     public void SetCooldown(string skillKey, float seconds)
     {
         if (seconds <= 0f)
@@ -325,11 +328,12 @@ public sealed class PlayerSession : IPlayerSession
             _cooldownExpiresAt.Remove(skillKey);
             return;
         }
+        _hudDurations[skillKey] = seconds;
         _cooldownExpiresAt[skillKey] = CooldownClock() + seconds;
     }
 
     public void ResetCooldown(string skillKey) => _cooldownExpiresAt.Remove(skillKey);
-    public void ResetAllCooldowns() => _cooldownExpiresAt.Clear();
+    public void ResetAllCooldowns() { _cooldownExpiresAt.Clear(); _hudDurations.Clear(); }
 
     // --- Active Shop Items & Per-Round Purchase Caps ---
 
@@ -432,6 +436,7 @@ public sealed class PlayerSession : IPlayerSession
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
             WeeklyHudEnabled = WeeklyHudEnabled,
             EffectsHudEnabled = EffectsHudEnabled,
+            HudPreference = HudPreference.Save(),
             WeeklyHudPosition = WeeklyHudPosition,
             SkillHudPosition = SkillHudPosition,
             ItemHudEnabled = ItemHudEnabled,

@@ -537,6 +537,7 @@ public sealed class ProgressionService : ISessionProvider
         cur.KillRecapSeconds = data.Player.KillRecapSeconds;
         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
         cur.WeeklyHudEnabled = data.Player.WeeklyHudEnabled;
+        cur.HudPreference = Hud.HudPreference.Parse(data.Player.HudPreference);
         cur.EffectsHudEnabled = data.Player.EffectsHudEnabled;
         cur.WeeklyHudPosition = data.Player.WeeklyHudPosition;
         cur.SkillHudPosition = data.Player.SkillHudPosition;

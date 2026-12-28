@@ -18,7 +18,7 @@ $inputs = @(Get-ChildItem "$source\panorama\images\custom_game\wcs2_ui\*.svg") +
 $packOptions = @()
 if ($HudOnly) {
     if ($MenusOnly) { throw 'Choose only one patch mode' }
-    $inputs = @($inputs | Where-Object BaseName -eq 'wcs2_hud_v2')
+    $inputs = @($inputs | Where-Object BaseName -in 'wcs2_menus_v2','wcs2_hud_v2','mini_cart','mini_mag','mini_heart','mini_shield','mini_vector','mini_runes')
     $packOptions = @('--hud-only')
 }
 if ($MenusOnly) {

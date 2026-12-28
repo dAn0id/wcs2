@@ -308,3 +308,623 @@
 .FxSweep.arc98 { clip: radial( 50% 50%, 0deg, 352.8deg ); }
 .FxSweep.arc99 { clip: radial( 50% 50%, 0deg, 356.4deg ); }
 .FxSweep.arc100 { clip: radial( 50% 50%, 0deg, 360.0deg ); }
+
+#miBase, #miWeekHead, #miSkillsHead { visibility: collapse; }
+.Mini #miBase, .Mini #miWeekHead, .Mini #miSkillsHead { visibility: visible; }
+#miBase { width: 1620px; height: 184px; vertical-align: bottom; }
+#miBase Label { font-family: Stratum2; text-align: center; white-space: nowrap; text-overflow: shrink; font-weight: bold; color: #fff4dc; font-size: 17px;  }
+#miniBack { margin-left: 0px; margin-top: 114px; width: 1620px; height: 70px; background-color: #101923; border-top: 2px solid #32465c; border-top-right-radius: 6px; }
+#miniVitals { margin-left: 584px; margin-top: 28px; width: 277px; height: 156px; background-color: #101923; border-top: 2px solid #32465c; border-top-right-radius: 6px; }
+#miniCenter { margin-left: 861px; margin-top: 0px; width: 168px; height: 184px; background-color: #101923; border-top: 2px solid #32465c; border-top-right-radius: 6px; }
+#miniWeekly { margin-left: 1029px; margin-top: 17px; width: 276px; height: 167px; background-color: #101923; border-top: 2px solid #32465c; border-top-right-radius: 6px; }
+#miniSkills { margin-left: 1305px; margin-top: 28px; width: 315px; height: 156px; background-color: #101923; border-top: 2px solid #32465c; border-top-right-radius: 6px; }
+#miCart { margin-left: 40px; margin-top: 123px; width: 26px; height: 23px; background-size: contain; background-repeat: no-repeat; background-position: center; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_cart.vsvg"); wash-color: #ffda84; }
+#miBase #miMoney { margin-left: 4px; margin-top: 148px; width: 98px; height: 27px; color: #ffda84; font-size: 21px; }
+#miBase #miRace { margin-left: 14px; margin-top: 3px; width: 179px; height: 23px; text-align: left; text-transform: uppercase; color: #d3e2f5; }
+#miBase #miPoints { margin-left: 194px; margin-top: 3px; width: 66px; height: 23px; text-align: right; color: #ffda84; }
+#miXpBar { margin-left: 14px; margin-top: 28px; width: 246px; height: 5px; background-color: #4a4659; }
+#miHpTrack { margin-left: 14px; margin-top: 38px; width: 246px; height: 24px; background-color: #070e17; border: 1px solid #697888; }
+#miHpFill { background-color: #c73d3a; }
+#miBase #miHp { width: 100%; vertical-align: center; text-shadow: 1px 1px 2px 2 #000000; }
+#miArmorTrack { margin-left: 14px; margin-top: 65px; width: 246px; height: 24px; background-color: #070e17; border: 1px solid #697888; }
+#miArmorFill { background-color: #2579bc; }
+#miBase #miArmor { width: 100%; vertical-align: center; text-shadow: 1px 1px 2px 2 #000000; }
+#miBase #miGun { margin-left: 4px; margin-top: 4px; width: 160px; height: 20px; font-size: 14px; color: #d0e3fa; }
+#miBase #miClip { margin-left: 14px; margin-top: 19px; width: 62px; height: 38px; font-size: 32px; text-align: right; }
+#miBase #miReserve { margin-left: 79px; margin-top: 24px; width: 46px; height: 29px; font-size: 23px; }
+#miMag { margin-left: 125px; margin-top: 26px; width: 24px; height: 24px; background-size: contain; background-repeat: no-repeat; background-position: center; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_mag.vsvg"); wash-color: #ffda84; visibility: collapse; }
+#miMag.shown { visibility: visible; }
+#miPortrait { margin-left: 31px; margin-top: 53px; width: 106px; height: 106px; background-size: contain; background-repeat: no-repeat; background-position: center;  }
+#miPortrait.race_archmage_proudmoore { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_archmage_proudmoore.vsvg"); }
+#miPortrait.race_archon_sorcerer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_archon_sorcerer.vsvg"); }
+#miPortrait.race_barbarian { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_barbarian.vsvg"); }
+#miPortrait.race_blood_mage { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_blood_mage.vsvg"); }
+#miPortrait.race_chronomancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_chronomancer.vsvg"); }
+#miPortrait.race_cryomancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_cryomancer.vsvg"); }
+#miPortrait.race_crypt_lord { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_crypt_lord.vsvg"); }
+#miPortrait.race_custom { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_custom.vsvg"); }
+#miPortrait.race_cyclone_strike_monk { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_cyclone_strike_monk.vsvg"); }
+#miPortrait.race_fat_guy { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_fat_guy.vsvg"); }
+#miPortrait.race_field_medic { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_field_medic.vsvg"); }
+#miPortrait.race_flame_predator { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_flame_predator.vsvg"); }
+#miPortrait.race_human_alliance { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_human_alliance.vsvg"); }
+#miPortrait.race_night_elves { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_night_elves.vsvg"); }
+#miPortrait.race_orcish_horde { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_orcish_horde.vsvg"); }
+#miPortrait.race_pyromancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_pyromancer.vsvg"); }
+#miPortrait.race_shadow_hunter { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_shadow_hunter.vsvg"); }
+#miPortrait.race_succubus_hunter { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_succubus_hunter.vsvg"); }
+#miPortrait.race_trickster { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_trickster.vsvg"); }
+#miPortrait.race_undead_scourge { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_undead_scourge.vsvg"); }
+#miPortrait.race_warden { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_warden.vsvg"); }
+#miPortrait.race_witch_doctor { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_witch_doctor.vsvg"); }
+#miBase #miLevel { margin-left: 62px; margin-top: 143px; width: 44px; height: 28px; font-size: 21px; background-color: #0c131d; border: 1px solid #f1c97e; border-radius: 6px; }
+.Mini #fxSide0 { horizontal-align: left; margin-left: 110px; transform: translateX(0px); width: 376px; height: 44px; margin-bottom: 14px; }
+.Mini #fxSide1 { horizontal-align: left; margin-left: 498px; transform: translateX(0px); width: 376px; height: 44px; margin-bottom: 14px; }
+.Mini #fxTile0 { margin-left: 0px; margin-top: 0px; }
+.Mini #fxTile1 { margin-left: 47px; margin-top: 0px; }
+.Mini #fxTile2 { margin-left: 94px; margin-top: 0px; }
+.Mini #fxTile3 { margin-left: 141px; margin-top: 0px; }
+.Mini #fxTile4 { margin-left: 188px; margin-top: 0px; }
+.Mini #fxTile5 { margin-left: 235px; margin-top: 0px; }
+.Mini #fxTile6 { margin-left: 282px; margin-top: 0px; }
+.Mini #fxTile7 { margin-left: 329px; margin-top: 0px; }
+.Mini #fxTile8 { margin-left: 0px; margin-top: 0px; }
+.Mini #fxTile9 { margin-left: 47px; margin-top: 0px; }
+.Mini #fxTile10 { margin-left: 94px; margin-top: 0px; }
+.Mini #fxTile11 { margin-left: 141px; margin-top: 0px; }
+.Mini #fxTile12 { margin-left: 188px; margin-top: 0px; }
+.Mini #fxTile13 { margin-left: 235px; margin-top: 0px; }
+.Mini #fxTile14 { margin-left: 282px; margin-top: 0px; }
+.Mini #fxTile15 { margin-left: 329px; margin-top: 0px; }
+.Mini .FxSide.single .FxTile { transform: translateY(0px); }
+.Mini #wkHud { horizontal-align: left; vertical-align: bottom; margin-left: 1031px; margin-bottom: 3px; width: 272px; height: 158px; }
+.Mini .WeeklyBox, .Mini .SkillBody { background-color: #00000000; }
+.Mini #miClassicTitle, .Mini .WeeklyRace, .Mini .WcsBar .Race, .Mini .WcsBar .SkillPoints, .Mini .WcsBar .Track { visibility: collapse; }
+.Mini .WcsBar .ShieldTrack.charged { visibility: visible; }
+.Mini #miWeekHead, .Mini #miSkillsHead { font-family: Stratum2; text-align: center; white-space: nowrap; text-overflow: shrink; font-weight: bold; color: #fff4dc; font-size: 17px; text-align: left; color: #d5e5f7; }
+.Mini .WeeklyRow { width: 94%; }
+.Mini .WeeklyTask .WeeklyName, .Mini .WeeklyRow .WeeklyValue { font-size: 14px; }
+.Mini .WeeklyTask .WeeklyReward { font-size: 12px; }
+.Mini #wkRow0 { margin-left: 3%; margin-top: 28px; }
+.Mini #wkRow1 { margin-left: 3%; margin-top: 49px; }
+.Mini #wkRow2 { margin-left: 3%; margin-top: 70px; }
+.Mini #wkRow3 { margin-left: 3%; margin-top: 91px; }
+.Mini #wkRow4 { margin-left: 3%; margin-top: 112px; }
+.Mini #wkRow5 { margin-left: 3%; margin-top: 133px; }
+.Mini #wcsBar { horizontal-align: left; margin-left: 1306px; margin-right: 0px; margin-bottom: 0px; width: 312px; }
+.Mini #wcsBar .SkillBody { height: 150px; }
+.Mini #miSkillsHead { margin-left: 12px; margin-top: 5px; }
+.Mini .WcsBar .Cell { margin-top: 39px; height: 106px; }
+.Mini .WcsBar .Tile.mastered { border-color: #ffdb82; box-shadow: #ffae36bb 0px 0px 5px 0px; }
+.Mini .WcsBar.size1 .Cell { width: 71px; margin-top: 39px; }
+.Mini .WcsBar.size1 .Tile { horizontal-align: center; width: 64px; height: 64px; }
+.Mini .WcsBar.size1 .Art { width: 54px; height: 54px; }
+.Mini .WcsBar.size1 .Caption { margin-top: 71px; font-size: 16px; }
+.Mini .WcsBar.size1 .Slot0 { margin-left: 120px; }
+.Mini .WcsBar.size2 .Cell { width: 71px; margin-top: 39px; }
+.Mini .WcsBar.size2 .Tile { horizontal-align: center; width: 64px; height: 64px; }
+.Mini .WcsBar.size2 .Art { width: 54px; height: 54px; }
+.Mini .WcsBar.size2 .Caption { margin-top: 71px; font-size: 16px; }
+.Mini .WcsBar.size2 .Slot0 { margin-left: 83px; }
+.Mini .WcsBar.size2 .Slot1 { margin-left: 156px; }
+.Mini .WcsBar.size3 .Cell { width: 71px; margin-top: 39px; }
+.Mini .WcsBar.size3 .Tile { horizontal-align: center; width: 64px; height: 64px; }
+.Mini .WcsBar.size3 .Art { width: 54px; height: 54px; }
+.Mini .WcsBar.size3 .Caption { margin-top: 71px; font-size: 16px; }
+.Mini .WcsBar.size3 .Slot0 { margin-left: 47px; }
+.Mini .WcsBar.size3 .Slot1 { margin-left: 120px; }
+.Mini .WcsBar.size3 .Slot2 { margin-left: 193px; }
+.Mini .WcsBar.size4 .Cell { width: 71px; margin-top: 39px; }
+.Mini .WcsBar.size4 .Tile { horizontal-align: center; width: 64px; height: 64px; }
+.Mini .WcsBar.size4 .Art { width: 54px; height: 54px; }
+.Mini .WcsBar.size4 .Caption { margin-top: 71px; font-size: 16px; }
+.Mini .WcsBar.size4 .Slot0 { margin-left: 10px; }
+.Mini .WcsBar.size4 .Slot1 { margin-left: 83px; }
+.Mini .WcsBar.size4 .Slot2 { margin-left: 156px; }
+.Mini .WcsBar.size4 .Slot3 { margin-left: 229px; }
+.Mini .WcsBar.size5 .Cell { width: 57px; margin-top: 45px; }
+.Mini .WcsBar.size5 .Tile { horizontal-align: center; width: 52px; height: 52px; }
+.Mini .WcsBar.size5 .Art { width: 42px; height: 42px; }
+.Mini .WcsBar.size5 .Caption { margin-top: 59px; font-size: 16px; }
+.Mini .WcsBar.size5 .Slot0 { margin-left: 9px; }
+.Mini .WcsBar.size5 .Slot1 { margin-left: 68px; }
+.Mini .WcsBar.size5 .Slot2 { margin-left: 127px; }
+.Mini .WcsBar.size5 .Slot3 { margin-left: 186px; }
+.Mini .WcsBar.size5 .Slot4 { margin-left: 245px; }
+.Mini .WcsBar.size6 .Cell { width: 47px; margin-top: 50px; }
+.Mini .WcsBar.size6 .Tile { horizontal-align: center; width: 42px; height: 42px; }
+.Mini .WcsBar.size6 .Art { width: 32px; height: 32px; }
+.Mini .WcsBar.size6 .Caption { margin-top: 49px; font-size: 13px; }
+.Mini .WcsBar.size6 .Slot0 { margin-left: 9px; }
+.Mini .WcsBar.size6 .Slot1 { margin-left: 58px; }
+.Mini .WcsBar.size6 .Slot2 { margin-left: 107px; }
+.Mini .WcsBar.size6 .Slot3 { margin-left: 156px; }
+.Mini .WcsBar.size6 .Slot4 { margin-left: 205px; }
+.Mini .WcsBar.size6 .Slot5 { margin-left: 254px; }
+.Mini .Shade { transition-property: clip; transition-duration: 0.24s; transition-timing-function: linear; }
+.Mini .Shade.cd1 { clip: radial( 50% 50%, 0deg, 3.6deg ); }
+.Mini .Shade.cd2 { clip: radial( 50% 50%, 0deg, 7.2deg ); }
+.Mini .Shade.cd3 { clip: radial( 50% 50%, 0deg, 10.8deg ); }
+.Mini .Shade.cd4 { clip: radial( 50% 50%, 0deg, 14.4deg ); }
+.Mini .Shade.cd5 { clip: radial( 50% 50%, 0deg, 18.0deg ); }
+.Mini .Shade.cd6 { clip: radial( 50% 50%, 0deg, 21.6deg ); }
+.Mini .Shade.cd7 { clip: radial( 50% 50%, 0deg, 25.2deg ); }
+.Mini .Shade.cd8 { clip: radial( 50% 50%, 0deg, 28.8deg ); }
+.Mini .Shade.cd9 { clip: radial( 50% 50%, 0deg, 32.4deg ); }
+.Mini .Shade.cd10 { clip: radial( 50% 50%, 0deg, 36.0deg ); }
+.Mini .Shade.cd11 { clip: radial( 50% 50%, 0deg, 39.6deg ); }
+.Mini .Shade.cd12 { clip: radial( 50% 50%, 0deg, 43.2deg ); }
+.Mini .Shade.cd13 { clip: radial( 50% 50%, 0deg, 46.8deg ); }
+.Mini .Shade.cd14 { clip: radial( 50% 50%, 0deg, 50.4deg ); }
+.Mini .Shade.cd15 { clip: radial( 50% 50%, 0deg, 54.0deg ); }
+.Mini .Shade.cd16 { clip: radial( 50% 50%, 0deg, 57.6deg ); }
+.Mini .Shade.cd17 { clip: radial( 50% 50%, 0deg, 61.2deg ); }
+.Mini .Shade.cd18 { clip: radial( 50% 50%, 0deg, 64.8deg ); }
+.Mini .Shade.cd19 { clip: radial( 50% 50%, 0deg, 68.4deg ); }
+.Mini .Shade.cd20 { clip: radial( 50% 50%, 0deg, 72.0deg ); }
+.Mini .Shade.cd21 { clip: radial( 50% 50%, 0deg, 75.6deg ); }
+.Mini .Shade.cd22 { clip: radial( 50% 50%, 0deg, 79.2deg ); }
+.Mini .Shade.cd23 { clip: radial( 50% 50%, 0deg, 82.8deg ); }
+.Mini .Shade.cd24 { clip: radial( 50% 50%, 0deg, 86.4deg ); }
+.Mini .Shade.cd25 { clip: radial( 50% 50%, 0deg, 90.0deg ); }
+.Mini .Shade.cd26 { clip: radial( 50% 50%, 0deg, 93.6deg ); }
+.Mini .Shade.cd27 { clip: radial( 50% 50%, 0deg, 97.2deg ); }
+.Mini .Shade.cd28 { clip: radial( 50% 50%, 0deg, 100.8deg ); }
+.Mini .Shade.cd29 { clip: radial( 50% 50%, 0deg, 104.4deg ); }
+.Mini .Shade.cd30 { clip: radial( 50% 50%, 0deg, 108.0deg ); }
+.Mini .Shade.cd31 { clip: radial( 50% 50%, 0deg, 111.6deg ); }
+.Mini .Shade.cd32 { clip: radial( 50% 50%, 0deg, 115.2deg ); }
+.Mini .Shade.cd33 { clip: radial( 50% 50%, 0deg, 118.8deg ); }
+.Mini .Shade.cd34 { clip: radial( 50% 50%, 0deg, 122.4deg ); }
+.Mini .Shade.cd35 { clip: radial( 50% 50%, 0deg, 126.0deg ); }
+.Mini .Shade.cd36 { clip: radial( 50% 50%, 0deg, 129.6deg ); }
+.Mini .Shade.cd37 { clip: radial( 50% 50%, 0deg, 133.2deg ); }
+.Mini .Shade.cd38 { clip: radial( 50% 50%, 0deg, 136.8deg ); }
+.Mini .Shade.cd39 { clip: radial( 50% 50%, 0deg, 140.4deg ); }
+.Mini .Shade.cd40 { clip: radial( 50% 50%, 0deg, 144.0deg ); }
+.Mini .Shade.cd41 { clip: radial( 50% 50%, 0deg, 147.6deg ); }
+.Mini .Shade.cd42 { clip: radial( 50% 50%, 0deg, 151.2deg ); }
+.Mini .Shade.cd43 { clip: radial( 50% 50%, 0deg, 154.8deg ); }
+.Mini .Shade.cd44 { clip: radial( 50% 50%, 0deg, 158.4deg ); }
+.Mini .Shade.cd45 { clip: radial( 50% 50%, 0deg, 162.0deg ); }
+.Mini .Shade.cd46 { clip: radial( 50% 50%, 0deg, 165.6deg ); }
+.Mini .Shade.cd47 { clip: radial( 50% 50%, 0deg, 169.2deg ); }
+.Mini .Shade.cd48 { clip: radial( 50% 50%, 0deg, 172.8deg ); }
+.Mini .Shade.cd49 { clip: radial( 50% 50%, 0deg, 176.4deg ); }
+.Mini .Shade.cd50 { clip: radial( 50% 50%, 0deg, 180.0deg ); }
+.Mini .Shade.cd51 { clip: radial( 50% 50%, 0deg, 183.6deg ); }
+.Mini .Shade.cd52 { clip: radial( 50% 50%, 0deg, 187.2deg ); }
+.Mini .Shade.cd53 { clip: radial( 50% 50%, 0deg, 190.8deg ); }
+.Mini .Shade.cd54 { clip: radial( 50% 50%, 0deg, 194.4deg ); }
+.Mini .Shade.cd55 { clip: radial( 50% 50%, 0deg, 198.0deg ); }
+.Mini .Shade.cd56 { clip: radial( 50% 50%, 0deg, 201.6deg ); }
+.Mini .Shade.cd57 { clip: radial( 50% 50%, 0deg, 205.2deg ); }
+.Mini .Shade.cd58 { clip: radial( 50% 50%, 0deg, 208.8deg ); }
+.Mini .Shade.cd59 { clip: radial( 50% 50%, 0deg, 212.4deg ); }
+.Mini .Shade.cd60 { clip: radial( 50% 50%, 0deg, 216.0deg ); }
+.Mini .Shade.cd61 { clip: radial( 50% 50%, 0deg, 219.6deg ); }
+.Mini .Shade.cd62 { clip: radial( 50% 50%, 0deg, 223.2deg ); }
+.Mini .Shade.cd63 { clip: radial( 50% 50%, 0deg, 226.8deg ); }
+.Mini .Shade.cd64 { clip: radial( 50% 50%, 0deg, 230.4deg ); }
+.Mini .Shade.cd65 { clip: radial( 50% 50%, 0deg, 234.0deg ); }
+.Mini .Shade.cd66 { clip: radial( 50% 50%, 0deg, 237.6deg ); }
+.Mini .Shade.cd67 { clip: radial( 50% 50%, 0deg, 241.2deg ); }
+.Mini .Shade.cd68 { clip: radial( 50% 50%, 0deg, 244.8deg ); }
+.Mini .Shade.cd69 { clip: radial( 50% 50%, 0deg, 248.4deg ); }
+.Mini .Shade.cd70 { clip: radial( 50% 50%, 0deg, 252.0deg ); }
+.Mini .Shade.cd71 { clip: radial( 50% 50%, 0deg, 255.6deg ); }
+.Mini .Shade.cd72 { clip: radial( 50% 50%, 0deg, 259.2deg ); }
+.Mini .Shade.cd73 { clip: radial( 50% 50%, 0deg, 262.8deg ); }
+.Mini .Shade.cd74 { clip: radial( 50% 50%, 0deg, 266.4deg ); }
+.Mini .Shade.cd75 { clip: radial( 50% 50%, 0deg, 270.0deg ); }
+.Mini .Shade.cd76 { clip: radial( 50% 50%, 0deg, 273.6deg ); }
+.Mini .Shade.cd77 { clip: radial( 50% 50%, 0deg, 277.2deg ); }
+.Mini .Shade.cd78 { clip: radial( 50% 50%, 0deg, 280.8deg ); }
+.Mini .Shade.cd79 { clip: radial( 50% 50%, 0deg, 284.4deg ); }
+.Mini .Shade.cd80 { clip: radial( 50% 50%, 0deg, 288.0deg ); }
+.Mini .Shade.cd81 { clip: radial( 50% 50%, 0deg, 291.6deg ); }
+.Mini .Shade.cd82 { clip: radial( 50% 50%, 0deg, 295.2deg ); }
+.Mini .Shade.cd83 { clip: radial( 50% 50%, 0deg, 298.8deg ); }
+.Mini .Shade.cd84 { clip: radial( 50% 50%, 0deg, 302.4deg ); }
+.Mini .Shade.cd85 { clip: radial( 50% 50%, 0deg, 306.0deg ); }
+.Mini .Shade.cd86 { clip: radial( 50% 50%, 0deg, 309.6deg ); }
+.Mini .Shade.cd87 { clip: radial( 50% 50%, 0deg, 313.2deg ); }
+.Mini .Shade.cd88 { clip: radial( 50% 50%, 0deg, 316.8deg ); }
+.Mini .Shade.cd89 { clip: radial( 50% 50%, 0deg, 320.4deg ); }
+.Mini .Shade.cd90 { clip: radial( 50% 50%, 0deg, 324.0deg ); }
+.Mini .Shade.cd91 { clip: radial( 50% 50%, 0deg, 327.6deg ); }
+.Mini .Shade.cd92 { clip: radial( 50% 50%, 0deg, 331.2deg ); }
+.Mini .Shade.cd93 { clip: radial( 50% 50%, 0deg, 334.8deg ); }
+.Mini .Shade.cd94 { clip: radial( 50% 50%, 0deg, 338.4deg ); }
+.Mini .Shade.cd95 { clip: radial( 50% 50%, 0deg, 342.0deg ); }
+.Mini .Shade.cd96 { clip: radial( 50% 50%, 0deg, 345.6deg ); }
+.Mini .Shade.cd97 { clip: radial( 50% 50%, 0deg, 349.2deg ); }
+.Mini .Shade.cd98 { clip: radial( 50% 50%, 0deg, 352.8deg ); }
+.Mini .Shade.cd99 { clip: radial( 50% 50%, 0deg, 356.4deg ); }
+.Mini .Shade.cd100 { clip: radial( 50% 50%, 0deg, 360.0deg ); }
+
+#miSkin, #miOrbit, #miHeart, #miShield, #miHpRing, #miArmorRing, #miAmmoLine { visibility: collapse; }
+.skinVektor #miSkin { visibility: visible; width: 1620px; height: 184px; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_vector.vsvg"); }
+.skinVektor #miniBack { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinVektor #miniVitals { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinVektor #miniCenter { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinVektor #miniWeekly { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinVektor #miniSkills { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinVektor #miniVitals { margin-left: 600px; margin-top: 28px; width: 270px; height: 86px;  }
+.skinVektor #miHpTrack { margin-left: 34px; margin-top: 39px; width: 216px; height: 22px;  }
+.skinVektor #miHeart { margin-left: 5px; margin-top: 40px; width: 20px; height: 20px; visibility: visible; wash-color: #ff746d; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_heart.vsvg"); }
+.skinVektor #miArmorTrack { margin-left: 34px; margin-top: 65px; width: 216px; height: 22px;  }
+.skinVektor #miShield { margin-left: 5px; margin-top: 66px; width: 20px; height: 20px; visibility: visible; wash-color: #8bd3ff; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_shield.vsvg"); }
+.skinVektor #miniVitals { height: 92px; }
+.skinVektor #miBase #miRace { margin-top: 0px; }
+.skinVektor #miXpBar { margin-left: 7px; margin-top: 25px; width: 243px; height: 5px;  }
+.skinVektor #miBase #miPoints { margin-top: 0px; margin-left: 183px; }
+.skinRunes #miSkin { visibility: visible; width: 1620px; height: 184px; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_runes.vsvg"); }
+.skinRunes #miniBack { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinRunes #miniVitals { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinRunes #miniCenter { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinRunes #miniWeekly { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinRunes #miniSkills { background-color: #00000000; border-top: 0px solid #00000000; }
+.skinRunes #miniVitals { margin-left: 600px; margin-top: 28px; width: 270px; height: 86px;  }
+.skinRunes #miHpTrack { margin-left: 34px; margin-top: 39px; width: 216px; height: 22px;  }
+.skinRunes #miHeart { margin-left: 5px; margin-top: 40px; width: 20px; height: 20px; visibility: visible; wash-color: #ff746d; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_heart.vsvg"); }
+.skinRunes #miArmorTrack { margin-left: 34px; margin-top: 65px; width: 216px; height: 22px;  }
+.skinRunes #miShield { margin-left: 5px; margin-top: 66px; width: 20px; height: 20px; visibility: visible; wash-color: #8bd3ff; background-size: 100% 100%; background-repeat: no-repeat; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_shield.vsvg"); }
+.skinRunes #miniVitals { height: 92px; }
+.skinRunes #miBase #miRace { margin-top: 0px; }
+.skinRunes #miXpBar { margin-left: 7px; margin-top: 25px; width: 243px; height: 5px;  }
+.skinRunes #miBase #miPoints { margin-top: 0px; margin-left: 183px; }
+.skinVektor #miniCenter { margin-left: 876px; margin-top: 46px; width: 295px; height: 138px;  }
+.skinVektor #miPortrait { margin-left: 5px; margin-top: 3px; width: 118px; height: 118px;  }
+.skinVektor #miBase #miLevel { margin-left: 42px; margin-top: 102px; width: 44px; height: 28px;  }
+.skinVektor #miBase #miGun { margin-left: 133px; margin-top: 29px; width: 139px; height: 23px;  }
+.skinVektor #miBase #miClip { margin-left: 125px; margin-top: 52px; width: 68px; height: 43px; font-size: 36px; }
+.skinVektor #miBase #miReserve { margin-left: 193px; margin-top: 60px; width: 46px; height: 32px;  }
+.skinVektor #miMag { margin-left: 240px; margin-top: 60px; width: 26px; height: 26px;  }
+.skinVektor #miAmmoLine.shown { margin-left: 135px; margin-top: 104px; width: 126px; height: 9px; visibility: visible; background-color: #435766; }
+.skinVektor #miAmmoFill { background-color: #faca77; transition-duration: 0s; }
+.skinVektor #miHpFill { background-color: #129a82; }
+.skinVektor #miXp { background-color: #6affd4; }
+.skinVektor #wkHud { margin-left: 313px; margin-top: 22px; width: 288px; height: 174px; margin-bottom: 0px; vertical-align: top; }
+.skinVektor #wkHud .WeeklyBox { background-color: #092029; border-left: 5px solid #42ebce; }
+.skinVektor #wcsBar { margin-left: 1197px; width: 410px; }
+.skinVektor #wcsBar .Tile { border-radius: 2px; background-color: #162f39; }
+.skinVektor #wcsBar .Tile.mastered { border-color: #56ffdb; box-shadow: #3cd1c5aa 0px 0px 5px 0px; }
+.skinVektor #wcsBar.size1 .Cell { width: 90px; margin-top: 32px; height: 109px; }
+.skinVektor #wcsBar.size1 .Tile { width: 76px; height: 76px; }
+.skinVektor #wcsBar.size1 .Art { width: 66px; height: 66px; }
+.skinVektor #wcsBar.size1 .Caption { margin-top: 80px; font-size: 16px; }
+.skinVektor #wcsBar.size1 .Slot0 { margin-left: 158px; }
+.skinVektor #wcsBar.size2 .Cell { width: 90px; margin-top: 32px; height: 109px; }
+.skinVektor #wcsBar.size2 .Tile { width: 76px; height: 76px; }
+.skinVektor #wcsBar.size2 .Art { width: 66px; height: 66px; }
+.skinVektor #wcsBar.size2 .Caption { margin-top: 80px; font-size: 16px; }
+.skinVektor #wcsBar.size2 .Slot0 { margin-left: 111px; }
+.skinVektor #wcsBar.size2 .Slot1 { margin-left: 205px; }
+.skinVektor #wcsBar.size3 .Cell { width: 90px; margin-top: 32px; height: 109px; }
+.skinVektor #wcsBar.size3 .Tile { width: 76px; height: 76px; }
+.skinVektor #wcsBar.size3 .Art { width: 66px; height: 66px; }
+.skinVektor #wcsBar.size3 .Caption { margin-top: 80px; font-size: 16px; }
+.skinVektor #wcsBar.size3 .Slot0 { margin-left: 64px; }
+.skinVektor #wcsBar.size3 .Slot1 { margin-left: 158px; }
+.skinVektor #wcsBar.size3 .Slot2 { margin-left: 252px; }
+.skinVektor #wcsBar.size4 .Cell { width: 90px; margin-top: 32px; height: 109px; }
+.skinVektor #wcsBar.size4 .Tile { width: 76px; height: 76px; }
+.skinVektor #wcsBar.size4 .Art { width: 66px; height: 66px; }
+.skinVektor #wcsBar.size4 .Caption { margin-top: 80px; font-size: 16px; }
+.skinVektor #wcsBar.size4 .Slot0 { margin-left: 17px; }
+.skinVektor #wcsBar.size4 .Slot1 { margin-left: 111px; }
+.skinVektor #wcsBar.size4 .Slot2 { margin-left: 205px; }
+.skinVektor #wcsBar.size4 .Slot3 { margin-left: 299px; }
+.skinVektor #wcsBar.size5 .Cell { width: 72px; margin-top: 37.5px; height: 109px; }
+.skinVektor #wcsBar.size5 .Tile { width: 65px; height: 65px; }
+.skinVektor #wcsBar.size5 .Art { width: 55px; height: 55px; }
+.skinVektor #wcsBar.size5 .Caption { margin-top: 69px; font-size: 16px; }
+.skinVektor #wcsBar.size5 .Slot0 { margin-left: 15px; }
+.skinVektor #wcsBar.size5 .Slot1 { margin-left: 91px; }
+.skinVektor #wcsBar.size5 .Slot2 { margin-left: 167px; }
+.skinVektor #wcsBar.size5 .Slot3 { margin-left: 243px; }
+.skinVektor #wcsBar.size5 .Slot4 { margin-left: 319px; }
+.skinVektor #wcsBar.size6 .Cell { width: 61px; margin-top: 42.5px; height: 109px; }
+.skinVektor #wcsBar.size6 .Tile { width: 55px; height: 55px; }
+.skinVektor #wcsBar.size6 .Art { width: 45px; height: 45px; }
+.skinVektor #wcsBar.size6 .Caption { margin-top: 59px; font-size: 16px; }
+.skinVektor #wcsBar.size6 .Slot0 { margin-left: 10px; }
+.skinVektor #wcsBar.size6 .Slot1 { margin-left: 75px; }
+.skinVektor #wcsBar.size6 .Slot2 { margin-left: 140px; }
+.skinVektor #wcsBar.size6 .Slot3 { margin-left: 205px; }
+.skinVektor #wcsBar.size6 .Slot4 { margin-left: 270px; }
+.skinVektor #wcsBar.size6 .Slot5 { margin-left: 335px; }
+.skinRunes #wkHud { margin-left: 1320px; margin-bottom: 8px; width: 283px; }
+.skinRunes #wcsBar { margin-left: 1001px; width: 304px; }
+.skinRunes #miSkillsHead { margin-left: 26px; margin-top: 12px; color: #ffda92; }
+.skinRunes #miWeekHead { color: #ffda92; }
+.skinRunes #miBase #miRace { color: #ffe198; }
+.skinRunes #miXp { background-color: #ffe198; }
+.skinRunes #miniCenter { margin-left: 878px; margin-top: 14px; width: 147px; height: 170px;  }
+.skinRunes #miBase #miGun { margin-left: 0px; margin-top: 0px; width: 147px; height: 18px;  }
+.skinRunes #miBase #miClip { margin-left: 11px; margin-top: 14px; width: 61px; height: 34px; font-size: 27px; }
+.skinRunes #miBase #miReserve { margin-left: 72px; margin-top: 17px; width: 40px; height: 30px; font-size: 21px; }
+.skinRunes #miMag { margin-left: 111px; margin-top: 19px; width: 21px; height: 21px;  }
+.skinRunes #miPortrait { margin-left: 22px; margin-top: 51px; width: 103px; height: 103px;  }
+.skinRunes #miBase #miLevel { margin-left: 52px; margin-top: 137px; width: 44px; height: 26px;  }
+.skinRunes #wcsBar .Tile { background-color: #422047; }
+.skinRunes #wcsBar .Tile.mastered { border-color: #ffe287; box-shadow: #f7ae3cbb 0px 0px 6px 0px; }
+.skinOrbit #miOrbit { visibility: visible; width: 1620px; height: 242px; vertical-align: bottom; }
+.skinOrbit #miOrbit Label { font-family: Stratum2; text-align: center; color: #cddaff; font-size: 16px; font-weight: bold; }
+.skinOrbit #miOrbitPortrait { margin-left: 646px; margin-top: 4px; width: 92px; height: 92px; background-size: contain; background-position: center; background-repeat: no-repeat; background-color: #121420; border-radius: 50%; border: 3px solid #99a2ff; }
+#miOrbitPortrait.race_archmage_proudmoore { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_archmage_proudmoore.vsvg"); }
+#miOrbitPortrait.race_archon_sorcerer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_archon_sorcerer.vsvg"); }
+#miOrbitPortrait.race_barbarian { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_barbarian.vsvg"); }
+#miOrbitPortrait.race_blood_mage { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_blood_mage.vsvg"); }
+#miOrbitPortrait.race_chronomancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_chronomancer.vsvg"); }
+#miOrbitPortrait.race_cryomancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_cryomancer.vsvg"); }
+#miOrbitPortrait.race_crypt_lord { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_crypt_lord.vsvg"); }
+#miOrbitPortrait.race_custom { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_custom.vsvg"); }
+#miOrbitPortrait.race_cyclone_strike_monk { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_cyclone_strike_monk.vsvg"); }
+#miOrbitPortrait.race_fat_guy { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_fat_guy.vsvg"); }
+#miOrbitPortrait.race_field_medic { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_field_medic.vsvg"); }
+#miOrbitPortrait.race_flame_predator { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_flame_predator.vsvg"); }
+#miOrbitPortrait.race_human_alliance { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_human_alliance.vsvg"); }
+#miOrbitPortrait.race_night_elves { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_night_elves.vsvg"); }
+#miOrbitPortrait.race_orcish_horde { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_orcish_horde.vsvg"); }
+#miOrbitPortrait.race_pyromancer { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_pyromancer.vsvg"); }
+#miOrbitPortrait.race_shadow_hunter { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_shadow_hunter.vsvg"); }
+#miOrbitPortrait.race_succubus_hunter { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_succubus_hunter.vsvg"); }
+#miOrbitPortrait.race_trickster { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_trickster.vsvg"); }
+#miOrbitPortrait.race_undead_scourge { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_undead_scourge.vsvg"); }
+#miOrbitPortrait.race_warden { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_warden.vsvg"); }
+#miOrbitPortrait.race_witch_doctor { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/race_witch_doctor.vsvg"); }
+.skinOrbit #miOrbit #miOrbitLevel { margin-left: 672px; margin-top: 75px; width: 40px; height: 23px; background-color: #292951; border: 1px solid #99a2ff; border-radius: 10px; }
+.skinOrbit #miniBack { background-color: #101320; border-top: 2px solid #827ad6; }
+.skinOrbit #miniVitals { margin-left: 582px; margin-top: 38px; width: 221px; height: 146px; background-color: #101320; border-radius: 16px 16px 0px 0px; border-top: 2px solid #827ad6; }
+.skinOrbit #miBase #miRace { margin-left: 10px; margin-top: 4px; width: 145px; height: 22px; color: #c2b9ff; }
+.skinOrbit #miBase #miPoints { margin-left: 156px; margin-top: 4px; width: 54px; height: 22px;  }
+.skinOrbit #miXpBar { margin-left: 12px; margin-top: 28px; width: 197px; height: 4px;  }
+.skinOrbit #miXp { background-color: #9990ff; }
+.skinOrbit #miHpTrack { margin-left: 10px; margin-top: 40px; width: 94px; height: 94px; border-radius: 50%; border: 0px solid #00000000; background-color: #080c18; }
+.skinOrbit #miHpFill { visibility: collapse; }
+.skinOrbit #miHpRing { visibility: visible; width: 100%; height: 100%; border-radius: 50%; border: 5px solid #ff7388; }
+.skinOrbit #miBase #miHp { color: #ff7388; width: 78px; horizontal-align: center; font-size: 16px; }
+.skinOrbit #miArmorTrack { margin-left: 116px; margin-top: 40px; width: 94px; height: 94px; border-radius: 50%; border: 0px solid #00000000; background-color: #080c18; }
+.skinOrbit #miArmorFill { visibility: collapse; }
+.skinOrbit #miArmorRing { visibility: visible; width: 100%; height: 100%; border-radius: 50%; border: 5px solid #80daff; }
+.skinOrbit #miBase #miArmor { color: #80daff; width: 78px; horizontal-align: center; font-size: 16px; }
+.skinOrbit #miniVitals .ring0 { visibility: collapse; }
+.skinOrbit #miniVitals .ring1 { clip: radial( 50% 50%, 0deg, 3.6deg ); }
+.skinOrbit #miniVitals .ring2 { clip: radial( 50% 50%, 0deg, 7.2deg ); }
+.skinOrbit #miniVitals .ring3 { clip: radial( 50% 50%, 0deg, 10.8deg ); }
+.skinOrbit #miniVitals .ring4 { clip: radial( 50% 50%, 0deg, 14.4deg ); }
+.skinOrbit #miniVitals .ring5 { clip: radial( 50% 50%, 0deg, 18.0deg ); }
+.skinOrbit #miniVitals .ring6 { clip: radial( 50% 50%, 0deg, 21.6deg ); }
+.skinOrbit #miniVitals .ring7 { clip: radial( 50% 50%, 0deg, 25.2deg ); }
+.skinOrbit #miniVitals .ring8 { clip: radial( 50% 50%, 0deg, 28.8deg ); }
+.skinOrbit #miniVitals .ring9 { clip: radial( 50% 50%, 0deg, 32.4deg ); }
+.skinOrbit #miniVitals .ring10 { clip: radial( 50% 50%, 0deg, 36.0deg ); }
+.skinOrbit #miniVitals .ring11 { clip: radial( 50% 50%, 0deg, 39.6deg ); }
+.skinOrbit #miniVitals .ring12 { clip: radial( 50% 50%, 0deg, 43.2deg ); }
+.skinOrbit #miniVitals .ring13 { clip: radial( 50% 50%, 0deg, 46.8deg ); }
+.skinOrbit #miniVitals .ring14 { clip: radial( 50% 50%, 0deg, 50.4deg ); }
+.skinOrbit #miniVitals .ring15 { clip: radial( 50% 50%, 0deg, 54.0deg ); }
+.skinOrbit #miniVitals .ring16 { clip: radial( 50% 50%, 0deg, 57.6deg ); }
+.skinOrbit #miniVitals .ring17 { clip: radial( 50% 50%, 0deg, 61.2deg ); }
+.skinOrbit #miniVitals .ring18 { clip: radial( 50% 50%, 0deg, 64.8deg ); }
+.skinOrbit #miniVitals .ring19 { clip: radial( 50% 50%, 0deg, 68.4deg ); }
+.skinOrbit #miniVitals .ring20 { clip: radial( 50% 50%, 0deg, 72.0deg ); }
+.skinOrbit #miniVitals .ring21 { clip: radial( 50% 50%, 0deg, 75.6deg ); }
+.skinOrbit #miniVitals .ring22 { clip: radial( 50% 50%, 0deg, 79.2deg ); }
+.skinOrbit #miniVitals .ring23 { clip: radial( 50% 50%, 0deg, 82.8deg ); }
+.skinOrbit #miniVitals .ring24 { clip: radial( 50% 50%, 0deg, 86.4deg ); }
+.skinOrbit #miniVitals .ring25 { clip: radial( 50% 50%, 0deg, 90.0deg ); }
+.skinOrbit #miniVitals .ring26 { clip: radial( 50% 50%, 0deg, 93.6deg ); }
+.skinOrbit #miniVitals .ring27 { clip: radial( 50% 50%, 0deg, 97.2deg ); }
+.skinOrbit #miniVitals .ring28 { clip: radial( 50% 50%, 0deg, 100.8deg ); }
+.skinOrbit #miniVitals .ring29 { clip: radial( 50% 50%, 0deg, 104.4deg ); }
+.skinOrbit #miniVitals .ring30 { clip: radial( 50% 50%, 0deg, 108.0deg ); }
+.skinOrbit #miniVitals .ring31 { clip: radial( 50% 50%, 0deg, 111.6deg ); }
+.skinOrbit #miniVitals .ring32 { clip: radial( 50% 50%, 0deg, 115.2deg ); }
+.skinOrbit #miniVitals .ring33 { clip: radial( 50% 50%, 0deg, 118.8deg ); }
+.skinOrbit #miniVitals .ring34 { clip: radial( 50% 50%, 0deg, 122.4deg ); }
+.skinOrbit #miniVitals .ring35 { clip: radial( 50% 50%, 0deg, 126.0deg ); }
+.skinOrbit #miniVitals .ring36 { clip: radial( 50% 50%, 0deg, 129.6deg ); }
+.skinOrbit #miniVitals .ring37 { clip: radial( 50% 50%, 0deg, 133.2deg ); }
+.skinOrbit #miniVitals .ring38 { clip: radial( 50% 50%, 0deg, 136.8deg ); }
+.skinOrbit #miniVitals .ring39 { clip: radial( 50% 50%, 0deg, 140.4deg ); }
+.skinOrbit #miniVitals .ring40 { clip: radial( 50% 50%, 0deg, 144.0deg ); }
+.skinOrbit #miniVitals .ring41 { clip: radial( 50% 50%, 0deg, 147.6deg ); }
+.skinOrbit #miniVitals .ring42 { clip: radial( 50% 50%, 0deg, 151.2deg ); }
+.skinOrbit #miniVitals .ring43 { clip: radial( 50% 50%, 0deg, 154.8deg ); }
+.skinOrbit #miniVitals .ring44 { clip: radial( 50% 50%, 0deg, 158.4deg ); }
+.skinOrbit #miniVitals .ring45 { clip: radial( 50% 50%, 0deg, 162.0deg ); }
+.skinOrbit #miniVitals .ring46 { clip: radial( 50% 50%, 0deg, 165.6deg ); }
+.skinOrbit #miniVitals .ring47 { clip: radial( 50% 50%, 0deg, 169.2deg ); }
+.skinOrbit #miniVitals .ring48 { clip: radial( 50% 50%, 0deg, 172.8deg ); }
+.skinOrbit #miniVitals .ring49 { clip: radial( 50% 50%, 0deg, 176.4deg ); }
+.skinOrbit #miniVitals .ring50 { clip: radial( 50% 50%, 0deg, 180.0deg ); }
+.skinOrbit #miniVitals .ring51 { clip: radial( 50% 50%, 0deg, 183.6deg ); }
+.skinOrbit #miniVitals .ring52 { clip: radial( 50% 50%, 0deg, 187.2deg ); }
+.skinOrbit #miniVitals .ring53 { clip: radial( 50% 50%, 0deg, 190.8deg ); }
+.skinOrbit #miniVitals .ring54 { clip: radial( 50% 50%, 0deg, 194.4deg ); }
+.skinOrbit #miniVitals .ring55 { clip: radial( 50% 50%, 0deg, 198.0deg ); }
+.skinOrbit #miniVitals .ring56 { clip: radial( 50% 50%, 0deg, 201.6deg ); }
+.skinOrbit #miniVitals .ring57 { clip: radial( 50% 50%, 0deg, 205.2deg ); }
+.skinOrbit #miniVitals .ring58 { clip: radial( 50% 50%, 0deg, 208.8deg ); }
+.skinOrbit #miniVitals .ring59 { clip: radial( 50% 50%, 0deg, 212.4deg ); }
+.skinOrbit #miniVitals .ring60 { clip: radial( 50% 50%, 0deg, 216.0deg ); }
+.skinOrbit #miniVitals .ring61 { clip: radial( 50% 50%, 0deg, 219.6deg ); }
+.skinOrbit #miniVitals .ring62 { clip: radial( 50% 50%, 0deg, 223.2deg ); }
+.skinOrbit #miniVitals .ring63 { clip: radial( 50% 50%, 0deg, 226.8deg ); }
+.skinOrbit #miniVitals .ring64 { clip: radial( 50% 50%, 0deg, 230.4deg ); }
+.skinOrbit #miniVitals .ring65 { clip: radial( 50% 50%, 0deg, 234.0deg ); }
+.skinOrbit #miniVitals .ring66 { clip: radial( 50% 50%, 0deg, 237.6deg ); }
+.skinOrbit #miniVitals .ring67 { clip: radial( 50% 50%, 0deg, 241.2deg ); }
+.skinOrbit #miniVitals .ring68 { clip: radial( 50% 50%, 0deg, 244.8deg ); }
+.skinOrbit #miniVitals .ring69 { clip: radial( 50% 50%, 0deg, 248.4deg ); }
+.skinOrbit #miniVitals .ring70 { clip: radial( 50% 50%, 0deg, 252.0deg ); }
+.skinOrbit #miniVitals .ring71 { clip: radial( 50% 50%, 0deg, 255.6deg ); }
+.skinOrbit #miniVitals .ring72 { clip: radial( 50% 50%, 0deg, 259.2deg ); }
+.skinOrbit #miniVitals .ring73 { clip: radial( 50% 50%, 0deg, 262.8deg ); }
+.skinOrbit #miniVitals .ring74 { clip: radial( 50% 50%, 0deg, 266.4deg ); }
+.skinOrbit #miniVitals .ring75 { clip: radial( 50% 50%, 0deg, 270.0deg ); }
+.skinOrbit #miniVitals .ring76 { clip: radial( 50% 50%, 0deg, 273.6deg ); }
+.skinOrbit #miniVitals .ring77 { clip: radial( 50% 50%, 0deg, 277.2deg ); }
+.skinOrbit #miniVitals .ring78 { clip: radial( 50% 50%, 0deg, 280.8deg ); }
+.skinOrbit #miniVitals .ring79 { clip: radial( 50% 50%, 0deg, 284.4deg ); }
+.skinOrbit #miniVitals .ring80 { clip: radial( 50% 50%, 0deg, 288.0deg ); }
+.skinOrbit #miniVitals .ring81 { clip: radial( 50% 50%, 0deg, 291.6deg ); }
+.skinOrbit #miniVitals .ring82 { clip: radial( 50% 50%, 0deg, 295.2deg ); }
+.skinOrbit #miniVitals .ring83 { clip: radial( 50% 50%, 0deg, 298.8deg ); }
+.skinOrbit #miniVitals .ring84 { clip: radial( 50% 50%, 0deg, 302.4deg ); }
+.skinOrbit #miniVitals .ring85 { clip: radial( 50% 50%, 0deg, 306.0deg ); }
+.skinOrbit #miniVitals .ring86 { clip: radial( 50% 50%, 0deg, 309.6deg ); }
+.skinOrbit #miniVitals .ring87 { clip: radial( 50% 50%, 0deg, 313.2deg ); }
+.skinOrbit #miniVitals .ring88 { clip: radial( 50% 50%, 0deg, 316.8deg ); }
+.skinOrbit #miniVitals .ring89 { clip: radial( 50% 50%, 0deg, 320.4deg ); }
+.skinOrbit #miniVitals .ring90 { clip: radial( 50% 50%, 0deg, 324.0deg ); }
+.skinOrbit #miniVitals .ring91 { clip: radial( 50% 50%, 0deg, 327.6deg ); }
+.skinOrbit #miniVitals .ring92 { clip: radial( 50% 50%, 0deg, 331.2deg ); }
+.skinOrbit #miniVitals .ring93 { clip: radial( 50% 50%, 0deg, 334.8deg ); }
+.skinOrbit #miniVitals .ring94 { clip: radial( 50% 50%, 0deg, 338.4deg ); }
+.skinOrbit #miniVitals .ring95 { clip: radial( 50% 50%, 0deg, 342.0deg ); }
+.skinOrbit #miniVitals .ring96 { clip: radial( 50% 50%, 0deg, 345.6deg ); }
+.skinOrbit #miniVitals .ring97 { clip: radial( 50% 50%, 0deg, 349.2deg ); }
+.skinOrbit #miniVitals .ring98 { clip: radial( 50% 50%, 0deg, 352.8deg ); }
+.skinOrbit #miniVitals .ring99 { clip: radial( 50% 50%, 0deg, 356.4deg ); }
+.skinOrbit #miniVitals .ring100 { clip: radial( 50% 50%, 0deg, 360.0deg ); }
+.skinOrbit #miniCenter { margin-left: 1117px; margin-top: 67px; width: 118px; height: 117px; background-color: #101320; border-radius: 16px 16px 0px 0px; border-top: 2px solid #827ad6; }
+.skinOrbit #miPortrait { visibility: collapse; }
+.skinOrbit #miLevel { visibility: collapse; }
+.skinOrbit #miBase #miGun { margin-left: 3px; margin-top: 29px; width: 112px; height: 22px;  }
+.skinOrbit #miBase #miClip { margin-left: 2px; margin-top: 52px; width: 55px; height: 42px; font-size: 32px; }
+.skinOrbit #miBase #miReserve { margin-left: 58px; margin-top: 58px; width: 33px; height: 30px; font-size: 20px; }
+.skinOrbit #miMag { margin-left: 91px; margin-top: 61px; width: 20px; height: 20px;  }
+.skinOrbit #miGunTitle { margin-left: 1118px; margin-top: 133px; width: 116px; height: 22px;  }
+.skinOrbit #fxSide1 { margin-left: 1241px; }
+.skinOrbit #wkHud { margin-left: 20px; margin-top: 353px; width: 288px; height: 178px; vertical-align: top; margin-bottom: 0px; }
+.skinOrbit #wkHud .WeeklyBox { background-color: #101321f5; border-radius: 15px; border-top: 2px solid #afaaff; }
+.skinOrbit #miniSkills { margin-left: 803px; margin-top: 38px; width: 314px; height: 146px; background-color: #101320; border-radius: 16px 16px 0px 0px; border-top: 2px solid #827ad6; }
+/* Bottom-anchor skills with or without items. Shift only the item row by 142 + 5 - 73. */
+.skinOrbit #wcsBar { margin-left: 804px; width: 813px; height: fit-children; flow-children: down; }
+.skinOrbit #wcsItems { margin-left: 437px; width: 376px; margin-bottom: 5px; transform: translateY(74px); background-color: #101320eb; }
+.skinOrbit #wcsBar .SkillBody { width: 312px; height: 142px; }
+.skinOrbit #miSkillsHead { text-align: center; width: 310px; margin-left: 0px; color: #c3bbff; }
+.skinOrbit #wcsBar .Tile { border-radius: 50%; }
+.skinOrbit #wcsBar .Shade { border-radius: 50%; }
+.skinOrbit #wcsBar .Art { border-radius: 50%; }
+.skinOrbit #wcsBar .Tile.mastered { border-color: #c9abff; box-shadow: #b289ffbb 0px 0px 5px 0px; }
+
+.Mini #wkHud.miBeside { margin-left: 313px; margin-top: 22px; height: 165px; }
+.Mini #wkHud.miBelow { margin-left: 20px; margin-top: 344px; height: 165px; }
+.Mini #miBase #miMoney { width: fit-children; max-width: 90px; margin-left: 0px; horizontal-align: center; }
+.Mini #miBase #miGun { width: fit-children; max-width: 142px; margin-left: 0px; horizontal-align: center; }
+.Mini #miBase #miClip { margin-left: 24px; width: 51px; }
+.Mini #miBase #miHp, .Mini #miBase #miArmor { width: fit-children; horizontal-align: center; }
+.Mini #miBase #miLevel { width: fit-children; margin-left: 0px; horizontal-align: center; padding: 0px 10px; }
+.Mini #wcsBar .LevelInfo { visibility: collapse; }
+.Mini #wcsBar .Cell .Caption { width: fit-children; max-width: 100%; horizontal-align: center; }
+.Mini #wcsBar .Cell .Rank { width: fit-children; padding: 0px 5px; }
+.skinVektor #miniVitals { margin-top: 35px; height: 90px; }
+.skinVektor #miXpBar { margin-top: 22px; }
+.skinVektor #miHpTrack { margin-top: 32px; }
+.skinVektor #miHeart { margin-top: 33px; }
+.skinVektor #miArmorTrack { margin-top: 57px; }
+.skinVektor #miShield { margin-top: 58px; }
+.skinVektor #miBase #miClip { margin-left: 140px; width: 52px; }
+.skinVektor #miBase #miGun { horizontal-align: left; width: 126px; margin-left: 145px; }
+.skinVektor #miBase #miLevel { horizontal-align: left; margin-left: 39px; }
+.skinVektor #miSkillsHead { margin-left: 24px; }
+.skinRunes #miBase #miGun { margin-top: 4px; max-width: 105px; }
+.skinRunes #miBase #miClip { margin-left: 25px; margin-top: 22px; width: 46px; font-size: 24px; }
+.skinRunes #miBase #miReserve { margin-top: 24px; }
+.skinRunes #miMag { margin-top: 25px; }
+.skinRunes #miPortrait { margin-top: 54px; width: 96px; height: 96px; margin-left: 25px; }
+.skinRunes #miBase #miLevel { margin-top: 134px; }
+.skinRunes #miSkillsHead { margin-top: 7px; }
+.skinOrbit #miSkillsHead { margin-left: 16px; width: 260px; }
+.skinOrbit #wcsBar .Cell .Rank { horizontal-align: center; margin-bottom: 3px; border-radius: 6px; font-size: 12px; height: 14px; padding: 0px 4px; }
+.skinOrbit #wcsBar .Cell .Time { margin-bottom: 10px; font-size: 20px; }
+.skinOrbit #wcsBar.size6 .Time { font-size: 15px; }
+.skinOrbit #wcsBar.size6 .Rank { height: 12px; font-size: 11px; margin-bottom: 2px; }
+.skinOrbit #miBase #miClip { width: 44px; margin-left: 10px; font-size: 28px; }
+.skinOrbit #miBase #miGun { max-width: 108px; }
+.skinOrbit #miBase #miHp, .skinOrbit #miBase #miArmor { max-width: 79px; }
+.skinOrbit #miOrbit #miBadTitle, .skinOrbit #miOrbit #miBadCount, .skinOrbit #miOrbit #miGoodCount, .skinOrbit #miniWeekly { visibility: collapse; }
+#miWallet { width: 106px; height: 184px; }
+#miGunBox, #miLevelBox { width: 100%; height: 100%; }
+.skinVektor #miGunBox { margin-left: 134px; width: 137px; }
+.skinVektor #miLevelBox { width: 128px; }
+.skinVektor #miBase #miGunBox #miGun { horizontal-align: center; margin-left: 0px; width: fit-children; max-width: 133px; }
+.skinVektor #miBase #miLevelBox #miLevel { horizontal-align: center; margin-left: 0px; }
+
+.skinVektor #wcsItems { margin-bottom: 13px; }
+.skinRunes #wcsItems {
+    horizontal-align: left; width: 258px; margin-left: 34px; margin-bottom: 6px;
+    background-color: #21152bf5; border: 1px solid #dda759; border-radius: 5px;
+}
+.skinRunes #fxSide0, .skinRunes #fxSide1 {
+    width: fit-children; height: 56px; padding: 4px; margin-bottom: 8px;
+    border: 2px solid #dda759; border-radius: 7px; background-color: #32203d;
+}
+.skinRunes #fxSide0 { margin-left: 104px; }
+.skinRunes #fxSide1 { margin-left: 492px; }
+/* Keep both item step budgets inside the recessed shop row. */
+.skinRunes #wcsItems .step4 .ItemIcon { width: 3px; height: 2px; }
+.skinRunes #wcsItems .step5 .ItemIcon { width: 4px; height: 3px; }
+.skinRunes #wcsItems .step6 .ItemIcon { width: 4px; height: 3px; }
+.skinRunes #wcsItems .step7 .ItemIcon { width: 5px; height: 4px; }
+.skinRunes #wcsItems .step8 .ItemIcon { width: 6px; height: 5px; }
+.skinRunes #wcsItems .step9 .ItemIcon { width: 7px; height: 6px; }
+.skinRunes #wcsItems .step10 .ItemIcon { width: 8px; height: 7px; }
+.skinRunes #wcsItems .step11 .ItemIcon { width: 9px; height: 8px; }
+.skinRunes #wcsItems .step12 .ItemIcon { width: 9px; height: 8px; }
+.skinRunes #wcsItems .step13 .ItemIcon { width: 10px; height: 9px; }
+.skinRunes #wcsItems .step14 .ItemIcon { width: 11px; height: 10px; }
+.skinRunes #wcsItems .step15 .ItemIcon { width: 12px; height: 11px; }
+.skinRunes #wcsItems .step16 .ItemIcon { width: 13px; height: 12px; }
+.skinRunes #wcsItems .step17 .ItemIcon { width: 14px; height: 13px; }
+.skinRunes #wcsItems .step18 .ItemIcon { width: 15px; height: 14px; }
+.skinRunes #wcsItems .step19 .ItemIcon { width: 15px; height: 14px; }
+.skinRunes #wcsItems .step20 .ItemIcon { width: 16px; height: 15px; }
+.skinRunes #wcsItems .step21 .ItemIcon { width: 17px; height: 16px; }
+.skinRunes #wcsItems .step22 .ItemIcon { width: 19px; height: 18px; }
+.skinRunes #wcsItems .step23 .ItemIcon { width: 19px; height: 18px; }
+.skinRunes #wcsItems .step24 .ItemIcon { width: 20px; height: 19px; }
+.skinRunes #wcsItems .step25 .ItemIcon { width: 20px; height: 19px; }
+.skinRunes #wcsItems .step26 .ItemIcon { width: 22px; height: 21px; }
+.skinRunes #wcsItems .step27 .ItemIcon { width: 22px; height: 21px; }
+.skinRunes #wcsItems .step28 .ItemIcon { width: 24px; height: 23px; }
+.skinRunes #wcsItems .step29 .ItemIcon { width: 24px; height: 23px; }
+.skinRunes #wcsItems .step30 .ItemIcon { width: 24px; height: 23px; }
+.skinRunes #wcsItems .step31 .ItemIcon { width: 27px; height: 26px; }
+.skinRunes #wcsItems .step32 .ItemIcon { width: 27px; height: 26px; }
+.skinRunes #wcsItems .step33 .ItemIcon { width: 27px; height: 26px; }
+.skinRunes #wcsItems .step34 .ItemIcon { width: 31px; height: 26px; }
+.skinRunes #wcsItems .step35 .ItemIcon { width: 31px; height: 26px; }
+.skinRunes #wcsItems .step36 .ItemIcon { width: 31px; height: 26px; }
+.skinRunes #wcsItems .step37 .ItemIcon { width: 31px; height: 26px; }
+.skinRunes #wcsItems .step38 .ItemIcon { width: 31px; height: 26px; }
+
+.skinVektor #miWallet { width: 84px; }
+.skinVektor #miCart { margin-left: 29px; }
+.skinVektor #miBase #miMoney { max-width: 72px; text-overflow: shrink; white-space: nowrap; }
+
+/* Round the raised side of each step. The lower edge meets it flush. */
+.skinMinimal #miniVitals { border-radius: 6px 0px 0px 0px; }
+.skinMinimal #miniCenter { border-radius: 6px 6px 0px 0px; }
+
+/* Shared top edge for HP and skills. */
+.skinOrbit #miniVitals { border-radius: 16px 0px 0px 0px; }
+.skinOrbit #miniSkills, .skinOrbit #miniCenter { border-radius: 0px 16px 0px 0px; }
+
+
+/* Mirror the eight buff slots from the HP panel toward the wallet. */
+.skinOrbit #fxTile0 { margin-left: 329px; }
+.skinOrbit #fxTile1 { margin-left: 282px; }
+.skinOrbit #fxTile2 { margin-left: 235px; }
+.skinOrbit #fxTile3 { margin-left: 188px; }
+.skinOrbit #fxTile4 { margin-left: 141px; }
+.skinOrbit #fxTile5 { margin-left: 94px; }
+.skinOrbit #fxTile6 { margin-left: 47px; }
+.skinOrbit #fxTile7 { margin-left: 0px; }
+.skinOrbit #fxSide0 { margin-left: 203px; }
+.skinMinimal #wcsItems { margin-bottom: 9px; }

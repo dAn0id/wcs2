@@ -56,6 +56,7 @@
   "changerace_next_round": false, // Defer race changes until the next round.
   "resetskills_next_round": false, // Defer skill resets until the next round.
   "shop_max_items": 8, // Equipped copies per player (1-64). Instant items do not occupy slots.
+  "default_hud_design": "Minimal", // Classic, Minimal, Vektor, Runes or Orbit. Personal selections take priority.
   "item_hud_enabled": true, // Allow the equipped item row above the skill bar. Players can opt out in !settings.
   "shop_gift_enabled": false, // Allow players to gift shop items to teammates.
   "race_clan_tag": true, // Show total prestige in the scoreboard clan tag.

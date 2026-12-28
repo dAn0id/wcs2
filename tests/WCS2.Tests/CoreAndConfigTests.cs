@@ -1129,6 +1129,7 @@ public sealed class CoreAndConfigTests : IDisposable
         var session = new PlayerSession { SteamId = 76561198000000901UL, IsLoaded = true, PlayerName = "Weekly" };
         Assert.True(session.WeeklyHudEnabled);
         session.WeeklyHudEnabled = false;
+        session.HudPreference = WCS2.Hud.HudPreference.Parse("RunesNoSkills|Beside|Below");
         session.EffectsHudEnabled = false;
         session.WeeklyHudPosition = 3;
         session.SkillHudPosition = 1;
@@ -1142,6 +1143,7 @@ public sealed class CoreAndConfigTests : IDisposable
         using var reopened = new SqliteWcsRepository(path, logger);
         await reopened.InitializeAsync();
         Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudEnabled);
+        Assert.Equal("RunesNoSkills|Beside|Below", (await reopened.LoadPlayerAsync(session.SteamId)).Player!.HudPreference);
         Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.EffectsHudEnabled);
         Assert.Equal(3, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudPosition);
         Assert.Equal(1, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.SkillHudPosition);

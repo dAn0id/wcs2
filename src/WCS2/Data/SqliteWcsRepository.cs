@@ -260,6 +260,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 kill_recap_seconds INTEGER NOT NULL DEFAULT 7,
                 shop_auto_buy INTEGER NOT NULL DEFAULT 0,
                 weekly_hud_enabled INTEGER NOT NULL DEFAULT 1,
+                hud_preference TEXT,
                 effects_hud_enabled INTEGER NOT NULL DEFAULT 1,
                 weekly_hud_position INTEGER NOT NULL DEFAULT 0,
                 skill_hud_position INTEGER NOT NULL DEFAULT 0,
@@ -362,6 +363,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
         if (!existingCols.Contains("weekly_hud_enabled"))
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_hud_enabled INTEGER NOT NULL DEFAULT 1;");
+        if (!existingCols.Contains("hud_preference"))
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN hud_preference TEXT;");
         if (!existingCols.Contains("effects_hud_enabled"))
             await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effects_hud_enabled INTEGER NOT NULL DEFAULT 1;");
         if (!existingCols.Contains("weekly_hud_position"))
@@ -530,7 +533,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    kill_recap_seconds AS KillRecapSeconds,
                    shop_auto_buy AS ShopAutoBuyEnabled,
                    weekly_hud_enabled AS WeeklyHudEnabled,
-                   effects_hud_enabled AS EffectsHudEnabled,
+                   hud_preference AS HudPreference, effects_hud_enabled AS EffectsHudEnabled,
                    weekly_hud_position AS WeeklyHudPosition,
                    skill_hud_position AS SkillHudPosition,
                    item_hud_enabled AS ItemHudEnabled,
@@ -605,7 +608,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             KillRecapSeconds = player.KillRecapSeconds,
             ShopAutoBuyEnabled = player.ShopAutoBuyEnabled,
             WeeklyHudEnabled = player.WeeklyHudEnabled,
-            EffectsHudEnabled = player.EffectsHudEnabled,
+            HudPreference = player.HudPreference, EffectsHudEnabled = player.EffectsHudEnabled,
             WeeklyHudPosition = player.WeeklyHudPosition,
             SkillHudPosition = player.SkillHudPosition,
             ItemHudEnabled = player.ItemHudEnabled,
@@ -807,8 +810,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         await conn.ExecuteAsync(
             """
-            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, skill_sounds, skill_sound_volume, effect_quality, kill_recap_enabled, kill_recap_seconds, shop_auto_buy, item_hud_enabled, weekly_hud_enabled, effects_hud_enabled, weekly_hud_position, skill_hud_position, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, weekly_progress, total_level)
-            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @SkillSounds, @SkillSoundVolume, @EffectQuality, @KillRecapEnabled, @KillRecapSeconds, @ShopAutoBuyEnabled, @ItemHudEnabled, @WeeklyHudEnabled, @EffectsHudEnabled, @WeeklyHudPosition, @SkillHudPosition, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @WeeklyProgress, @TotalLevel)
+            INSERT INTO players (steamid, name, current_race, lastconnect, bank_level, rested_xp, menu_type, menu_select_key, inspect_ultimate, ultimate_notifications, ultimate_sounds, skill_sounds, skill_sound_volume, effect_quality, kill_recap_enabled, kill_recap_seconds, shop_auto_buy, item_hud_enabled, weekly_hud_enabled, effects_hud_enabled, hud_preference, weekly_hud_position, skill_hud_position, spawn_text_enabled, spectator_info_enabled, favorite_races, quest_date, quest_progress, weekly_progress, total_level)
+            VALUES (@sid, @Name, @CurrentRace, @LastConnect, @BankLevel, @RestedXp, @MenuType, @MenuSelectKey, @InspectUltimate, @UltimateNotifications, @UltimateSounds, @SkillSounds, @SkillSoundVolume, @EffectQuality, @KillRecapEnabled, @KillRecapSeconds, @ShopAutoBuyEnabled, @ItemHudEnabled, @WeeklyHudEnabled, @EffectsHudEnabled, @HudPreference, @WeeklyHudPosition, @SkillHudPosition, @SpawnTextEnabled, @SpectatorInfoEnabled, @FavoriteRaces, @QuestDate, @QuestProgress, @WeeklyProgress, @TotalLevel)
             ON CONFLICT(steamid) DO UPDATE SET
                 name = excluded.name,
                 current_race = excluded.current_race,
@@ -827,6 +830,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 kill_recap_seconds = excluded.kill_recap_seconds,
                 shop_auto_buy = excluded.shop_auto_buy,
                 weekly_hud_enabled = excluded.weekly_hud_enabled,
+                hud_preference = excluded.hud_preference,
                 effects_hud_enabled = excluded.effects_hud_enabled,
                 weekly_hud_position = excluded.weekly_hud_position,
                 skill_hud_position = excluded.skill_hud_position,
@@ -859,7 +863,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 KillRecapSeconds = player.KillRecapSeconds,
                 ShopAutoBuyEnabled = player.ShopAutoBuyEnabled ? 1 : 0,
                 WeeklyHudEnabled = player.WeeklyHudEnabled ? 1 : 0,
-                EffectsHudEnabled = player.EffectsHudEnabled ? 1 : 0,
+                HudPreference = player.HudPreference, EffectsHudEnabled = player.EffectsHudEnabled ? 1 : 0,
                 WeeklyHudPosition = player.WeeklyHudPosition,
                 SkillHudPosition = player.SkillHudPosition,
                 ItemHudEnabled = player.ItemHudEnabled ? 1 : 0,

@@ -1,4 +1,4 @@
-﻿using CounterStrikeSharp.API;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Extensions;
 using CS2MenuManager.API.Class;
@@ -126,6 +126,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         _health.Reset();
     }
 
+    public bool IsHudSettingsOpen(int slot) => _views.TryGetValue(slot, out var view) && view.List?.IsHudSettings == true;
     public bool IsOpen(int slot) => _views.ContainsKey(slot);
     public int OpenCount => _views.Count;
     public int Clicks { get; private set; }

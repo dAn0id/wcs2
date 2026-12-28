@@ -7,6 +7,7 @@ namespace WCS2.Hud;
 internal sealed record SkillSlot(string Key, string Name, int Level, bool Ultimate, int SecondsLeft,
     string Icon, bool Ability, string IconColor, int MaxLevel = 0)
 {
+    internal int Arc { get; init; }
     internal static SkillSlot Create(SkillDefinition skill, int level, int seconds)
     {
         var visual = SkillVisual.Resolve(skill);
@@ -20,10 +21,17 @@ internal sealed record SkillBarState(string RaceKey, string RaceName, int Level,
 {
     internal IReadOnlyList<string> Items { get; init; } = Array.Empty<string>();
 
+    private static readonly IReadOnlyList<string> HudSettingsItems = Array.AsReadOnly(new[] {
+        "shop_bounty_contract", "shop_pickpocket", "shop_boots_of_speed", "shop_belt_of_vitality",
+        "shop_gem_of_life", "shop_mirror_shield", "shop_vampire_dagger", "shop_talisman_of_evasion"
+    });
+
     internal static IReadOnlyList<string> EquippedIcons(PlayerSession session, bool enabled,
-        RaceRegistry? registry = null, bool extendedIcons = false)
+        RaceRegistry? registry = null, bool extendedIcons = false, bool hudSettings = false)
     {
-        if (!enabled || !session.ItemHudEnabled || !session.HasActiveItems) return Array.Empty<string>();
+        if (!enabled || !session.ItemHudEnabled) return Array.Empty<string>();
+        if (hudSettings) return HudSettingsItems;
+        if (!session.HasActiveItems) return Array.Empty<string>();
         var icons = new List<string>(Math.Min(session.EquippedCount, WcsConfig.ItemHudCapacity));
         for (int i = 0; i < session.ActiveItemCount && icons.Count < WcsConfig.ItemHudCapacity; i++)
         {
@@ -37,7 +45,7 @@ internal sealed record SkillBarState(string RaceKey, string RaceName, int Level,
 
     // Capture on the game thread. A queued race change must not expose the next race early.
     public static SkillBarState? Capture(PlayerSession session, RaceDefinition race, int requiredXp, bool itemHudEnabled = true,
-        RaceRegistry? registry = null, bool extendedIcons = false)
+        RaceRegistry? registry = null, bool extendedIcons = false, bool hudSettings = false)
     {
         if (!string.Equals(session.CurrentRaceKey, race.Key, StringComparison.OrdinalIgnoreCase))
             return null;
@@ -47,12 +55,13 @@ internal sealed record SkillBarState(string RaceKey, string RaceName, int Level,
         foreach (var skill in race.Skills)
         {
             int level = progress.Skills.GetValueOrDefault(skill.Key);
-            int seconds = level > 0 && session.IsOnCooldown(skill.Key, out float remaining)
+            float remaining = 0;
+            int seconds = level > 0 && session.IsOnCooldown(skill.Key, out remaining)
                 ? Countdown(remaining) : 0;
-            slots.Add(SkillSlot.Create(skill, level, seconds));
+            slots.Add(SkillSlot.Create(skill, level, seconds) with { Arc = MiniState.Arc(remaining,session.HudDuration(skill.Key)) });
         }
         return new(race.Key, race.Name, progress.Level, progress.DisplayPrestige, progress.Xp, requiredXp, session.SkillsDisabled, slots, progress.SpendablePoints(race))
-        { Items = EquippedIcons(session, itemHudEnabled, registry, extendedIcons) };
+        { Items = EquippedIcons(session, itemHudEnabled, registry, extendedIcons, hudSettings) };
     }
 
     internal static SkillBarState Demo(RaceDefinition race, int seconds)

@@ -105,11 +105,11 @@ internal sealed class SkillHud : IDisposable
     internal readonly record struct DrawOp(string Id, string? Text, string? Flag, bool On,
         string CacheKey, string CacheValue);
 
-    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1, WeeklyHud? weekly = null, int position = 0, EffectsHud? effects = null)
+    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1, WeeklyHud? weekly = null, int position = 0, EffectsHud? effects = null, MiniState? mini = null)
     {
         if (!Ready) return;
         var ops = BuildDrawPlan(player.Slot, bar, hideToasts, shield,
-            Server.CurrentTime, player.PawnIsAlive, position == 1, weekly, position == 2, effects,
+            Server.CurrentTime, player.PawnIsAlive, mini == null && position == 1, weekly, mini == null && position == 2, effects, mini: mini,
             hideBar: position == WCS2.Core.PlayerSession.SkillHudOff);
         ApplyDrawPlan(player.Slot, ops,
             (id, value) => _entity!.SetDialogVariableStringForPlayer(player, id, "text", value),
@@ -135,7 +135,7 @@ internal sealed class SkillHud : IDisposable
     // visible-tile and pulse state mutate during planning; the cache itself
     // only commits in ApplyDrawPlan after each native write.
     internal List<DrawOp> BuildDrawPlan(int slot, SkillBarState? bar, bool hideToasts,
-        int shield, float now, bool pawnAlive, bool centered, WeeklyHud? weekly = null, bool left = false, EffectsHud? effects = null, bool hideBar = false)
+        int shield, float now, bool pawnAlive, bool centered, WeeklyHud? weekly = null, bool left = false, EffectsHud? effects = null, bool hideBar = false, MiniState? mini = null)
     {
         if (!_cache.TryGetValue(slot, out var cached))
             _cache[slot] = cached = new();
@@ -206,11 +206,48 @@ internal sealed class SkillHud : IDisposable
             Effects(0, bar == null ? null : effects?.Buffs);
             Effects(1, bar == null ? null : effects?.Debuffs);
         }
+        if (mini != null && ExtendedIcons && bar != null && pawnAlive)
+        {
+            Flag("miRoot","Mini",true);
+            Variant("miRoot","skin"+mini.Style);
+            if (mini.Style==HudDesign.Orbit)
+            {
+                Flag("miOrbit","hasDebuffs",effects?.Debuffs.Count > 0);
+                Flag("miOrbit","hasBuffs",effects?.Buffs.Count > 0);
+                Flag("miniWeekly","hasDebuffs",effects?.Debuffs.Count > 0);
+                Variant("miOrbitPortrait",mini.Portrait);
+                Text("miOrbitLevel",bar.Level.ToString());
+                Text("miBadCount",$"{Math.Min(8,effects?.Debuffs.Count ?? 0)} / 8");
+                Text("miGoodCount",$"{Math.Min(8,effects?.Buffs.Count ?? 0)} / 8");
+                Variant("miHpRing","ring"+Percent(mini.Hp,mini.MaxHp));
+                Variant("miArmorRing","ring"+Percent(mini.Armor,100));
+            }
+            if (mini.Style==HudDesign.Vektor)
+            {
+                Flag("miAmmoLine","shown",mini.Reserve.Length>0);
+                Variant("miAmmoFill","x"+mini.AmmoPercent);
+            }
+            Text("miMoney",FormattableString.Invariant($"${mini.Cash:N0}"));
+            Text("miHp",$"HP   {mini.Hp} / {mini.MaxHp}");
+            Text("miArmor",$"ARMOR   {mini.Armor}");
+            Text("miGun",mini.Gun);
+            Text("miClip",mini.Clip);
+            Text("miReserve",mini.Reserve);
+            Flag("miMag","shown",mini.Reserve.Length>0);
+            Text("miLevel",bar.Level.ToString());
+            Text("miRace",bar.RaceName);
+            Text("miPoints",bar.Unspent>0 ? $"+{bar.Unspent} SP" : "");
+            Variant("miPortrait",mini.Portrait);
+            Variant("miHpFill","x"+Percent(mini.Hp,mini.MaxHp));
+            Variant("miArmorFill","x"+Percent(mini.Armor,100));
+            Variant("miXp","x"+Percent(bar.Xp,bar.RequiredXp));
+        }
+        else if (values.ContainsKey("miRoot.Mini")) { Flag("miRoot","Mini",false); Variant("miRoot","skinClassic"); }
         Toast(true, "wcsRecap");
         Toast(false, "wcsNotice");
         if (ExtendedIcons && weekly is { } view && bar != null && (pawnAlive || view.Preview))
         {
-            Variant("wkHud", view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
+            Variant("wkHud", mini != null ? (RadarSettings.Supports(mini.Style) ? (view.Position == 1 ? "miBeside" : "miBelow") : "miWeek") : view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
             Text("wkRace", view.FeaturedRace ?? bar.RaceName);
             Text("wkScore", view.Paused ? "Paused" : $"{view.Book.Completed} / {view.Plan.Tasks.Length}");
             for (int i = 0; i < 6; i++)
@@ -292,6 +329,7 @@ internal sealed class SkillHud : IDisposable
             Flag($"wcsSlot{i}", "Ability", skill.Ability);
             int rank = skill.Level;
             int seconds = skill.SecondsLeft;
+            if (mini != null && seconds>0) Variant($"miShade{i}","cd"+(skill.Arc>0?skill.Arc:100));
             string tile = $"wcsSlot{i}";
             var key = (slot, tile);
             string identity = bar.RaceKey + "/" + skill.Key;

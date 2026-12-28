@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.9.1";
+    public override string ModuleVersion => "4.0.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -94,7 +94,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 if (!p.IsValid || !PluginEventDecisions.IsHudViewer(
                         true, p.IsBot, p.IsHLTV, p.Connected == PlayerConnectedState.Connected)) continue;
                 _skillHud.Start();
-                bool preview = _panorama.Previewing(p.Slot);
+                bool panorama = _menus.UsesPanorama(p);
+                bool liveMenus = _skillHud.ExtendedIcons && panorama;
+                bool hudSettingsOpen = _panorama.IsHudSettingsOpen(p.Slot);
+                bool preview = hudSettingsOpen || _panorama.Previewing(p.Slot);
                 bool demoActive = _skillPreview.TryGetActive(p.Slot, Server.CurrentTime, out string demoKey, out float demoEnd);
                 var previewRace = demoActive ? _registry.GetRace(demoKey) : null;
                 var session = _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } loaded ? loaded : null;
@@ -104,7 +107,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                     CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null,
                     demoActive, previewRace != null,
                     p.PawnIsAlive, session != null, race != null,
-                    _menus.UsesPanorama(p));
+                    panorama, liveMenus);
                 if (mode == HudBarMode.Hidden)
                 {
                     _skillHud.Draw(p, null, hideToasts: true);
@@ -115,22 +118,35 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                     HudBarMode.Demo => Hud.SkillBarState.Demo(previewRace!,
                         Hud.SkillBarState.Countdown(demoEnd - Server.CurrentTime - 3f)),
                     HudBarMode.Live => Hud.SkillBarState.Capture(session!, race!,
-                        _progression.GetRequiredXp(session!.RaceLevel), _config.ItemHudEnabled, _registry, _skillHud.ExtendedIcons),
+                        _progression.GetRequiredXp(session!.RaceLevel), _config.ItemHudEnabled, _registry, _skillHud.ExtendedIcons, hudSettingsOpen),
                     _ => null,
                 };
                 if (mode == HudBarMode.Demo) _skillPreview.RecordFrame();
                 var shield = _state.GetCustomData<EnergyShield>(p, EnergyShield.Key);
                 int position = session?.SkillHudPosition ?? 0;
                 if (mode == HudBarMode.Demo && position == PlayerSession.SkillHudOff) position = 0;
-                _skillHud.Draw(p, bar, hideToasts: hideToasts, position: position,
+                Hud.MiniState? mini = null;
+                var preference = session?.HudPreference ?? default;
+                var design = preference.Style ?? _config.DefaultStyle;
+                if (bar != null && design != Hud.HudDesign.Classic && liveMenus
+                    && p.PawnIsAlive && p.PlayerPawn.Value is {IsValid:true} livePawn)
+                {
+                    try { mini = Hud.MiniState.Capture(p, livePawn, (mode == HudBarMode.Demo ? previewRace : race)?.Icon) with { Style = design }; }
+                    catch (Exception ex) { Logger.LogWarning(ex, "[WCS2] HUD capture failed. Falling back to classic"); }
+                }
+                if (mini != null) position = preference.HideSkills ? PlayerSession.SkillHudOff : 0;
+                bool showExtras = mode == HudBarMode.Live && _skillHud.ExtendedIcons
+                    && (liveMenus ? panorama : preview || !hideToasts);
+                bool previewOnly = preview && !liveMenus;
+                _skillHud.Draw(p, bar, mini: mini, hideToasts: hideToasts, position: position,
                     shield: shield != null && shield.Active(Server.CurrentTime)
                         ? Hud.SkillHud.Percent(shield.Value(Server.CurrentTime), shield.Capacity) : -1,
-                    effects: mode == HudBarMode.Live && (preview || !hideToasts) && _skillHud.ExtendedIcons
-                        ? Hud.EffectsHud.Capture(session!, _state.HudState(p.Slot,p.SteamID), race!, _registry, shield, Server.CurrentTime, preview,
-                            !preview && _progression.World.GetAlivePawn(p) is { } pawn ? _progression.World.MaxHealthOf(pawn) : 100) : null,
-                    weekly: mode == HudBarMode.Live && (preview || !hideToasts) && _skillHud.ExtendedIcons && _weekly?.Current is { } plan
+                    effects: showExtras
+                        ? Hud.EffectsHud.Capture(session!, _state.HudState(p.Slot,p.SteamID), race!, _registry, shield, Server.CurrentTime, previewOnly,
+                            (!previewOnly || hudSettingsOpen) && _progression.World.GetAlivePawn(p) is { } pawn ? _progression.World.MaxHealthOf(pawn) : 100, hudSettingsOpen) : null,
+                    weekly: showExtras && _weekly?.Current is { } plan
                         ? Hud.WeeklyHud.Capture(session!, plan,
-                            preview || session!.CurrentRaceKey != plan.Race ? _registry.GetRace(plan.Race)?.Name : null, preview) : null);
+                            previewOnly || session!.CurrentRaceKey != plan.Race ? _registry.GetRace(plan.Race)?.Name : null, previewOnly, mini == null ? null : preference.Radar.Resolve(mini.Style,session!.WeeklyHudEnabled)) : null);
             }
         }
         catch (Exception ex)

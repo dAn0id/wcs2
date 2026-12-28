@@ -332,4 +332,57 @@ public class SkillHudDrawPlanTests
         Assert.Equal("hi", TextOf(retry, "wcsNoticeBody"));
         Assert.Equal(true, FlagOf(retry, "wcsNotice", "shown"));
     }
+    [Theory]
+    [InlineData(0,10,0)]
+    [InlineData(1,10,10)]
+    [InlineData(5,10,50)]
+    [InlineData(12,10,100)]
+    [InlineData(2,0,100)]
+    public void MiniSweep(int left,int total,int expected) =>
+        Assert.Equal(expected,MiniState.Arc(left,total));
+
+    [Fact]
+    public void MiniToClassicAndDeath()
+    {
+        var hud = new SkillHud();
+        hud.SelectLayout(true);
+        var bar = Bar(Enumerable.Range(0,6).Select(i=>Slot("skill"+i,5,5,7) with {Arc=70}).ToArray());
+        var mini = new MiniState(84,150,90,1000,"race_flame_predator","GLOCK-18","19","/ 3");
+        var ops = hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini);
+        Assert.True(FlagOf(ops,"miRoot","Mini"));
+        Assert.Equal("$1,000",TextOf(ops,"miMoney"));
+        Assert.True(FlagOf(ops,"miHpFill","x56"));
+        Assert.True(FlagOf(ops,"miPortrait","race_flame_predator"));
+        Assert.Equal("/ 3",TextOf(ops,"miReserve"));
+        Assert.True(FlagOf(ops,"miShade5","cd70"));
+        Assert.True(FlagOf(ops,"wcsSlot5","mastered"));
+        Apply(hud,1,ops);
+        Assert.Empty(Apply(hud,1,hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini)));
+        Assert.Null(FlagOf(hud.BuildDrawPlan(2,bar,false,-1,10,true,false),"miRoot","Mini"));
+        Assert.False(FlagOf(hud.BuildDrawPlan(1,null,true,-1,11,false,false),"miRoot","Mini"));
+        Assert.False(FlagOf(hud.BuildDrawPlan(1,bar,false,-1,11,true,false),"miRoot","Mini"));
+        var changed=hud.BuildDrawPlan(1,bar,false,-1,11,true,false,mini:mini with { Gun="C4",Clip="",Reserve="" });
+        Assert.False(FlagOf(changed,"miMag","shown"));
+        Assert.Equal("",TextOf(changed,"miClip"));
+    }
+
+    [Fact]
+    public void AllStylesCanSwitchDuringACooldown()
+    {
+        var hud=new SkillHud();hud.SelectLayout(true);
+        foreach (var n in new[]{4,5,6}) {
+            var bar=Bar(Enumerable.Range(0,n).Select(i=>Slot("s"+i,4,4,5) with {Arc=40}).ToArray());
+            foreach(var style in new[]{HudDesign.Minimal,HudDesign.Vektor,HudDesign.Runes,HudDesign.Orbit}) {
+                Assert.Equal(style,HudDesignCycle.Parse(HudDesignCycle.Save(style,false)));
+                var mini=new MiniState(70,100,60,1500,"race_field_medic","GLOCK-18","10","/ 3"){Style=style,AmmoPercent=50};
+                var ops=hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini);
+                Assert.True(FlagOf(ops,"miRoot","skin"+style));
+                var calls=Apply(hud,1,ops);
+                Assert.Empty(Apply(hud,1,hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini)));
+            }
+            var back=hud.BuildDrawPlan(1,bar,false,-1,11,true,false);
+            Assert.False(FlagOf(back,"miRoot","skinOrbit"));
+            Apply(hud,1,back);
+        }
+    }
 }

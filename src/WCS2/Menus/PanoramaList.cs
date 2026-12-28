@@ -1,4 +1,4 @@
-﻿using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Core;
 using CS2MenuManager.API.Class;
 using CS2MenuManager.API.Menu;
 
@@ -37,6 +37,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal Action? BeforeRender;
     internal string? Layout, Context;
     internal bool HideFooter;
+    internal bool IsHudSettings;
     internal Action? Reopen;
     internal int Capacity => CapacityFor(Layout);
     internal static int CapacityFor(string? layout) => layout switch

@@ -124,6 +124,72 @@ public partial class MenuWorkflowTests
     }
 
     [Fact]
+    public void WeeklyHudDesignMenuShowsOnlySupportedPositions()
+    {
+        using var folder = new Folder();
+        config.AdminSteamIds.Add(101);
+        StartWeekly(folder);
+        config.DefaultHudDesign = "Classic";
+        menus.ExtendedHud=()=>true;
+        menus.OpenSettingsMenu(Player);
+        Click("HUD");
+        Click("HUD Design");
+        Assert.Equal("On",Page.Details[Option("Weekly")]);
+        Click("HUD Design");
+        foreach (var label in new[]{"Beside radar","Below radar","Off","Beside radar"})
+        {
+            Assert.Equal(label,Page.Details[Option("Weekly")]);
+            Click("Weekly");
+        }
+        Click("HUD Design");
+        Assert.Equal("On",Page.Details[Option("Weekly")]);
+        Click("HUD Design");
+        Assert.Equal("Below radar",Page.Details[Option("Weekly")]);
+        Click("Weekly");
+        Assert.Equal("Off",Page.Details[Option("Weekly")]);
+        Assert.True(session.WeeklyHudEnabled);
+        var saved=HudPreference.Parse(session.ToDbRecords().Player.HudPreference).Radar;
+        Assert.Equal(RadarMode.Below,saved.Vektor);
+        Assert.Equal(RadarMode.Off,saved.Orbit);
+    }
+
+    [Fact]
+    public void WeeklyRadarCyclesIndependentlyAndRestoresClassic()
+    {
+        using var folder = new Folder();
+        var plan = StartWeekly(folder).Current!;
+        session.CurrentRaceKey = plan.Race;
+        session.WeeklyHudPosition = 3;
+        var bar = SkillBarState.Demo(registry.GetRace(plan.Race)!, 0);
+        using var hud = new SkillHud();
+        hud.SelectLayout(true);
+        var prefs = RadarSettings.Parse(["Classic"]); var active = new HashSet<string>();
+        Assert.Null(prefs.Resolve(HudDesign.Runes,true));
+        Assert.Null(prefs.Resolve(HudDesign.Minimal,true));
+        Assert.Equal(RadarMode.Off,prefs.Resolve(HudDesign.Orbit,false));
+        foreach (var style in new[] { HudDesign.Vektor, HudDesign.Orbit })
+        {
+            var mini = new MiniState(70,100,60,1500,"race_field_medic","GLOCK-18","10","/ 3"){Style=style};
+            var expected = style == HudDesign.Vektor ? new[]{"miBeside","miBelow","off"} : new[]{"miBelow","off","miBeside"};
+            foreach (var anchor in expected)
+            {
+                var view = WeeklyHud.Capture(session,plan,preview:true,radar:prefs.Resolve(style,true));
+                var ops = hud.BuildDrawPlan(1, bar,false,-1,0,true,false,view,mini:mini);
+                hud.ApplyDrawPlan(1,ops,(_,_)=>{},(id,flag,on)=> {
+                    if (id!="wkHud") return;
+                    if (on) active.Add(flag); else active.Remove(flag);
+                });
+                Assert.Equal(anchor != "off",active.Contains("shown"));
+                if (anchor!="off") Assert.Contains(anchor,active);
+                prefs = prefs.Cycle(style,true);
+                Assert.Equal(prefs,RadarSettings.Parse(prefs.Save(style,false).Split('|')));
+            }
+        }
+        Assert.Equal(3,session.WeeklyHudPosition);
+        Assert.Equal(RadarMode.Beside,prefs.Resolve(HudDesign.Vektor,true));
+    }
+
+    [Fact]
     public void WeeklyHudTracksProgressAndSettingsWithoutChangingSkillBar()
     {
         using var folder = new Folder();
@@ -175,14 +241,15 @@ public partial class MenuWorkflowTests
         }
         Assert.Same(parent, Page.PrevMenu);
         Assert.Equal(5, previews);
+        config.DefaultHudDesign = "Classic";
         menus.ExtendedHud = () => true;
         menus.OpenSettingsMenu(Player);
         Click("HUD");
-        Assert.Equal(3, Page.ItemOptions.Count);
+        Assert.Equal(4, Page.ItemOptions.Count);
         Click("Skillbar");
         Click("Skillbar");
         Assert.Equal(2, session.SkillHudPosition);
-        Assert.Equal(7, previews);
+        Assert.Equal(8, previews);
         Click("Skillbar");
         Assert.Equal(3, session.ToDbRecords().Player.SkillHudPosition);
         Assert.Equal("Off", Page.Details[Option("Skillbar")]);

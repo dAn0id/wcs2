@@ -6,6 +6,46 @@ namespace WCS2.Tests;
 
 public partial class MenuWorkflowTests
 {
+    [Fact]
+    public void HudSettingsShowEightShopIconsWithoutChangingEquipment()
+    {
+        session.ItemHudEnabled = true;
+        var live = SkillBarState.EquippedIcons(session, true);
+        var demo = SkillBarState.EquippedIcons(session, true, hudSettings: true);
+        Assert.Equal(8, demo.Distinct().Count());
+        Assert.All(demo, icon => Assert.Equal(icon, ShopMenuSorter.Icon(icon[5..])));
+        Assert.Equal(live, SkillBarState.EquippedIcons(session, true));
+        Assert.Empty(SkillBarState.EquippedIcons(session, false, hudSettings: true));
+        session.ItemHudEnabled = false;
+        Assert.Empty(SkillBarState.EquippedIcons(session, true, hudSettings: true));
+    }
+
+    [Fact]
+    public void HudSettingsFillFreeSlotsAndRespectOff()
+    {
+        session.CurrentRaceKey = "undead_scourge";
+        var race = registry.GetRace(session.CurrentRaceKey)!;
+        var state = new PlayerStateManager.TransientPlayerState();
+        EffectsHud? Frame(bool sample) => EffectsHud.Capture(session,state,race,registry,null,0,false,100,sample);
+        session.SkillsDisabled = true;
+        Assert.Equal(EffectsHud.Capacity,Frame(true)!.Buffs.Count);
+        Assert.Equal(EffectsHud.Capacity,Frame(true)!.Debuffs.Count);
+        Assert.Empty(Frame(false)!.Buffs);
+        Assert.Empty(Frame(false)!.Debuffs);
+        session.SkillsDisabled = false;
+        session.SetSkillLevel("vampiric_aura",8);
+        Assert.Equal(Frame(false)!.Buffs,Frame(true)!.Buffs.Take(Frame(false)!.Buffs.Count));
+        Assert.Contains(new EffectTile("drop","Drain","15%"),Frame(true)!.Buffs.Take(Frame(false)!.Buffs.Count));
+        Assert.All(Frame(true)!.Debuffs, x=>Assert.Equal("Demo",x.Value));
+        state.IsFrozen = true;
+        Assert.Equal(Frame(false)!.Debuffs,Frame(true)!.Debuffs.Take(Frame(false)!.Debuffs.Count));
+        Assert.Single(Frame(false)!.Debuffs);
+        Assert.Equal(EffectsHud.Capacity,Frame(true)!.Debuffs.Select(t => t.Icon).Distinct().Count());
+        Assert.Equal(EffectsHud.Capacity,Frame(true)!.Buffs.Count);
+        session.EffectsHudEnabled = false;
+        Assert.Null(Frame(true));
+    }
+
     [Theory]
     [InlineData(1, "5%")]
     [InlineData(8, "15%")]

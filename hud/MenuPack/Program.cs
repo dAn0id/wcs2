@@ -52,6 +52,12 @@ if (menusOnly || hudOnly)
         if (!baseline.Contains(path)) throw new IOException($"Incomplete UI 2 baseline: {path}");
     additions.RemoveAll(path => !path.Contains(hudOnly ? "/wcs2_hud_v2." : "/wcs2_menus_v2."));
 }
+if (!menusOnly)
+{
+    if (hudOnly) additions.Add("panorama/styles/custom_game/wcs2_menus_v2.vcss_c");
+    foreach (var name in new[] { "cart", "heart", "mag", "runes", "shield", "vector" })
+        additions.Add($"panorama/images/custom_game/wcs2_ui/mini_{name}.vsvg_c");
+}
 foreach (var path in additions)
 {
     var bytes = File.ReadAllBytes(Path.Combine(args[1], path));

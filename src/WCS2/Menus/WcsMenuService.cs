@@ -1,3 +1,4 @@
+using WCS2.Hud;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -1962,6 +1963,7 @@ public sealed partial class WcsMenuService
     {
         if (!Rich(player) || _progression.GetTypedSession(player) is not { IsLoaded: true } session) return;
         var settings = Board(player, "HUD", "list", parent, "Settings   /   Select to change position or turn off");
+        settings.IsHudSettings = true;
         void CycleHud(CCSPlayerController p, Action change)
         {
             if (_progression.GetTypedSession(p) != session || !session.IsLoaded) return;
@@ -1970,6 +1972,34 @@ public sealed partial class WcsMenuService
             _progression.SaveSession(session);
             OpenHudSettings(p, parent);
             PreviewHud?.Invoke(p);
+        }
+        if (ExtendedHud?.Invoke() == true)
+        {
+            var preference = session.HudPreference;
+            var design = preference.Style ?? _config.DefaultStyle;
+            settings.Layout = "hud";
+            settings.Context = "Settings   /   Select to cycle";
+            Card(settings, "HUD Design", "settings", p => CycleHud(p, () =>
+                session.HudPreference = preference with { Style = HudDesignCycle.Next(design) }), design.ToString());
+            if (design != HudDesign.Classic)
+            {
+                Card(settings, "Skillbar", "settings", p => CycleHud(p, () =>
+                    session.HudPreference = preference with { HideSkills = !preference.HideSkills }),
+                    preference.HideSkills ? "Off" : "On");
+                if (Weekly?.Current != null && preference.Radar.Resolve(design, session.WeeklyHudEnabled) is { } mode)
+                {
+                    Card(settings, "Weekly", "calendar", p => CycleHud(p, () =>
+                        session.HudPreference = preference with { Radar = preference.Radar.Cycle(design, session.WeeklyHudEnabled) }),
+                        mode switch { RadarMode.Beside => "Beside radar", RadarMode.Below => "Below radar", _ => "Off" });
+                }
+                else if (Weekly?.Current != null)
+                    Card(settings,"Weekly","calendar",p=>CycleHud(p,()=>session.WeeklyHudEnabled = !session.WeeklyHudEnabled),
+                        session.WeeklyHudEnabled ? "On" : "Off");
+                Card(settings,"Buffs & Debuffs","settings",p=>CycleHud(p,()=>session.EffectsHudEnabled = !session.EffectsHudEnabled),
+                    session.EffectsHudEnabled ? "On" : "Off");
+                settings.Display(player,30);
+                return;
+            }
         }
         if (ExtendedHud != null)
             Card(settings, "Skillbar", "settings", p => CycleHud(p, () => session.CycleSkillPosition(ExtendedHud())),
@@ -1999,7 +2029,10 @@ public sealed partial class WcsMenuService
             settings.Title = "Settings";
             settings.Layout = "split";
             if (ExtendedHud != null || Weekly?.Current != null)
-                Card(settings, "HUD", "settings", p => OpenHudSettings(p, settings),
+                Card(settings, "HUD", "settings", p => {
+                    OpenHudSettings(p, settings);
+                    if (ExtendedHud?.Invoke() == true) PreviewHud?.Invoke(p);
+                },
                     "Skillbar, Weekly, Buffs & Debuffs");
             settings.Context = "WCS2   /   Controls & display";
         }

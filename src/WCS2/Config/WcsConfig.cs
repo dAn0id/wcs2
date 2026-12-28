@@ -233,6 +233,14 @@ public sealed class WcsConfig
     [JsonPropertyName("shop_max_items")]
     public int ShopMaxItems { get; set; } = 8;
 
+    [JsonPropertyName("default_hud_design")]
+    public string DefaultHudDesign
+    {
+        get => DefaultStyle.ToString();
+        set => DefaultStyle = Hud.HudPreference.Design(value) ?? Hud.HudDesign.Minimal;
+    }
+    internal Hud.HudDesign DefaultStyle { get; private set; } = Hud.HudDesign.Minimal;
+
     [JsonPropertyName("item_hud_enabled")]
     public bool ItemHudEnabled { get; set; } = true;
 

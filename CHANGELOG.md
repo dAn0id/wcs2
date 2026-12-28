@@ -4,6 +4,16 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-28
+
+### Added
+- Choose from five Panorama UI 2 HUD designs in `!settings → HUD`. Classic keeps the familiar layout. Minimal, Vektor, Runes and Orbit integrate health, armor, ammo, race progress and skills.
+- Preview a full shop row and eight slots each for buffs and debuffs. Live effects stay visible and demo items never enter the inventory.
+- Set `default_hud_design` in `configs/wcs.json` for players without a saved selection. The default is Minimal. Player preferences persist in SQLite.
+
+### Upgrade
+- Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients. Back up the plugin and database before updating. Existing settings are preserved.
+
 ## [3.9.1] - 2026-12-28
 
 ### Weekly Challenge

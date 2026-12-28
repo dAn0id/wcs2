@@ -1314,3 +1314,20 @@
 .ChartBar.ui_pct_99 { height: 99%; }
 .StatFill.ui_pct_100 { width: 100%; }
 .ChartBar.ui_pct_100 { height: 100%; }
+
+.ListWindow.ui_hud { height: 360px; }
+.ListWindow.ui_hud .Rows { height: 194px; }
+.ui_hud .ListItem { height: 76px; width: 224px; border-radius: 6px; background-color: #302925; }
+.ui_hud .ListItem .ListName { width: 150px; margin-left: 46px; margin-top: 13px; font-size: 17px; }
+.ui_hud .ListItem .ListDetail { width: 165px; margin-left: 46px; margin-top: 38px; font-size: 16px; height: 24px; color: #ffcd91; }
+.ui_hud .ListItem.product .ShopIcon { width: 27px; height: 27px; margin-left: 10px; }
+.ui_hud .ListItem .Arrow { margin-right: 9px; font-size: 23px; }
+.ui_hud #listPick0 { width: 694px; height: 98px; background-color: #443126; border-left: 4px solid #ffa55c; }
+.ui_hud #listPick0 .ListName { margin-left: 82px; margin-top: 12px; width: 460px; font-size: 17px; color: #ffbf83; }
+.ui_hud #listPick0 .ListDetail { margin-left: 82px; margin-top: 35px; width: 510px; font-size: 34px; font-weight: bold; color: #fff3e8; height: 49px; }
+.ui_hud #listPick0 .ShopIcon { margin-left: 17px; width: 46px; height: 46px; }
+.ui_hud #listPick0 .Arrow { margin-right: 22px; font-size: 36px; }
+.ui_hud #listPick1 { margin-left: 0px; margin-top: 110px; }
+.ui_hud #listPick2 { margin-left: 235px; margin-top: 110px; }
+.ui_hud #listPick3 { margin-left: 470px; margin-top: 110px; }
+.ui_hud .ListItem.ui_hover:hover, .ui_hud #listPick0:hover { background-color: #684c37; }

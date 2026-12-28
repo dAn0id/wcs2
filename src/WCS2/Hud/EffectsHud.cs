@@ -19,10 +19,10 @@ internal sealed class EffectsHud
         ? Math.Clamp((int)((now - start) * 100 / duration), 0, 100) : 0;
 
     internal static EffectsHud? Capture(PlayerSession session, State? state, RaceDefinition race,
-        RaceRegistry registry, EnergyShield? shield, float now, bool preview, int maxHealth)
+        RaceRegistry registry, EnergyShield? shield, float now, bool preview, int maxHealth, bool sampleEffects = false)
     {
         if (!session.EffectsHudEnabled) return null;
-        if (preview)
+        if (preview && !sampleEffects)
         {
             var sample = new EffectsHud();
             sample.Buffs.AddRange([new("blitz","Speed","+45%"), new("wing","Gravity","-15%"),
@@ -56,7 +56,35 @@ internal sealed class EffectsHud
                 if (action.Type == "vampiric" && SkillHelpers.HasKey(action,"percent"))
                     result.Buffs.Add(new("fang","Leech", Percent(100 * Math.Clamp(action.GetLevelFloat("percent",1,.15f),.01f,2f))));
         }
+        // Add examples only to the per-frame display. Never touch gameplay state.
+        if (sampleEffects)
+        {
+            FillSlots(result.Buffs, DemoBuffs);
+            FillSlots(result.Debuffs, DemoDebuffs);
+        }
         return result;
+    }
+
+    private static readonly EffectTile[] DemoBuffs = [
+        new("blitz","Speed","Demo"), new("guard","Defense","Demo",35),
+        new("wing","Gravity","Demo"), new("axe","Damage","Demo"),
+        new("regen","Regen","Demo"), new("heart","Max HP","Demo"),
+        new("evasion","Dodge","Demo"), new("crit","Crit","Demo")];
+    private static readonly EffectTile[] DemoDebuffs = [
+        new("flame","Burn","Demo",60), new("snow","Slow","Demo",25),
+        new("venom","Poison","Demo"), new("hex_chicken","Hex","Demo"),
+        new("armor_break","Break","Demo"), new("eye","Blind","Demo"),
+        new("target","Mark","Demo"), new("heart","Max HP","Demo")];
+
+    private static void FillSlots(List<EffectTile> row, EffectTile[] examples)
+    {
+        foreach (var example in examples)
+        {
+            if (row.Count >= Capacity) break;
+            int i = 0;
+            while (i < row.Count && row[i].Icon != example.Icon) i++;
+            if (i == row.Count) row.Add(example);
+        }
     }
 
     private static string Percent(float value) => FormattableString.Invariant($"{value:0.#}%");

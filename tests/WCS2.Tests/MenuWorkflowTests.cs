@@ -518,4 +518,45 @@ public partial class MenuWorkflowTests
         Assert.NotEqual(DisableOption.None, Option("Tome of Experience ([LIMIT])").DisableOption);
         Assert.Equal(1, session.EquippedCount);
     }
+    [Fact]
+    public void HudDesignConfigReadsDefaultAndOverrides()
+    {
+        static string Read(string json) => System.Text.Json.JsonSerializer.Deserialize<WcsConfig>(json)!.DefaultHudDesign;
+        Assert.Equal("Minimal", Read("{}"));
+        Assert.Equal("Minimal", Read("{\"default_hud_design\":\"unknown\"}"));
+        foreach (var name in new[] { "Classic", "Minimal", "Vektor", "Runes", "Orbit" })
+            Assert.Equal(name, Read("{\"default_hud_design\":\"" + name.ToLowerInvariant() + "\"}"));
+    }
+
+    [Fact]
+    public void MinimalHudSettingsRoundTrip()
+    {
+        Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
+        menus.ExtendedHud = () => true;
+        session.SkillHudPosition = 2;
+        menus.OpenSettingsMenu(Player);
+        Click("HUD");
+        Assert.Equal("Minimal", Page.Details[Option("HUD Design")]);
+        Assert.Null(session.ToDbRecords().Player.HudPreference);
+        Click("Skillbar");
+        Assert.True(session.HudPreference.HideSkills);
+        Assert.Null(session.HudPreference.Style);
+        config.DefaultHudDesign = " orbit ";
+        menus.OpenSettingsMenu(Player);
+        Click("HUD");
+        Assert.Equal("Orbit", Page.Details[Option("HUD Design")]);
+        foreach (var next in new[]{"Classic","Minimal","Vektor","Runes","Orbit"})
+        {
+            Click("HUD Design");
+            Assert.Equal(next, Page.Details[Option("HUD Design")]);
+            Assert.Equal(next, session.HudPreference.Style.ToString());
+            Assert.True(session.HudPreference.HideSkills);
+        }
+        config.DefaultHudDesign = "bad";
+        Assert.Equal("Minimal",config.DefaultHudDesign);
+        menus.OpenSettingsMenu(Player);
+        Click("HUD");
+        Assert.Equal("Orbit", Page.Details[Option("HUD Design")]);
+        Assert.Equal(2,session.SkillHudPosition);
+    }
 }

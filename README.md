@@ -120,7 +120,9 @@ Use an interactive terminal such as PuTTY with `curl` and CA certificates instal
 
 The wizard registers [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) in `mm_extra_addons` for the server and clients. Players normally receive the HUD, particles and [optional player models](https://github.com/dAn0id/wcs2/wiki/Player-Models) when they connect.
 
-**New in 3.9.1** · Open `!weekly` for two race-specific goals and four general objectives. All 21 bundled races have their own tasks. A paused tracker shows which race to play. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
+**New in 4.0.0** · Choose Classic, Minimal, Vektor, Runes or Orbit in `!settings → HUD`. Preview a full shop row, buffs and debuffs while you choose. Panorama UI 2 starts with Minimal unless the server sets another `default_hud_design` in `configs/wcs.json`. Your own choice takes priority.
+
+Open `!weekly` for two race-specific goals and four general objectives. All 21 bundled races have their own tasks. A paused tracker shows which race to play. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
 
 See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 3.8.0 dashboard, five JSON page layouts and a working configuration.
 
@@ -161,7 +163,7 @@ Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` i
 | `!wcsinfo` | [Configurable player information](hud/Menus.md) and statistics |
 | `!spendskills` | Skill descriptions, ranks and upgrades |
 | `!shop` | [Shop items](https://github.com/dAn0id/wcs2/wiki/Shop-Items) and [icon reference](https://github.com/dAn0id/wcs2/wiki/Icon-Reference) |
-| `!settings` | HUD position, notifications, [effects and sound](hud/Skill-Effects.md) |
+| `!settings` | HUD design and position, notifications, [effects and sound](hud/Skill-Effects.md) |
 | `!wcsadmin` | Administration and updates for authorized admins |
 
 </details>
