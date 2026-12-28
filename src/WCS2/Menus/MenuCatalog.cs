@@ -31,7 +31,7 @@ internal sealed class MenuCatalog
     internal static readonly string[] Layouts = ["home", "list", "tiles", "detail", "confirm"];
     internal static readonly string[] Actions = ["open_menu", "back", "show_rank", "show_session", "show_top",
         "players", "shop", "settings", "skills", "my_skills", "change_race", "race_info", "prestige",
-        "level_bank", "original_main", "help", "admin", "close"];
+        "level_bank", "original_main", "help", "admin", "weekly", "close"];
     internal static readonly string[] Colors = ["default", "red", "blue", "brown", "gold", "green"];
     internal readonly Dictionary<string, MenuPage> Pages = new(StringComparer.Ordinal);
     internal MenuSettings Settings { get; private set; } = new();

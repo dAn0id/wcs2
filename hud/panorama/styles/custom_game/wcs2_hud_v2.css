@@ -30,3 +30,281 @@
 .ItemIcon.shop_treasure_chest { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_treasure_chest.vsvg"); }
 .ItemIcon.shop_trident { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_trident.vsvg"); }
 .ItemIcon.shop_wizard_hat { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/shop_wizard_hat.vsvg"); }
+
+.WcsBar.bottomLeft { horizontal-align: left; margin-left: 272px; margin-right: 0px; }
+.WeeklyArea { visibility: collapse; width: 358px; height: 104px; vertical-align: top; }
+.WeeklyArea.shown { visibility: visible; }
+/* Only the lower anchor reserves room for money and armor. */
+.WeeklyArea.betweenBuyArmor { width: 50%; vertical-align: bottom; margin-bottom: 11px; padding-left: 222px; padding-right: 348px; }
+.WeeklyArea.belowRadar { width: 250px; height: 176px; margin-left: 25px; margin-top: 340px; }
+.WeeklyArea.besideRadar { margin-left: 290px; width: 324px; margin-top: 12px; }
+.WeeklyArea.belowScore { horizontal-align: center; margin-top: 110px; }
+.belowRadar .WeeklyRow { width: 94%; }
+.belowRadar .WeeklyTask .WeeklyName { font-size: 13px; }
+.belowRadar .WeeklyTask .WeeklyReward { font-size: 12px; }
+.belowRadar .WeeklyRow .WeeklyValue { font-size: 12px; }
+.WeeklyBox { width: 100%; max-width: 358px; height: 100%; horizontal-align: center; border-radius: 7px; background-color: #120f0dec; }
+.WeeklyBox Label { font-family: Stratum2; white-space: normal; text-overflow: shrink; font-size: 13px; color: #fff4ea; }
+.WeeklyHead { width: 94%; height: 21px; margin-top: 4px; horizontal-align: center; }
+.WeeklyHead .WeeklyTitle, .WeeklyHead .WeeklyScore { font-weight: bold; color: #ffab62; font-size: 16px; }
+.WeeklyScore { horizontal-align: right; }
+.WeeklyHead .WeeklyRace { horizontal-align: center; width: 47%; text-align: center; margin-top: 2px; color: #e3d6c9; }
+.WeeklyRow { width: 44%; height: 22px; visibility: collapse; }
+.WeeklyRow.shown { visibility: visible; }
+.WeeklyTask { width: 57%; height: 16px; flow-children: right; }
+.WeeklyTask .WeeklyName { width: 44%; height: 16px; font-size: 12px; }
+.WeeklyTask .WeeklyReward { width: fill-parent-flow(1); margin-left: 2px; margin-top: 1px; height: 15px; font-size: 10px; color: #ffd198; }
+.WeeklyRow .WeeklyValue { width: 42%; height: 16px; font-size: 11px; margin-top: 1px; horizontal-align: right; text-align: right; color: #88ddff; }
+.WeeklyTrack { width: 100%; height: 3px; margin-top: 17px; background-color: #59524d; border-radius: 1px; }
+.WeeklyFill { height: 100%; width: 0%; background-color: #75d7ff; }
+.WeeklyRow.done .WeeklyFill { background-color: #75d8ae; }
+.WeeklyRow.done .WeeklyValue { color: #8ce4c1; }
+.WeeklyRow.ready .WeeklyFill { background-color: #ffd37b; }
+.WeeklyRow.ready .WeeklyValue { color: #ffd37b; }
+#wkRow0 { margin-left: 3%; margin-top: 26px; }
+.belowRadar #wkRow0 { margin-left: 3%; margin-top: 26px; }
+#wkRow1 { margin-left: 3%; margin-top: 50px; }
+.belowRadar #wkRow1 { margin-left: 3%; margin-top: 50px; }
+#wkRow2 { margin-left: 3%; margin-top: 74px; }
+.belowRadar #wkRow2 { margin-left: 3%; margin-top: 74px; }
+#wkRow3 { margin-left: 53%; margin-top: 26px; }
+.belowRadar #wkRow3 { margin-left: 3%; margin-top: 98px; }
+#wkRow4 { margin-left: 53%; margin-top: 50px; }
+.belowRadar #wkRow4 { margin-left: 3%; margin-top: 122px; }
+#wkRow5 { margin-left: 53%; margin-top: 74px; }
+.belowRadar #wkRow5 { margin-left: 3%; margin-top: 146px; }
+.WeeklyFill.wk0 { width: 0%; }
+.WeeklyFill.wk1 { width: 1%; }
+.WeeklyFill.wk2 { width: 2%; }
+.WeeklyFill.wk3 { width: 3%; }
+.WeeklyFill.wk4 { width: 4%; }
+.WeeklyFill.wk5 { width: 5%; }
+.WeeklyFill.wk6 { width: 6%; }
+.WeeklyFill.wk7 { width: 7%; }
+.WeeklyFill.wk8 { width: 8%; }
+.WeeklyFill.wk9 { width: 9%; }
+.WeeklyFill.wk10 { width: 10%; }
+.WeeklyFill.wk11 { width: 11%; }
+.WeeklyFill.wk12 { width: 12%; }
+.WeeklyFill.wk13 { width: 13%; }
+.WeeklyFill.wk14 { width: 14%; }
+.WeeklyFill.wk15 { width: 15%; }
+.WeeklyFill.wk16 { width: 16%; }
+.WeeklyFill.wk17 { width: 17%; }
+.WeeklyFill.wk18 { width: 18%; }
+.WeeklyFill.wk19 { width: 19%; }
+.WeeklyFill.wk20 { width: 20%; }
+.WeeklyFill.wk21 { width: 21%; }
+.WeeklyFill.wk22 { width: 22%; }
+.WeeklyFill.wk23 { width: 23%; }
+.WeeklyFill.wk24 { width: 24%; }
+.WeeklyFill.wk25 { width: 25%; }
+.WeeklyFill.wk26 { width: 26%; }
+.WeeklyFill.wk27 { width: 27%; }
+.WeeklyFill.wk28 { width: 28%; }
+.WeeklyFill.wk29 { width: 29%; }
+.WeeklyFill.wk30 { width: 30%; }
+.WeeklyFill.wk31 { width: 31%; }
+.WeeklyFill.wk32 { width: 32%; }
+.WeeklyFill.wk33 { width: 33%; }
+.WeeklyFill.wk34 { width: 34%; }
+.WeeklyFill.wk35 { width: 35%; }
+.WeeklyFill.wk36 { width: 36%; }
+.WeeklyFill.wk37 { width: 37%; }
+.WeeklyFill.wk38 { width: 38%; }
+.WeeklyFill.wk39 { width: 39%; }
+.WeeklyFill.wk40 { width: 40%; }
+.WeeklyFill.wk41 { width: 41%; }
+.WeeklyFill.wk42 { width: 42%; }
+.WeeklyFill.wk43 { width: 43%; }
+.WeeklyFill.wk44 { width: 44%; }
+.WeeklyFill.wk45 { width: 45%; }
+.WeeklyFill.wk46 { width: 46%; }
+.WeeklyFill.wk47 { width: 47%; }
+.WeeklyFill.wk48 { width: 48%; }
+.WeeklyFill.wk49 { width: 49%; }
+.WeeklyFill.wk50 { width: 50%; }
+.WeeklyFill.wk51 { width: 51%; }
+.WeeklyFill.wk52 { width: 52%; }
+.WeeklyFill.wk53 { width: 53%; }
+.WeeklyFill.wk54 { width: 54%; }
+.WeeklyFill.wk55 { width: 55%; }
+.WeeklyFill.wk56 { width: 56%; }
+.WeeklyFill.wk57 { width: 57%; }
+.WeeklyFill.wk58 { width: 58%; }
+.WeeklyFill.wk59 { width: 59%; }
+.WeeklyFill.wk60 { width: 60%; }
+.WeeklyFill.wk61 { width: 61%; }
+.WeeklyFill.wk62 { width: 62%; }
+.WeeklyFill.wk63 { width: 63%; }
+.WeeklyFill.wk64 { width: 64%; }
+.WeeklyFill.wk65 { width: 65%; }
+.WeeklyFill.wk66 { width: 66%; }
+.WeeklyFill.wk67 { width: 67%; }
+.WeeklyFill.wk68 { width: 68%; }
+.WeeklyFill.wk69 { width: 69%; }
+.WeeklyFill.wk70 { width: 70%; }
+.WeeklyFill.wk71 { width: 71%; }
+.WeeklyFill.wk72 { width: 72%; }
+.WeeklyFill.wk73 { width: 73%; }
+.WeeklyFill.wk74 { width: 74%; }
+.WeeklyFill.wk75 { width: 75%; }
+.WeeklyFill.wk76 { width: 76%; }
+.WeeklyFill.wk77 { width: 77%; }
+.WeeklyFill.wk78 { width: 78%; }
+.WeeklyFill.wk79 { width: 79%; }
+.WeeklyFill.wk80 { width: 80%; }
+.WeeklyFill.wk81 { width: 81%; }
+.WeeklyFill.wk82 { width: 82%; }
+.WeeklyFill.wk83 { width: 83%; }
+.WeeklyFill.wk84 { width: 84%; }
+.WeeklyFill.wk85 { width: 85%; }
+.WeeklyFill.wk86 { width: 86%; }
+.WeeklyFill.wk87 { width: 87%; }
+.WeeklyFill.wk88 { width: 88%; }
+.WeeklyFill.wk89 { width: 89%; }
+.WeeklyFill.wk90 { width: 90%; }
+.WeeklyFill.wk91 { width: 91%; }
+.WeeklyFill.wk92 { width: 92%; }
+.WeeklyFill.wk93 { width: 93%; }
+.WeeklyFill.wk94 { width: 94%; }
+.WeeklyFill.wk95 { width: 95%; }
+.WeeklyFill.wk96 { width: 96%; }
+.WeeklyFill.wk97 { width: 97%; }
+.WeeklyFill.wk98 { width: 98%; }
+.WeeklyFill.wk99 { width: 99%; }
+.WeeklyFill.wk100 { width: 100%; }
+
+.FxSide { width: 188px; height: 91px; horizontal-align: center; vertical-align: bottom; margin-bottom: 6px; visibility: collapse; }
+#fxSide0 { transform: translateX(-135px); }
+#fxSide1 { transform: translateX(135px); }
+.FxSide.shown { visibility: visible; }
+.FxTile { width: 44px; height: 44px; background-color: #100f0eef; border-radius: 6px; visibility: collapse; }
+.FxTile.shown { visibility: visible; }
+.FxTile .Art { width: 17px; height: 17px; vertical-align: top; margin-top: 2px; wash-color: #9df6a6; }
+.FxTile Label { font-family: Stratum2; horizontal-align: center; text-align: center; width: 42px; height: 12px; text-overflow: shrink; white-space: normal; color: #fff7ee; font-size: 10px; }
+.FxTile .FxName { margin-top: 19px; }
+.FxTile .FxValue { margin-top: 30px; font-size: 11px; font-weight: bold; color: #9df6a6; }
+#fxSide1 .Art { wash-color: #ff7767; }
+#fxSide1 .FxValue { color: #ff7767; }
+.FxSweep { width: 100%; height: 100%; border-radius: 6px; }
+.FxBorder { width: 100%; height: 100%; border: 1px solid #9df6a6; border-radius: 6px; }
+#fxSide1 .FxBorder { border: 1px solid #ff7767; }
+.FxSweep.active { background-color: #020307a6; transition-property: clip; transition-duration: 0.24s; transition-timing-function: linear; }
+#fxTile0 { margin-left: 142px; margin-top: 0px; }
+#fxTile1 { margin-left: 95px; margin-top: 0px; }
+#fxTile2 { margin-left: 48px; margin-top: 0px; }
+#fxTile3 { margin-left: 1px; margin-top: 0px; }
+#fxTile4 { margin-left: 142px; margin-top: 47px; }
+#fxTile5 { margin-left: 95px; margin-top: 47px; }
+#fxTile6 { margin-left: 48px; margin-top: 47px; }
+#fxTile7 { margin-left: 1px; margin-top: 47px; }
+#fxTile8 { margin-left: 1px; margin-top: 0px; }
+#fxTile9 { margin-left: 48px; margin-top: 0px; }
+#fxTile10 { margin-left: 95px; margin-top: 0px; }
+#fxTile11 { margin-left: 142px; margin-top: 0px; }
+#fxTile12 { margin-left: 1px; margin-top: 47px; }
+#fxTile13 { margin-left: 48px; margin-top: 47px; }
+#fxTile14 { margin-left: 95px; margin-top: 47px; }
+#fxTile15 { margin-left: 142px; margin-top: 47px; }
+.FxSide.single .FxTile { transform: translateY(23px); }
+.FxSweep.arc1 { clip: radial( 50% 50%, 0deg, 3.6deg ); }
+.FxSweep.arc2 { clip: radial( 50% 50%, 0deg, 7.2deg ); }
+.FxSweep.arc3 { clip: radial( 50% 50%, 0deg, 10.8deg ); }
+.FxSweep.arc4 { clip: radial( 50% 50%, 0deg, 14.4deg ); }
+.FxSweep.arc5 { clip: radial( 50% 50%, 0deg, 18.0deg ); }
+.FxSweep.arc6 { clip: radial( 50% 50%, 0deg, 21.6deg ); }
+.FxSweep.arc7 { clip: radial( 50% 50%, 0deg, 25.2deg ); }
+.FxSweep.arc8 { clip: radial( 50% 50%, 0deg, 28.8deg ); }
+.FxSweep.arc9 { clip: radial( 50% 50%, 0deg, 32.4deg ); }
+.FxSweep.arc10 { clip: radial( 50% 50%, 0deg, 36.0deg ); }
+.FxSweep.arc11 { clip: radial( 50% 50%, 0deg, 39.6deg ); }
+.FxSweep.arc12 { clip: radial( 50% 50%, 0deg, 43.2deg ); }
+.FxSweep.arc13 { clip: radial( 50% 50%, 0deg, 46.8deg ); }
+.FxSweep.arc14 { clip: radial( 50% 50%, 0deg, 50.4deg ); }
+.FxSweep.arc15 { clip: radial( 50% 50%, 0deg, 54.0deg ); }
+.FxSweep.arc16 { clip: radial( 50% 50%, 0deg, 57.6deg ); }
+.FxSweep.arc17 { clip: radial( 50% 50%, 0deg, 61.2deg ); }
+.FxSweep.arc18 { clip: radial( 50% 50%, 0deg, 64.8deg ); }
+.FxSweep.arc19 { clip: radial( 50% 50%, 0deg, 68.4deg ); }
+.FxSweep.arc20 { clip: radial( 50% 50%, 0deg, 72.0deg ); }
+.FxSweep.arc21 { clip: radial( 50% 50%, 0deg, 75.6deg ); }
+.FxSweep.arc22 { clip: radial( 50% 50%, 0deg, 79.2deg ); }
+.FxSweep.arc23 { clip: radial( 50% 50%, 0deg, 82.8deg ); }
+.FxSweep.arc24 { clip: radial( 50% 50%, 0deg, 86.4deg ); }
+.FxSweep.arc25 { clip: radial( 50% 50%, 0deg, 90.0deg ); }
+.FxSweep.arc26 { clip: radial( 50% 50%, 0deg, 93.6deg ); }
+.FxSweep.arc27 { clip: radial( 50% 50%, 0deg, 97.2deg ); }
+.FxSweep.arc28 { clip: radial( 50% 50%, 0deg, 100.8deg ); }
+.FxSweep.arc29 { clip: radial( 50% 50%, 0deg, 104.4deg ); }
+.FxSweep.arc30 { clip: radial( 50% 50%, 0deg, 108.0deg ); }
+.FxSweep.arc31 { clip: radial( 50% 50%, 0deg, 111.6deg ); }
+.FxSweep.arc32 { clip: radial( 50% 50%, 0deg, 115.2deg ); }
+.FxSweep.arc33 { clip: radial( 50% 50%, 0deg, 118.8deg ); }
+.FxSweep.arc34 { clip: radial( 50% 50%, 0deg, 122.4deg ); }
+.FxSweep.arc35 { clip: radial( 50% 50%, 0deg, 126.0deg ); }
+.FxSweep.arc36 { clip: radial( 50% 50%, 0deg, 129.6deg ); }
+.FxSweep.arc37 { clip: radial( 50% 50%, 0deg, 133.2deg ); }
+.FxSweep.arc38 { clip: radial( 50% 50%, 0deg, 136.8deg ); }
+.FxSweep.arc39 { clip: radial( 50% 50%, 0deg, 140.4deg ); }
+.FxSweep.arc40 { clip: radial( 50% 50%, 0deg, 144.0deg ); }
+.FxSweep.arc41 { clip: radial( 50% 50%, 0deg, 147.6deg ); }
+.FxSweep.arc42 { clip: radial( 50% 50%, 0deg, 151.2deg ); }
+.FxSweep.arc43 { clip: radial( 50% 50%, 0deg, 154.8deg ); }
+.FxSweep.arc44 { clip: radial( 50% 50%, 0deg, 158.4deg ); }
+.FxSweep.arc45 { clip: radial( 50% 50%, 0deg, 162.0deg ); }
+.FxSweep.arc46 { clip: radial( 50% 50%, 0deg, 165.6deg ); }
+.FxSweep.arc47 { clip: radial( 50% 50%, 0deg, 169.2deg ); }
+.FxSweep.arc48 { clip: radial( 50% 50%, 0deg, 172.8deg ); }
+.FxSweep.arc49 { clip: radial( 50% 50%, 0deg, 176.4deg ); }
+.FxSweep.arc50 { clip: radial( 50% 50%, 0deg, 180.0deg ); }
+.FxSweep.arc51 { clip: radial( 50% 50%, 0deg, 183.6deg ); }
+.FxSweep.arc52 { clip: radial( 50% 50%, 0deg, 187.2deg ); }
+.FxSweep.arc53 { clip: radial( 50% 50%, 0deg, 190.8deg ); }
+.FxSweep.arc54 { clip: radial( 50% 50%, 0deg, 194.4deg ); }
+.FxSweep.arc55 { clip: radial( 50% 50%, 0deg, 198.0deg ); }
+.FxSweep.arc56 { clip: radial( 50% 50%, 0deg, 201.6deg ); }
+.FxSweep.arc57 { clip: radial( 50% 50%, 0deg, 205.2deg ); }
+.FxSweep.arc58 { clip: radial( 50% 50%, 0deg, 208.8deg ); }
+.FxSweep.arc59 { clip: radial( 50% 50%, 0deg, 212.4deg ); }
+.FxSweep.arc60 { clip: radial( 50% 50%, 0deg, 216.0deg ); }
+.FxSweep.arc61 { clip: radial( 50% 50%, 0deg, 219.6deg ); }
+.FxSweep.arc62 { clip: radial( 50% 50%, 0deg, 223.2deg ); }
+.FxSweep.arc63 { clip: radial( 50% 50%, 0deg, 226.8deg ); }
+.FxSweep.arc64 { clip: radial( 50% 50%, 0deg, 230.4deg ); }
+.FxSweep.arc65 { clip: radial( 50% 50%, 0deg, 234.0deg ); }
+.FxSweep.arc66 { clip: radial( 50% 50%, 0deg, 237.6deg ); }
+.FxSweep.arc67 { clip: radial( 50% 50%, 0deg, 241.2deg ); }
+.FxSweep.arc68 { clip: radial( 50% 50%, 0deg, 244.8deg ); }
+.FxSweep.arc69 { clip: radial( 50% 50%, 0deg, 248.4deg ); }
+.FxSweep.arc70 { clip: radial( 50% 50%, 0deg, 252.0deg ); }
+.FxSweep.arc71 { clip: radial( 50% 50%, 0deg, 255.6deg ); }
+.FxSweep.arc72 { clip: radial( 50% 50%, 0deg, 259.2deg ); }
+.FxSweep.arc73 { clip: radial( 50% 50%, 0deg, 262.8deg ); }
+.FxSweep.arc74 { clip: radial( 50% 50%, 0deg, 266.4deg ); }
+.FxSweep.arc75 { clip: radial( 50% 50%, 0deg, 270.0deg ); }
+.FxSweep.arc76 { clip: radial( 50% 50%, 0deg, 273.6deg ); }
+.FxSweep.arc77 { clip: radial( 50% 50%, 0deg, 277.2deg ); }
+.FxSweep.arc78 { clip: radial( 50% 50%, 0deg, 280.8deg ); }
+.FxSweep.arc79 { clip: radial( 50% 50%, 0deg, 284.4deg ); }
+.FxSweep.arc80 { clip: radial( 50% 50%, 0deg, 288.0deg ); }
+.FxSweep.arc81 { clip: radial( 50% 50%, 0deg, 291.6deg ); }
+.FxSweep.arc82 { clip: radial( 50% 50%, 0deg, 295.2deg ); }
+.FxSweep.arc83 { clip: radial( 50% 50%, 0deg, 298.8deg ); }
+.FxSweep.arc84 { clip: radial( 50% 50%, 0deg, 302.4deg ); }
+.FxSweep.arc85 { clip: radial( 50% 50%, 0deg, 306.0deg ); }
+.FxSweep.arc86 { clip: radial( 50% 50%, 0deg, 309.6deg ); }
+.FxSweep.arc87 { clip: radial( 50% 50%, 0deg, 313.2deg ); }
+.FxSweep.arc88 { clip: radial( 50% 50%, 0deg, 316.8deg ); }
+.FxSweep.arc89 { clip: radial( 50% 50%, 0deg, 320.4deg ); }
+.FxSweep.arc90 { clip: radial( 50% 50%, 0deg, 324.0deg ); }
+.FxSweep.arc91 { clip: radial( 50% 50%, 0deg, 327.6deg ); }
+.FxSweep.arc92 { clip: radial( 50% 50%, 0deg, 331.2deg ); }
+.FxSweep.arc93 { clip: radial( 50% 50%, 0deg, 334.8deg ); }
+.FxSweep.arc94 { clip: radial( 50% 50%, 0deg, 338.4deg ); }
+.FxSweep.arc95 { clip: radial( 50% 50%, 0deg, 342.0deg ); }
+.FxSweep.arc96 { clip: radial( 50% 50%, 0deg, 345.6deg ); }
+.FxSweep.arc97 { clip: radial( 50% 50%, 0deg, 349.2deg ); }
+.FxSweep.arc98 { clip: radial( 50% 50%, 0deg, 352.8deg ); }
+.FxSweep.arc99 { clip: radial( 50% 50%, 0deg, 356.4deg ); }
+.FxSweep.arc100 { clip: radial( 50% 50%, 0deg, 360.0deg ); }

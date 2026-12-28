@@ -109,19 +109,25 @@ public class HudCoverageTests
         => Assert.Equal(expected, SkillHud.Percent(xp, required));
 
     [Fact]
-    public void Anchor_TogglesPerPlayerAndDisconnectForgets()
+    public void AnchorsAreIndependentPerPlayerAndLastSelectionWins()
     {
-        using var hud = new SkillHud();
-        Assert.False(hud.Centered(101));
-        hud.ToggleAnchor(101);
-        Assert.True(hud.Centered(101));
-        Assert.False(hud.Centered(102));
-        hud.ToggleAnchor(101);
-        Assert.False(hud.Centered(101));
-        hud.ToggleAnchor(102);
-        hud.Disconnect(102);
-        Assert.False(hud.Centered(102));
-        hud.Disconnect(404); // unknown player: no-op
+        var player = new WCS2.Core.PlayerSession { WeeklyHudPosition = 3 };
+        var other = new WCS2.Core.PlayerSession();
+        player.CycleSkillPosition(true);
+        Assert.Equal(1, player.SkillHudPosition);
+        player.CycleSkillPosition(true);
+        Assert.Equal(2, player.SkillHudPosition);
+        Assert.Equal(0, player.WeeklyHudPosition);
+        Assert.Equal(0, other.SkillHudPosition);
+        player.WeeklyHudPosition = 2;
+        player.CycleWeeklyPosition();
+        Assert.Equal(3, player.WeeklyHudPosition);
+        Assert.Equal(0, player.SkillHudPosition);
+        player.CycleSkillPosition(false);
+        player.CycleSkillPosition(false);
+        Assert.Equal(3, player.SkillHudPosition);
+        player.CycleSkillPosition(false);
+        Assert.Equal(0, player.SkillHudPosition);
     }
 
     [Fact]

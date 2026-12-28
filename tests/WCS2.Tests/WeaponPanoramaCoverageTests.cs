@@ -527,7 +527,7 @@ public sealed class PanoramaPlanningTests
         Assert.Equal("1 Available", TextOf(plan.Ops, "mainPoints"));
         Assert.Equal("Level Bank (3)", TextOf(plan.Ops, "titleBank"));
         Assert.Equal("Prestige Ready", TextOf(plan.Ops, "titlePrestige"));
-        Assert.Equal("HUD: Bottom Center", TextOf(plan.Ops, "anchorLabel"));
+        Assert.Equal("Skillbar: Bottom Center", TextOf(plan.Ops, "anchorLabel"));
         Assert.Equal(true, FlagOf(plan.Ops, "mainAdmin", "absent"));
 
         var plain = PanoramaMenus.BuildRenderPlan(Race(2), Session(level: 7, points: 0),
@@ -536,8 +536,12 @@ public sealed class PanoramaPlanningTests
         Assert.Equal("0 Skill Points", TextOf(plain.Ops, "spPoints"));
         Assert.Equal("Test Race   /   Level 7", TextOf(plain.Ops, "mainRace")); // no badge
         Assert.Equal("Prestige Race", TextOf(plain.Ops, "titlePrestige"));
-        Assert.Equal("HUD: Bottom Right", TextOf(plain.Ops, "anchorLabel"));
+        Assert.Equal("Skillbar: Bottom Right", TextOf(plain.Ops, "anchorLabel"));
         Assert.Equal(false, FlagOf(plain.Ops, "mainAdmin", "absent"));
+        session.SkillHudPosition = 3;
+        var off = PanoramaMenus.BuildRenderPlan(Race(2), session, true, 0,
+            new Dictionary<int, string>(), false, false, false, true);
+        Assert.Equal("Skillbar: Off", TextOf(off.Ops, "anchorLabel"));
     }
 
     [Fact]

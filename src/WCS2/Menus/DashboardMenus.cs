@@ -96,7 +96,10 @@ public sealed partial class WcsMenuService
         Card(list, "My Rank", "rank", a => ShowMyRank(a, list), $"Total level {s.TotalLevel}");
         Card(list, "Session Stats", "stats", a => SessionView(a, list), "Current map");
         Card(list, "Top 10", "trophy", a => ShowTopPlayers(a, list), "View the leaderboard");
-        Card(list, "Level Bank", "bank", a => OpenLevelBankMenu(a, list), "Saved levels", badge: s.BankLevel.ToString());
+        if (Weekly?.Current is { } plan)
+            Card(list, "Weekly Challenge", "calendar", a => OpenWeekly(a, list), plan.Title, "gold");
+        else
+            Card(list, "Level Bank", "bank", a => OpenLevelBankMenu(a, list), "Saved levels", badge: s.BankLevel.ToString());
         Card(list, "Other Players", "search", a => OpenPlayerInfoMenu(a, list, false), "Inspect races and skills");
         list.Display(p, 30);
     }
@@ -135,6 +138,7 @@ public sealed partial class WcsMenuService
         Card(list, "Player Stats", "stats", a => Profile(a, list), "Rank, top 10 and session");
         Card(list, "Progression", "bank", a => Group(a, "Progression", g =>
         {
+            if (Weekly?.Current != null) Card(g, "Weekly Challenge", "trophy", q => OpenWeekly(q, g), "Tasks and rewards", "gold");
             Card(g, "Level Bank", "bank", q => OpenLevelBankMenu(q, g));
             Card(g, "Prestige", "trophy", q => OpenPrestigeMenu(q, g));
         }), "Level bank and prestige");

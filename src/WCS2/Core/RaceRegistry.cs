@@ -576,6 +576,15 @@ public sealed class RaceRegistry
         WcsConfig cfg = scratch.LoadConfigInternal(configDir, fallback: null, issues);
         ValidateGamedataFile(Path.Combine(configDir, "gamedata.json"), issues);
         var (skippedRaces, disabledRaces) = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
+        try
+        {
+            var weekly = WeeklyRules.Read(configDir);
+            if (weekly.Enabled) weekly.Generate(DateTimeOffset.UtcNow, scratch.Races);
+        }
+        catch (Exception ex)
+        {
+            issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Error, "weekly.json", "weekly", ex.Message));
+        }
         if (scratch.Races.Count == 0 && disabledRaces > 0)
         {
             issues.Add(new ConfigValidationIssue(

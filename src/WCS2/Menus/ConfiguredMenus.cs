@@ -123,6 +123,7 @@ public sealed partial class WcsMenuService
                     case "prestige": OpenPrestigeMenu(p, menu); break;
                     case "level_bank": OpenLevelBankMenu(p, menu); break;
                     case "help": PrintHelp(p); break;
+                    case "weekly": OpenWeekly(p, menu); break;
                     case "admin": OpenAdminMenu(p, menu); break;
                     case "close": ClosePanel?.Invoke(p); Runtime.Close(p); break;
                 }

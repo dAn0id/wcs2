@@ -1122,6 +1122,32 @@ public sealed class CoreAndConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task WeeklyHudPreferenceSurvivesReopeningSqlite()
+    {
+        string path = Path.Combine(CreateTempDir(), "weekly-hud.sqlite");
+        var logger = new CapturingLogger();
+        var session = new PlayerSession { SteamId = 76561198000000901UL, IsLoaded = true, PlayerName = "Weekly" };
+        Assert.True(session.WeeklyHudEnabled);
+        session.WeeklyHudEnabled = false;
+        session.EffectsHudEnabled = false;
+        session.WeeklyHudPosition = 3;
+        session.SkillHudPosition = 1;
+        using (var repo = new SqliteWcsRepository(path, logger))
+        {
+            await repo.InitializeAsync();
+            var (player, races, skills) = session.ToDbRecords();
+            Assert.True(repo.EnqueueSavePlayer(player, races, skills));
+            await repo.FlushAsync();
+        }
+        using var reopened = new SqliteWcsRepository(path, logger);
+        await reopened.InitializeAsync();
+        Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudEnabled);
+        Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.EffectsHudEnabled);
+        Assert.Equal(3, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudPosition);
+        Assert.Equal(1, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.SkillHudPosition);
+    }
+
+    [Fact]
     public async Task SqliteWcsRepository_ShopAutoBuyEnabled_PersistsRoundTrip()
     {
         string dbPath = Path.Combine(CreateTempDir(), "wcs2-autobuy.sqlite");

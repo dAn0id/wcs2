@@ -73,7 +73,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         CounterStrikeSharp.API.Modules.Timers.Timer Timer,
         ulong SteamId,
         bool IsBot,
-        long Generation);
+        long Generation, float Start = 0, float Duration = 0, float DamageRate = 0, bool Poison = false);
 
     // Per-slot mutable container for all active buffs, overrides, immunities, and tracked resources
     internal sealed class TransientPlayerState
@@ -103,6 +103,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsGlowing { get; set; }
         public bool HasCustomFov { get; set; }
         public bool HasCustomScale { get; set; }
+        // Survives death until a live reset. The engine can reuse a scaled pawn.
+        public uint? ScaledPawn { get; set; }
         public bool HasCustomMoveType { get; set; }
 
         // Combat modifiers, status immunities, footsteps, and weapon handling
@@ -216,6 +218,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
     }
 
     // --- State Access & Lifecycle Resets ---
+
+    internal TransientPlayerState? HudState(int slot, ulong owner)
+        => _states.TryGetValue(slot, out var state) && (!state.HasOwner || state.OwnerSteamId == owner) ? state : null;
+
+    internal void DescribePeriodicEffect(int slot, string tag, float duration, float rate, bool poison)
+    {
+        if (!_states.TryGetValue(slot, out var state)) return;
+        int i = state.Timers.FindLastIndex(timer => timer.Tag == tag);
+        if (i >= 0) state.Timers[i] = state.Timers[i] with { Duration = duration, DamageRate = rate, Poison = poison };
+    }
 
     internal TransientPlayerState GetOrCreate(int slot)
     {
@@ -360,10 +372,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 if (state.NoBlockEnabled && World.HasCollision(pawn))
                     World.WriteCollisionGroup(pawn, (byte)CollisionGroup.COLLISION_GROUP_PLAYER);
 
-                if (state.HasCustomScale || MathF.Abs(state.Scale - 1.0f) > 0.001f)
+                if (state.ScaledPawn is uint scaledPawn
+                    ? World.HasPawnHandle(player, out uint currentPawn) && currentPawn == scaledPawn
+                    : state.HasCustomScale || MathF.Abs(state.Scale - 1.0f) > 0.001f)
                 {
                     ApplyScale(pawn, 1.0f);
                 }
+                state.ScaledPawn = null;
 
                 if (state.HasCustomRender || (World.HasPawnHandle(player, out uint pawnRaw) && MatchesOldRender(state.PendingRenderReset, pawnRaw, World.RenderOf(pawn))))
                 {
@@ -623,8 +638,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
     private void ApplySpeed(CCSPlayerPawn pawn, TransientPlayerState state)
     {
         float effective = ComputeEffectiveSpeed(state);
+        float previous = state.EffectiveSpeed;
         state.EffectiveSpeed = effective;
         state.HasCustomSpeed = true;
+
+        // A modifier below both normal speed and our old cap can be hit tagging.
+        // Preserve it across equips and effect changes, but allow a stricter slow.
+        float current = World.VelocityModifierOf(pawn);
+        if (current < 1f && current < previous && current < effective) return;
         World.WriteVelocityModifier(pawn, effective);
     }
 
@@ -1285,6 +1306,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.BaseScale = clamped;
         }
         ApplyScale(pawn, clamped);
+        state.ScaledPawn = World.HasPawnHandle(player, out uint raw) ? raw : null;
 
         if (durationSeconds > 0f)
         {
@@ -1300,6 +1322,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 if (World.TryLivePawn(p, out var livePawn))
                 {
                     ApplyScale(livePawn, restore);
+                    if (!st.HasCustomScale) st.ScaledPawn = null;
                 }
             }, repeat: false, tag: "scale_temp");
         }
@@ -1798,7 +1821,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             callback();
         }, flags);
 
-        state.Timers.Add(new PlayerTimerEntry(tag, created, steamId, isBot, generation));
+        state.Timers.Add(new PlayerTimerEntry(tag, created, steamId, isBot, generation, World.Time, repeat ? 0 : delaySeconds));
     }
 
     public void CancelPlayerTimers(CCSPlayerController player, string? tag = null)
@@ -2154,7 +2177,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (!_states.TryGetValue(slot, out var currentState) || !ReferenceEquals(currentState, state)) continue;
             // Fast skip if nothing tick-relevant is active for this player
             bool needsGravityCheck = Math.Abs(state.TargetGravity - 1.0f) > 0.01f || state.WasOnLadder;
-            bool needsSpeedEnforce = state.SpeedMultipliers.Count > 0 || state.TimedSpeedEffects.Count > 0;
+            bool needsSpeedEnforce = state.HasCustomSpeed && state.EffectiveSpeed != 1f;
             bool needsClipMultiplier = state.ClipMultiplier > 1.001f;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
             if (!needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
@@ -2200,12 +2223,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 }
             }
 
-            // Keep active timed slows/speed multipliers from being eroded by CS2's VelocityModifier recovery toward 1.0
+            // Cap WCS slows throughout recovery. Restore boosts only once hit tagging has worn off.
             if (needsSpeedEnforce)
             {
                 float desired = state.EffectiveSpeed;
                 float currentModifier = World.VelocityModifierOf(pawn);
-                if (currentModifier > desired + 0.02f || (desired > 1.0f && currentModifier < desired - 0.02f))
+                if (currentModifier == 1f || currentModifier > desired + 0.02f ||
+                    (currentModifier > 1f && currentModifier < desired - 0.02f))
                     World.WriteVelocityModifier(pawn, desired);
             }
 

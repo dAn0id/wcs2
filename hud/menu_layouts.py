@@ -91,7 +91,7 @@ def layout_css():
                 rule(slot + ' .Arrow', 'visibility: collapse;')
                 rule(slot + '.product .ShopIcon', f'width: {size}px; height: {size}px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: {top}px;')
                 rule(slot + ' .Ordinal', f'horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: {top+size//2-10}px;')
-                rule(slot + ' .ListName', f'width: {w-16}px; margin-left: 8px; margin-top: {top+size+5}px; text-align: center;')
+                rule(slot + ' .ListName', f'width: {w-16}px; margin-top: {top+size+5}px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center;')
                 rule(slot + ' .ListDetail', f'width: {w-16}px; margin-left: 8px; margin-top: {top+size+31}px; text-align: center;')
                 rule(slot + '.ui_badge .SlotBadge', 'margin-top: 3px; margin-right: 5px;')
             else:

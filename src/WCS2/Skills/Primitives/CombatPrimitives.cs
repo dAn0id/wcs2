@@ -236,6 +236,8 @@ public sealed class VampiricPrimitive : ISkillPrimitive
 
         ctx.SuppressPulse = previousSuppression;
         ctx.Services.State.SetHealth(owner, targetHp, add: false, updateMaxHealth: !capToMaxHealth && targetHp > world.MaxHealthOf(pawn));
+        if (ctx.Services is WcsPlugin plugin && ctx.Victim is { } victim)
+            plugin.WeeklyEvent(owner, "leech", actualHeal, victim);
         ctx.Services.Effects.ShowHealing(owner, actualHeal);
 
         string centerMsg = action.GetString("center_message");
@@ -555,6 +557,8 @@ public sealed class BurnDotPrimitive : ISkillPrimitive
             if (ticksRemaining <= 0 || !world.IsAlive(liveVic))
                 services.State.CancelPlayerTimersBySlot(victimSlot, dotTag);
         }, repeat: true, tag: dotTag);
+        if (services.State is Core.PlayerStateManager manager)
+            manager.DescribePeriodicEffect(victimSlot, dotTag, totalTicks * interval, damagePerTick / interval, dotFx == SkillFx.Poison);
 
         string attackerMsg = action.GetString("attacker_message");
         if (!string.IsNullOrEmpty(attackerMsg))

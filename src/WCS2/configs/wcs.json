@@ -30,6 +30,7 @@
   "bomb_defuse_xp": 20, // XP for defusing the bomb.
   "hostage_rescue_xp": 10, // XP for rescuing a hostage.
   "multikill_xp": 0, // 0 disables tracking. Bonus per extra kill (0-200), up to 5x.
+  "weekly_count_bots": null, // null follows weekly.json, true or false overrides it via WCS Admin.
   "multikill_window_seconds": 4, // Rolling window, 1-15 seconds.
   "multikill_count_bots": false, // Bot victims can extend streaks but never count toward an ace.
   "mvp_xp": 0, // XP for earning round MVP.

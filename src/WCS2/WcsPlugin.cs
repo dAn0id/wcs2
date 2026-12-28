@@ -24,10 +24,10 @@ namespace WCS2;
 // Main CounterStrikeSharp entry point and composition root for WCS2.
 // Wires services, Source 2 listeners, game events, native hooks, user messages, commands, and timers,
 // and implements ISkillServices as the runtime facade passed into the skill execution engine.
-public sealed class WcsPlugin : BasePlugin, ISkillServices
+public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.8.0";
+    public override string ModuleVersion => "3.9.0";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -120,9 +120,16 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 };
                 if (mode == HudBarMode.Demo) _skillPreview.RecordFrame();
                 var shield = _state.GetCustomData<EnergyShield>(p, EnergyShield.Key);
-                _skillHud.Draw(p, bar, hideToasts: hideToasts,
+                int position = session?.SkillHudPosition ?? 0;
+                if (mode == HudBarMode.Demo && position == PlayerSession.SkillHudOff) position = 0;
+                _skillHud.Draw(p, bar, hideToasts: hideToasts, position: position,
                     shield: shield != null && shield.Active(Server.CurrentTime)
-                        ? Hud.SkillHud.Percent(shield.Value(Server.CurrentTime), shield.Capacity) : -1);
+                        ? Hud.SkillHud.Percent(shield.Value(Server.CurrentTime), shield.Capacity) : -1,
+                    effects: mode == HudBarMode.Live && (preview || !hideToasts) && _skillHud.ExtendedIcons
+                        ? Hud.EffectsHud.Capture(session!, _state.HudState(p.Slot,p.SteamID), race!, _registry, shield, Server.CurrentTime, preview,
+                            !preview && _progression.World.GetAlivePawn(p) is { } pawn ? _progression.World.MaxHealthOf(pawn) : 100) : null,
+                    weekly: mode == HudBarMode.Live && (preview || !hideToasts) && _skillHud.ExtendedIcons && _weekly?.Current is { } plan
+                        ? Hud.WeeklyHud.Capture(session!, plan, preview ? _registry.GetRace(plan.Race)?.Name ?? plan.Race : null) : null);
             }
         }
         catch (Exception ex)
@@ -282,9 +289,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
         _menus.ShowSpendPanel = _panorama.Open;
-        _menus.HudCentered = id => _skillHud.Centered(id);
-        _menus.ToggleHud = id => _skillHud.ToggleAnchor(id);
+        _menus.PreviewHud = _panorama.PreviewHud;
+        _menus.ExtendedHud = () => _skillHud.ExtendedIcons;
         _menus.ClosePanel = _panorama.Close;
+        _weekly = new WeeklyCalendar(ModuleDirectory, () => _registry.Races, message => Logger.LogWarning("[WCS2] {Message}", message));
+        _weekly.Reload();
+        _menus.Weekly = _weekly;
         LoadMenuDefinitions(configDir, null, startup: true);
         _menus.ResetPanels = _panorama.Dispose;
         try { RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click); }
@@ -313,6 +323,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterTimers();
         AddTimer(0.25f, DrawSkillHud, TimerFlags.REPEAT);
         AddTimer(0.5f, RefreshPlayerModels, TimerFlags.REPEAT);
+        RegisterListener<Listeners.OnMapEnd>(() => WeeklyRoundStart(true));
         RegisterListener<Listeners.OnMapEnd>(_models.Reset);
         RegisterListener<Listeners.OnMapEnd>(() => { _skillHud.Reset(); _skillHud.ClearToasts(); _skillPreview.Clear(); _hudFailed = false; });
         RegisterListener<Listeners.OnClientDisconnect>(slot => { _skillHud.Forget(slot); _skillPreview.Forget(slot); });
@@ -632,6 +643,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
         RegisterEventHandler<EventPlayerHurt>((ev, _) =>
         {
+            if (ev.Userid is { IsValid: true } target) WeeklyEvent(ev.Attacker, "damage", ev.DmgHealth, target);
             if (_config.DamageNumbersEnabled && !_combat.IsApplyingSkillDamage) _damageNumbers.Show(ev, _config.DamageNumbersSize, Logger);
             return HookResult.Continue;
         });
@@ -709,6 +721,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _multikills?.Leave(slot);
             _state.ResetTransientStateBySlot(slot);
             _weapons.ClearRestrictionsBySlot(slot);
+            _weeklyPlayers.Remove(slot);
             _progression.OnPlayerDisconnectBySlot(slot);
         });
     }
@@ -822,6 +835,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
                 else
                 {
                     _progression.TryApplyPendingRaceOnSpawn(p!, session);
+                    WeeklySpawn(p!);
                     if (session.ShowRaceArrival)
                     {
                         session.ShowRaceArrival = false;
@@ -953,6 +967,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             var attacker = ev.Attacker;
             var assister = ev.Assister;
 
+            WeeklyDeath(attacker, victim, assister, ev.Weapon ?? "", ev.Headshot);
             bool syntheticKill = victim is { IsValid: true } && syntheticDeaths.Remove(victim.Slot);
 
             // Victim death handling: record death origin for resurrection skills, run death triggers, and clear transient state
@@ -1212,6 +1227,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             _damageNumbers.Clear();
             _roundGeneration++;
             _skillHud.ClearToasts();
+            WeeklyRoundStart(Skills.Primitives.SkillWorld.Live.Warmup);
             _progression.OnRoundStart(Skills.Primitives.SkillWorld.Live.Warmup);
             _multikills = _config.MultikillXp > 0 ? new MultikillTracker() : null;
             if (_multikills != null)
@@ -1283,6 +1299,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             CsTeam winner = (CsTeam)ev.Winner;
             bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
                 .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+            WeeklyRoundEnd(winner, isWarmup);
             bool awardComeback = PluginEventDecisions.IsComebackAwardActive(
                 _teamStreaks.RecordRoundResult(
                     (int)winner,
@@ -1522,6 +1539,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
         RegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
+            WeeklyEvent(ev.Userid, "plants");
             AwardObjective(ev.Userid, ObjectiveKind.BombPlanted, _config.BombPlantXp);
             return HookResult.Continue;
         });
@@ -1534,6 +1552,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
 
         RegisterEventHandler<EventBombDefused>((ev, _) =>
         {
+            WeeklyEvent(ev.Userid, "defuses");
             AwardObjective(ev.Userid, ObjectiveKind.BombDefused, _config.BombDefuseXp);
             return HookResult.Continue;
         });
@@ -1551,6 +1570,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         {
             bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
                 .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+            if (!isWarmup) WeeklyEvent(ev.Userid, "mvp");
             if (MvpXpHelper.ShouldAward(_config.MvpXp, isWarmup, ev.Userid != null && ev.Userid.IsValid))
                 _progression.GiveXp(ev.Userid!, _config.MvpXp, "round MVP");
             return HookResult.Continue;
@@ -2179,8 +2199,12 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         => PluginCommandLogic.CleanQuery(info.ArgCount, info.ArgString);
 
     private static List<string> CollectArgs(CommandInfo info)
+        => CollectCommandArguments(info.ArgCount, i => info.GetArg(i));
+
+    internal static List<string> CollectCommandArguments(int count, Func<int,string> getArg)
     {
-        var args = CollectArgs(info);
+        var args = new List<string>(Math.Max(0, count - 1));
+        for (int i = 1; i < count; i++) args.Add(getArg(i));
         return args;
     }
 
@@ -2410,6 +2434,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
             else
                 _menus.ShowTopPlayersByRace(p, query);
         });
+        AddCommand("css_weekly", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
+        AddCommand("css_challenge", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
         AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _menus.SessionView(p); });
         if (_menus.Catalog.Settings.SessionAlias)
             AddCommand("css_session", "Show your WCS map session", (p, _) => { if (p != null) _menus.SessionView(p); });
@@ -2517,6 +2543,8 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         // same guard as wcs_reload, same grant semantics as the !wcsadmin menu
         AddCommand("wcs_give_xp", "Give XP to an online player: wcs_give_xp <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_xp", AdminGrantCommand.MaxXpAmount, isBank: false));
+        AddCommand("wcs_give_money", "Give cash: wcs_give_money <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
+            HandleAdminGrantCommand(p, info, "wcs_give_money", int.MaxValue, isBank: false));
         AddCommand("wcs_give_bank", "Give level-bank levels to an online player: wcs_give_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_bank", AdminGrantCommand.MaxBankAmount, isBank: true));
         AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
@@ -3566,7 +3594,19 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         if (!TryResolveAdminTarget(query, Reply, out var target, out var session))
             return;
 
-        if (isBank)
+        if (commandName == "wcs_give_money")
+        {
+            int credit = AdminGrantCommand.GiveMoney(_progression.World, target, amount);
+            string result = AdminGrantCommand.MoneyResult(target.PlayerName, credit);
+            if (credit > 0)
+            {
+                AuditAdminAction(caller, "give_money", target.SteamID, $"{result} (requested ${amount})");
+                if (PluginCommandLogic.ShouldNotifyAdminTarget(caller?.Slot, target.Slot))
+                    _effects.PrintChat(target, $"An admin gave you ${credit}.");
+            }
+            Reply(result);
+        }
+        else if (isBank)
         {
             session.BankLevel += amount;
             session.IsDirty = true;
@@ -3815,6 +3855,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
         LoadMenuDefinitions(configDir, caller);
         _shop.MaxItems = _config.ShopMaxItems;
         _registry.LoadAll(configDir);
+        _weekly?.Reload();
         _progression.ValidateSessionRacesAfterReload();
         _engine.OnConfigReloaded();
         var gamedata = GamedataConfig.Load(configDir, _log);
@@ -4029,6 +4070,7 @@ public sealed class WcsPlugin : BasePlugin, ISkillServices
     private void HandleRaceChanged(CCSPlayerController player, PlayerSession session, RaceDefinition newRace)
     {
         if (!player.IsValid) return;
+        session.Weekly.ResetLife();
         ResetWithinLife(player, session);
         _weapons.ClearRestrictions(player);
 

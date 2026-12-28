@@ -156,6 +156,12 @@ public partial class MenuWorkflowTests
         Click("Players");
         Click("Player1");
         Assert.Equal("admin_player", Page.Layout);
+        Click("Bank & Money");
+        foreach (var amount in AdminGrantCommand.MoneyPresets)
+            Assert.Single(Page.ItemOptions, option => option.Text == $"Give ${amount}");
+        menus.OpenAdminMenu(Player);
+        Click("Players");
+        Click("Player1");
         Click("Reset Skills");
         Assert.Equal("admin_confirm", Page.Layout);
         screen.Admin = false;
@@ -564,6 +570,7 @@ public partial class MenuWorkflowTests
                 Assert.Contains($"chart{field}{i}", ids);
         for (int i = 0; i <= 100; i++)
         {
+            Assert.Contains($".ListItem.ui_pct_{i} .UiMeter {{ width: {i}%; }}", css);
             Assert.Contains($".StatFill.ui_pct_{i} {{ width: {i}%; }}", css);
             Assert.Contains($".ChartBar.ui_pct_{i} {{ height: {i}%; }}", css);
         }

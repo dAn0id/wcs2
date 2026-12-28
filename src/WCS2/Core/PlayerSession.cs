@@ -103,6 +103,30 @@ public sealed class PlayerSession : IPlayerSession
     public bool KillRecapEnabled { get; set; } = true;
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
+    public bool WeeklyHudEnabled { get; set; } = true;
+    public bool EffectsHudEnabled { get; set; } = true;
+    public int WeeklyHudPosition { get; set; }
+    public int SkillHudPosition { get; set; }
+
+    internal const int SkillHudOff = 3;
+
+    internal void CycleSkillPosition(bool extended)
+    {
+        SkillHudPosition = SkillHudPosition switch { 0 => 1, 1 when extended => 2, 1 or 2 => SkillHudOff, _ => 0 };
+        if (SkillHudPosition == 2 && WeeklyHudEnabled && WeeklyHudPosition == 3) WeeklyHudPosition = 0;
+    }
+
+    internal void CycleWeeklyPosition()
+    {
+        if (!WeeklyHudEnabled || WeeklyHudPosition == 3)
+        {
+            WeeklyHudEnabled = !WeeklyHudEnabled;
+            WeeklyHudPosition = 0;
+            return;
+        }
+        WeeklyHudPosition++;
+        if (WeeklyHudPosition == 3 && SkillHudPosition == 2) SkillHudPosition = 0;
+    }
     public bool ItemHudEnabled { get; set; } = true;
     public bool SpawnTextEnabled { get; set; } = true;
     public bool SpectatorInfoEnabled { get; set; } = true;
@@ -172,6 +196,7 @@ public sealed class PlayerSession : IPlayerSession
     public int LastBotRandomizedRound { get; set; } = -1;
     // In-memory map-session counters for !wcssession (WCS-98); never persisted.
     public MapSessionStats MapSession { get; } = new();
+    internal WeeklyBook Weekly { get; set; } = new();
     public DailyQuestProgress DailyQuest { get; set; } = new();
 
     // Combat/respawn tracking
@@ -405,10 +430,15 @@ public sealed class PlayerSession : IPlayerSession
             KillRecapEnabled = KillRecapEnabled,
             KillRecapSeconds = KillRecapSeconds,
             ShopAutoBuyEnabled = ShopAutoBuyEnabled,
+            WeeklyHudEnabled = WeeklyHudEnabled,
+            EffectsHudEnabled = EffectsHudEnabled,
+            WeeklyHudPosition = WeeklyHudPosition,
+            SkillHudPosition = SkillHudPosition,
             ItemHudEnabled = ItemHudEnabled,
             SpawnTextEnabled = SpawnTextEnabled,
             SpectatorInfoEnabled = SpectatorInfoEnabled,
             FavoriteRaces = SerializeFavoriteRaceKeys(),
+            WeeklyProgress = Weekly.Serialize(),
             QuestDate = DailyQuest.Date,
             QuestProgress = string.IsNullOrEmpty(DailyQuest.Date) ? string.Empty : DailyQuest.SerializeProgress()
         };

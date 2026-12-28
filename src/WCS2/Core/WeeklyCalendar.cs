@@ -1,0 +1,88 @@
+using System.Text.Json;
+using WCS2.Config;
+
+namespace WCS2.Core;
+
+// Owned by the game thread. Persist the draw so a restart or config edit cannot
+// silently move already earned progress to different objectives.
+internal sealed class WeeklyCalendar(string directory, Func<IReadOnlyList<RaceDefinition>> races, Action<string> warn)
+{
+    internal string ConfigDirectory => Path.Combine(directory, "configs");
+    private readonly string _file = Path.Combine(directory, "data", "weekly-active.json");
+    private WeeklyRules? _rules;
+    private WeeklyPlan? _plan;
+    private DateTimeOffset _retry;
+    internal Func<DateTimeOffset> Clock = () => DateTimeOffset.UtcNow;
+
+    internal void Reload()
+    {
+        try
+        {
+            var next = WeeklyRules.Read(ConfigDirectory);
+            if (next.Enabled) next.Generate(Clock(), races());
+            // Bot eligibility follows the schedule even for a previously saved draw.
+            if (next.Enabled && _plan != null && Clock() < _plan.End)
+            {
+                bool bots = next.Overrides.GetValueOrDefault(_plan.Start)?.CountBots ?? next.CountBots;
+                if (_plan.CountBots != bots) Save(_plan with { CountBots = bots });
+            }
+            _rules = next;
+            _retry = default;
+            _ = Current;
+        }
+        catch (Exception ex) { warn("weekly.json rejected: " + ex.Message); }
+    }
+
+    internal WeeklyPlan? Current
+    {
+        get
+        {
+            if (_rules?.Enabled != true) return null;
+            var now = Clock();
+            if (now < _retry) return null;
+            if (_plan != null && now < _plan.End) return _plan;
+            try
+            {
+                var next = _rules.Generate(now, races());
+                if (File.Exists(_file))
+                {
+                    var saved = JsonSerializer.Deserialize<WeeklyPlan>(File.ReadAllText(_file), WeeklyRules.Json);
+                    if (saved != null && saved.Start == next.Start && now < saved.End &&
+                        races().Any(r => r.Key == saved.Race))
+                    {
+                        if (saved.CountBots != next.CountBots) return Save(saved with { CountBots = next.CountBots });
+                        return _plan = saved;
+                    }
+                }
+                return Save(next);
+            }
+            catch (Exception ex)
+            {
+                warn("Weekly draw unavailable: " + ex.Message);
+                _retry = now.AddMinutes(1);
+                return null;
+            }
+        }
+    }
+
+    private WeeklyPlan Save(WeeklyPlan plan)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+        File.WriteAllText(_file + ".tmp", JsonSerializer.Serialize(plan, WeeklyRules.Json));
+        File.Move(_file + ".tmp", _file, true);
+        return _plan = plan;
+    }
+
+    internal bool Redraw(WeeklyPlan expected)
+    {
+        if (Current != expected || _rules == null) return false;
+        try
+        {
+            var next = _rules.Generate(Clock(), races(), checked(expected.Revision + 1), expected.Race);
+            if (next.Start != expected.Start) return false;
+            Save(next);
+            return true;
+        }
+        catch (Exception ex) { warn("Weekly redraw rejected: " + ex.Message); return false; }
+    }
+}

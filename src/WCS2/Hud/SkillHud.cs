@@ -47,13 +47,6 @@ internal sealed class SkillHud : IDisposable
     private readonly Dictionary<(int Slot, string Id), float> _pulses = new();
     internal static bool ShouldFlash(int rank, int previousRank, bool ultimate, int seconds, int previousSeconds)
         => rank > previousRank || (ultimate && rank > 0 && seconds == 0 && previousSeconds > 0);
-    private readonly HashSet<ulong> _centered = new();
-    public bool Centered(ulong id) => _centered.Contains(id);
-    public void ToggleAnchor(ulong id)
-    {
-        if (!_centered.Remove(id)) _centered.Add(id);
-    }
-    public void Disconnect(ulong id) => _centered.Remove(id);
     public bool Ready => _entity is { IsValid: true };
     internal bool ExtendedIcons { get; private set; }
     internal string ActiveLayout => ExtendedIcons ? "panorama/layout/custom_game/wcs2_hud_v2.xml" : Layout;
@@ -112,11 +105,12 @@ internal sealed class SkillHud : IDisposable
     internal readonly record struct DrawOp(string Id, string? Text, string? Flag, bool On,
         string CacheKey, string CacheValue);
 
-    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1)
+    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1, WeeklyHud? weekly = null, int position = 0, EffectsHud? effects = null)
     {
         if (!Ready) return;
         var ops = BuildDrawPlan(player.Slot, bar, hideToasts, shield,
-            Server.CurrentTime, player.PawnIsAlive, Centered(player.SteamID));
+            Server.CurrentTime, player.PawnIsAlive, position == 1, weekly, position == 2, effects,
+            hideBar: position == WCS2.Core.PlayerSession.SkillHudOff);
         ApplyDrawPlan(player.Slot, ops,
             (id, value) => _entity!.SetDialogVariableStringForPlayer(player, id, "text", value),
             (id, name, on) => _entity!.SetHasClassForPlayer(player, id, name, on));
@@ -141,7 +135,7 @@ internal sealed class SkillHud : IDisposable
     // visible-tile and pulse state mutate during planning; the cache itself
     // only commits in ApplyDrawPlan after each native write.
     internal List<DrawOp> BuildDrawPlan(int slot, SkillBarState? bar, bool hideToasts,
-        int shield, float now, bool pawnAlive, bool centered)
+        int shield, float now, bool pawnAlive, bool centered, WeeklyHud? weekly = null, bool left = false, EffectsHud? effects = null, bool hideBar = false)
     {
         if (!_cache.TryGetValue(slot, out var cached))
             _cache[slot] = cached = new();
@@ -181,9 +175,61 @@ internal sealed class SkillHud : IDisposable
             }
             Flag(id, "shown", false);
         }
+        void Effects(int side, List<EffectTile>? tiles)
+        {
+            string group = $"fxSide{side}";
+            int count = tiles?.Count ?? 0;
+            if (count == 0)
+            {
+                if (values.ContainsKey(group + ".shown")) Flag(group, "shown", false);
+                return;
+            }
+            Flag(group, "single", count <= 4);
+            for (int i = 0; i < EffectsHud.Capacity; i++)
+            {
+                int id = side * EffectsHud.Capacity + i;
+                string tile = $"fxTile{id}";
+                Flag(tile, "shown", i < count);
+                if (i >= count) continue;
+                var item = count > EffectsHud.Capacity && i == EffectsHud.Capacity-1
+                    ? new EffectTile("star","More",$"+{count-i}") : tiles![i];
+                Variant($"fxIcon{id}",item.Icon);
+                Text($"fxName{id}",item.Name);
+                Text($"fxValue{id}",item.Value);
+                Variant($"fxSweep{id}",$"arc{item.Sweep}");
+                Flag($"fxSweep{id}","active",item.Sweep > 0);
+            }
+            Flag(group, "shown", true);
+        }
+        if (ExtendedIcons)
+        {
+            Effects(0, bar == null ? null : effects?.Buffs);
+            Effects(1, bar == null ? null : effects?.Debuffs);
+        }
         Toast(true, "wcsRecap");
         Toast(false, "wcsNotice");
-        if (bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return ops; }
+        if (ExtendedIcons && weekly is { } view && bar != null && (pawnAlive || view.PreviewRace != null))
+        {
+            Variant("wkHud", view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
+            Text("wkRace", view.PreviewRace ?? bar.RaceName);
+            Text("wkScore", $"{view.Book.Completed} / {view.Plan.Tasks.Length}");
+            for (int i = 0; i < 6; i++)
+            {
+                string row = $"wkRow{i}";
+                Flag(row, "shown", i < view.Plan.Tasks.Length);
+                if (i >= view.Plan.Tasks.Length) continue;
+                var task = view.Book.TaskAt(view.Plan, i);
+                int progress = view.Book.Counts[i];
+                Text($"wkName{i}", task.ShortName);
+                Text($"wkReward{i}", task.Reward.HudLabel);
+                Text($"wkValue{i}", FormattableString.Invariant($"{progress:N0} / {task.Goal:N0}"));
+                Variant($"wkFill{i}", $"wk{Menus.WcsMenuService.WeeklyPercent(progress, task.Goal)}");
+                Variant(row, progress < task.Goal ? "pending" : view.Book.Paid(i) ? "done" : "ready");
+            }
+            Flag("wkHud", "shown", true);
+        }
+        else if (values.ContainsKey("wkHud.shown")) Flag("wkHud", "shown", false);
+        if (hideBar || bar == null || bar.Slots.Count == 0) { Flag("wcsBar", "shown", false); return ops; }
         void Variant(string id, string next)
         {
             if (values.TryGetValue(id, out var previous))
@@ -201,6 +247,7 @@ internal sealed class SkillHud : IDisposable
         if (bar.Unspent > 0) Text("wcsPoints", $"+{bar.Unspent} SP");
         Variant("wcsBar", $"size{count}");
         Flag("wcsBar", "centered", centered);
+        if (ExtendedIcons) Flag("wcsBar", "bottomLeft", left);
         int itemCount = bar.Items.Count;
         int.TryParse(values.GetValueOrDefault("itemCount"), out int previousCount);
         if (itemCount > 0)

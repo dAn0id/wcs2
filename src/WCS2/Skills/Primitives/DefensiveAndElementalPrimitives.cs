@@ -14,6 +14,8 @@ internal sealed class EnergyShield(int capacity, float delay, float rate, float 
     internal EnergyShield? ForSameLife(IReadOnlyDictionary<string, int> items)
         => ItemKey != null && items.GetValueOrDefault(ItemKey) > 0 ? this : null;
     internal int Capacity { get; } = capacity;
+    internal float Duration { get; } = duration;
+    internal float Start { get; } = now;
     private readonly float _expires = duration > 0 ? now + duration : float.PositiveInfinity;
     private int _remaining = capacity;
     private float _lastHit = now;

@@ -131,7 +131,7 @@ public sealed partial class WcsMenuService
         Card(list, name, race == null ? "info" : RaceIconClass(race, 2)!, null, $"{race?.Name} · Lv. {s?.RaceLevel}", "blue");
         Card(list, "Change Race", "next", a => OpenAdminForceRaceMenu(a, slot, id, list), "Choose a new race");
         Card(list, "XP & Levels", "progress", a => Group(a, "XP & Levels", 0, 1, 2), "Grant progression");
-        Card(list, "Level Bank", "bank", a => Group(a, "Level Bank", 4, 5), "Grant bank levels");
+        Card(list, "Bank & Money", "bank", a => Group(a, "Bank & Money", 4, 5, 8, 9, 10, 11), "Grant bank levels or cash");
         void Review(string label, string icon, int i, string tone) =>
             Card(list, label, icon, a => Confirm(a, list, label + "?", name, options[i].Text, q =>
             {

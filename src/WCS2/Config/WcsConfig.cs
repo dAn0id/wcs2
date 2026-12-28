@@ -283,6 +283,9 @@ public sealed class WcsConfig
     [JsonPropertyName("skill_sound_volume")]
     public int SkillSoundVolume { get; set; } = 100;
 
+    [JsonPropertyName("weekly_count_bots")]
+    public bool? WeeklyCountBots { get; set; }
+
     [JsonPropertyName("custom_player_models_enabled")]
     public bool CustomPlayerModelsEnabled { get; set; } = true;
 

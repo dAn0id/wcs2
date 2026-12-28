@@ -10,16 +10,15 @@ public class SpendPanelTests
     [Fact]
     public void AnchorDefaultsToRightAndStaysPlayerSpecific()
     {
-        var hud = new SkillHud();
-        Assert.False(hud.Centered(1));
-        hud.ToggleAnchor(1);
-        Assert.True(hud.Centered(1));
-        Assert.False(hud.Centered(2));
-        hud.ToggleAnchor(1);
-        Assert.False(hud.Centered(1));
-        hud.ToggleAnchor(2);
-        hud.Disconnect(2);
-        Assert.False(hud.Centered(2));
+        var player = new WCS2.Core.PlayerSession();
+        var other = new WCS2.Core.PlayerSession();
+        Assert.Equal(0, player.SkillHudPosition);
+        foreach (var position in new[] { 1, 2, 3, 0 })
+        {
+            player.CycleSkillPosition(true);
+            Assert.Equal(position, player.SkillHudPosition);
+            Assert.Equal(0, other.SkillHudPosition);
+        }
     }
 
     [Theory]

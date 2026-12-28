@@ -717,6 +717,8 @@ public sealed class RegenPrimitive : ISkillPrimitive
                 services.Effects.DrawShockwave(origin, 28f, endRadius, Color.FromArgb(200, 80, 255, 140), waves: 2, waveInterval: 0.14f, ringLife: 0.35f, width: 2.0f, zOffset: 16f);
             }
         }, repeat: true, tag: tag);
+        if (services.State is Core.PlayerStateManager manager && interval > 0)
+            manager.DescribePeriodicEffect(targetSlot, tag, duration, -(minHeal + maxHeal) * .5f / interval, false);
     }
 }
 

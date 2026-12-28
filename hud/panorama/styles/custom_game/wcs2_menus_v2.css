@@ -287,6 +287,107 @@
 .ListItem.ui_step_8 .UiMeter { width: 80%; }
 .ListItem.ui_step_9 .UiMeter { width: 90%; }
 .ListItem.ui_step_10 .UiMeter { width: 100%; }
+.ListItem.ui_pct_0 .UiMeter { width: 0%; }
+.ListItem.ui_pct_1 .UiMeter { width: 1%; }
+.ListItem.ui_pct_2 .UiMeter { width: 2%; }
+.ListItem.ui_pct_3 .UiMeter { width: 3%; }
+.ListItem.ui_pct_4 .UiMeter { width: 4%; }
+.ListItem.ui_pct_5 .UiMeter { width: 5%; }
+.ListItem.ui_pct_6 .UiMeter { width: 6%; }
+.ListItem.ui_pct_7 .UiMeter { width: 7%; }
+.ListItem.ui_pct_8 .UiMeter { width: 8%; }
+.ListItem.ui_pct_9 .UiMeter { width: 9%; }
+.ListItem.ui_pct_10 .UiMeter { width: 10%; }
+.ListItem.ui_pct_11 .UiMeter { width: 11%; }
+.ListItem.ui_pct_12 .UiMeter { width: 12%; }
+.ListItem.ui_pct_13 .UiMeter { width: 13%; }
+.ListItem.ui_pct_14 .UiMeter { width: 14%; }
+.ListItem.ui_pct_15 .UiMeter { width: 15%; }
+.ListItem.ui_pct_16 .UiMeter { width: 16%; }
+.ListItem.ui_pct_17 .UiMeter { width: 17%; }
+.ListItem.ui_pct_18 .UiMeter { width: 18%; }
+.ListItem.ui_pct_19 .UiMeter { width: 19%; }
+.ListItem.ui_pct_20 .UiMeter { width: 20%; }
+.ListItem.ui_pct_21 .UiMeter { width: 21%; }
+.ListItem.ui_pct_22 .UiMeter { width: 22%; }
+.ListItem.ui_pct_23 .UiMeter { width: 23%; }
+.ListItem.ui_pct_24 .UiMeter { width: 24%; }
+.ListItem.ui_pct_25 .UiMeter { width: 25%; }
+.ListItem.ui_pct_26 .UiMeter { width: 26%; }
+.ListItem.ui_pct_27 .UiMeter { width: 27%; }
+.ListItem.ui_pct_28 .UiMeter { width: 28%; }
+.ListItem.ui_pct_29 .UiMeter { width: 29%; }
+.ListItem.ui_pct_30 .UiMeter { width: 30%; }
+.ListItem.ui_pct_31 .UiMeter { width: 31%; }
+.ListItem.ui_pct_32 .UiMeter { width: 32%; }
+.ListItem.ui_pct_33 .UiMeter { width: 33%; }
+.ListItem.ui_pct_34 .UiMeter { width: 34%; }
+.ListItem.ui_pct_35 .UiMeter { width: 35%; }
+.ListItem.ui_pct_36 .UiMeter { width: 36%; }
+.ListItem.ui_pct_37 .UiMeter { width: 37%; }
+.ListItem.ui_pct_38 .UiMeter { width: 38%; }
+.ListItem.ui_pct_39 .UiMeter { width: 39%; }
+.ListItem.ui_pct_40 .UiMeter { width: 40%; }
+.ListItem.ui_pct_41 .UiMeter { width: 41%; }
+.ListItem.ui_pct_42 .UiMeter { width: 42%; }
+.ListItem.ui_pct_43 .UiMeter { width: 43%; }
+.ListItem.ui_pct_44 .UiMeter { width: 44%; }
+.ListItem.ui_pct_45 .UiMeter { width: 45%; }
+.ListItem.ui_pct_46 .UiMeter { width: 46%; }
+.ListItem.ui_pct_47 .UiMeter { width: 47%; }
+.ListItem.ui_pct_48 .UiMeter { width: 48%; }
+.ListItem.ui_pct_49 .UiMeter { width: 49%; }
+.ListItem.ui_pct_50 .UiMeter { width: 50%; }
+.ListItem.ui_pct_51 .UiMeter { width: 51%; }
+.ListItem.ui_pct_52 .UiMeter { width: 52%; }
+.ListItem.ui_pct_53 .UiMeter { width: 53%; }
+.ListItem.ui_pct_54 .UiMeter { width: 54%; }
+.ListItem.ui_pct_55 .UiMeter { width: 55%; }
+.ListItem.ui_pct_56 .UiMeter { width: 56%; }
+.ListItem.ui_pct_57 .UiMeter { width: 57%; }
+.ListItem.ui_pct_58 .UiMeter { width: 58%; }
+.ListItem.ui_pct_59 .UiMeter { width: 59%; }
+.ListItem.ui_pct_60 .UiMeter { width: 60%; }
+.ListItem.ui_pct_61 .UiMeter { width: 61%; }
+.ListItem.ui_pct_62 .UiMeter { width: 62%; }
+.ListItem.ui_pct_63 .UiMeter { width: 63%; }
+.ListItem.ui_pct_64 .UiMeter { width: 64%; }
+.ListItem.ui_pct_65 .UiMeter { width: 65%; }
+.ListItem.ui_pct_66 .UiMeter { width: 66%; }
+.ListItem.ui_pct_67 .UiMeter { width: 67%; }
+.ListItem.ui_pct_68 .UiMeter { width: 68%; }
+.ListItem.ui_pct_69 .UiMeter { width: 69%; }
+.ListItem.ui_pct_70 .UiMeter { width: 70%; }
+.ListItem.ui_pct_71 .UiMeter { width: 71%; }
+.ListItem.ui_pct_72 .UiMeter { width: 72%; }
+.ListItem.ui_pct_73 .UiMeter { width: 73%; }
+.ListItem.ui_pct_74 .UiMeter { width: 74%; }
+.ListItem.ui_pct_75 .UiMeter { width: 75%; }
+.ListItem.ui_pct_76 .UiMeter { width: 76%; }
+.ListItem.ui_pct_77 .UiMeter { width: 77%; }
+.ListItem.ui_pct_78 .UiMeter { width: 78%; }
+.ListItem.ui_pct_79 .UiMeter { width: 79%; }
+.ListItem.ui_pct_80 .UiMeter { width: 80%; }
+.ListItem.ui_pct_81 .UiMeter { width: 81%; }
+.ListItem.ui_pct_82 .UiMeter { width: 82%; }
+.ListItem.ui_pct_83 .UiMeter { width: 83%; }
+.ListItem.ui_pct_84 .UiMeter { width: 84%; }
+.ListItem.ui_pct_85 .UiMeter { width: 85%; }
+.ListItem.ui_pct_86 .UiMeter { width: 86%; }
+.ListItem.ui_pct_87 .UiMeter { width: 87%; }
+.ListItem.ui_pct_88 .UiMeter { width: 88%; }
+.ListItem.ui_pct_89 .UiMeter { width: 89%; }
+.ListItem.ui_pct_90 .UiMeter { width: 90%; }
+.ListItem.ui_pct_91 .UiMeter { width: 91%; }
+.ListItem.ui_pct_92 .UiMeter { width: 92%; }
+.ListItem.ui_pct_93 .UiMeter { width: 93%; }
+.ListItem.ui_pct_94 .UiMeter { width: 94%; }
+.ListItem.ui_pct_95 .UiMeter { width: 95%; }
+.ListItem.ui_pct_96 .UiMeter { width: 96%; }
+.ListItem.ui_pct_97 .UiMeter { width: 97%; }
+.ListItem.ui_pct_98 .UiMeter { width: 98%; }
+.ListItem.ui_pct_99 .UiMeter { width: 99%; }
+.ListItem.ui_pct_100 .UiMeter { width: 100%; }
 .ListWindow .Slot0 { margin-left: 0px; margin-top: 0px; }
 .ui_tiles .Slot0 { margin-left: 0px; margin-top: 0px; }
 .ListWindow .Slot1 { margin-left: 0px; margin-top: 72px; }
@@ -325,14 +426,14 @@
 .ui_hero_2 .Slot0 .Arrow { visibility: collapse; }
 .ui_hero_2 .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 13px; }
 .ui_hero_2 .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 29px; }
-.ui_hero_2 .Slot0 .ListName { width: 326px; margin-left: 8px; margin-top: 70px; text-align: center; }
+.ui_hero_2 .Slot0 .ListName { width: 326px; margin-top: 70px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_2 .Slot0 .ListDetail { width: 326px; margin-left: 8px; margin-top: 96px; text-align: center; }
 .ui_hero_2 .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_2 .Slot1 { margin-left: 352px; margin-top: 0px; width: 342px; height: 138px; margin-bottom: 0px; }
 .ui_hero_2 .Slot1 .Arrow { visibility: collapse; }
 .ui_hero_2 .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 13px; }
 .ui_hero_2 .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 29px; }
-.ui_hero_2 .Slot1 .ListName { width: 326px; margin-left: 8px; margin-top: 70px; text-align: center; }
+.ui_hero_2 .Slot1 .ListName { width: 326px; margin-top: 70px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_2 .Slot1 .ListDetail { width: 326px; margin-left: 8px; margin-top: 96px; text-align: center; }
 .ui_hero_2 .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_2 .Slot2 { margin-left: 0px; margin-top: 150px; width: 694px; height: 64px; margin-bottom: 0px; }
@@ -359,21 +460,21 @@
 .ui_hero_3 .Slot0 .Arrow { visibility: collapse; }
 .ui_hero_3 .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 13px; }
 .ui_hero_3 .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 29px; }
-.ui_hero_3 .Slot0 .ListName { width: 208px; margin-left: 8px; margin-top: 70px; text-align: center; }
+.ui_hero_3 .Slot0 .ListName { width: 208px; margin-top: 70px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_3 .Slot0 .ListDetail { width: 208px; margin-left: 8px; margin-top: 96px; text-align: center; }
 .ui_hero_3 .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_3 .Slot1 { margin-left: 234px; margin-top: 0px; width: 224px; height: 138px; margin-bottom: 0px; }
 .ui_hero_3 .Slot1 .Arrow { visibility: collapse; }
 .ui_hero_3 .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 13px; }
 .ui_hero_3 .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 29px; }
-.ui_hero_3 .Slot1 .ListName { width: 208px; margin-left: 8px; margin-top: 70px; text-align: center; }
+.ui_hero_3 .Slot1 .ListName { width: 208px; margin-top: 70px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_3 .Slot1 .ListDetail { width: 208px; margin-left: 8px; margin-top: 96px; text-align: center; }
 .ui_hero_3 .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_3 .Slot2 { margin-left: 468px; margin-top: 0px; width: 224px; height: 138px; margin-bottom: 0px; }
 .ui_hero_3 .Slot2 .Arrow { visibility: collapse; }
 .ui_hero_3 .Slot2.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 13px; }
 .ui_hero_3 .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 29px; }
-.ui_hero_3 .Slot2 .ListName { width: 208px; margin-left: 8px; margin-top: 70px; text-align: center; }
+.ui_hero_3 .Slot2 .ListName { width: 208px; margin-top: 70px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_3 .Slot2 .ListDetail { width: 208px; margin-left: 8px; margin-top: 96px; text-align: center; }
 .ui_hero_3 .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_3 .Slot3 { margin-left: 0px; margin-top: 150px; width: 694px; height: 64px; margin-bottom: 0px; }
@@ -402,7 +503,7 @@
 .ui_hero_4 .Slot0 .Arrow { visibility: collapse; }
 .ui_hero_4 .Slot0.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 28px; }
 .ui_hero_4 .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 56px; }
-.ui_hero_4 .Slot0 .ListName { width: 150px; margin-left: 8px; margin-top: 109px; text-align: center; }
+.ui_hero_4 .Slot0 .ListName { width: 150px; margin-top: 109px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_4 .Slot0 .ListDetail { width: 150px; margin-left: 8px; margin-top: 135px; text-align: center; }
 .ui_hero_4 .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_4 .Slot1 { margin-left: 176px; margin-top: 0px; width: 166px; height: 254px; margin-bottom: 0px; }
@@ -411,7 +512,7 @@
 .ui_hero_4 .Slot1 .Arrow { visibility: collapse; }
 .ui_hero_4 .Slot1.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 28px; }
 .ui_hero_4 .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 56px; }
-.ui_hero_4 .Slot1 .ListName { width: 150px; margin-left: 8px; margin-top: 109px; text-align: center; }
+.ui_hero_4 .Slot1 .ListName { width: 150px; margin-top: 109px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_4 .Slot1 .ListDetail { width: 150px; margin-left: 8px; margin-top: 135px; text-align: center; }
 .ui_hero_4 .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_4 .Slot2 { margin-left: 352px; margin-top: 0px; width: 166px; height: 254px; margin-bottom: 0px; }
@@ -420,7 +521,7 @@
 .ui_hero_4 .Slot2 .Arrow { visibility: collapse; }
 .ui_hero_4 .Slot2.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 28px; }
 .ui_hero_4 .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 56px; }
-.ui_hero_4 .Slot2 .ListName { width: 150px; margin-left: 8px; margin-top: 109px; text-align: center; }
+.ui_hero_4 .Slot2 .ListName { width: 150px; margin-top: 109px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_4 .Slot2 .ListDetail { width: 150px; margin-left: 8px; margin-top: 135px; text-align: center; }
 .ui_hero_4 .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_4 .Slot3 { margin-left: 528px; margin-top: 0px; width: 166px; height: 254px; margin-bottom: 0px; }
@@ -429,7 +530,7 @@
 .ui_hero_4 .Slot3 .Arrow { visibility: collapse; }
 .ui_hero_4 .Slot3.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 28px; }
 .ui_hero_4 .Slot3 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 56px; }
-.ui_hero_4 .Slot3 .ListName { width: 150px; margin-left: 8px; margin-top: 109px; text-align: center; }
+.ui_hero_4 .Slot3 .ListName { width: 150px; margin-top: 109px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_hero_4 .Slot3 .ListDetail { width: 150px; margin-left: 8px; margin-top: 135px; text-align: center; }
 .ui_hero_4 .Slot3.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_hero_4 .Slot4 { margin-left: 0px; margin-top: 266px; width: 694px; height: 76px; margin-bottom: 0px; }
@@ -446,7 +547,7 @@
 .ui_dashboard .Slot0 .Arrow { visibility: collapse; }
 .ui_dashboard .Slot0.product .ShopIcon { width: 136px; height: 136px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 115px; }
 .ui_dashboard .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 173px; }
-.ui_dashboard .Slot0 .ListName { width: 234px; margin-left: 8px; margin-top: 256px; text-align: center; }
+.ui_dashboard .Slot0 .ListName { width: 234px; margin-top: 256px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_dashboard .Slot0 .ListDetail { width: 234px; margin-left: 8px; margin-top: 282px; text-align: center; }
 .ui_dashboard .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_dashboard .Slot1 { margin-left: 262px; margin-top: 0px; width: 432px; height: 82px; margin-bottom: 0px; }
@@ -484,7 +585,7 @@
 .ui_grid_3 .Slot0 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot0 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot0 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot0 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_grid_3 .Slot1 { margin-left: 234px; margin-top: 0px; width: 226px; height: 210px; margin-bottom: 0px; }
@@ -493,7 +594,7 @@
 .ui_grid_3 .Slot1 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot1 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot1 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot1 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_grid_3 .Slot2 { margin-left: 468px; margin-top: 0px; width: 226px; height: 210px; margin-bottom: 0px; }
@@ -502,7 +603,7 @@
 .ui_grid_3 .Slot2 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot2.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot2 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot2 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot2 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_grid_3 .Slot3 { margin-left: 0px; margin-top: 216px; width: 226px; height: 210px; margin-bottom: 0px; }
@@ -511,7 +612,7 @@
 .ui_grid_3 .Slot3 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot3.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot3 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot3 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot3 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot3 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot3.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_grid_3 .Slot4 { margin-left: 234px; margin-top: 216px; width: 226px; height: 210px; margin-bottom: 0px; }
@@ -520,7 +621,7 @@
 .ui_grid_3 .Slot4 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot4.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot4 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot4 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot4 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot4 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot4.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_grid_3 .Slot5 { margin-left: 468px; margin-top: 216px; width: 226px; height: 210px; margin-bottom: 0px; }
@@ -529,7 +630,7 @@
 .ui_grid_3 .Slot5 .Arrow { visibility: collapse; }
 .ui_grid_3 .Slot5.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_grid_3 .Slot5 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_grid_3 .Slot5 .ListName { width: 210px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_grid_3 .Slot5 .ListName { width: 210px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_grid_3 .Slot5 .ListDetail { width: 210px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_grid_3 .Slot5.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_split .Slot0 { margin-left: 0px; margin-top: 0px; width: 342px; height: 138px; margin-bottom: 0px; }
@@ -597,7 +698,7 @@
 .ui_admin_hub .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_hub .Slot0.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_hub .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_hub .Slot0 .ListName { width: 326px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_hub .Slot0 .ListName { width: 326px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_hub .Slot0 .ListDetail { width: 326px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_hub .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_hub .Slot1 { margin-left: 352px; margin-top: 0px; width: 342px; height: 100px; margin-bottom: 0px; }
@@ -614,21 +715,21 @@
 .ui_admin_hub .Slot3 .Arrow { visibility: collapse; }
 .ui_admin_hub .Slot3.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_hub .Slot3 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_hub .Slot3 .ListName { width: 210px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_hub .Slot3 .ListName { width: 210px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_hub .Slot3 .ListDetail { width: 210px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_hub .Slot3.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_hub .Slot4 { margin-left: 234px; margin-top: 218px; width: 226px; height: 208px; margin-bottom: 0px; }
 .ui_admin_hub .Slot4 .Arrow { visibility: collapse; }
 .ui_admin_hub .Slot4.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_hub .Slot4 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_hub .Slot4 .ListName { width: 210px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_hub .Slot4 .ListName { width: 210px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_hub .Slot4 .ListDetail { width: 210px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_hub .Slot4.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_hub .Slot5 { margin-left: 468px; margin-top: 218px; width: 226px; height: 208px; margin-bottom: 0px; }
 .ui_admin_hub .Slot5 .Arrow { visibility: collapse; }
 .ui_admin_hub .Slot5.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_hub .Slot5 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_hub .Slot5 .ListName { width: 210px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_hub .Slot5 .ListName { width: 210px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_hub .Slot5 .ListDetail { width: 210px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_hub .Slot5.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_console .Slot0 { margin-left: 0px; margin-top: 0px; width: 428px; height: 100px; margin-bottom: 0px; }
@@ -655,14 +756,14 @@
 .ui_admin_console .Slot4 .Arrow { visibility: collapse; }
 .ui_admin_console .Slot4.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_console .Slot4 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_console .Slot4 .ListName { width: 240px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_console .Slot4 .ListName { width: 240px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_console .Slot4 .ListDetail { width: 240px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_console .Slot4.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_console .Slot5 { margin-left: 438px; margin-top: 217px; width: 256px; height: 209px; margin-bottom: 0px; }
 .ui_admin_console .Slot5 .Arrow { visibility: collapse; }
 .ui_admin_console .Slot5.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_console .Slot5 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_console .Slot5 .ListName { width: 240px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_console .Slot5 .ListName { width: 240px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_console .Slot5 .ListDetail { width: 240px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_console .Slot5.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_roster .Slot0 { margin-left: 0px; margin-top: 0px; width: 694px; height: 65px; margin-bottom: 0px; }
@@ -699,7 +800,7 @@
 .ui_admin_player .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_player .Slot0.product .ShopIcon { width: 136px; height: 136px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 115px; }
 .ui_admin_player .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 173px; }
-.ui_admin_player .Slot0 .ListName { width: 200px; margin-left: 8px; margin-top: 256px; text-align: center; }
+.ui_admin_player .Slot0 .ListName { width: 200px; margin-top: 256px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_player .Slot0 .ListDetail { width: 200px; margin-left: 8px; margin-top: 282px; text-align: center; }
 .ui_admin_player .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_player .Slot1 { margin-left: 226px; margin-top: 0px; width: 468px; height: 104px; margin-bottom: 0px; }
@@ -711,63 +812,63 @@
 .ui_admin_player .Slot2 .Arrow { visibility: collapse; }
 .ui_admin_player .Slot2.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 20px; }
 .ui_admin_player .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
-.ui_admin_player .Slot2 .ListName { width: 214px; margin-left: 8px; margin-top: 77px; text-align: center; }
+.ui_admin_player .Slot2 .ListName { width: 214px; margin-top: 77px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_player .Slot2 .ListDetail { width: 214px; margin-left: 8px; margin-top: 103px; text-align: center; }
 .ui_admin_player .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_player .Slot3 { margin-left: 464px; margin-top: 114px; width: 230px; height: 152px; margin-bottom: 0px; }
 .ui_admin_player .Slot3 .Arrow { visibility: collapse; }
 .ui_admin_player .Slot3.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 20px; }
 .ui_admin_player .Slot3 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
-.ui_admin_player .Slot3 .ListName { width: 214px; margin-left: 8px; margin-top: 77px; text-align: center; }
+.ui_admin_player .Slot3 .ListName { width: 214px; margin-top: 77px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_player .Slot3 .ListDetail { width: 214px; margin-left: 8px; margin-top: 103px; text-align: center; }
 .ui_admin_player .Slot3.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_player .Slot4 { margin-left: 226px; margin-top: 274px; width: 230px; height: 152px; margin-bottom: 0px; }
 .ui_admin_player .Slot4 .Arrow { visibility: collapse; }
 .ui_admin_player .Slot4.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 20px; }
 .ui_admin_player .Slot4 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
-.ui_admin_player .Slot4 .ListName { width: 214px; margin-left: 8px; margin-top: 77px; text-align: center; }
+.ui_admin_player .Slot4 .ListName { width: 214px; margin-top: 77px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_player .Slot4 .ListDetail { width: 214px; margin-left: 8px; margin-top: 103px; text-align: center; }
 .ui_admin_player .Slot4.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_player .Slot5 { margin-left: 464px; margin-top: 274px; width: 230px; height: 152px; margin-bottom: 0px; }
 .ui_admin_player .Slot5 .Arrow { visibility: collapse; }
 .ui_admin_player .Slot5.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 20px; }
 .ui_admin_player .Slot5 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
-.ui_admin_player .Slot5 .ListName { width: 214px; margin-left: 8px; margin-top: 77px; text-align: center; }
+.ui_admin_player .Slot5 .ListName { width: 214px; margin-top: 77px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_player .Slot5 .ListDetail { width: 214px; margin-left: 8px; margin-top: 103px; text-align: center; }
 .ui_admin_player .Slot5.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot0 { margin-left: 0px; margin-top: 0px; width: 226px; height: 190px; margin-bottom: 0px; }
 .ui_admin_grants .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_grants .Slot0.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 27px; }
 .ui_admin_grants .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 55px; }
-.ui_admin_grants .Slot0 .ListName { width: 210px; margin-left: 8px; margin-top: 108px; text-align: center; }
+.ui_admin_grants .Slot0 .ListName { width: 210px; margin-top: 108px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_grants .Slot0 .ListDetail { width: 210px; margin-left: 8px; margin-top: 134px; text-align: center; }
 .ui_admin_grants .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot1 { margin-left: 234px; margin-top: 0px; width: 226px; height: 190px; margin-bottom: 0px; }
 .ui_admin_grants .Slot1 .Arrow { visibility: collapse; }
 .ui_admin_grants .Slot1.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 27px; }
 .ui_admin_grants .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 55px; }
-.ui_admin_grants .Slot1 .ListName { width: 210px; margin-left: 8px; margin-top: 108px; text-align: center; }
+.ui_admin_grants .Slot1 .ListName { width: 210px; margin-top: 108px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_grants .Slot1 .ListDetail { width: 210px; margin-left: 8px; margin-top: 134px; text-align: center; }
 .ui_admin_grants .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot2 { margin-left: 468px; margin-top: 0px; width: 226px; height: 190px; margin-bottom: 0px; }
 .ui_admin_grants .Slot2 .Arrow { visibility: collapse; }
 .ui_admin_grants .Slot2.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 27px; }
 .ui_admin_grants .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 55px; }
-.ui_admin_grants .Slot2 .ListName { width: 210px; margin-left: 8px; margin-top: 108px; text-align: center; }
+.ui_admin_grants .Slot2 .ListName { width: 210px; margin-top: 108px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_grants .Slot2 .ListDetail { width: 210px; margin-left: 8px; margin-top: 134px; text-align: center; }
 .ui_admin_grants .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot3 { margin-left: 0px; margin-top: 200px; width: 342px; height: 150px; margin-bottom: 0px; }
 .ui_admin_grants .Slot3 .Arrow { visibility: collapse; }
 .ui_admin_grants .Slot3.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 19px; }
 .ui_admin_grants .Slot3 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 35px; }
-.ui_admin_grants .Slot3 .ListName { width: 326px; margin-left: 8px; margin-top: 76px; text-align: center; }
+.ui_admin_grants .Slot3 .ListName { width: 326px; margin-top: 76px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_grants .Slot3 .ListDetail { width: 326px; margin-left: 8px; margin-top: 102px; text-align: center; }
 .ui_admin_grants .Slot3.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot4 { margin-left: 352px; margin-top: 200px; width: 342px; height: 150px; margin-bottom: 0px; }
 .ui_admin_grants .Slot4 .Arrow { visibility: collapse; }
 .ui_admin_grants .Slot4.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 19px; }
 .ui_admin_grants .Slot4 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 35px; }
-.ui_admin_grants .Slot4 .ListName { width: 326px; margin-left: 8px; margin-top: 76px; text-align: center; }
+.ui_admin_grants .Slot4 .ListName { width: 326px; margin-top: 76px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_grants .Slot4 .ListDetail { width: 326px; margin-left: 8px; margin-top: 102px; text-align: center; }
 .ui_admin_grants .Slot4.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_grants .Slot5 { margin-left: 0px; margin-top: 360px; width: 694px; height: 66px; margin-bottom: 0px; }
@@ -779,14 +880,14 @@
 .ui_admin_event .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_event .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_admin_event .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_admin_event .Slot0 .ListName { width: 326px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_admin_event .Slot0 .ListName { width: 326px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_event .Slot0 .ListDetail { width: 326px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_admin_event .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_event .Slot1 { margin-left: 352px; margin-top: 0px; width: 342px; height: 160px; margin-bottom: 0px; }
 .ui_admin_event .Slot1 .Arrow { visibility: collapse; }
 .ui_admin_event .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 24px; }
 .ui_admin_event .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 40px; }
-.ui_admin_event .Slot1 .ListName { width: 326px; margin-left: 8px; margin-top: 81px; text-align: center; }
+.ui_admin_event .Slot1 .ListName { width: 326px; margin-top: 81px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_event .Slot1 .ListDetail { width: 326px; margin-left: 8px; margin-top: 107px; text-align: center; }
 .ui_admin_event .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_event .Slot2 { margin-left: 0px; margin-top: 170px; width: 342px; height: 124px; margin-bottom: 0px; }
@@ -844,7 +945,7 @@
 .ui_admin_updates .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_updates .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 20px; }
 .ui_admin_updates .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
-.ui_admin_updates .Slot0 .ListName { width: 678px; margin-left: 8px; margin-top: 77px; text-align: center; }
+.ui_admin_updates .Slot0 .ListName { width: 678px; margin-top: 77px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_updates .Slot0 .ListDetail { width: 678px; margin-left: 8px; margin-top: 103px; text-align: center; }
 .ui_admin_updates .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_updates .Slot1 { margin-left: 0px; margin-top: 162px; width: 342px; height: 90px; margin-bottom: 0px; }
@@ -871,14 +972,14 @@
 .ui_admin_settings .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_settings .Slot0.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 22px; }
 .ui_admin_settings .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 38px; }
-.ui_admin_settings .Slot0 .ListName { width: 326px; margin-left: 8px; margin-top: 79px; text-align: center; }
+.ui_admin_settings .Slot0 .ListName { width: 326px; margin-top: 79px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_settings .Slot0 .ListDetail { width: 326px; margin-left: 8px; margin-top: 105px; text-align: center; }
 .ui_admin_settings .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_settings .Slot1 { margin-left: 352px; margin-top: 0px; width: 342px; height: 156px; margin-bottom: 0px; }
 .ui_admin_settings .Slot1 .Arrow { visibility: collapse; }
 .ui_admin_settings .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 22px; }
 .ui_admin_settings .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 38px; }
-.ui_admin_settings .Slot1 .ListName { width: 326px; margin-left: 8px; margin-top: 79px; text-align: center; }
+.ui_admin_settings .Slot1 .ListName { width: 326px; margin-top: 79px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_settings .Slot1 .ListDetail { width: 326px; margin-left: 8px; margin-top: 105px; text-align: center; }
 .ui_admin_settings .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_settings .Slot2 { margin-left: 0px; margin-top: 166px; width: 342px; height: 126px; margin-bottom: 0px; }
@@ -908,7 +1009,7 @@
 .ui_admin_workshop .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_workshop .Slot0.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 36px; }
 .ui_admin_workshop .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 64px; }
-.ui_admin_workshop .Slot0 .ListName { width: 678px; margin-left: 8px; margin-top: 117px; text-align: center; }
+.ui_admin_workshop .Slot0 .ListName { width: 678px; margin-top: 117px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_workshop .Slot0 .ListDetail { width: 678px; margin-left: 8px; margin-top: 143px; text-align: center; }
 .ui_admin_workshop .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_workshop .Slot1 { margin-left: 0px; margin-top: 218px; width: 694px; height: 100px; margin-bottom: 0px; }
@@ -928,21 +1029,21 @@
 .ui_admin_confirm .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_confirm .Slot0.product .ShopIcon { width: 76px; height: 76px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 61px; }
 .ui_admin_confirm .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 89px; }
-.ui_admin_confirm .Slot0 .ListName { width: 678px; margin-left: 8px; margin-top: 142px; text-align: center; }
+.ui_admin_confirm .Slot0 .ListName { width: 678px; margin-top: 142px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_confirm .Slot0 .ListDetail { width: 678px; margin-left: 8px; margin-top: 168px; text-align: center; }
 .ui_admin_confirm .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_confirm .Slot1 { margin-left: 0px; margin-top: 270px; width: 342px; height: 156px; margin-bottom: 0px; }
 .ui_admin_confirm .Slot1 .Arrow { visibility: collapse; }
 .ui_admin_confirm .Slot1.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 22px; }
 .ui_admin_confirm .Slot1 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 38px; }
-.ui_admin_confirm .Slot1 .ListName { width: 326px; margin-left: 8px; margin-top: 79px; text-align: center; }
+.ui_admin_confirm .Slot1 .ListName { width: 326px; margin-top: 79px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_confirm .Slot1 .ListDetail { width: 326px; margin-left: 8px; margin-top: 105px; text-align: center; }
 .ui_admin_confirm .Slot1.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_confirm .Slot2 { margin-left: 352px; margin-top: 270px; width: 342px; height: 156px; margin-bottom: 0px; }
 .ui_admin_confirm .Slot2 .Arrow { visibility: collapse; }
 .ui_admin_confirm .Slot2.product .ShopIcon { width: 52px; height: 52px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 22px; }
 .ui_admin_confirm .Slot2 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 38px; }
-.ui_admin_confirm .Slot2 .ListName { width: 326px; margin-left: 8px; margin-top: 79px; text-align: center; }
+.ui_admin_confirm .Slot2 .ListName { width: 326px; margin-top: 79px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_confirm .Slot2 .ListDetail { width: 326px; margin-left: 8px; margin-top: 105px; text-align: center; }
 .ui_admin_confirm .Slot2.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_backup .Slot4 { visibility: collapse; }
@@ -951,7 +1052,7 @@
 .ui_admin_backup .Slot0 .Arrow { visibility: collapse; }
 .ui_admin_backup .Slot0.product .ShopIcon { width: 136px; height: 136px; horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 115px; }
 .ui_admin_backup .Slot0 .Ordinal { horizontal-align: center; vertical-align: top; margin-left: 0px; margin-top: 173px; }
-.ui_admin_backup .Slot0 .ListName { width: 326px; margin-left: 8px; margin-top: 256px; text-align: center; }
+.ui_admin_backup .Slot0 .ListName { width: 326px; margin-top: 256px; horizontal-align: center; margin-left: 0px; white-space: normal; text-align: center; }
 .ui_admin_backup .Slot0 .ListDetail { width: 326px; margin-left: 8px; margin-top: 282px; text-align: center; }
 .ui_admin_backup .Slot0.ui_badge .SlotBadge { margin-top: 3px; margin-right: 5px; }
 .ui_admin_backup .Slot1 { margin-left: 352px; margin-top: 0px; width: 342px; height: 136px; margin-bottom: 0px; }

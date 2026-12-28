@@ -74,7 +74,13 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private readonly Dictionary<int, View> _views = new();
     private CCSCustomHudLayout? _layout;
     public bool Ready => _layout is { IsValid: true };
-    internal const float PreviewSeconds = 1.5f;
+    internal const float PreviewSeconds = 2f;
+    public void PreviewHud(CCSPlayerController player)
+    {
+        if (!_views.TryGetValue(player.Slot, out var view)) return;
+        view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
+        refreshHud();
+    }
     internal static bool PreviewVisible(bool main, float deadline, float now) => main && now < deadline;
     public bool Previewing(int slot) => _views.TryGetValue(slot, out var view) &&
         IsPreviewing(view, Server.CurrentTime);
@@ -83,7 +89,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         IsPreviewing(view, now);
 
     internal static bool IsPreviewing(View view, float now)
-        => PreviewVisible(view.Main, view.PreviewUntil, now);
+        => PreviewVisible(view.Main || view.List != null, view.PreviewUntil, now);
 
     internal void RegisterView(int slot, View view) => _views[slot] = view;
 
@@ -483,15 +489,20 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         }
     }
 
+    internal static string SkillbarLabel(int position, bool centered, bool extended) =>
+        position == PlayerSession.SkillHudOff ? "Off" : centered ? "Bottom Center" :
+        extended && position == 2 ? "Bottom Left" : "Bottom Right";
+
     private void MainClick(CCSPlayerController p, View view, string button)
     {
         var action = RouteMainClick(button, button == "mainAdmin" && menus.IsWcsAdmin(p));
         ExecuteMainClick(action, () => Close(p), new MainHandlers(
             Anchor: () =>
             {
-                hud.ToggleAnchor(p.SteamID);
-                view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
-                refreshHud();
+                view.Session.CycleSkillPosition(hud.ExtendedIcons);
+                view.Session.IsDirty = true;
+                progression.SaveSession(view.Session);
+                PreviewHud(p);
                 Render(p, view);
             },
             Spend: () => { if (!Open(p)) menus.OpenSpendSkillsMenu(p); },
@@ -547,7 +558,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             Text("mainPoints", $"{points} Available");
             Text("titleBank", $"Level Bank ({session.BankLevel})");
             Text("titlePrestige", prestigeReady ? "Prestige Ready" : "Prestige Race");
-            Text("anchorLabel", centered ? "HUD: Bottom Center" : "HUD: Bottom Right");
+            Text("anchorLabel", "Skillbar: " + SkillbarLabel(session.SkillHudPosition, centered, extendedIcons));
             Flag("mainAdmin", "absent", !isAdmin);
             return (ops, level, points, ranks, icons);
         }
@@ -589,7 +600,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         if (v.List != null) { RenderList(p, v.List); return; }
         var plan = BuildRenderPlan(v.Race, v.Session, v.Main, v.Page, IconsForSlot(_icons, p.Slot),
             v.Main && progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _),
-            v.Main && hud.Centered(p.SteamID),
+            v.Main && v.Session.SkillHudPosition == 1,
             v.Main && menus.IsWcsAdmin(p), hud.ExtendedIcons);
         CommitRenderPlan(v, plan, _icons, p.Slot);
         ApplyRenderPlan(plan.Ops,
@@ -668,7 +679,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
     public void Forget(int slot)
     {
-        if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) { hud.Disconnect(p.SteamID); Close(p); }
+        if (Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p) Close(p);
         ForgetState(slot);
     }
 

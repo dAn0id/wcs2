@@ -3,6 +3,8 @@
 The server supplies text, order, navigation and approved actions. CS2 renders precompiled controls.
 There is no client scripting, remote image loading or arbitrary console command execution.
 
+**New in 3.9.0** · Open `!weekly` to see the featured race and claim rewards. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
+
 See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 3.8.0 dashboard, five JSON page layouts and a working configuration.
 
 ## Built-in dashboard

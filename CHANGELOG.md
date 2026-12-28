@@ -4,6 +4,24 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0] - 2026-12-28
+
+### Upgrade
+
+Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients before installing the plugin. Back up the plugin directory and SQLite database. Keep existing configs, restart the server and reconnect. Use Panorama UI 2 with the dashboard enabled for the new HUD settings.
+
+### Added
+
+- Open `!weekly` or `!challenge` to play the featured race, track six objectives, reroll one unfinished task and claim rewards. Five completions unlock the default weekly bonus. The [weekly guide](MANUAL.md#weekly-challenge-390) covers reset times, scheduling and bot scoring.
+- Choose Skillbar, Weekly and Buffs & Debuffs under `!settings → HUD`. Each player can cycle through the available positions and Off, with a two-second preview. Grouped effect icons show net modifiers and a radial timer.
+- Grant match money to an online player with `wcs_give_money` or the Bank & Money menu in `!wcsadmin`. Grants respect `mp_maxmoney` and log the amount credited.
+
+### Fixed
+
+- Restore persistent movement bonuses after hit slowdown without requiring a weapon switch. Respect active slows and stronger reductions during equipment changes.
+- Reset model scale when the game reuses a scaled player pawn.
+- Keep weekly tasks and rewards inside the selected panel when changing positions.
+
 ## [3.8.0] - 2026-12-27
 
 ### Upgrade

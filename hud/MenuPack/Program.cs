@@ -3,7 +3,8 @@ using System.Text.Json;
 using ValvePak;
 
 bool menusOnly = args.Length == 4 && args[3] == "--menus-only";
-if (args.Length != 3 && !menusOnly) throw new ArgumentException("Expected baseline _dir.vpk, compiler output, clean destination and optional --menus-only.");
+bool hudOnly = args.Length == 4 && args[3] == "--hud-only";
+if (args.Length != 3 && !menusOnly && !hudOnly) throw new ArgumentException("Expected baseline _dir.vpk, compiler output, clean destination and optional --menus-only or --hud-only.");
 var destination = args[2];
 var target = Path.Combine(Directory.CreateDirectory(Path.Combine(destination, "package")).FullName, Path.GetFileName(args[0]));
 if (Directory.EnumerateFiles(Path.GetDirectoryName(target)!).Any()) throw new IOException("Package directory must be empty.");
@@ -45,17 +46,17 @@ foreach (var icon in contract.RootElement.GetProperty("icons").EnumerateObject()
     if (path.Contains("/wcs2_ui/")) additions.Add(path);
     else if (!baseline.Contains(path)) throw new IOException($"Missing original icon {path}");
 }
-if (menusOnly)
+if (menusOnly || hudOnly)
 {
     foreach (var path in additions)
         if (!baseline.Contains(path)) throw new IOException($"Incomplete UI 2 baseline: {path}");
-    additions.RemoveAll(path => !path.Contains("/wcs2_menus_v2."));
+    additions.RemoveAll(path => !path.Contains(hudOnly ? "/wcs2_hud_v2." : "/wcs2_menus_v2."));
 }
 foreach (var path in additions)
 {
     var bytes = File.ReadAllBytes(Path.Combine(args[1], path));
     if (bytes.Length == 0) throw new IOException(path);
-    if (menusOnly) files[path] = bytes;
+    if (menusOnly || hudOnly) files[path] = bytes;
     else files.Add(path, bytes);
 }
 using (var package = new Package())

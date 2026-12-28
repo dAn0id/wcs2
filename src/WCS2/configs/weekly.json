@@ -1,0 +1,121 @@
+{
+  "enabled": true,
+  "timeZone": "Europe/Berlin",
+  "resetDay": "Monday",
+  "seed": 390,
+  "required": 5,
+  "taskCount": 6,
+  "windowSeconds": 10,
+  "countBots": true,
+  "reroll": true,
+  "races": [],
+  "title": "{race}",
+  "bonus": {
+    "bank": 5,
+    "points": 250
+  },
+  "pool": [
+    {
+      "id": "rounds",
+      "event": "rounds",
+      "goal": 30,
+      "label": "Play 30 rounds",
+      "icon": "calendar",
+      "reward": {
+        "xp": 500
+      }
+    },
+    {
+      "id": "kills",
+      "event": "kills",
+      "goal": 50,
+      "label": "Eliminate 50 opponents",
+      "icon": "skill_skull",
+      "reward": {
+        "xp": 1000
+      }
+    },
+    {
+      "id": "damage",
+      "event": "damage",
+      "goal": 10000,
+      "label": "Deal 10,000 damage",
+      "icon": "progress",
+      "reward": {
+        "rested": 1000
+      }
+    },
+    {
+      "id": "wins",
+      "event": "wins",
+      "goal": 15,
+      "label": "Win 15 rounds",
+      "icon": "trophy",
+      "reward": {
+        "bank": 1
+      }
+    },
+    {
+      "id": "leech",
+      "event": "leech",
+      "goal": 750,
+      "label": "Leech 750 HP with Vampiric Aura",
+      "icon": "skill_heart",
+      "reward": {
+        "bank": 2
+      },
+      "race": "undead_scourge"
+    },
+    {
+      "id": "triple",
+      "event": "triple",
+      "goal": 1,
+      "label": "Get a triple kill",
+      "icon": "rank",
+      "reward": {
+        "points": 50
+      }
+    },
+    {
+      "id": "headshots",
+      "event": "headshots",
+      "goal": 10,
+      "label": "Get 10 headshot kills",
+      "icon": "skill_skull",
+      "reward": {
+        "xp": 750
+      }
+    },
+    {
+      "id": "survived",
+      "event": "survived",
+      "goal": 10,
+      "label": "Survive 10 rounds",
+      "icon": "skill_heart",
+      "reward": {
+        "rested": 500
+      }
+    },
+    {
+      "id": "double",
+      "event": "double",
+      "goal": 3,
+      "label": "Get 3 double kills",
+      "icon": "rank",
+      "reward": {
+        "points": 25
+      }
+    },
+    {
+      "id": "mvp",
+      "event": "mvp",
+      "goal": 3,
+      "label": "Earn round MVP 3 times",
+      "icon": "trophy",
+      "reward": {
+        "bank": 1
+      }
+    }
+  ],
+  "overrides": {}
+}

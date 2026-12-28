@@ -193,6 +193,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
   - `wcs_playerinfo <name|steamid64>` — Inspects an online or offline player's active race, level, prestige, total level, bank, and race breakdown (WCS Admin / Root Admin / server console / RCON).
   - `wcs_top [limit|race] [limit]` — Prints the global or per-race leaderboard (rank, name, level/prestige; no SteamID64) to the console (WCS Admin / Root Admin / server console / RCON).
   - `wcs_list_races` — Lists all active and `[DISABLED]` races with exact keys, required levels, skill counts, and categories without truncation (WCS Admin / Root Admin / server console / RCON).
+  - `wcs_give_money <name|steamid64> <amount>` adds a positive integer amount to one online player's CS2 balance up to `mp_maxmoney`. Available to WCS admins, server console and RCON. In `!wcsadmin` select Players → player → Bank & Money for $1000, $2000, $5000 or $10000. The audit log records the credited amount.
   - `wcs_give_xp <name|steamid64> <amount>` / `wcs_give_bank <name|steamid64> <levels>` — Gives XP (1–100000, without the XP-event multiplier) or level-bank levels (1–1000) to a uniquely matched online player, e.g. for community events via RCON; grants are written to the admin audit log (WCS Admin / server console / RCON).
   - `wcs_set_race <name|steamid64> <race_key>` — Force-changes a uniquely matched online player's active race via RCON/console and records a `set_race` entry in the admin audit log (WCS Admin / server console / RCON).
   - `wcs_reset_skills <name|steamid64>` — Immediately resets a uniquely matched online player's skills for support/RCON use. This is a deliberate admin override: it ignores `resetskills_next_round` (unlike the player's own `!resetskills`), notifies the target, and is written to the admin audit log (WCS Admin / server console / RCON).
@@ -228,7 +229,7 @@ Restart your CS2 server and verify in the server console / RCON:
 
 ### 6. In-Game Commands & Keybinds
 
-Use `wcs_hud_status` from the server console to check both layouts. The HUD position control in `!wcs` previews each change for 1.5 seconds.
+Use `wcs_hud_status` from the server console to check both layouts. The Skillbar control in `!settings → HUD` previews each change for two seconds. Panorama UI 2 saves Bottom Right, Bottom Center, Bottom Left or Off per player. Bottom Left shares the space between the buy icon and armor with Weekly. Selecting that space moves the other panel back to its default if necessary.
 
 ### Equipped shop items
 
@@ -266,6 +267,7 @@ WCS2 never changes the map or restarts the server as part of this check.
 | `!shopmenu`, `!shop [item]`, `!shopinfo [item]` | Open shop menu (view only during warmup), quick-buy a matching item (`!shop boots`), or inspect all WCS shop items / one item's details (`!shopinfo boots`) |
 | `!rebuy` | Rebuy your last non-instant shop items |
 | `!gift [player] [item]` | Gift a shop item to a teammate (2-stage menu or quick shortcut, when `shop_gift_enabled` is `true`) |
+| `!weekly` / `!challenge` | Open the Weekly Challenge in Panorama UI 2. Also available in Player Profile or via menu action `weekly`. |
 | `!quest` | Show today's Daily Multi-Objective Quest progress (when `daily_quest_xp > 0`) |
 | `!predict [t\|ct]`, `!twin`, `!ctwin` | Predict the round winner while dead or spectating for bonus XP (when `prediction_xp > 0`) |
 | `!wcssession` | Show your personal map-session stats (kills, deaths, K/D, XP earned, level-ups) |
@@ -313,6 +315,36 @@ bind c ability
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
+
+## Weekly Challenge (3.9.0)
+
+Open `!weekly` or `!challenge` to see the featured race, objectives and reset countdown. Use Panorama UI 2 with the dashboard enabled for the HUD submenu.
+
+**!settings → HUD → Buffs & Debuffs** enables small green buffs left of the team emblem and red debuffs on its right in Panorama UI 2. Each side fits two rows of four. If more effects are active, the last slot counts the remaining effects. Speed and gravity show the net change. The green tiles **Fall OFF**, **Steps OFF** and **Recoil OFF** indicate that fall damage, footstep sounds or recoil are disabled. They disappear when the respective buff ends. A clockwise shade tracks the next timed change. Drain on the drop indicates the activation chance of Vampiric Aura, while Leech on the fang indicates the damage fraction healed on a successful proc. The settings preview uses sample values.
+
+In Panorama UI 2, **!settings → HUD** saves each HUD choice per player. **Skillbar** cycles through bottom right, bottom center, bottom left and Off. **Buffs & Debuffs** cycles between beside the team logo and Off. Each change previews the enabled panels for two seconds. **Weekly** cycles through below the radar (default), beside the radar, below the score, between the buy icon and armor, and Off. The position between the buy icon and armor can overlap the chat input while typing. The panel appears while alive on the challenge race. Blue tracks progress, gold marks an available reward and green marks a claimed task. Parentheses show the reward for each task. XP means Race XP, RXP means Rested XP, Bank Lv. means Bank Levels and CP means Challenge Points. Hiding the panel does not affect scoring. Set an optional `hudLabel` of up to 16 characters per task to override its short event name.
+
+Play the featured challenge race during live rounds. Open **Weekly Tasks** to claim a completed objective or **Claim Rewards** to collect all ready rewards. Claim before the reset. The default bonus unlocks at five of six tasks. One free reroll replaces an unfinished objective, clears its progress and keeps its reward. Challenge Points are recorded in History & Streak.
+
+Bot opponents count by default. Scheduled weeks inherit this setting unless they explicitly set `countBots`. In **!wcsadmin → Server Settings → Weekly Challenge**, toggle **Count bot opponents** to save `weekly_count_bots` in `configs/wcs.json`. Both true and false override every week. **Use weekly schedule** restores null. **Redraw Weekly Challenge** requires confirmation and replaces the draw for everyone. Unclaimed progress resets. Paid slots and the paid bonus stay claimed. Players should reopen the menu after a redraw.
+
+Edit [configs/weekly.json](src/WCS2/configs/weekly.json). Run `wcs_reload validate` before `wcs_reload`. The current draw is saved in `data/weekly-active.json` across restarts. Pool edits apply on redraw or rollover. The default reset is Monday at midnight in Europe/Berlin.
+
+- Set `enabled`, `timeZone`, `resetDay`, `seed`, `countBots`, `reroll`, `windowSeconds`, `taskCount` (1–6), `required`, `title` and `bonus`. Empty `races` selects enabled races without team or level restrictions. Otherwise list race keys.
+- Give each pool entry a unique `id`, event, goal, label, icon and reward. Keep labels consistent with goals. Use an optional `race` key for specific tasks. Provide distinct general events for every slot plus one spare when rerolls are enabled.
+- Events include rounds, wins, survived, kills, damage, headshots, assists, mvp, plants, defuses, knife, grenade, double, triple, quad and leech (requires a race key). Multikills use the configured time window within one life. Leech counts actual HP restored. Rewards can combine xp, rested, bank and points.
+- To schedule a special week, set an entry in `overrides` keyed by its local start date. Use exactly `taskCount` compatible, distinct objectives.
+
+```json
+{
+  "2026-12-21": {
+    "race": "undead_scourge",
+    "title": "Rise of the Undead",
+    "tasks": ["rounds", "kills", "damage", "wins", "leech", "triple"],
+    "countBots": true
+  }
+}
+```
 
 ## Creating Custom Races
 

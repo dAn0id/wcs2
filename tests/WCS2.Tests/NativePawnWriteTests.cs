@@ -505,6 +505,31 @@ public sealed class NativePawnCompositeTests
         Assert.Empty(state.Timers);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void BarbarianScale_DeathThenRaceSwitch_ResetsOnlyReusedPawn(bool reuse, bool boosted)
+    {
+        states.SetScale(world.Owner, 1.2f);
+        if (boosted) states.SetScale(world.Owner, 1.28f, durationSeconds: 2f);
+        int writes = world.ScaleWrites.Count;
+        world.PawnEntityAliveValue = false;
+        world.Alive.Remove(world.Owner);
+        states.ResetTransientState(world.Owner); // death
+        states.ResetTransientState(world.Owner); // race switch while dead
+        Assert.Equal(writes, world.ScaleWrites.Count);
+
+        if (!reuse) world.PawnRawValue++;
+        world.PawnEntityAliveValue = true;
+        world.Alive.Add(world.Owner);
+        states.ResetTransientState(world.Owner); // spawn as an unscaled race
+        Assert.Equal(writes + (reuse ? 1 : 0), world.ScaleWrites.Count);
+        if (reuse) Assert.Equal(1f, world.ScaleWrites[^1]);
+        states.ResetTransientState(world.Owner);
+        Assert.Equal(writes + (reuse ? 1 : 0), world.ScaleWrites.Count);
+    }
+
     [Fact]
     public void ResetTransientState_DeadPawnDefersRenderResetAndDisconnectDropsState()
     {
@@ -610,6 +635,46 @@ public sealed class NativePawnTickTests
         var (service, recorder) = EffectsRecorder.Create();
         effects = recorder;
         states = new PlayerStateManager(null!, service) { World = world };
+    }
+
+    [Theory]
+    [InlineData(false, 1.45f)]
+    [InlineData(true, 0.15f)]
+    [InlineData(true, 0.01f)]
+    public void Tick_PermanentBoostReturnsAfterHitsWithoutEquip(bool additive, float value)
+    {
+        states.SetSpeed(world.Owner, value, additive: additive);
+        int writes = world.VelocityModifierWrites.Count;
+        foreach (float hit in new[] { 0.6f, 0.95f, 0.4f, 0.999f })
+        {
+            world.VelocityModifierValue = hit;
+            states.OnTick();
+            states.ReapplyRenderState(world.Owner);
+            Assert.Equal(writes, world.VelocityModifierWrites.Count);
+        }
+
+        world.VelocityModifierValue = 1f;
+        for (int i = 0; i < 128; i++) states.OnTick();
+        Assert.Equal(additive ? 1f + value : value, world.VelocityModifierValue, 3);
+        Assert.Equal(writes + 1, world.VelocityModifierWrites.Count);
+    }
+
+    [Fact]
+    public void Tick_TimedSlowCapsBoostAndExpiryRespectsStrongerHit()
+    {
+        states.SetSpeed(world.Owner, 1.45f);
+        states.SetSpeed(world.Owner, 0.6f, duration: 3f, source: "slow");
+        world.VelocityModifierValue = 1f;
+        states.OnTick();
+        Assert.Equal(0.6f, world.VelocityModifierValue);
+        world.VelocityModifierValue = 0.35f;
+        states.OnTick();
+        world.LastCallback();
+        states.OnTick();
+        Assert.Equal(0.35f, world.VelocityModifierValue);
+        world.VelocityModifierValue = 1f;
+        states.OnTick();
+        Assert.Equal(1.45f, world.VelocityModifierValue);
     }
 
     [Fact]

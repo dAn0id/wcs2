@@ -23,6 +23,10 @@ public sealed class PlayerRecord
     public bool KillRecapEnabled { get; set; } = true;
     public int KillRecapSeconds { get; set; } = 7;
     public bool ShopAutoBuyEnabled { get; set; } = false;
+    public bool WeeklyHudEnabled { get; set; } = true;
+    public bool EffectsHudEnabled { get; set; } = true;
+    public int WeeklyHudPosition { get; set; }
+    public int SkillHudPosition { get; set; }
     public bool ItemHudEnabled { get; set; } = true;
     public bool SpawnTextEnabled { get; set; } = true;
     public bool SpectatorInfoEnabled { get; set; } = true;
@@ -31,6 +35,7 @@ public sealed class PlayerRecord
     /// <summary>UTC date (yyyy-MM-dd) of the player's current Daily Quest progress (WCS-95).</summary>
     public string QuestDate { get; set; } = string.Empty;
     /// <summary>Serialized Daily Quest progress counters and completion flag (WCS-95).</summary>
+    public string WeeklyProgress { get; set; } = string.Empty;
     public string QuestProgress { get; set; } = string.Empty;
 }
 

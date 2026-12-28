@@ -1079,8 +1079,8 @@ public sealed partial class WcsMenuService
         menu.Display(player, 30);
     }
 
-    internal Func<ulong, bool>? HudCentered;
-    internal Action<ulong>? ToggleHud;
+    internal Action<CCSPlayerController>? PreviewHud;
+    internal Func<bool>? ExtendedHud;
     internal Func<CCSPlayerController, bool>? ShowSpendPanel { get; set; }
 
     private void OpenSkills(CCSPlayerController player, IMenu? parent)
@@ -1958,6 +1958,34 @@ public sealed partial class WcsMenuService
         menu.Display(player, 30);
     }
 
+    private void OpenHudSettings(CCSPlayerController player, PanoramaList parent)
+    {
+        if (!Rich(player) || _progression.GetTypedSession(player) is not { IsLoaded: true } session) return;
+        var settings = Board(player, "HUD", "list", parent, "Settings   /   Select to change position or turn off");
+        void CycleHud(CCSPlayerController p, Action change)
+        {
+            if (_progression.GetTypedSession(p) != session || !session.IsLoaded) return;
+            change();
+            session.IsDirty = true;
+            _progression.SaveSession(session);
+            OpenHudSettings(p, parent);
+            PreviewHud?.Invoke(p);
+        }
+        if (ExtendedHud != null)
+            Card(settings, "Skillbar", "settings", p => CycleHud(p, () => session.CycleSkillPosition(ExtendedHud())),
+                WCS2.Hud.PanoramaMenus.SkillbarLabel(session.SkillHudPosition, session.SkillHudPosition == 1, ExtendedHud()));
+        if (Weekly?.Current != null)
+            Card(settings, "Weekly", "calendar", p => CycleHud(p, session.CycleWeeklyPosition),
+                !session.WeeklyHudEnabled ? "Off" : session.WeeklyHudPosition switch
+                {
+                    1 => "Beside radar", 2 => "Below score", 3 => "Between buy and armor", _ => "Below radar"
+                });
+        if (ExtendedHud?.Invoke() == true)
+            Card(settings, "Buffs & Debuffs", "settings", p => CycleHud(p, () => session.EffectsHudEnabled = !session.EffectsHudEnabled),
+                session.EffectsHudEnabled ? "Beside team logo" : "Off");
+        settings.Display(player, 30);
+    }
+
     // Persists per-player menu/bind/notification preferences immediately and reopens the menu to reflect updated labels
     public void OpenSettingsMenu(CCSPlayerController player, IMenu? prev = null)
     {
@@ -1970,12 +1998,9 @@ public sealed partial class WcsMenuService
         {
             settings.Title = "Settings";
             settings.Layout = "split";
-            if (HudCentered != null && ToggleHud != null)
-                Card(settings, "HUD Position", "settings", p =>
-                {
-                    ToggleHud(World.SteamId(p));
-                    OpenSettingsMenu(p, prev);
-                }, HudCentered(World.SteamId(player)) ? "Bottom Center" : "Bottom Right");
+            if (ExtendedHud != null || Weekly?.Current != null)
+                Card(settings, "HUD", "settings", p => OpenHudSettings(p, settings),
+                    "Skillbar, Weekly, Buffs & Debuffs");
             settings.Context = "WCS2   /   Controls & display";
         }
         if (menu is not PanoramaList)
@@ -2315,6 +2340,7 @@ public sealed partial class WcsMenuService
     [
         "Chat (Core): !wcs, !wcsclose, !settings, !changerace (!cr), !spendskills (!spend / !spend all), !prestige, !resetskills (!reset), !wcsbank (!bank / !bank <n|all>)",
         "Chat (Shop/Info): !shopmenu (!shop / !shop <item>), !shopinfo [item], !rebuy, !gift, !raceinfo (!ri), !myraceinfo, !showskills (!myinfo [race]), !showxp, !playerinfo, !wcsinfo, !wcstop [race], !wcsrank, !wcssession (!session if enabled), !predict (!twin / !ctwin), !quest",
+        "Weekly Challenge: !weekly (!challenge)",
         "HUD: !skillpreview [race_key], !orcpreview (15 second demo)",
         "Console Binds: bind v ultimate | bind c ability (or enable Inspect-key F in !settings)"
     ];
@@ -2584,6 +2610,10 @@ public sealed partial class WcsMenuService
         string currentLabel = MenuPreference.Label(currentMode);
 
         var menu = CreateMenu(admin, "WCS Admin Settings", prev);
+        bool showWeekly = Weekly?.Current != null && Rich(admin);
+        if (showWeekly)
+            Card((PanoramaList)menu, "Weekly Challenge", "calendar", a => WeeklyAdmin(a, menu),
+                "Bot scoring and server-wide redraw").PostSelectAction = PostSelectAction.Nothing;
         void SaveAudio<T>(CCSPlayerController a, string key, T old, T next, Action<T> assign)
         {
             if (!IsWcsAdmin(a)) return;
@@ -2688,7 +2718,8 @@ public sealed partial class WcsMenuService
         });
         notifOpt.PostSelectAction = PostSelectAction.Nothing;
 
-        AdminLayout(admin, menu, "admin_settings", "settings", "settings", "settings", "guild", "report", "settings", "info");
+        string[] icons = ["settings", "settings", "settings", "guild", "report", "settings", "info"];
+        AdminLayout(admin, menu, "admin_settings", showWeekly ? ["calendar", .. icons] : icons);
         DisplayAdminMenu(menu, admin);
     }
 
@@ -3223,6 +3254,19 @@ public sealed partial class WcsMenuService
                 _effects.PrintChat(a, $"Reset skills for {World.Name(target)}.");
             }
         });
+
+        foreach (int amount in AdminGrantCommand.MoneyPresets)
+            AddPersistentTargetAction($"Give ${amount}", (a, target) =>
+            {
+                int credit = AdminGrantCommand.GiveMoney(World, target, amount);
+                string result = AdminGrantCommand.MoneyResult(World.Name(target), credit);
+                if (credit > 0)
+                {
+                    AuditAdminAction(a, "give_money", World.SteamId(target), $"{result} (requested ${amount})");
+                    if (World.Slot(a) != World.Slot(target)) _effects.PrintChat(target, $"An admin gave you ${credit}.");
+                }
+                _effects.PrintChat(a, result);
+            });
 
         if (menu is PanoramaList playerBoard && Rich(admin))
         {

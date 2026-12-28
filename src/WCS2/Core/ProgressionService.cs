@@ -536,10 +536,15 @@ public sealed class ProgressionService : ISessionProvider
         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
         cur.KillRecapSeconds = data.Player.KillRecapSeconds;
         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
+        cur.WeeklyHudEnabled = data.Player.WeeklyHudEnabled;
+        cur.EffectsHudEnabled = data.Player.EffectsHudEnabled;
+        cur.WeeklyHudPosition = data.Player.WeeklyHudPosition;
+        cur.SkillHudPosition = data.Player.SkillHudPosition;
         cur.ItemHudEnabled = data.Player.ItemHudEnabled;
         cur.SpawnTextEnabled = data.Player.SpawnTextEnabled;
         cur.SpectatorInfoEnabled = data.Player.SpectatorInfoEnabled;
         cur.SetFavoriteRaceKeys(PlayerSession.ParseFavoriteRaceKeys(data.Player.FavoriteRaces));
+        cur.Weekly = WeeklyBook.Parse(data.Player.WeeklyProgress);
         cur.DailyQuest = DailyQuestProgress.Parse(data.Player.QuestDate, data.Player.QuestProgress);
         cur.RecordRecentRace(cur.CurrentRaceKey);
         cur.LastConnect = data.Player.LastConnect;
@@ -974,17 +979,18 @@ public sealed class ProgressionService : ISessionProvider
     }
 
     internal static (int Total, int Scaled, int Rested, bool Featured, int Levels, int OldTotal)
-        ApplyXp(PlayerSession session, int maxLevel, int baseXp, float activeMult, bool isFeatured, WcsConfig config)
+        ApplyXp(PlayerSession session, int maxLevel, int baseXp, float activeMult, bool isFeatured, WcsConfig config,
+            RaceProgress? weeklyRace = null)
     {
         if (baseXp <= 0) return default;
-        var prog = session.CurrentProgress;
+        var prog = weeklyRace ?? session.CurrentProgress;
         if (maxLevel > 0 && prog.Level >= maxLevel) return default;
         var (scaledBaseXp, _, featuredApplied) = FeaturedRaceHelper.ScaleXp(baseXp, activeMult, isFeatured, config.FeaturedRaceEnabled, config.FeaturedRaceXpFactor);
 
         // Draw down rested XP pool (flat base + percentage of remainder) for human players;
         // rested XP is added after event scaling so the rested pool is not distorted by events.
         int bonusRested = 0;
-        if (config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
+        if (weeklyRace == null && config.RestedXpEnabled && !session.IsBot && session.RestedXp > 0)
         {
             int r = session.RestedXp;
             int basePart = Math.Min(config.RestedXpGainedBase, r);

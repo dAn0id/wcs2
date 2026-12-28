@@ -18,6 +18,21 @@ public static class AdminGrantCommand
     /// <summary>Upper bound for a single level-bank grant (typo guard).</summary>
     public const int MaxBankAmount = 1_000;
 
+    internal static readonly int[] MoneyPresets = [1000, 2000, 5000, 10000];
+
+    internal static int GiveMoney(Skills.Primitives.SkillWorld world,
+        CounterStrikeSharp.API.Core.CCSPlayerController target, int requested)
+    {
+        if (requested <= 0 || world.Account(target) is not int before) return 0;
+        int credit = Math.Min(requested, world.CashRoom(target));
+        if (credit <= 0) return 0;
+        world.AdjustCash(target, credit);
+        return Math.Clamp((world.Account(target) ?? before) - before, 0, credit);
+    }
+
+    internal static string MoneyResult(string name, int credit) => credit > 0
+        ? $"Gave ${credit} to {name}." : $"No money credited to {name}. Account unavailable or full.";
+
     /// <summary>
     /// Parses command arguments (without the command name) into target query and
     /// amount. Amount must be a plain positive integer within
