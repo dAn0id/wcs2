@@ -16,7 +16,7 @@ namespace WCS2.Tests;
 // Panorama list render/click planning, main-menu dispatch, damage-number
 // plans and menu-kind routing. Native layout/entity writes stay server-only;
 // everything that decides what to write or where a click goes is covered.
-public class PanoramaListPlanTests
+public partial class PanoramaListPlanTests
 {
     private static T Uninit<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
 

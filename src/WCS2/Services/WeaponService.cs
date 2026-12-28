@@ -201,21 +201,37 @@ public sealed class WeaponService : IWeaponService
     public void DropWeapon(CCSPlayerController player, bool primaryOnly = false)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        ExecuteDropWeapon(primaryOnly,
+            inventory: () =>
+            {
+                if (pawn.WeaponServices?.MyWeapons == null) return null;
+                var handles = pawn.WeaponServices.MyWeapons.ToList();
+                var names = MapDesignerNames(
+                    handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
+                return (names,
+                    EquipNeeded: index => handles[index] != null &&
+                        pawn.WeaponServices.ActiveWeapon.Raw != handles[index]!.Raw,
+                    Equip: index => pawn.WeaponServices.ActiveWeapon.Raw = handles[index]!.Raw);
+            },
+            drop: player.DropActiveWeapon);
+    }
+
+    // Drop routing: a plain drop never reads the inventory, a primary-only
+    // drop without weapon services or without a primary drops nothing.
+    internal static bool ExecuteDropWeapon(bool primaryOnly,
+        Func<(IReadOnlyList<string?> Names, Func<int, bool> EquipNeeded, Action<int> Equip)?> inventory,
+        Action drop)
+    {
         if (!primaryOnly)
         {
-            player.DropActiveWeapon();
-            return;
+            drop();
+            return true;
         }
-
-        if (pawn.WeaponServices?.MyWeapons == null) return;
-        var handles = pawn.WeaponServices.MyWeapons.ToList();
-        int index = PrimaryWeaponIndex(MapDesignerNames(
-            handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName));
-        var handle = index >= 0 ? handles[index] : null;
-        ExecuteDropPrimary(index,
-            equipPrimary: handle != null && pawn.WeaponServices.ActiveWeapon.Raw != handle.Raw,
-            equip: () => pawn.WeaponServices.ActiveWeapon.Raw = handle!.Raw,
-            drop: player.DropActiveWeapon);
+        if (inventory() is not { } inv) return false;
+        int index = PrimaryWeaponIndex(inv.Names);
+        return ExecuteDropPrimary(index,
+            equipPrimary: index >= 0 && inv.EquipNeeded(index),
+            equip: () => inv.Equip(index), drop);
     }
 
     // Primary-only drop: without a primary nothing drops (the active knife or
@@ -368,20 +384,15 @@ public sealed class WeaponService : IWeaponService
         if (pawn.WeaponServices?.MyWeapons == null) return;
 
         var handles = pawn.WeaponServices.MyWeapons.ToList();
-        var names = IsActiveSlotKey(slotOrWeapon)
-            ? new List<string?>()
-            : MapDesignerNames(handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
-        ExecuteSetClipAndAmmo(names, slotOrWeapon, clip, reserve,
-            index =>
-            {
-                // Resolve target by slot keyword ("active", "primary"/"1st",
-                // "secondary"/"2nd") or explicit weapon name; a null index
-                // means the active weapon.
-                var target = index == null
-                    ? pawn.WeaponServices.ActiveWeapon?.Value
-                    : handles[index.Value]?.Value;
-                if (target == null || !target.IsValid) return null;
-                return (
+        ExecuteSetClipAndAmmo(
+            names: () => MapDesignerNames(
+                handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName),
+            slotOrWeapon, clip, reserve,
+            index => ResolveAmmoTarget(index,
+                active: () => pawn.WeaponServices.ActiveWeapon?.Value,
+                at: i => handles[i]?.Value,
+                isValid: target => target.IsValid,
+                setters: target => (
                     value =>
                     {
                         target.Clip1 = value;
@@ -391,8 +402,19 @@ public sealed class WeaponService : IWeaponService
                     {
                         target.ReserveAmmo[0] = value;
                         Utilities.SetStateChanged(target, "CBasePlayerWeapon", "m_pReserveAmmo");
-                    });
-            });
+                    })));
+    }
+
+    // Ammo target resolution: a null index means the active weapon, any
+    // other index the carried weapon at that position; a missing or invalid
+    // target yields no setters, so nothing is written.
+    internal static (Action<int> SetClip, Action<int> SetReserve)? ResolveAmmoTarget<T>(
+        int? index, Func<T?> active, Func<int, T?> at, Func<T, bool> isValid,
+        Func<T, (Action<int> SetClip, Action<int> SetReserve)> setters)
+        where T : class
+    {
+        var target = index == null ? active() : at(index.Value);
+        return target != null && isValid(target) ? setters(target) : null;
     }
 
     // Target resolution + clamped ammo application. targetAt receives null
@@ -401,6 +423,13 @@ public sealed class WeaponService : IWeaponService
     // invalid — then nothing is written.
     internal static bool ExecuteSetClipAndAmmo(
         IReadOnlyList<string?> designerNames, string slotOrWeapon, int? clip, int? reserve,
+        Func<int?, (Action<int> SetClip, Action<int> SetReserve)?> targetAt) =>
+        ExecuteSetClipAndAmmo(() => designerNames, slotOrWeapon, clip, reserve, targetAt);
+
+    // The inventory names are only read for slot/name targets; the active
+    // weapon resolves without touching the carried-weapon list.
+    internal static bool ExecuteSetClipAndAmmo(
+        Func<IReadOnlyList<string?>> names, string slotOrWeapon, int? clip, int? reserve,
         Func<int?, (Action<int> SetClip, Action<int> SetReserve)?> targetAt)
     {
         int? index;
@@ -410,7 +439,7 @@ public sealed class WeaponService : IWeaponService
         }
         else
         {
-            int matched = ClipTargetIndex(designerNames, slotOrWeapon);
+            int matched = ClipTargetIndex(names(), slotOrWeapon);
             if (matched < 0) return false;
             index = matched;
         }
@@ -521,18 +550,36 @@ public sealed class WeaponService : IWeaponService
         if (!IsClipMultiplierActive(multiplier)) return;
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn) || pawn.WeaponServices == null) return;
 
+        ExecuteApplyClipMultiplier(slotOrWeapon, multiplier,
+            boostActive: () => BoostWeaponClip(pawn.WeaponServices.ActiveWeapon?.Value, multiplier),
+            inventory: () =>
+            {
+                if (pawn.WeaponServices.MyWeapons == null) return null;
+                var handles = pawn.WeaponServices.MyWeapons.ToList();
+                var names = MapDesignerNames(
+                    handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
+                return (names,
+                    BoostAt: (Action<int>)(index =>
+                        BoostWeaponClip(handles[index]?.Value, multiplier)));
+            });
+    }
+
+    // Clip-multiplier routing: an inactive multiplier boosts nothing, the
+    // active slot boosts only the active weapon without reading the
+    // inventory, and a missing inventory boosts nothing.
+    internal static int ExecuteApplyClipMultiplier(string? slotOrWeapon, float multiplier,
+        Action boostActive,
+        Func<(IReadOnlyList<string?> Names, Action<int> BoostAt)?> inventory)
+    {
+        if (!IsClipMultiplierActive(multiplier)) return 0;
         if (IsActiveSlotKey(slotOrWeapon ?? "both"))
         {
-            BoostWeaponClip(pawn.WeaponServices.ActiveWeapon?.Value, multiplier);
-            return;
+            boostActive();
+            return 1;
         }
-
-        if (pawn.WeaponServices.MyWeapons == null) return;
-        var handles = pawn.WeaponServices.MyWeapons.ToList();
-        var names = MapDesignerNames(
-            handles.Select(h => h?.Value), w => w.IsValid, w => w.DesignerName);
-        ExecuteClipMultiplier(names, slotOrWeapon, multiplier,
-            index => BoostWeaponClip(handles[index]?.Value, multiplier));
+        return inventory() is { } inv
+            ? ExecuteClipMultiplier(inv.Names, slotOrWeapon, multiplier, inv.BoostAt)
+            : 0;
     }
 
     // Boosts exactly the carried firearms matching the slot keyword or weapon
@@ -548,15 +595,21 @@ public sealed class WeaponService : IWeaponService
         return indices.Count;
     }
 
-    internal static void BoostWeaponClip(CBasePlayerWeapon? weapon, float multiplier)
-    {
-        if (weapon == null || !weapon.IsValid) return;
-        ExecuteBoostClip(weapon.Clip1, GetBaseMaxClip(weapon), multiplier, value =>
-        {
-            weapon.Clip1 = value;
-            Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
-        });
-    }
+    internal static void BoostWeaponClip(CBasePlayerWeapon? weapon, float multiplier) =>
+        ExecuteBoostWeaponClip(weapon != null && weapon.IsValid,
+            clip: () => weapon!.Clip1,
+            baseMaxClip: () => GetBaseMaxClip(weapon),
+            multiplier,
+            setClip: value =>
+            {
+                weapon!.Clip1 = value;
+                Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_iClip1");
+            });
+
+    // A missing/invalid weapon is never read (clip or VData) or written.
+    internal static bool ExecuteBoostWeaponClip(bool weaponValid, Func<int> clip,
+        Func<int> baseMaxClip, float multiplier, Action<int> setClip) =>
+        weaponValid && ExecuteBoostClip(clip(), baseMaxClip(), multiplier, setClip);
 
     // Writes the boosted clip only when the magazine actually grows: a
     // partially spent clip, unknown base capacity or inactive multiplier

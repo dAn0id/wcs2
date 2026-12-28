@@ -66,21 +66,33 @@ internal sealed partial class PanoramaMenus
         return OpenListOutcome.Unavailable;
     }
 
+    // Route plus the page a reopened list keeps. Admin/Panorama eligibility
+    // arrives pre-gated by the caller so native reads keep their order.
+    internal static (OpenListRoute Route, int? PreservedPage) PlanOpenList(
+        bool valid, bool isBot, PanoramaList list, PanoramaList? previous,
+        bool isAdmin, bool usesPanorama)
+    {
+        var route = RouteOpenList(valid, isBot, list.Admin, isAdmin, usesPanorama);
+        int? preservedPage = null;
+        if (route == OpenListRoute.Panorama && previous != null &&
+            ShouldPreserveListPage(true, list.ShopTabs != null,
+                previous.Title == list.Title && previous.Definition == list.Definition,
+                previous.Admin == list.Admin, list.Page))
+            preservedPage = previous.Page;
+        return (route, preservedPage);
+    }
+
     public void OpenList(CCSPlayerController player, PanoramaList list)
     {
         bool valid = player.IsValid;
         if (valid) menus.ResumeConfigured(player.Slot, list);
         bool isBot = valid && player.IsBot;
         bool eligible = valid && !isBot;
-        var route = RouteOpenList(valid, isBot, list.Admin,
+        PanoramaList? previous = valid && _views.TryGetValue(player.Slot, out var current)
+            ? current.List : null;
+        var (route, preservedPage) = PlanOpenList(valid, isBot, list, previous,
             eligible && list.Admin && menus.IsWcsAdmin(player),
             eligible && menus.UsesPanorama(player));
-        int? preservedPage = null;
-        if (route == OpenListRoute.Panorama &&
-            _views.TryGetValue(player.Slot, out var current) && current.List is { } previous &&
-            ShouldPreserveListPage(true, list.ShopTabs != null, previous.Title == list.Title && previous.Definition == list.Definition,
-                previous.Admin == list.Admin, list.Page))
-            preservedPage = previous.Page;
         ExecuteOpenList(route, list, preservedPage, new OpenListHandlers(
             Classic: () => menus.ShowClassicList(player, list),
             Open: () => OpenScreen(player, false, list),
@@ -90,9 +102,16 @@ internal sealed partial class PanoramaMenus
     }
 
     private void Home(CCSPlayerController p)
+        => ExecuteHome(() => Close(p), () => menus.UsesPanorama(p),
+            () => OpenMain(p), () => menus.OpenMainMenu(p));
+
+    // Home always releases the list first; the classic main menu is the
+    // fallback when Panorama is unavailable or refuses to open.
+    internal static void ExecuteHome(Action close, Func<bool> usesPanorama,
+        Func<bool> openMain, Action openClassic)
     {
-        Close(p);
-        if (!menus.UsesPanorama(p) || !OpenMain(p)) menus.OpenMainMenu(p);
+        close();
+        if (!usesPanorama() || !openMain()) openClassic();
     }
 
     internal enum ListClickAction
@@ -203,31 +222,42 @@ internal sealed partial class PanoramaMenus
     }
 
     private void ListClick(CCSPlayerController p, PanoramaList list, string id)
+        => ListClickCore(p, p.Slot, list, id, list.Admin && menus.IsWcsAdmin(p),
+            render: () => RenderList(p, list), close: () => Close(p),
+            home: () => Home(p), openList: parent => OpenList(p, parent),
+            hasActiveMenu: () => MenuManager.GetActiveMenu(p) != null);
+
+    // Applies one list click: shop controls invoke their option, back
+    // reopens the parent (or reopens it as a fresh list), and a select
+    // reports whether this list is still the active view afterwards.
+    internal void ListClickCore(CCSPlayerController p, int slot, PanoramaList list,
+        string id, bool isAdmin, Action render, Action close, Action home,
+        Action<PanoramaList> openList, Func<bool> hasActiveMenu)
     {
-        var plan = PlanListClick(list, id, list.Admin && menus.IsWcsAdmin(p));
+        var plan = PlanListClick(list, id, isAdmin);
         ExecuteListClick(plan, list, new ListClickHandlers(
             ShopControl: index =>
             {
                 var control = index == 0 ? list.AutoBuy : list.Rebuy;
                 control?.OnSelect?.Invoke(p, control);
             },
-            Render: () => RenderList(p, list),
+            Render: render,
             SelectShopTab: index => list.SelectShopTab?.Invoke(index),
-            Close: () => Close(p),
-            Home: () => Home(p),
+            Close: close,
+            Home: home,
             BackToParent: () =>
             {
                 var parent = (PanoramaList)list.PrevMenu!;
                 if (parent.Reopen != null) parent.Reopen();
-                else OpenList(p, parent);
+                else openList(parent);
             },
             Select: index =>
             {
                 var option = list.ItemOptions[index];
                 option.OnSelect?.Invoke(p, option);
-                bool sameActive = _views.TryGetValue(p.Slot, out var active)
+                bool sameActive = _views.TryGetValue(slot, out var active)
                     && ReferenceEquals(active.List, list);
-                return (sameActive, sameActive && MenuManager.GetActiveMenu(p) != null);
+                return (sameActive, sameActive && hasActiveMenu());
             }));
     }
 
@@ -295,18 +325,23 @@ internal sealed partial class PanoramaMenus
     }
 
     private void RenderList(CCSPlayerController player, PanoramaList list)
-    {
-        var ops = BuildListRenderPlan(player.Slot, list, _shopIcons);
-        if (menus.Catalog.Settings.UiVersion == 2)
-        {
-            if (!_menuClasses.TryGetValue(player.Slot, out var previous))
-                _menuClasses[player.Slot] = previous = new();
-            SyncClasses(previous, MenuClasses(list, menus.Catalog.Settings),
-                (id, name, enabled) => _layout!.SetHasClassForPlayer(player, id, name, enabled));
-        }
-        ApplyRenderPlan(ops, list.Sent,
+        => RenderListCore(player.Slot, list, menus.Catalog.Settings,
             (id, value) => _layout!.SetDialogVariableStringForPlayer(player, id, "text", value),
             (id, name, enabled) => _layout!.SetHasClassForPlayer(player, id, name, enabled));
+
+    // Class sync only exists on UI 2; the render plan itself always applies
+    // and commits its Sent cache entries after each successful write.
+    internal void RenderListCore(int slot, PanoramaList list, MenuSettings settings,
+        Action<string, string> text, Action<string, string, bool> flag)
+    {
+        var ops = BuildListRenderPlan(slot, list, _shopIcons);
+        if (settings.UiVersion == 2)
+        {
+            if (!_menuClasses.TryGetValue(slot, out var previous))
+                _menuClasses[slot] = previous = new();
+            SyncClasses(previous, MenuClasses(list, settings), flag);
+        }
+        ApplyRenderPlan(ops, list.Sent, text, flag);
     }
 
     // Builds every dialog-variable/class write for a list render in display

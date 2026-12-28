@@ -42,6 +42,8 @@ public partial class MenuWorkflowTests
             => Admin && permission == "@wcs/admin";
         internal override bool IsRoot(UpdateService updater, CCSPlayerController player) => false;
         internal override void Close(CCSPlayerController player) => Current = null;
+        internal override bool Active(CCSPlayerController player, BaseMenu menu)
+            => ReferenceEquals(Current, menu);
         internal override WasdMenuInstance? ActiveWasd(CCSPlayerController player) => null;
 
         internal override BaseMenu Create(string title, BasePlugin plugin, string? style, string? selectKey,

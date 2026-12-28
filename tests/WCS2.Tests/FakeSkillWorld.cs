@@ -112,6 +112,7 @@ internal sealed class FakeSkillWorld : SkillWorld
     public readonly HashSet<int> HiddenSlots = new();
     public readonly List<string> CenterMessages = [];
     public bool OriginMissing;
+    public bool EntityOriginThrows;
 
     public readonly List<(GameTimer Token, Action Callback, TimerFlags Flags, float Delay)> Timers = [];
     public readonly List<GameTimer> Cancelled = [];
@@ -175,7 +176,9 @@ internal sealed class FakeSkillWorld : SkillWorld
     public override bool Concealed(CCSPlayerController player) => HiddenSlots.Contains(Slot(player));
     public override bool IsHidden(CCSPlayerController player) => Concealed(player);
     public override bool IsVisible(CCSPlayerController player) => !Concealed(player);
-    public override Vector? EntityOrigin(CBaseEntity entity) => OriginMissing ? null : OriginValue;
+    public override Vector? EntityOrigin(CBaseEntity entity) => EntityOriginThrows
+        ? throw new InvalidOperationException("origin gone")
+        : OriginMissing ? null : OriginValue;
     public override bool SameEntity(CCSPlayerController a, CCSPlayerController b) => ReferenceEquals(a, b);
     public override void PrintToCenter(CCSPlayerController player, string message) => CenterMessages.Add(message);
     public override QAngle Angles(CCSPlayerPawn pawn) => AnglesValue;
