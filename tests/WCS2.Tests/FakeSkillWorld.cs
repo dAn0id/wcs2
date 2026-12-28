@@ -218,6 +218,8 @@ internal sealed class FakeSkillWorld : SkillWorld
         Moves.Add((destination, angles, velocity));
     public override void RemoveEntity(CBaseEntity entity) => RemovedEntities.Add(entity);
     public override void PrintToChat(CCSPlayerController player, string message) => ChatMessages.Add(message);
+    public readonly List<CCSPlayerPawn> KnifeChecks = [];
+    public override void EnforceKnife(CCSPlayerPawn pawn) => KnifeChecks.Add(pawn);
     public override void ExecuteClientCommand(CCSPlayerController player, string command) => ClientCommands.Add(command);
     public override void Respawn(CCSPlayerController player) => Respawned.Add(player);
     public override IReadOnlyList<Vector> SpawnOrigins(CsTeam team) =>

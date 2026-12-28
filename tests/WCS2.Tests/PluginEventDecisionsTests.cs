@@ -180,18 +180,8 @@ public sealed class PluginEventDecisionsTests
     }
 
     [Fact]
-    public void ItemEquipAndPickupGates()
+    public void ItemPickupGate()
     {
-        Assert.Equal("weapon_ak47", PluginEventDecisions.EquippedWeaponName("weapon_ak47", "weapon_knife"));
-        Assert.Equal("weapon_knife", PluginEventDecisions.EquippedWeaponName("", "weapon_knife"));
-        Assert.Equal("weapon_knife", PluginEventDecisions.EquippedWeaponName(null, "weapon_knife"));
-        Assert.Equal("", PluginEventDecisions.EquippedWeaponName(null, null));
-        Assert.True(PluginEventDecisions.ShouldForceKnifeSlot(true, equippedIsKnife: false));
-        Assert.False(PluginEventDecisions.ShouldForceKnifeSlot(true, equippedIsKnife: true));
-        Assert.False(PluginEventDecisions.ShouldForceKnifeSlot(false, equippedIsKnife: false));
-        Assert.True(PluginEventDecisions.ShouldForceKnifeSlotRecheck(true, false, true, true));
-        Assert.False(PluginEventDecisions.ShouldForceKnifeSlotRecheck(true, true, true, true));
-        Assert.False(PluginEventDecisions.ShouldForceKnifeSlotRecheck(true, false, true, false));
         Assert.True(PluginEventDecisions.ShouldSnapshotWeaponsOnPickup(true, true));
         Assert.False(PluginEventDecisions.ShouldSnapshotWeaponsOnPickup(false, true));
     }

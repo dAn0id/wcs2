@@ -130,6 +130,18 @@ public sealed class StrictConfigValidationTests : IDisposable
     }
 
     [Fact]
+    public void WitchDoctor_ToxicCloudDamageByRank()
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "witch_doctor.json");
+        var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(path), JsonOpts)!;
+        var cloud = Assert.Single(race.Skills, skill => skill.Key == "toxic_cloud");
+        var smoke = Assert.Single(cloud.Actions, action => action.Type == "poison_smoke");
+        Assert.Equal(0.5f, smoke.GetLevelFloat("interval", 1));
+        Assert.Equal(new[] { 3f, 3.75f, 4.5f, 5.25f, 6f, 6.75f, 7.5f, 9f },
+            Enumerable.Range(1, cloud.MaxLevel).Select(rank => smoke.GetLevelFloat("damage", rank)));
+    }
+
+    [Fact]
     public void RaceBuilder_EffectPickerMatchesPlugin()
     {
         using var catalog = ParseRaceBuilderCatalog(Path.Combine(FindBundledConfigDir(), "races", "wcs2-race-builder.html"));

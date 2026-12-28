@@ -369,6 +369,23 @@ public sealed class NativePawnCompositeTests
         Assert.False(states.HasAnyCheckTransmitFilters());
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Hex_EnforcesKnifeOnCastAndTicksOnlyUntilExpiry(bool bot, bool knifeOnly)
+    {
+        world.Bot[1] = bot;
+        states.SetHexChicken(world.Owner, 2f, knifeOnly: knifeOnly);
+        Assert.Equal(knifeOnly ? 1 : 0, world.KnifeChecks.Count);
+        Assert.Equal(knifeOnly && !bot ? 1 : 0, world.ClientCommands.Count);
+        states.OnTick();
+        Assert.Equal(knifeOnly ? 2 : 0, world.KnifeChecks.Count);
+        world.LastCallback();
+        states.OnTick();
+        Assert.Equal(knifeOnly ? 2 : 0, world.KnifeChecks.Count);
+    }
+
     [Fact]
     public void HexChicken_DisguiseKnifeSlotAndExpiry()
     {

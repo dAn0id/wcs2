@@ -58,11 +58,11 @@ public sealed class DamagePipelineLogicTests
     [Theory]
     [InlineData("weapon_knife", true)]
     [InlineData("weapon_bayonet", true)]
-    [InlineData("weapon_taser", true)]
+    [InlineData("weapon_taser", false)]
     [InlineData("weapon_ak47", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void IsAllowedHexMelee_KnifeBayonetTaserOnly(string? weapon, bool expected)
+    public void IsAllowedHexMelee_KnifeAndBayonetOnly(string? weapon, bool expected)
         => Assert.Equal(expected, DamagePipelineLogic.IsAllowedHexMelee(weapon));
 
     [Fact]

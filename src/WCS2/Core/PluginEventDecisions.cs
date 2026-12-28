@@ -229,18 +229,6 @@ public static class PluginEventDecisions
 
     // --- Item equip / pickup ---
 
-    /// <summary>Equipped weapon name: event item wins, active weapon is the fallback.</summary>
-    public static string EquippedWeaponName(string? eventItem, string? activeWeaponDesigner)
-        => !string.IsNullOrEmpty(eventItem) ? eventItem : activeWeaponDesigner ?? string.Empty;
-
-    /// <summary>Hex knife-only: equipping anything but a knife forces the knife slot.</summary>
-    public static bool ShouldForceKnifeSlot(bool hexKnifeOnly, bool equippedIsKnife)
-        => hexKnifeOnly && !equippedIsKnife;
-
-    public static bool ShouldForceKnifeSlotRecheck(
-        bool playerValid, bool isBot, bool pawnAlive, bool stillHexKnifeOnly)
-        => playerValid && !isBot && pawnAlive && stillHexKnifeOnly;
-
     public static bool ShouldSnapshotWeaponsOnPickup(bool hasSession, bool pawnAlive)
         => hasSession && pawnAlive;
 

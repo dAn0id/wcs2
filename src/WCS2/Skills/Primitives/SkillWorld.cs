@@ -164,6 +164,25 @@ internal class SkillWorld
     public virtual int TickCount => Server.TickCount;
     public virtual void PrintToChat(CCSPlayerController player, string message) => player.PrintToChat(message);
     public virtual void PrintToCenter(CCSPlayerController player, string message) => player.PrintToCenter(message);
+    public virtual void EnforceKnife(CCSPlayerPawn pawn)
+    {
+        var weapons = pawn.WeaponServices;
+        if (weapons == null) return;
+        var active = weapons.ActiveWeapon;
+        if (active.Value is { IsValid: true } current && Services.WeaponService.IsKnifeName(current.DesignerName))
+            return;
+
+        // Select the owned knife, including custom skins, without dropping or granting gear.
+        foreach (var handle in weapons.MyWeapons)
+        {
+            if (handle?.Value is not { IsValid: true } weapon || !Services.WeaponService.IsKnifeName(weapon.DesignerName))
+                continue;
+            active.Raw = handle.Raw;
+            Utilities.SetStateChanged(pawn, "CBasePlayerPawn", "m_pWeaponServices");
+            return;
+        }
+    }
+
     public virtual void ExecuteClientCommand(CCSPlayerController player, string command) =>
         player.ExecuteClientCommand(command);
     public virtual Vector? EntityOrigin(CBaseEntity entity) => entity.AbsOrigin;

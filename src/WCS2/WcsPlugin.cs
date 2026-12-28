@@ -1216,22 +1216,6 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             if (player != null && player.IsValid)
             {
                 _state.ReapplyRenderState(player);
-                string equipped = PluginEventDecisions.EquippedWeaponName(
-                    ev.Item,
-                    player.PlayerPawn?.Value?.WeaponServices?.ActiveWeapon?.Value?.DesignerName);
-                if (PluginEventDecisions.ShouldForceKnifeSlot(
-                        _state.IsHexKnifeOnly(player.Slot), WeaponService.IsKnifeName(equipped)))
-                {
-                    int slot = player.Slot;
-                    Server.NextFrame(() =>
-                    {
-                        if (_unloaded) return;
-                        var p = Utilities.GetPlayerFromSlot(slot);
-                        if (p is { IsValid: true } && PluginEventDecisions.ShouldForceKnifeSlotRecheck(
-                                true, p.IsBot, p.PawnIsAlive, _state.IsHexKnifeOnly(p.Slot)))
-                            p.ExecuteClientCommand("slot3");
-                    });
-                }
             }
             return HookResult.Continue;
         });
@@ -1855,7 +1839,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Handled;
         }
 
-        // Hex knife-only enforcement: block non-melee attacks while hexed and force knife slot
+        // Block attacks that land before the next Hex weapon check.
         if (_state.IsHexKnifeOnly(attacker!.Slot))
         {
             string attWeapon = PluginEventDecisions.WeaponNameFallback(
@@ -1866,8 +1850,6 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             if (!isAllowedMelee)
             {
                 info.Damage = 0f;
-                if (!attacker.IsBot)
-                    attacker.ExecuteClientCommand("slot3");
                 return HookResult.Handled;
             }
         }

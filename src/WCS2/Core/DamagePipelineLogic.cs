@@ -67,14 +67,9 @@ public static class DamagePipelineLogic
         => attackerValid && !attackerIsVictim && attackerSlot != victimSlot
            && (ffaEnabled || attackerTeamNum != victimTeamNum);
 
-    /// <summary>Hex knife-only enforcement still allows knife/bayonet and taser hits.</summary>
+    /// <summary>Apply the same knife rule to equipped weapons and incoming hit events.</summary>
     public static bool IsAllowedHexMelee(string? weaponName)
-    {
-        string name = weaponName ?? string.Empty;
-        return name.Contains("knife", StringComparison.OrdinalIgnoreCase)
-               || name.Contains("bayonet", StringComparison.OrdinalIgnoreCase)
-               || name.Contains("taser", StringComparison.OrdinalIgnoreCase);
-    }
+        => Services.WeaponService.IsKnifeName(weaponName);
 
     /// <summary>
     /// Whether victim passives (evasion/absorb/thorns/mirror...) need a

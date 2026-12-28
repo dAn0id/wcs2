@@ -1510,7 +1510,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         bool knifeOnly = true,
         string? chickenModel = null)
     {
-        if (!World.TryLivePawn(player, out _) || durationSeconds <= 0f) return;
+        if (!World.TryLivePawn(player, out var pawn) || durationSeconds <= 0f) return;
 
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "hex_chicken");
@@ -1524,9 +1524,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HexKnifeOnly = knifeOnly;
         state.HexIncomingDamageMultiplier = Math.Clamp(incomingDamageMultiplier, 1.0f, 3.0f);
 
-        if (knifeOnly && !World.IsBot(player))
+        if (knifeOnly)
         {
-            World.ExecuteClientCommand(player, "slot3");
+            World.EnforceKnife(pawn);
+            if (!World.IsBot(player))
+                World.ExecuteClientCommand(player, "slot3");
         }
 
         int slot = World.Slot(player);
@@ -2180,10 +2182,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
             bool needsSpeedEnforce = state.HasCustomSpeed && state.EffectiveSpeed != 1f;
             bool needsClipMultiplier = state.ClipMultiplier > 1.001f;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
-            if (!needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
+            if (!state.HexKnifeOnly && !needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
 
             var player = World.Find(slot);
             if (!World.TryLivePawn(player, out var pawn)) continue;
+
+            // Bots and predicted weapon switches can bypass the client slot command.
+            if (state.HexKnifeOnly)
+                World.EnforceKnife(pawn);
 
             // Re-apply extended magazine capacity when a reload finishes or an unseen full firearm is equipped.
             // Tracking clip counts per weapon handle prevents weapon-switch-back exploits (e.g. AK 45->30 -> pistol -> AK).
