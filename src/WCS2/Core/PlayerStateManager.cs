@@ -643,9 +643,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HasCustomSpeed = true;
 
         // A modifier below both normal speed and our old cap can be hit tagging.
-        // Preserve it across equips and effect changes, but allow a stricter slow.
+        // Spirit Walk clears tagging immediately. WCS slows are already part of effective.
         float current = World.VelocityModifierOf(pawn);
-        if (current < 1f && current < previous && current < effective) return;
+        if (!state.IsSpiritWalking && current < 1f && current < previous && current < effective) return;
         World.WriteVelocityModifier(pawn, effective);
     }
 
@@ -2179,7 +2179,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             if (!_states.TryGetValue(slot, out var currentState) || !ReferenceEquals(currentState, state)) continue;
             // Fast skip if nothing tick-relevant is active for this player
             bool needsGravityCheck = Math.Abs(state.TargetGravity - 1.0f) > 0.01f || state.WasOnLadder;
-            bool needsSpeedEnforce = state.HasCustomSpeed && state.EffectiveSpeed != 1f;
+            bool needsSpeedEnforce = state.IsSpiritWalking || (state.HasCustomSpeed && state.EffectiveSpeed != 1f);
             bool needsClipMultiplier = state.ClipMultiplier > 1.001f;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
             if (!state.HexKnifeOnly && !needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
@@ -2229,13 +2229,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 }
             }
 
-            // Cap WCS slows throughout recovery. Restore boosts only once hit tagging has worn off.
+            // The triggering hit may tag the pawn after Spirit Walk starts in the pre-damage hook.
             if (needsSpeedEnforce)
             {
                 float desired = state.EffectiveSpeed;
                 float currentModifier = World.VelocityModifierOf(pawn);
-                if (currentModifier == 1f || currentModifier > desired + 0.02f ||
-                    (currentModifier > 1f && currentModifier < desired - 0.02f))
+                bool restoreSpeed = state.IsSpiritWalking
+                    ? currentModifier != desired
+                    : currentModifier == 1f || currentModifier > desired + 0.02f ||
+                      (currentModifier > 1f && currentModifier < desired - 0.02f);
+                if (restoreSpeed)
                     World.WriteVelocityModifier(pawn, desired);
             }
 

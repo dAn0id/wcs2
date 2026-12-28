@@ -130,6 +130,17 @@ public sealed class StrictConfigValidationTests : IDisposable
     }
 
     [Fact]
+    public void WitchDoctor_SpiritWalkSpeedByRank()
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "witch_doctor.json");
+        var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(path), JsonOpts)!;
+        var skill = Assert.Single(race.Skills, skill => skill.Key == "spirit_walk");
+        var walk = Assert.Single(skill.Actions, action => action.Type == "spirit_walk");
+        Assert.Equal(new[] { 1.20f, 1.27f, 1.34f, 1.41f, 1.49f, 1.56f, 1.63f, 1.70f },
+            Enumerable.Range(1, skill.MaxLevel).Select(rank => walk.GetLevelFloat("speed_multiplier", rank)));
+    }
+
+    [Fact]
     public void WitchDoctor_ToxicCloudDamageAndRadiusByRank()
     {
         string path = Path.Combine(FindBundledConfigDir(), "races", "witch_doctor.json");

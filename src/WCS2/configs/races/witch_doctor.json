@@ -202,13 +202,13 @@
             ],
             "speed_multiplier": [
               1.2,
-              1.24,
               1.27,
-              1.31,
               1.34,
-              1.38,
               1.41,
-              1.45
+              1.49,
+              1.56,
+              1.63,
+              1.7
             ]
           },
           "params": {  // Fixed parameters.
@@ -241,7 +241,7 @@
         13,
         12
       ],
-      "description": "12-26% when hit: phase into the spirit realm for 1.2-2.4s with +20-45% speed and near-invisibility.",  // Skill description shown to players.
+      "description": "12-26% when hit: phase into the spirit realm for 1.2-2.4s with +20-70% speed and near-invisibility. Clears hit slowdown until you attack or the effect ends.",  // Skill description shown to players.
       "key": "spirit_walk",  // Keep this ID stable to preserve learned ranks.
       "icon": "wind",  // Shared icon ID. Omit for automatic selection.
       "icon_color": "blue",  // Red, blue, gold or brown. Omit for automatic color.

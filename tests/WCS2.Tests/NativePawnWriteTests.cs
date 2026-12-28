@@ -414,6 +414,41 @@ public sealed class NativePawnCompositeTests
         Assert.False(states.IsHexed(1));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SpiritWalk_ClearsHitTaggingUntilAttackOrExpiry(bool attack)
+    {
+        world.VelocityModifierValue = 0.35f;
+        states.SetSpiritWalk(world.Owner, 2.4f, 1.7f, 40, true, Color.Cyan);
+        Assert.Equal(1.7f, world.VelocityModifierValue, 3);
+
+        // CS2 can apply the triggering hit after the pre-damage hook returns.
+        world.VelocityModifierValue = 0.5f;
+        states.OnTick();
+        Assert.Equal(1.7f, world.VelocityModifierValue, 3);
+
+        if (attack) states.CancelSpiritWalk(world.Owner);
+        else world.LastCallback();
+        Assert.Equal(1f, world.VelocityModifierValue, 3);
+        world.VelocityModifierValue = 0.35f;
+        states.SetSpeedMultiplier(world.Owner, "boots", 1.2f);
+        states.OnTick();
+        Assert.Equal(0.35f, world.VelocityModifierValue, 3);
+    }
+
+    [Fact]
+    public void SpiritWalk_KeepsSkillSlowsEvenWhenCombinedSpeedIsNormal()
+    {
+        states.SetSpeedMultiplier(world.Owner, "slow", 0.8f);
+        states.SetSpiritWalk(world.Owner, 2f, 1.25f, 40, true, Color.Cyan);
+        world.VelocityModifierValue = 0.3f;
+        states.OnTick();
+        Assert.Equal(1f, world.VelocityModifierValue, 3);
+        states.CancelSpiritWalk(world.Owner);
+        Assert.Equal(0.8f, world.VelocityModifierValue, 3);
+    }
+
     [Fact]
     public void SpiritWalk_StacksEffectsAndCancelRestores()
     {
