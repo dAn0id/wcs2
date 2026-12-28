@@ -398,7 +398,7 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                 if (onlyIfMissing && world.HasWeapon(target, services.Weapons, weapon))
                     continue;
 
-                services.Weapons.GiveWeapon(target, weapon);
+                services.Weapons.GiveWeapon(target, weapon, keepActiveWeapon: true);
                 granted++;
 
                 if (!string.IsNullOrEmpty(msg) && !suppressChat)

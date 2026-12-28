@@ -12,6 +12,19 @@ public sealed class WeaponServiceCoreTests
     private static readonly string?[] Inventory =
         { "weapon_knife", "weapon_ak47", "weapon_deagle", "weapon_c4", null, "weapon_hegrenade" };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutAutoDeploy_RestoresOriginalFlagEvenWhenGrantFails(bool initial)
+    {
+        bool disabled = initial;
+        WeaponService.WithoutAutoDeploy(ref disabled, () => Assert.True(disabled));
+        Assert.Equal(initial, disabled);
+        Assert.Throws<InvalidOperationException>(() =>
+            WeaponService.WithoutAutoDeploy(ref disabled, () => throw new InvalidOperationException()));
+        Assert.Equal(initial, disabled);
+    }
+
     [Fact]
     public void ExecuteGive_GrantsNormalizedNameOnlyWhenAllowed()
     {

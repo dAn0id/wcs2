@@ -454,7 +454,7 @@ public interface ICombatService
 public interface IWeaponService
 {
     string NormalizeWeaponName(string weaponName);
-    void GiveWeapon(CCSPlayerController player, string weaponName);
+    void GiveWeapon(CCSPlayerController player, string weaponName, bool keepActiveWeapon = false);
     void StripWeapons(CCSPlayerController player, bool keepKnife = true, bool keepC4 = true);
     void StripSlotWeapons(CCSPlayerController player, bool stripPrimary, bool stripSecondary);
     void DropWeapon(CCSPlayerController player, bool primaryOnly = false);

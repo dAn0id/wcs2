@@ -1157,6 +1157,23 @@ public sealed class WeaponEffectPrimitiveCoverageTests
         public override bool HasWeapon(CCSPlayerController player, IWeaponService weapons, string weapon) => true;
     }
 
+    [Theory]
+    [InlineData("weapon_smokegrenade")]
+    [InlineData("weapon_molotov")]
+    public void InstantRestock_KeepsActiveWeaponOnInitialAndRepeatedGrants(string weapon)
+    {
+        var g = new PrimitiveScenario();
+        g.Cast("instant_restock", new { weapon, interval = 5, immediate = true });
+        g.TimerFor($"restock_instant_restock_{weapon}")();
+        var grants = g.Invocations("GiveWeapon").ToList();
+        Assert.Equal(2, grants.Count);
+        Assert.All(grants, args =>
+        {
+            Assert.Equal(weapon, args[1]);
+            Assert.Equal(true, args[2]);
+        });
+    }
+
     [Fact]
     public void InstantRestockOneShotGrantsAndReportsNoTargets()
     {
@@ -1164,6 +1181,7 @@ public sealed class WeaponEffectPrimitiveCoverageTests
         g.Cast("instant_restock", new { weapon = "weapon_flashbang", interval = 0, message = "Restocked {value}" });
         var give = Assert.Single(g.Invocations("GiveWeapon"));
         Assert.Equal("weapon_flashbang", give[1]);
+        Assert.Equal(true, give[2]);
         Assert.Contains(g.Invocations("PrintChat"), a => Equals(a[1], "Restocked weapon_flashbang"));
         Assert.Empty(g.Invocations("SchedulePlayerTimer"));
 

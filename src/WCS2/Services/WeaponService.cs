@@ -111,10 +111,29 @@ public sealed class WeaponService : IWeaponService
 
     // --- Granting, Stripping & Dropping Weapons ---
 
-    public void GiveWeapon(CCSPlayerController player, string weaponName)
+    public void GiveWeapon(CCSPlayerController player, string weaponName, bool keepActiveWeapon = false)
     {
-        if (!PlayerStateManager.TryGetAlivePawn(player, out _)) return;
-        ExecuteGive(player.Slot, weaponName, name => player.GiveNamedItem(name));
+        if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
+        ExecuteGive(player.Slot, weaponName, name =>
+        {
+            if (keepActiveWeapon && pawn.WeaponServices is { } weapons &&
+                weapons.ActiveWeapon.Value is { IsValid: true })
+            {
+                var csWeapons = weapons.As<CCSPlayer_WeaponServices>();
+                WithoutAutoDeploy(ref csWeapons.DisableAutoDeploy, () => player.GiveNamedItem(name));
+                return;
+            }
+            player.GiveNamedItem(name);
+        });
+    }
+
+    // Suppress only the grant itself. A delayed switch back could interrupt planting or user input.
+    internal static void WithoutAutoDeploy(ref bool disabled, Action grant)
+    {
+        bool previous = disabled;
+        disabled = true;
+        try { grant(); }
+        finally { disabled = previous; }
     }
 
     // Grants only the normalized, restriction-approved name; returns whether

@@ -52,7 +52,7 @@ public sealed class TeleportServiceTests
         public string NormalizeWeaponName(string weaponName) =>
             string.IsNullOrWhiteSpace(weaponName) ? "" :
             weaponName.StartsWith("weapon_") ? weaponName : "weapon_" + weaponName.Trim().ToLowerInvariant();
-        public void GiveWeapon(CCSPlayerController player, string weaponName) => Given.Add(weaponName);
+        public void GiveWeapon(CCSPlayerController player, string weaponName, bool keepActiveWeapon = false) => Given.Add(weaponName);
         public bool IsWeaponAllowed(CCSPlayerController player, string weaponName) => !Disallowed.Contains(weaponName);
         public List<string> SnapshotWeapons(CCSPlayerController player) => [.. Owned];
         public void StripWeapons(CCSPlayerController player, bool keepKnife = true, bool keepC4 = true) { }
