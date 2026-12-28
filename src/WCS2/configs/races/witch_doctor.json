@@ -54,13 +54,13 @@
             ],
             "radius": [
               130,
-              140,
-              150,
-              160,
-              170,
+              155,
               180,
-              190,
-              200
+              205,
+              225,
+              250,
+              275,
+              300
             ],
             "slow_amount": [
               0.05,
@@ -112,7 +112,7 @@
           "type": "instant_restock"  // Primitive to run.
         }
       ],
-      "description": "Smokes bloom into toxic clouds: 3-9 poison dmg/0.5s, 5-20% slow (130-200u). Smoke restocks every 14-7s.",  // Skill description shown to players.
+      "description": "Smokes bloom into toxic clouds: 3-9 poison dmg/0.5s, 5-20% slow (130-300u). Smoke restocks every 14-7s.",  // Skill description shown to players.
       "key": "toxic_cloud",  // Keep this ID stable to preserve learned ranks.
       "icon": "venom",  // Shared icon ID. Omit for automatic selection.
       "icon_color": "red",  // Red, blue, gold or brown. Omit for automatic color.

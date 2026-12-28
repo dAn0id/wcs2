@@ -570,8 +570,6 @@ public sealed class PluginEventDecisionsTests
         Assert.True(PluginEventDecisions.ShouldOverrideFireballLaunch(800f, true));
         Assert.False(PluginEventDecisions.ShouldOverrideFireballLaunch(0f, true));
         Assert.False(PluginEventDecisions.ShouldOverrideFireballLaunch(800f, false));
-        Assert.Equal(220f, PluginEventDecisions.PoisonShockwaveRadius(300f));
-        Assert.Equal(150f, PluginEventDecisions.PoisonShockwaveRadius(150f));
         Assert.Equal(32f, PluginEventDecisions.PoisonCloudExpiresAt(10f, 22f));
         Assert.Equal(1f, PluginEventDecisions.FireballSplashRadius(0.5f));
         Assert.Equal(200f, PluginEventDecisions.FireballSplashRadius(200f));

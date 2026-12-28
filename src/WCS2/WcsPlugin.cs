@@ -1505,7 +1505,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             _effects.DrawShockwave(
                 center,
                 35f,
-                PluginEventDecisions.PoisonShockwaveRadius(cfg.Radius),
+                cfg.Radius,
                 toxicColor,
                 waves: 2,
                 waveInterval: 0.14f,

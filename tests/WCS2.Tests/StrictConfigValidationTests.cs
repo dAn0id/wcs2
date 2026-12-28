@@ -130,13 +130,15 @@ public sealed class StrictConfigValidationTests : IDisposable
     }
 
     [Fact]
-    public void WitchDoctor_ToxicCloudDamageByRank()
+    public void WitchDoctor_ToxicCloudDamageAndRadiusByRank()
     {
         string path = Path.Combine(FindBundledConfigDir(), "races", "witch_doctor.json");
         var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(path), JsonOpts)!;
         var cloud = Assert.Single(race.Skills, skill => skill.Key == "toxic_cloud");
         var smoke = Assert.Single(cloud.Actions, action => action.Type == "poison_smoke");
         Assert.Equal(0.5f, smoke.GetLevelFloat("interval", 1));
+        Assert.Equal(new[] { 130f, 155f, 180f, 205f, 225f, 250f, 275f, 300f },
+            Enumerable.Range(1, cloud.MaxLevel).Select(rank => smoke.GetLevelFloat("radius", rank)));
         Assert.Equal(new[] { 3f, 3.75f, 4.5f, 5.25f, 6f, 6.75f, 7.5f, 9f },
             Enumerable.Range(1, cloud.MaxLevel).Select(rank => smoke.GetLevelFloat("damage", rank)));
     }

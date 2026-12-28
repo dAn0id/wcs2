@@ -671,9 +671,6 @@ public static class PluginEventDecisions
     public static bool ShouldOverrideFireballLaunch(float launchSpeed, bool hasPawnOrigin)
         => launchSpeed > 0f && hasPawnOrigin;
 
-    /// <summary>Poison cloud shockwave radius cap.</summary>
-    public static float PoisonShockwaveRadius(float radius) => MathF.Min(radius, 220f);
-
     public static float PoisonCloudExpiresAt(float now, float maxCloudDuration)
         => now + maxCloudDuration;
 
