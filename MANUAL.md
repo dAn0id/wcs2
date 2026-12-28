@@ -60,7 +60,7 @@ Back up the plugin and SQLite before updating. See the [upgrade and rollback ins
 
 ### 2. Download & Extract Prebuilt Release
 
-1. Download the latest `WCS2-v<version>-linux-x64.zip` (or `.tar.gz`) archive from **[GitHub Releases](https://github.com/dAn0id/wcs2/releases)**.
+1. Download the `WCS2-v<version>-linux-x64.zip` (or `.tar.gz`) archive from **[the latest stable release](https://github.com/dAn0id/wcs2/releases/latest)**.
 2. Extract it into `game/csgo/addons/counterstrikesharp/plugins/` so the directory layout looks like:
    ```text
    game/csgo/addons/counterstrikesharp/

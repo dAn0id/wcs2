@@ -9,7 +9,7 @@
     <th scope="row" align="left"><sub>Release</sub></th>
     <td>
       <a href="https://github.com/dAn0id/wcs2/releases/latest"><img height="17" alt="Latest release" src="https://img.shields.io/github/v/release/dAn0id/wcs2"></a>
-      <a href="https://github.com/dAn0id/wcs2/releases"><img height="17" alt="Release downloads" src="https://img.shields.io/github/downloads/dAn0id/wcs2/total"></a>
+      <a href="https://github.com/dAn0id/wcs2/releases/latest"><img height="17" alt="Release downloads" src="https://img.shields.io/github/downloads/dAn0id/wcs2/total"></a>
     </td>
   </tr>
   <tr>

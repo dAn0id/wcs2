@@ -861,4 +861,4 @@ WCS2 now includes floating damage numbers adapted from Tactical-Waiting's DmgNum
 [1.0.3]: https://github.com/dAn0id/wcs2/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/dAn0id/wcs2/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/dAn0id/wcs2/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/dAn0id/wcs2/releases/tag/v1.0.0
+[1.0.0]: https://github.com/dAn0id/wcs2/tree/v1.0.0
