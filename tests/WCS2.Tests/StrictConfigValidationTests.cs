@@ -163,7 +163,7 @@ public sealed class StrictConfigValidationTests : IDisposable
         var cloud = Assert.Single(race.Skills, skill => skill.Key == "toxic_cloud");
         var smoke = Assert.Single(cloud.Actions, action => action.Type == "poison_smoke");
         Assert.Equal(0.5f, smoke.GetLevelFloat("interval", 1));
-        Assert.Equal(new[] { 130f, 155f, 180f, 205f, 225f, 250f, 275f, 300f },
+        Assert.Equal(new[] { 130f, 145f, 155f, 170f, 185f, 200f, 210f, 225f },
             Enumerable.Range(1, cloud.MaxLevel).Select(rank => smoke.GetLevelFloat("radius", rank)));
         Assert.Equal(new[] { 3f, 3.75f, 4.5f, 5.25f, 6f, 6.75f, 7.5f, 9f },
             Enumerable.Range(1, cloud.MaxLevel).Select(rank => smoke.GetLevelFloat("damage", rank)));
