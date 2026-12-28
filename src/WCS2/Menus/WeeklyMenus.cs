@@ -12,6 +12,9 @@ public sealed partial class WcsMenuService
     internal static int WeeklyPercent(int count, int goal) =>
         count >= goal ? 100 : Math.Min(99, StatsView.Percent(count, goal));
 
+    internal static string WeeklyTimeLeft(TimeSpan left) => left.Days > 0 ? $"{left.Days}d {left.Hours}h left" :
+        left.Hours > 0 ? $"{left.Hours}h {left.Minutes}m left" : $"{Math.Max(1, left.Minutes)}m left";
+
     internal void OpenWeekly(CCSPlayerController p, IMenu? prev = null) => WeeklyPage(p, prev, "home");
 
     private void WeeklyPage(CCSPlayerController p, IMenu? parent, string page)
@@ -24,9 +27,7 @@ public sealed partial class WcsMenuService
         }
         var book = s.Weekly;
         if (book.Sync(plan)) s.IsDirty = true;
-        var left = plan.End - Weekly.Clock();
-        string time = left.Days > 0 ? $"{left.Days}d {left.Hours}h left" :
-            left.Hours > 0 ? $"{left.Hours}h {left.Minutes}m left" : $"{Math.Max(1, left.Minutes)}m left";
+        string time = WeeklyTimeLeft(plan.End - Weekly.Clock());
         string progress = $"{book.Completed} / {plan.Tasks.Length} complete";
         bool bots = _config.WeeklyCountBots ?? plan.CountBots;
         int available = Enumerable.Range(0, plan.Tasks.Length).Count(i => book.Claimable(plan, i))

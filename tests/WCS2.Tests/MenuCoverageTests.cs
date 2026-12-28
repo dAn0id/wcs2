@@ -24,7 +24,7 @@ namespace WCS2.Tests;
 // admin settings persistence. Token players + a fake MenuRuntime, same
 // pattern as MenuWorkflowTests; native server calls go through the runtime
 // seam so frames/announcements are captured instead of executed.
-public class MenuCoverageTests : IDisposable
+public partial class MenuCoverageTests : IDisposable
 {
     private sealed class Lobby : PrimitiveScenario
     {
@@ -93,10 +93,14 @@ public class MenuCoverageTests : IDisposable
         public readonly List<string> Console = new();
         public readonly Channel<Action> Frames = Channel.CreateUnbounded<Action>();
 
+        internal override string Language(CCSPlayerController player) => "en";
+        internal override string ServerName => "Test";
         internal override bool HasPermission(CCSPlayerController player, string permission)
             => Admin && permission == "@wcs/admin";
         internal override bool IsRoot(UpdateService updater, CCSPlayerController player) => Root;
         internal override void Close(CCSPlayerController player) { Current = null; Closed++; }
+        internal override bool Active(CCSPlayerController player, BaseMenu menu)
+            => ReferenceEquals(Current, menu);
         internal override WasdMenuInstance? ActiveWasd(CCSPlayerController player) => ActiveInstance;
         internal override void ScrollWasdDown(WasdMenuInstance wasd)
             => SetField(wasd, "CurrentChoiceIndex", (int)GetField(wasd, "CurrentChoiceIndex")! + 1);

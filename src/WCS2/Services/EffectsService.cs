@@ -102,17 +102,33 @@ public sealed partial class EffectsService : IEffectsService
                 return null;
             return SinkBeam; // not tracked in _visuals: entity hashing is native
         }
-        var beam = Utilities.CreateEntityByName<CBeam>("beam");
-        if (beam == null || !beam.IsValid) return null;
+        return ExecuteCreateBeam(width,
+            create: () => Utilities.CreateEntityByName<CBeam>("beam"),
+            isValid: beam => beam.IsValid,
+            configure: (beam, clampedWidth) =>
+            {
+                beam.Render = color;
+                beam.Width = clampedWidth;
+                beam.Teleport(start, QAngle.Zero, Vector.Zero);
+                beam.EndPos.X = endX;
+                beam.EndPos.Y = endY;
+                beam.EndPos.Z = endZ;
+                beam.DispatchSpawn();
+            },
+            track: beam => _visuals.Add(beam));
+    }
 
-        beam.Render = color;
-        beam.Width = Math.Clamp(width, 0.5f, 15f);
-        beam.Teleport(start, QAngle.Zero, Vector.Zero);
-        beam.EndPos.X = endX;
-        beam.EndPos.Y = endY;
-        beam.EndPos.Z = endZ;
-        beam.DispatchSpawn();
-        _visuals.Add(beam);
+    // Beam spawn lifecycle: a missing/invalid entity is neither configured
+    // nor tracked (so it never consumes budget), the width is clamped
+    // before configuring, and only a spawned beam is tracked for cleanup.
+    internal static T? ExecuteCreateBeam<T>(float width, Func<T?> create, Func<T, bool> isValid,
+        Action<T, float> configure, Action<T> track)
+        where T : class
+    {
+        var beam = create();
+        if (beam == null || !isValid(beam)) return null;
+        configure(beam, Math.Clamp(width, 0.5f, 15f));
+        track(beam);
         return beam;
     }
 
@@ -794,19 +810,28 @@ public sealed partial class EffectsService : IEffectsService
         _activeParticleCount++;
     }
 
-    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
-    {
-        _visuals.Add(particle);
-        ScheduleParticleCleanupCore(durationSeconds,
-            untrack: () => _visuals.Remove(particle),
-            stopAndRemove: () =>
+    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds) =>
+        ScheduleParticleCleanup(particle, durationSeconds,
+            track: p => _visuals.Add(p),
+            untrack: p => _visuals.Remove(p),
+            stopAndRemove: p =>
             {
-                if (particle.IsValid)
+                if (p.IsValid)
                 {
-                    particle.AcceptInput("Stop");
-                    particle.Remove();
+                    p.AcceptInput("Stop");
+                    p.Remove();
                 }
             });
+
+    // A spawned particle is tracked immediately and untracked/stopped by
+    // the cleanup timer; budget accounting lives in the core below.
+    internal void ScheduleParticleCleanup<T>(T particle, float durationSeconds,
+        Action<T> track, Action<T> untrack, Action<T> stopAndRemove)
+    {
+        track(particle);
+        ScheduleParticleCleanupCore(durationSeconds,
+            untrack: () => untrack(particle),
+            stopAndRemove: () => stopAndRemove(particle));
     }
 
     // Budget is charged immediately and released by the clamped timer even
@@ -841,17 +866,31 @@ public sealed partial class EffectsService : IEffectsService
         if (player == null || !World.EntityValid(player) || World.IsBot(player)) return;
         var (clr, duration, hold) = PlanFade(color, durationMs, holdTimeMs);
         if (FadeSink != null) { FadeSink(player, clr, duration, hold, flags); return; }
+        ExecuteSendFade(clr, duration, hold, flags,
+            create: () => UserMessage.FromPartialName("Fade"),
+            setInt: (msg, key, value) => msg.SetInt(key, value),
+            send: msg => msg.Send(player));
+    }
+
+    // Fade message lifecycle: an unavailable message is a silent no-op and
+    // any native failure is contained (screen effects must never break the
+    // skill that triggered them).
+    internal static bool ExecuteSendFade<T>(int clr, int duration, int hold, int flags,
+        Func<T?> create, Action<T, string, int> setInt, Action<T> send)
+        where T : class
+    {
         try
         {
-            var msg = UserMessage.FromPartialName("Fade");
-            if (msg == null) return;
-            msg.SetInt("duration", duration);
-            msg.SetInt("hold_time", hold);
-            msg.SetInt("flags", flags);
-            msg.SetInt("clr", clr);
-            msg.Send(player);
+            var msg = create();
+            if (msg == null) return false;
+            setInt(msg, "duration", duration);
+            setInt(msg, "hold_time", hold);
+            setInt(msg, "flags", flags);
+            setInt(msg, "clr", clr);
+            send(msg);
+            return true;
         }
-        catch { /* ignore if message unavailable */ }
+        catch { /* ignore if message unavailable */ return false; }
     }
 
     public void SendShake(CCSPlayerController player, float amplitude, float frequency, float duration)
@@ -862,21 +901,36 @@ public sealed partial class EffectsService : IEffectsService
         if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
         var (amp, freq, dur) = PlanShake(amplitude, frequency, duration);
         if (ShakeSink != null) return ShakeSink(player, amp, freq, dur);
+        return ExecuteSendShake(amp, freq, dur,
+            // UM_Shake, distinct from ShakeDir and WaterShake.
+            create: () => UserMessage.FromId(120),
+            setUInt: (msg, key, value) => msg.SetUInt(key, value),
+            setFloat: (msg, key, value) => msg.SetFloat(key, value),
+            send: msg => msg.Send(player),
+            log: ex => Logger.LogWarning(ex, "Unable to send screen shake"));
+    }
+
+    // Shake message lifecycle: an unavailable message or a native failure
+    // reports false (callers may fall back), the failure is logged once.
+    internal static bool ExecuteSendShake<T>(float amp, float freq, float dur,
+        Func<T?> create, Action<T, string, uint> setUInt,
+        Action<T, string, float> setFloat, Action<T> send, Action<Exception> log)
+        where T : class
+    {
         try
         {
-            // UM_Shake, distinct from ShakeDir and WaterShake.
-            var msg = UserMessage.FromId(120);
+            var msg = create();
             if (msg == null) return false;
-            msg.SetUInt("command", 0);
-            msg.SetFloat("amplitude", amp);
-            msg.SetFloat("frequency", freq);
-            msg.SetFloat("duration", dur);
-            msg.Send(player);
+            setUInt(msg, "command", 0);
+            setFloat(msg, "amplitude", amp);
+            setFloat(msg, "frequency", freq);
+            setFloat(msg, "duration", dur);
+            send(msg);
             return true;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Unable to send screen shake");
+            log(ex);
             return false;
         }
     }
@@ -947,25 +1001,45 @@ public sealed partial class EffectsService : IEffectsService
 
     internal static float ClampSoundVolume(float volume) => Math.Clamp(volume, 0.05f, 1.0f);
 
-    private void EmitRaw(CCSPlayerController player, string soundEvent, float volume)
+    private void EmitRaw(CCSPlayerController player, string soundEvent, float volume) =>
+        ExecuteEmitRaw(soundEvent, volume,
+            sink: SoundSink == null ? null : (sound, vol) => SoundSink(player, sound, vol),
+            playFile: command => World.ExecuteClientCommand(player, command),
+            emitFromPawn: () =>
+            {
+                var pawn = World.Pawn(player);
+                bool pawnValid = pawn != null && World.EntityValid(pawn);
+                if (!LocalSoundUsesPawn(soundEvent, pawnValid)) return false;
+                pawn!.EmitSound(soundEvent, new RecipientFilter(player), volume: volume);
+                return true;
+            },
+            emitFromController: () =>
+                player.EmitSound(soundEvent, new RecipientFilter(player), volume: volume),
+            log: ex => Logger.LogWarning(ex, "Unable to play local sound {SoundEvent}", soundEvent));
+
+    // Local emit routing: muted volume and the test sink short-circuit,
+    // legacy files play through the client console (mute-only), named
+    // events emit from the pawn when possible and from the controller
+    // otherwise; a native emit failure is logged, never propagated, and
+    // does not retry from the controller.
+    internal static void ExecuteEmitRaw(string soundEvent, float volume,
+        Action<string, float>? sink, Action<string> playFile,
+        Func<bool> emitFromPawn, Action emitFromController, Action<Exception> log)
     {
         if (volume <= 0) return;
-        if (SoundSink != null) { SoundSink(player, soundEvent, volume); return; }
-        // Legacy file playback supports mute only. Stock WCS2 cues use named events.
+        if (sink != null) { sink(soundEvent, volume); return; }
         if (IsSoundFile(soundEvent))
         {
-            World.ExecuteClientCommand(player, $"play {soundEvent}");
+            playFile($"play {soundEvent}");
             return;
         }
         try
         {
-            var pawn = World.Pawn(player);
-            CBaseEntity source = pawn != null && LocalSoundUsesPawn(soundEvent, World.EntityValid(pawn)) ? pawn : player;
-            source.EmitSound(soundEvent, new RecipientFilter(player), volume: volume);
+            if (!emitFromPawn()) emitFromController();
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Unable to play local sound {SoundEvent}", soundEvent);
+            log(ex);
         }
     }
 
@@ -1026,45 +1100,70 @@ public sealed partial class EffectsService : IEffectsService
         CCSPlayerController? owner = null,
         float lifetime = 30f)
     {
-        var (mdl, propHealth, scheduleRemoval) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        var (mdl, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
         if (PropSink != null)
             return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
-        var prop = Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override");
-        if (prop == null || !prop.IsValid) return null;
-
-        prop.SetModel(mdl);
-        prop.Teleport(origin, angles, Vector.Zero);
-        if (explosive)
-        {
-            prop.ExplodeDamage = explosionDamage;
-            prop.ExplodeRadius = explosionRadius;
-        }
-        prop.DispatchSpawn();
-
-        if (propHealth is { } health)
-        {
-            // Set health AFTER DispatchSpawn so prop_data defaults do not overwrite it
-            prop.Health = health;
-            prop.MaxHealth = health;
-            Utilities.SetStateChanged(prop, "CBaseEntity", "m_iHealth");
-            Utilities.SetStateChanged(prop, "CBaseEntity", "m_iMaxHealth");
-        }
-
-        // Bind prop ownership to the spawning pawn so subsequent explosion damage/kills attribute correctly.
-        if (owner != null && World.EntityValid(owner) && World.Pawn(owner) is { } ownerPawn && World.EntityValid(ownerPawn))
-        {
-            prop.OwnerEntity.Raw = ownerPawn.EntityHandle.Raw;
-            Utilities.SetStateChanged(prop, "CBaseEntity", "m_hOwnerEntity");
-        }
-
-        if (scheduleRemoval)
-        {
-            AddTimer(lifetime, () => RunEntityCleanup(0, new Action[]
+        return ExecuteSpawnProp(mdl, explosive, explosionDamage, explosionRadius,
+            hasOwner: owner != null, lifetime,
+            create: () => Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override"),
+            isValid: prop => prop.IsValid,
+            setModel: (prop, model) => prop.SetModel(model),
+            teleport: prop => prop.Teleport(origin, angles, Vector.Zero),
+            setExplosion: (prop, damage, radius) =>
             {
-                () => { if (prop.IsValid) prop.Remove(); }
-            }), TimerFlags.STOP_ON_MAPCHANGE);
-        }
+                prop.ExplodeDamage = damage;
+                prop.ExplodeRadius = radius;
+            },
+            dispatchSpawn: prop => prop.DispatchSpawn(),
+            setHealth: (prop, health) =>
+            {
+                prop.Health = health;
+                prop.MaxHealth = health;
+                Utilities.SetStateChanged(prop, "CBaseEntity", "m_iHealth");
+                Utilities.SetStateChanged(prop, "CBaseEntity", "m_iMaxHealth");
+            },
+            // Bind prop ownership to the spawning pawn so subsequent explosion
+            // damage/kills attribute correctly.
+            bindOwner: prop =>
+            {
+                if (owner != null && World.EntityValid(owner) &&
+                    World.Pawn(owner) is { } ownerPawn && World.EntityValid(ownerPawn))
+                {
+                    prop.OwnerEntity.Raw = ownerPawn.EntityHandle.Raw;
+                    Utilities.SetStateChanged(prop, "CBaseEntity", "m_hOwnerEntity");
+                }
+            },
+            scheduleRemoval: (life, remove) => AddTimer(life,
+                () => RunEntityCleanup(0, new Action[] { remove }),
+                TimerFlags.STOP_ON_MAPCHANGE),
+            remove: prop => prop.Remove());
+    }
 
+    // Prop spawn lifecycle: a missing/invalid entity spawns nothing,
+    // explosion fields are set before spawn, explosive health after spawn
+    // (so prop_data defaults do not overwrite it), ownership binds only
+    // with an owner, and only a positive lifetime schedules removal —
+    // which itself re-checks validity at fire time.
+    internal static T? ExecuteSpawnProp<T>(string model, bool explosive,
+        float explosionDamage, float explosionRadius, bool hasOwner, float lifetime,
+        Func<T?> create, Func<T, bool> isValid, Action<T, string> setModel,
+        Action<T> teleport, Action<T, float, float> setExplosion, Action<T> dispatchSpawn,
+        Action<T, int> setHealth, Action<T> bindOwner,
+        Action<float, Action> scheduleRemoval, Action<T> remove)
+        where T : class
+    {
+        var (_, propHealth, schedule) = PlanProp(model, model, explosive, lifetime);
+        var prop = create();
+        if (prop == null || !isValid(prop)) return null;
+
+        setModel(prop, model);
+        teleport(prop);
+        if (explosive) setExplosion(prop, explosionDamage, explosionRadius);
+        dispatchSpawn(prop);
+        if (propHealth is { } health) setHealth(prop, health);
+        if (hasOwner) bindOwner(prop);
+        if (schedule)
+            scheduleRemoval(lifetime, () => { if (isValid(prop)) remove(prop); });
         return prop;
     }
 

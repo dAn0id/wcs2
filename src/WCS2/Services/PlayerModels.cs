@@ -318,14 +318,20 @@ internal sealed class PlayerModels
         catch (Exception ex) { log.LogWarning(ex, "Custom model unavailable. Keeping default agents."); }
     }
 
-    internal void RegisterModels(string file, Action<string> add, ILogger log)
+    internal void RegisterModels(string file, Action<string> add, ILogger log) =>
+        RegisterModels(add, log, model => Verify(file, model));
+
+    // Only hash-verified models are precached (both team variants) and
+    // requested for the engine probe; one model's failure (unreadable
+    // package, precache error) never blocks the others.
+    internal void RegisterModels(Action<string> add, ILogger log, Func<string, bool> verify)
     {
         _mountRequested = true;
         foreach (var model in Models.Keys)
         {
             try
             {
-                if (!Verify(file, model)) continue;
+                if (!verify(model)) continue;
                 _onDisk.Add(model);
                 add(TeamModel(model, CsTeam.Terrorist)!);
                 add(TeamModel(model, CsTeam.CounterTerrorist)!);
@@ -344,22 +350,41 @@ internal sealed class PlayerModels
 
     // The resource manifest accepts unresolved paths. Check the spawned entity before
     // allowing either team to use this model. Remove it in the same server frame.
-    private static bool Probe(string path)
-    {
-        var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
-        if (prop is not { IsValid: true }) throw new InvalidOperationException("Cannot create model probe");
-        try
+    private static bool Probe(string path) => ExecuteProbe(path,
+        create: () => Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override"),
+        isValid: prop => prop.IsValid,
+        spawn: prop =>
         {
             // SetModel before spawn triggers CS2's EF_IN_STAGING_LIST assertion.
             using var keys = new CEntityKeyValues();
             keys.SetString("model", path);
             prop.DispatchSpawn(keys);
-            if (!prop.IsValid) return false;
+        },
+        readState: prop =>
+        {
             prop.Render = System.Drawing.Color.Transparent;
             var state = prop.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState;
-            return state != null && Matches(path, state.ModelName, state.Model.Value);
+            return state == null ? null : (state.ModelName, state.Model.Value);
+        },
+        remove: prop => prop.Remove());
+
+    // Probe lifecycle: an uncreatable probe is an error (the caller logs it
+    // as "probe error"), a prop dying during spawn simply fails the model,
+    // and the probe entity is always removed again in the same frame.
+    internal static bool ExecuteProbe<T>(string path, Func<T?> create, Func<T, bool> isValid,
+        Action<T> spawn, Func<T, (string? Resolved, ulong Handle)?> readState, Action<T> remove)
+        where T : class
+    {
+        var prop = create();
+        if (prop == null || !isValid(prop))
+            throw new InvalidOperationException("Cannot create model probe");
+        try
+        {
+            spawn(prop);
+            if (!isValid(prop)) return false;
+            return readState(prop) is { } state && Matches(path, state.Resolved, state.Handle);
         }
-        finally { if (prop.IsValid) prop.Remove(); }
+        finally { if (isValid(prop)) remove(prop); }
     }
 
     internal static bool Matches(string path, string? resolved, ulong handle) =>
@@ -469,7 +494,7 @@ internal sealed class PlayerModels
         log.LogWarning("Custom player models {Status}. {Detail}. {Advice}", Status, Detail, Advice);
     }
 
-    private void Reject(string model, ILogger log)
+    internal void Reject(string model, ILogger log)
     {
         _ready.Remove(model);
         _failures[model] = "runtime error";
@@ -497,23 +522,32 @@ internal sealed class PlayerModels
     internal void Apply(CCSPlayerController player, RaceDefinition? race, bool enabled, WcsConfig config, ILogger log)
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
-        int slot = player.Slot;
-        var raw = player.PlayerPawn.Raw;
-        var team = player.Team;
+        ApplyResolved(player.Slot, player.PlayerPawn.Raw, player.Team, race, enabled,
+            config.DefaultTAgentModel, config.DefaultCtAgentModel, Server.CurrentTime,
+            readCurrent: () => pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState?.ModelName,
+            setModel: pawn.SetModel, log);
+    }
+
+    // Apply orchestration behind the native pawn reads: spectators never
+    // start a settling window, an unsettled spawn changes nothing, only a
+    // probe-verified model becomes the target, and a native failure rejects
+    // the model (terminally) instead of escaping into the spawn path.
+    internal void ApplyResolved(int slot, uint raw, CsTeam team, RaceDefinition? race,
+        bool enabled, string defaultTModel, string defaultCtModel, float now,
+        Func<string?> readCurrent, Action<string> setModel, ILogger log)
+    {
         if (team is not (CsTeam.CounterTerrorist or CsTeam.Terrorist)) return;
-        float now = Server.CurrentTime;
         if (SettledWindow(slot, raw, team, now) is not { } window) return;
         var model = Select(race, enabled, Ready);
-        var target = model != null && _ready.Contains(model) ? TeamModel(model, player.Team) : null;
+        var target = model != null && _ready.Contains(model) ? TeamModel(model, team) : null;
         try
         {
             ActiveModel? saved = _active.TryGetValue(slot, out var tracked)
                 ? new ActiveModel(tracked.Pawn, tracked.Team, tracked.Original, tracked.Applied, tracked.BaseModel)
                 : null;
             ApplyCore(saved, raw, team, target, model,
-                config.DefaultTAgentModel, config.DefaultCtAgentModel, window, now,
-                readCurrent: () => pawn.CBodyComponent?.SceneNode?.GetSkeletonInstance()?.ModelState?.ModelName,
-                setModel: pawn.SetModel,
+                defaultTModel, defaultCtModel, window, now,
+                readCurrent, setModel,
                 persist: active =>
                 {
                     if (active is { } value)

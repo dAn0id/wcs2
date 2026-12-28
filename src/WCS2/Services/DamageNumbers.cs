@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -9,9 +10,23 @@ namespace WCS2.Services;
 // Adapted from Tactical-Waiting's DmgNumbers 0.1.2. World text works independently of Panorama.
 internal sealed class DamageNumbers
 {
-    private sealed record Number(CPointWorldText Text, int Owner, float Born, Vector Position);
+    internal sealed record Number(CPointWorldText Text, int Owner, float Born, Vector Position);
     private readonly List<Number> _active = new();
     private readonly HashSet<ulong> _hidden = new();
+
+    // Test seams (same pattern as EffectsService): production leaves every
+    // sink null and reads the live server clock/tick; tests inject them so
+    // the draw/track/prune lifecycle runs without native world-text entities.
+    // DrawSink receives (owner slot, position, label, color, size, healing)
+    // and returning false simulates a failed entity spawn.
+    internal Func<float>? Clock { get; set; }
+    internal Func<int>? TickSource { get; set; }
+    internal Func<int, Vector, string, Color, float, bool, bool>? DrawSink { get; set; }
+    internal int ActiveCount => _active.Count;
+    private float Now => Clock?.Invoke() ?? Server.CurrentTime;
+    private int CurrentTick => TickSource?.Invoke() ?? Server.TickCount;
+    private static readonly CPointWorldText SinkText =
+        (CPointWorldText)RuntimeHelpers.GetUninitializedObject(typeof(CPointWorldText));
 
     internal bool Visible(ulong steamId) => !_hidden.Contains(steamId);
 
@@ -31,7 +46,7 @@ internal sealed class DamageNumbers
     };
 
     private readonly Dictionary<(int, int), int> _critical = new();
-    internal void MarkCritical(int attacker, int victim) => MarkCriticalAt(attacker, victim, Server.TickCount);
+    internal void MarkCritical(int attacker, int victim) => MarkCriticalAt(attacker, victim, CurrentTick);
 
     internal void MarkCriticalAt(int attacker, int victim, int tick)
         => _critical[(attacker, victim)] = tick;
@@ -58,14 +73,29 @@ internal sealed class DamageNumbers
         bool isBot = valid && player.IsBot;
         bool visible = valid && !isBot && Visible(player.SteamID);
         bool hasPawn = visible && player.PlayerPawn.Value is { AbsOrigin: not null };
-        if (!CanShowHealing(amount, valid, isBot, visible, hasPawn)) return;
-        var pawn = player.PlayerPawn.Value!;
-        var pos = pawn.AbsOrigin!;
-        var angles = pawn.EyeAngles;
-        var plan = PlanHealing(amount, pos.X, pos.Y, pos.Z, angles.X, angles.Y,
-            pawn.ViewOffset.Z, size)!.Value;
-        Draw(player, new Vector(plan.X, plan.Y, plan.Z),
-            plan.Label, Color.LightGreen, plan.Size, logger, healing: true);
+        ExecuteHealing(amount, valid, isBot, visible, hasPawn, size,
+            pawnData: () =>
+            {
+                var pawn = player.PlayerPawn.Value!;
+                var pos = pawn.AbsOrigin!;
+                var angles = pawn.EyeAngles;
+                return (pos.X, pos.Y, pos.Z, angles.X, angles.Y, pawn.ViewOffset.Z);
+            },
+            draw: plan => Draw(player, new Vector(plan.X, plan.Y, plan.Z),
+                plan.Label, Color.LightGreen, plan.Size, logger, healing: true));
+    }
+
+    // Healing orchestration behind Healing: the pawn is only read once every
+    // gate passed, and the planned number is drawn exactly once.
+    internal static bool ExecuteHealing(int amount, bool playerValid, bool isBot,
+        bool visible, bool hasPawn, float size,
+        Func<(float X, float Y, float Z, float Pitch, float Yaw, float ViewOffsetZ)> pawnData,
+        Action<HealingPlan> draw)
+    {
+        if (!CanShowHealing(amount, playerValid, isBot, visible, hasPawn)) return false;
+        var (x, y, z, pitch, yaw, viewOffsetZ) = pawnData();
+        draw(PlanHealing(amount, x, y, z, pitch, yaw, viewOffsetZ, size)!.Value);
+        return true;
     }
 
     internal readonly record struct HealingPlan(float X, float Y, float Z, string Label, float Size);
@@ -105,12 +135,26 @@ internal sealed class DamageNumbers
         if (damage <= 0 || attacker is not { IsValid: true, IsBot: false } ||
             victim is not { IsValid: true } || victim.PlayerPawn.Value is not { IsValid: true } pawn) return;
         var origin = pawn.AbsOrigin;
-        if (!CanShowHit(damage, true, true, attacker.Slot == victim.Slot,
-                Visible(attacker.SteamID), origin != null) || origin == null) return;
-        bool critical = ConsumeCritical(attacker!.Slot, victim!.Slot, weaponHit, Server.TickCount);
+        ExecuteShowHit(damage, attacker.Slot, victim.Slot, Visible(attacker.SteamID),
+            origin == null ? null : (origin.X, origin.Y, origin.Z),
+            fontSize, weaponHit, shield, CurrentTick,
+            draw: (plan, at) => Draw(attacker, new Vector(at.X, at.Y, at.Z),
+                plan.Label, plan.Color, plan.Size, logger));
+    }
+
+    // Hit orchestration behind ShowHit: a gated-out hit (self-damage, opted
+    // out, no victim origin) neither consumes the critical mark nor draws;
+    // a shown hit consumes it before planning so crit styling applies.
+    internal bool ExecuteShowHit(int damage, int attackerSlot, int victimSlot, bool visible,
+        (float X, float Y, float Z)? origin, float fontSize, bool weaponHit, bool shield,
+        int tick, Action<HitPlan, (float X, float Y, float Z)> draw)
+    {
+        if (!CanShowHit(damage, true, true, attackerSlot == victimSlot, visible,
+                origin != null) || origin == null) return false;
+        bool critical = ConsumeCritical(attackerSlot, victimSlot, weaponHit, tick);
         var plan = PlanHit(damage, shield, critical, fontSize)!.Value;
-        Draw(attacker!, new Vector(origin.X, origin.Y, origin.Z + plan.HeightOffset),
-            plan.Label, plan.Color, plan.Size, logger);
+        draw(plan, (origin.Value.X, origin.Value.Y, origin.Value.Z + plan.HeightOffset));
+        return true;
     }
 
     internal readonly record struct HitPlan(string Label, Color Color, float Size, float HeightOffset);
@@ -137,8 +181,15 @@ internal sealed class DamageNumbers
     internal const int MaxActive = 64;
 
     private void Draw(CCSPlayerController attacker, Vector origin, string label, Color color, float fontSize, ILogger logger, bool healing = false)
+        => ExecuteDraw(attacker.Slot, origin, label, color, fontSize, logger, healing);
+
+    // Draw lifecycle: at the active cap nothing spawns, a failed spawn is
+    // not tracked, and any spawn failure removes the half-built entity and
+    // logs instead of escaping into the damage path.
+    internal bool ExecuteDraw(int ownerSlot, Vector origin, string label, Color color,
+        float fontSize, ILogger logger, bool healing = false)
     {
-        if (_active.Count >= MaxActive) return;
+        if (_active.Count >= MaxActive) return false;
         CPointWorldText? text = null;
         try
         {
@@ -146,8 +197,14 @@ internal sealed class DamageNumbers
                 healing ? 0 : Random.Shared.NextSingle(),
                 healing ? 0 : Random.Shared.NextSingle());
             var pos = new Vector(px, py, pz);
+            if (DrawSink != null)
+            {
+                if (!DrawSink(ownerSlot, pos, label, color, fontSize, healing)) return false;
+                _active.Add(new Number(SinkText, ownerSlot, Now, pos));
+                return true;
+            }
             text = Utilities.CreateEntityByName<CPointWorldText>("point_worldtext");
-            if (text is not { IsValid: true }) return;
+            if (text is not { IsValid: true }) return false;
             text.MessageText = label;
             text.Enabled = true;
             text.Fullbright = true;
@@ -159,12 +216,14 @@ internal sealed class DamageNumbers
             text.ReorientMode = PointWorldTextReorientMode_t.POINT_WORLD_TEXT_REORIENT_AROUND_UP;
             text.DispatchSpawn();
             text.Teleport(pos, new QAngle(0, 0, 90), new Vector(0, 0, 0));
-            _active.Add(new Number(text, attacker.Slot, Server.CurrentTime, pos));
+            _active.Add(new Number(text, ownerSlot, Now, pos));
+            return true;
         }
         catch (Exception ex)
         {
             if (text is not null) Remove(text);
             logger.LogWarning(ex, "[WCS2] Could not display damage number");
+            return false;
         }
     }
 
@@ -174,24 +233,45 @@ internal sealed class DamageNumbers
         foreach (var (info, viewer) in viewers)
         {
             if (viewer is null) continue;
-            foreach (var n in _active)
-                if (HideFromViewer(viewer.Slot, n.Owner, n.Text.IsValid))
-                    info.TransmitEntities.Remove(n.Text);
+            foreach (var text in HiddenFrom(viewer.Slot,
+                         _active.Select(n => (n.Text, n.Owner, n.Text.IsValid))))
+                info.TransmitEntities.Remove(text);
         }
+    }
+
+    // The texts a viewer must not receive: every still-valid number owned
+    // by someone else, in spawn order. The owner's own numbers stay.
+    internal static List<T> HiddenFrom<T>(int viewerSlot,
+        IEnumerable<(T Text, int Owner, bool Valid)> active)
+    {
+        var hidden = new List<T>();
+        foreach (var (text, owner, valid) in active)
+            if (HideFromViewer(viewerSlot, owner, valid))
+                hidden.Add(text);
+        return hidden;
     }
 
     internal void Tick(bool enabled)
     {
         if (_active.Count == 0) return;
-        float now = Server.CurrentTime;
+        TickCore(enabled, Now,
+        isValid: n => n.Text.IsValid,
+        rise: (n, rise) =>
+        {
+            var p = n.Position;
+            n.Text.Teleport(new Vector(p.X, p.Y, p.Z + rise), new QAngle(0, 0, 90), new Vector(0, 0, 0));
+        },
+        remove: n => Remove(n.Text));
+    }
+
+    // Tick lifecycle behind Tick: young valid numbers rise and stay, every
+    // other number (disabled, expired, clock-skewed, invalid) is removed.
+    internal void TickCore(bool enabled, float now, Func<Number, bool> isValid,
+        Action<Number, float> rise, Action<Number> remove)
+    {
+        if (_active.Count == 0) return;
         PruneNumbers(_active,
-            n => RiseHeight(enabled, now - n.Born, n.Text.IsValid),
-            (n, rise) =>
-            {
-                var p = n.Position;
-                n.Text.Teleport(new Vector(p.X, p.Y, p.Z + rise), new QAngle(0, 0, 90), new Vector(0, 0, 0));
-            },
-            n => Remove(n.Text));
+            n => RiseHeight(enabled, now - n.Born, isValid(n)), rise, remove);
     }
 
     // Rising numbers teleport and stay; the rest are removed back-to-front
@@ -221,12 +301,15 @@ internal sealed class DamageNumbers
     internal static bool HideFromViewer(int viewerSlot, int ownerSlot, bool textValid)
         => viewerSlot != ownerSlot && textValid;
 
-    internal void Clear(int? slot = null)
+    internal void Clear(int? slot = null) => ClearCore(slot, n => Remove(n.Text));
+
+    // Per-slot cleanup (opt-out/disconnect) keeps other owners' numbers and
+    // the critical marks; a full clear drops the marks too.
+    internal void ClearCore(int? slot, Action<Number> remove)
     {
         if (!slot.HasValue) _critical.Clear();
         RemoveNumbers(_active,
-            n => !slot.HasValue || n.Owner == slot.Value,
-            n => Remove(n.Text));
+            n => !slot.HasValue || n.Owner == slot.Value, remove);
     }
 
     // Removes every matching number back-to-front; other owners' numbers

@@ -29,10 +29,15 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal void MarkFailed(int slot) => _health.Fail(slot);
 
     private void Fail(CCSPlayerController p, string reason)
+        => FailCore(p.Slot, reason, () => Close(p));
+
+    // A failed slot stays on classic menus until it is forgotten; the view
+    // closes before the warning so the cursor is never left captured.
+    internal void FailCore(int slot, string reason, Action close)
     {
-        MarkFailed(p.Slot);
-        Close(p);
-        log.LogWarning("Classic menu fallback for slot {Slot}: {Reason}", p.Slot, reason);
+        MarkFailed(slot);
+        close();
+        log.LogWarning("Classic menu fallback for slot {Slot}: {Reason}", slot, reason);
     }
 
     internal enum FallbackTarget { ClassicList, MainMenu, SpendMenu }
@@ -43,13 +48,19 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             : FallbackTarget.SpendMenu;
 
     private void Fallback(CCSPlayerController p, View view, string reason)
+        => FallbackCore(p.Slot, view, reason, () => Close(p),
+            list => menus.ShowClassicList(p, list),
+            () => menus.OpenMainMenu(p), () => menus.OpenSpendSkillsMenu(p));
+
+    internal void FallbackCore(int slot, View view, string reason, Action close,
+        Action<PanoramaList> classicList, Action mainMenu, Action spendMenu)
     {
-        Fail(p, reason);
+        FailCore(slot, reason, close);
         switch (RouteFallback(view.List != null, view.Main))
         {
-            case FallbackTarget.ClassicList: menus.ShowClassicList(p, view.List!); break;
-            case FallbackTarget.MainMenu: menus.OpenMainMenu(p); break;
-            default: menus.OpenSpendSkillsMenu(p); break;
+            case FallbackTarget.ClassicList: classicList(view.List!); break;
+            case FallbackTarget.MainMenu: mainMenu(); break;
+            default: spendMenu(); break;
         }
     }
 
@@ -75,11 +86,14 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private CCSCustomHudLayout? _layout;
     public bool Ready => _layout is { IsValid: true };
     internal const float PreviewSeconds = 2f;
-    public void PreviewHud(CCSPlayerController player)
+    public void PreviewHud(CCSPlayerController player) => PreviewHud(player.Slot, Server.CurrentTime);
+
+    internal bool PreviewHud(int slot, float now)
     {
-        if (!_views.TryGetValue(player.Slot, out var view)) return;
-        view.PreviewUntil = Server.CurrentTime + PreviewSeconds;
+        if (!_views.TryGetValue(slot, out var view)) return false;
+        view.PreviewUntil = now + PreviewSeconds;
         refreshHud();
+        return true;
     }
     internal static bool PreviewVisible(bool main, float deadline, float now) => main && now < deadline;
     public bool Previewing(int slot) => _views.TryGetValue(slot, out var view) &&
@@ -195,19 +209,14 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     private bool OpenScreen(CCSPlayerController p, bool main, PanoramaList? list = null)
     {
         if (!p.IsValid || p.IsBot || !menus.UsesPanorama(p)) return false;
-        bool hasExisting = _views.TryGetValue(p.Slot, out var existing);
-        if (hasExisting) Close(p);
-        var s = progression.GetTypedSession(p);
-        var race = s == null ? null : registry.GetRace(s.CurrentRaceKey);
-        switch (PlanOpenScreen(hasExisting, Available(p.Slot),
-                    existing?.List != null, list != null, existing?.Main ?? false, main,
-                    s is { IsLoaded: true }, race != null, race?.Skills.Count ?? 0))
+        PlayerSession? s = null;
+        RaceDefinition? race = null;
+        return OpenScreenCore(p.Slot, main, list, () =>
         {
-            case OpenScreenOutcome.BlockedByFailure: return false;
-            case OpenScreenOutcome.AlreadyOpen: return true;
-            case OpenScreenOutcome.CannotOpen: return false;
-        }
-        return Guarded(() =>
+            s = progression.GetTypedSession(p);
+            race = s == null ? null : registry.GetRace(s.CurrentRaceKey);
+            return (s, race);
+        }, () => Close(p), () =>
         {
             MenuManager.CloseActiveMenu(p);
             Start();
@@ -218,10 +227,31 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             _layout!.SetInputCaptureEnabled(p, true);
             if (!_layout!.IsInputCaptureEnabled(p)) throw new InvalidOperationException("Menu input capture failed");
             return true;
-        }, ex =>
+        }, ex => Fail(p, "open failed"));
+    }
+
+    // Closes any existing view first (toggle/blocked rules read the health
+    // state after that close), then runs the native open guarded: a failure
+    // is logged and handed to the classic fallback instead of escaping.
+    internal bool OpenScreenCore(int slot, bool main, PanoramaList? list,
+        Func<(PlayerSession? Session, RaceDefinition? Race)> lookup,
+        Action closeExisting, Func<bool> openBody, Action<Exception> onError)
+    {
+        bool hasExisting = _views.TryGetValue(slot, out var existing);
+        if (hasExisting) closeExisting();
+        var (session, race) = lookup();
+        switch (PlanOpenScreen(hasExisting, Available(slot),
+                    existing?.List != null, list != null, existing?.Main ?? false, main,
+                    session is { IsLoaded: true }, race != null, race?.Skills.Count ?? 0))
+        {
+            case OpenScreenOutcome.BlockedByFailure: return false;
+            case OpenScreenOutcome.AlreadyOpen: return true;
+            case OpenScreenOutcome.CannotOpen: return false;
+        }
+        return Guarded(openBody, ex =>
         {
             log.LogError(ex, "Unable to open Panorama skill menu");
-            Fail(p, "open failed");
+            onError(ex);
         });
     }
 
@@ -266,30 +296,48 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     public void Tick()
     {
         if (_views.Count == 0) return;
+        TickCore(Ready, new TickHandlers(
+            slot => Utilities.GetPlayerFromSlot(slot) is { IsValid: true } p ? p : null,
+            Current, p => _layout!.IsInputCaptureEnabled(p),
+            Close, Fallback, RenderList, Render, Forget));
+    }
+
+    internal sealed record TickHandlers(
+        Func<int, CCSPlayerController?> Resolve, Func<CCSPlayerController, View, bool> Current,
+        Func<CCSPlayerController, bool> Capture, Action<CCSPlayerController> Close,
+        Action<CCSPlayerController, View, string> Fallback,
+        Action<CCSPlayerController, PanoramaList> RenderList,
+        Action<CCSPlayerController, View> Render, Action<int> Forget);
+
+    // One refresh pass over the open views: vanished players are forgotten,
+    // stale views close, a lost layout/cursor falls back to classic menus,
+    // and a throwing refresh falls back for that slot only.
+    internal void TickCore(bool ready, TickHandlers handlers)
+    {
         foreach (int slot in OpenSlots())
         {
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (p is not { IsValid: true }) { Forget(slot); continue; }
+            var p = handlers.Resolve(slot);
+            if (p == null) { handlers.Forget(slot); continue; }
             try
             {
                 var v = _views[slot];
-                bool current = Current(p, v);
-                bool capture = current && Ready && _layout!.IsInputCaptureEnabled(p);
-                switch (TickAction(current, Ready, capture, v.List != null,
+                bool current = handlers.Current(p, v);
+                bool capture = current && ready && handlers.Capture(p);
+                switch (TickAction(current, ready, capture, v.List != null,
                             current && v.List == null
                                 && ViewStateChanged(v.Level, v.Points, v.Ranks, v.Session, v.Race)))
                 {
-                    case TickOutcome.Close: Close(p); break;
-                    case TickOutcome.FallbackLayoutLost: Fallback(p, v, "layout lost"); break;
-                    case TickOutcome.FallbackCaptureLost: Fallback(p, v, "input capture lost"); break;
-                    case TickOutcome.RenderList: RenderList(p, v.List!); break;
-                    case TickOutcome.Render: Render(p, v); break;
+                    case TickOutcome.Close: handlers.Close(p); break;
+                    case TickOutcome.FallbackLayoutLost: handlers.Fallback(p, v, "layout lost"); break;
+                    case TickOutcome.FallbackCaptureLost: handlers.Fallback(p, v, "input capture lost"); break;
+                    case TickOutcome.RenderList: handlers.RenderList(p, v.List!); break;
+                    case TickOutcome.Render: handlers.Render(p, v); break;
                 }
             }
             catch (Exception ex)
             {
                 log.LogError(ex, "Menu refresh failed");
-                if (_views.TryGetValue(slot, out var failed)) Fallback(p, failed, "refresh failed");
+                if (_views.TryGetValue(slot, out var failed)) handlers.Fallback(p, failed, "refresh failed");
             }
         }
     }
@@ -356,25 +404,13 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             || v == null) return;
         try
         {
-            ExecuteClick(v, button, Server.CurrentTime, () => Current(p, v), new ClickHandlers(
-                Close: () => Close(p),
-                ListClick: () => ListClick(p, v.List!, button),
-                MainClick: () => MainClick(p, v, button),
-                OpenMain: () => OpenMain(p),
-                OpenSettings: () => menus.OpenSettingsMenu(p),
-                OpenRefund: () => menus.OpenRefundSkillMenu(p),
-                SpendAll: () =>
-                {
-                    int spent = progression.SpendAllSkillsEvenly(p, out var summary);
-                    return $"[WCS2] {spent} pts: {summary}";
-                },
-                SpendSkill: index =>
-                {
-                    progression.TrySpendSkill(p, v.Race.Skills[index].Key, out var feedback);
-                    return feedback;
-                },
-                Print: p.PrintToChat,
-                Render: () => Render(p, v)));
+            ExecuteClick(v, button, Server.CurrentTime, () => Current(p, v), ClickHandlersFor(p, v,
+                close: () => Close(p),
+                listClick: () => ListClick(p, v.List!, button),
+                mainClick: () => MainClick(p, v, button),
+                openMain: () => OpenMain(p),
+                print: p.PrintToChat,
+                render: () => Render(p, v)));
         }
         catch (Exception ex) { log.LogError(ex, "Skill menu click failed"); Fail(p, "click failed"); menus.OpenMainMenu(p); }
     }
@@ -383,6 +419,30 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         Action Close, Action ListClick, Action MainClick, Action OpenMain,
         Action OpenSettings, Action OpenRefund, Func<string> SpendAll,
         Func<int, string> SpendSkill, Action<string> Print, Action Render);
+
+    // Spend/settings/refund routing for one accepted click; the native
+    // window actions stay with the caller.
+    internal ClickHandlers ClickHandlersFor(CCSPlayerController p, View view,
+        Action close, Action listClick, Action mainClick, Action openMain,
+        Action<string> print, Action render) => new(
+        Close: close,
+        ListClick: listClick,
+        MainClick: mainClick,
+        OpenMain: openMain,
+        OpenSettings: () => menus.OpenSettingsMenu(p),
+        OpenRefund: () => menus.OpenRefundSkillMenu(p),
+        SpendAll: () =>
+        {
+            int spent = progression.SpendAllSkillsEvenly(p, out var summary);
+            return $"[WCS2] {spent} pts: {summary}";
+        },
+        SpendSkill: index =>
+        {
+            progression.TrySpendSkill(p, view.Race.Skills[index].Key, out var feedback);
+            return feedback;
+        },
+        Print: print,
+        Render: render);
 
     internal enum ClickOutcome
     {
@@ -494,18 +554,24 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         extended && position == 2 ? "Bottom Left" : "Bottom Right";
 
     private void MainClick(CCSPlayerController p, View view, string button)
+        => MainClickCore(p, view, button, button == "mainAdmin" && menus.IsWcsAdmin(p),
+            close: () => Close(p), preview: () => PreviewHud(p),
+            render: () => Render(p, view), openSpend: () => Open(p));
+
+    internal void MainClickCore(CCSPlayerController p, View view, string button, bool isAdmin,
+        Action close, Action preview, Action render, Func<bool> openSpend)
     {
-        var action = RouteMainClick(button, button == "mainAdmin" && menus.IsWcsAdmin(p));
-        ExecuteMainClick(action, () => Close(p), new MainHandlers(
+        var action = RouteMainClick(button, isAdmin);
+        ExecuteMainClick(action, close, new MainHandlers(
             Anchor: () =>
             {
                 view.Session.CycleSkillPosition(hud.ExtendedIcons);
                 view.Session.IsDirty = true;
                 progression.SaveSession(view.Session);
-                PreviewHud(p);
-                Render(p, view);
+                preview();
+                render();
             },
-            Spend: () => { if (!Open(p)) menus.OpenSpendSkillsMenu(p); },
+            Spend: () => { if (!openSpend()) menus.OpenSpendSkillsMenu(p); },
             RaceChange: () => menus.OpenChangeRaceCategories(p),
             Skills: () => menus.PrintMySkills(p),
             Reset: () => progression.ResetSkills(p),
@@ -596,16 +662,23 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     }
 
     private void Render(CCSPlayerController p, View v)
+        => RenderCore(p.Slot, v,
+            prestigeReady: () => v.Main && progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _),
+            isAdmin: () => v.Main && menus.IsWcsAdmin(p),
+            renderList: list => RenderList(p, list),
+            text: (id, value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value),
+            flag: (id, name, on) => _layout!.SetHasClassForPlayer(p, id, name, on));
+
+    internal void RenderCore(int slot, View view, Func<bool> prestigeReady,
+        Func<bool> isAdmin, Action<PanoramaList> renderList,
+        Action<string, string> text, Action<string, string, bool> flag)
     {
-        if (v.List != null) { RenderList(p, v.List); return; }
-        var plan = BuildRenderPlan(v.Race, v.Session, v.Main, v.Page, IconsForSlot(_icons, p.Slot),
-            v.Main && progression.CanPrestigeCurrentRace(p, out _, out _, out _, out _),
-            v.Main && v.Session.SkillHudPosition == 1,
-            v.Main && menus.IsWcsAdmin(p), hud.ExtendedIcons);
-        CommitRenderPlan(v, plan, _icons, p.Slot);
-        ApplyRenderPlan(plan.Ops,
-            (id, value) => _layout!.SetDialogVariableStringForPlayer(p, id, "text", value),
-            (id, flag, on) => _layout!.SetHasClassForPlayer(p, id, flag, on));
+        if (view.List != null) { renderList(view.List); return; }
+        var plan = BuildRenderPlan(view.Race, view.Session, view.Main, view.Page,
+            IconsForSlot(_icons, slot), prestigeReady(),
+            view.Main && view.Session.SkillHudPosition == 1, isAdmin(), hud.ExtendedIcons);
+        CommitRenderPlan(view, plan, _icons, slot);
+        ApplyRenderPlan(plan.Ops, text, flag);
     }
 
     internal static void ApplyRenderPlan(
@@ -669,12 +742,21 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
     public void Close(CCSPlayerController p)
     {
-        bool hasView = TryRemoveView(p.Slot, out var view);
-        ReleaseView(hasView, hasView && ShouldReleaseLayout(Ready, p.IsValid),
+        // The window name is read before the view is dropped; without a view
+        // there is nothing to release and the layout is never touched.
+        string window = _views.TryGetValue(p.Slot, out var view) ? view.Window : "";
+        CloseCore(p.Slot, view != null && ShouldReleaseLayout(Ready, p.IsValid),
             () => _layout!.SetInputCaptureEnabled(p, false),
-            () => _layout!.SetHasClassForPlayer(p, view!.Window, "shown", false),
-            ex => { MarkFailed(p.Slot); log.LogError(ex, "Cannot release menu cursor"); },
-            ex => { MarkFailed(p.Slot); log.LogError(ex, "Cannot hide menu"); });
+            () => _layout!.SetHasClassForPlayer(p, window, "shown", false));
+    }
+
+    internal bool CloseCore(int slot, bool shouldRelease,
+        Action releaseCursor, Action hideWindow)
+    {
+        bool hasView = TryRemoveView(slot, out _);
+        return ReleaseView(hasView, hasView && shouldRelease, releaseCursor, hideWindow,
+            ex => { MarkFailed(slot); log.LogError(ex, "Cannot release menu cursor"); },
+            ex => { MarkFailed(slot); log.LogError(ex, "Cannot hide menu"); });
     }
 
     public void Forget(int slot)
