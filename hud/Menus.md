@@ -3,9 +3,9 @@
 The server supplies text, order, navigation and approved actions. CS2 renders precompiled controls.
 There is no client scripting, remote image loading or arbitrary console command execution.
 
-**New in 3.9.0** · Open `!weekly` to see the featured race and claim rewards. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
+Open **!settings → HUD → HUD Design** in Panorama UI 2 with the dashboard enabled. [Compare the five designs](https://github.com/dAn0id/wcs2/wiki/HUD-Designs) and preview effects and shop items while alive. Use `!weekly` to [check objectives and claim rewards](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge).
 
-See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 3.8.0 dashboard, five JSON page layouts and a working configuration.
+See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 dashboard, five JSON page layouts and a working configuration.
 
 ## Built-in dashboard
 
@@ -46,7 +46,7 @@ A successful reload replaces the complete menu catalog and closes open Panorama 
 
 ## UI selection
 
-WCS2 3.7.2 defaults to UI 2. Update the Workshop package on the server and clients before upgrading. At plugin startup, after successful menu validation, WCS2 switches an existing `uiVersion` of 1 to 2 once. It preserves comments and custom settings and saves the original as `configs/ui.json.pre-ui2.bak`. Installations already using UI 2 also receive the `configs/.wcs-ui2-migrated` marker. Keep it when moving an installation.
+WCS2 has defaulted to UI 2 since 3.7.2. Update the Workshop package on the server and clients before upgrading. At plugin startup, after successful menu validation, WCS2 switches an existing `uiVersion` of 1 to 2 once. It preserves comments and custom settings and saves the original as `configs/ui.json.pre-ui2.bak`. Installations already using UI 2 also receive the `configs/.wcs-ui2-migrated` marker. Keep it when moving an installation.
 
 To use the original layout, set `"uiVersion": 1` in [configs/ui.json](../src/WCS2/configs/ui.json) after migration. Run `wcs_reload validate`, `wcs_reload` and `wcs_ui_status`. This choice survives restarts. To stay on UI 1 before the first startup, create the empty marker file in advance and explicitly set version 1. Neither validation nor reload triggers migration.
 

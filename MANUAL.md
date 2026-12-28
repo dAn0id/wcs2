@@ -220,7 +220,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (3.0.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.0)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -229,11 +229,11 @@ Restart your CS2 server and verify in the server console / RCON:
 
 ### 6. In-Game Commands & Keybinds
 
-Use `wcs_hud_status` from the server console to check both layouts. The Skillbar control in `!settings → HUD` previews each change for two seconds. Panorama UI 2 saves Bottom Right, Bottom Center, Bottom Left or Off per player. Bottom Left shares the space between the buy icon and armor with Weekly. Selecting that space moves the other panel back to its default if necessary.
+Use `wcs_hud_status` and `wcs_ui_status` in the server console. See [HUD designs](#hud-designs) for player controls and server defaults.
 
 ### Equipped shop items
 
-Update Workshop item `3861001356` on both server and clients. The item row follows the skill bar at bottom right or bottom center. Icons shrink above eight copies and stay on one line. The row disappears when empty or when the skill bar is hidden.
+Update Workshop item `3861001356` on both server and clients. The item row follows the selected HUD layout and skill bar visibility. Icons shrink above eight copies and stay on one line. The row disappears when empty or when the skill bar is hidden.
 
 In `configs/wcs.json`, set `item_hud_enabled` to `false` to use the spawn chat list for everyone. With the default `true`, each player can toggle **Item HUD** in `!settings`. The preference survives reconnects.
 
@@ -316,17 +316,31 @@ bind c ability
 
 ---
 
-## Weekly Challenge (3.9.0)
+## HUD designs
 
-Open `!weekly` or `!challenge` to see the featured race, objectives and reset countdown. Use Panorama UI 2 with the dashboard enabled for the HUD submenu.
+In Panorama UI 2 with the dashboard enabled, open **!settings → HUD → HUD Design**. Each click advances one row and wraps back to Classic. The choice saves automatically. See [HUD designs and troubleshooting](https://github.com/dAn0id/wcs2/wiki/HUD-Designs).
+
+| Design | Layout | Weekly |
+| --- | --- | --- |
+| Classic | Standard CS2 vitals and separate skills | Below radar by default, beside radar, below score, between buy and armor, or Off |
+| Minimal | Health and armor bars, ammo above portrait | Between portrait and skills or Off |
+| Vektor | Angled panels and magazine gauge | Beside radar by default, below radar or Off |
+| Runes | Gold frames and shop icons above skills | Far right or Off |
+| Orbit | Circular gauges and skills, buffs fill from right to left | Below radar by default, beside radar or Off |
+
+In Classic, **Skillbar** cycles through Bottom Right (default), Bottom Center, Bottom Left and Off. Bottom Left shares space with Weekly and may overlap chat while typing. The last panel selected there takes priority and the other returns to its default. The other four designs share a separate Skillbar On/Off switch. Minimal and Runes share Weekly visibility with Classic. Vektor and Orbit save their own Weekly choices.
+
+Update Workshop item `3861001356` on the server and clients before enabling the new designs. While alive with the HUD menu open, enabled rows show eight sample shop items and fill unused effect slots with tiles marked Demo. Closing the menu restores the live display.
+
+Set `"default_hud_design": "Minimal"` in `configs/wcs.json` and run `wcs_reload` to change the server default. Names are case-insensitive. Missing or unknown values select Minimal. A player's explicit choice is stored in SQLite and overrides the server default.
 
 **!settings → HUD → Buffs & Debuffs** shows up to eight buffs and eight debuffs in Panorama UI 2. Classic places them beside the team emblem in two rows of four. If more effects are active, the last slot counts the remaining effects. Speed and gravity show the net change. The green tiles **Fall OFF**, **Steps OFF** and **Recoil OFF** indicate that fall damage, footstep sounds or recoil are disabled. They disappear when the respective buff ends. A clockwise shade tracks the next timed change. Drain on the drop indicates the activation chance of Vampiric Aura, while Leech on the fang indicates the damage fraction healed on a successful proc. The settings preview uses sample values.
 
-In Panorama UI 2, **!settings → HUD → HUD Design** cycles through Classic, Minimal, Vektor, Runes and Orbit. Update Workshop item `3861001356` on the server and clients before enabling the new designs. While the HUD menu is open, enabled rows show eight sample shop items and fill unused effect slots with tiles marked Demo. Closing the menu restores the live display.
+<a id="weekly-challenge-390"></a>
 
-Set `"default_hud_design": "Minimal"` in `configs/wcs.json` and run `wcs_reload` to change the server default. Names are case-insensitive. Missing or unknown values select Minimal. A player's explicit choice is stored in SQLite and overrides the server default. Vektor and Orbit each remember their own Weekly position beside or below the radar. All four integrated designs let players hide the skillbar independently of its Classic position.
+## Weekly Challenge
 
-In **Classic**, **Skillbar** cycles through bottom right, bottom center, bottom left and Off. **Buffs & Debuffs** cycles between beside the team logo and Off. **Weekly** cycles through below the radar (default), beside the radar, below the score, between the buy icon and armor, and Off. The position between the buy icon and armor can overlap the chat input while typing. All three panels are enabled by default. The skillbar starts at bottom right, Weekly below the radar and effects beside the team logo. While alive on a different race, the tracker shows the featured race and **Paused**. Switch to that race to resume progress. Blue tracks progress, gold marks an available reward and green marks a claimed task. Parentheses show the reward for each task. XP means Race XP, RXP means Rested XP, Bank Lv. means Bank Levels and CP means Challenge Points. Hiding the panel does not affect scoring. Set an optional `hudLabel` of up to 16 characters per task to override its short event name.
+Open `!weekly` or `!challenge` to see the featured race, objectives and reset countdown. While alive on a different race, the tracker shows the featured race and **Paused**. Switch to that race to resume progress. Blue tracks progress, gold marks an available reward and green marks a claimed task. Parentheses show the reward for each task. XP means Race XP, RXP means Rested XP, Bank Lv. means Bank Levels and CP means Challenge Points. Hiding the panel does not affect scoring. Set an optional `hudLabel` of up to 16 characters per task to override its short event name.
 
 Play the featured challenge race during live rounds. Open **Weekly Tasks** to claim a completed objective or **Claim Rewards** to collect all ready rewards. Claim before the reset. The default bonus unlocks at five of six tasks. One free reroll replaces an unfinished objective, clears its progress and keeps its reward. Challenge Points are recorded in History & Streak.
 

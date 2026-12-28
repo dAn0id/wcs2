@@ -1,5 +1,7 @@
 # WCS2 in Counter-Strike 2
 
+For the five HUD layouts introduced in 4.0.0, see [Choose your HUD](https://github.com/dAn0id/wcs2/wiki/HUD-Designs). The gallery includes earlier interface versions.
+
 [Gameplay](#gameplay) · [Player menus](#player-menus) · [Administration](#administration) · [Installation](README.md#setup)
 
 ## Gameplay teaser

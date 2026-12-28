@@ -12,15 +12,15 @@ The equipped item row shares the skill bar’s position and visibility. See [equ
 
 All active races now use their configured skills in order. Up to six slots fit on one bar. Longer lists rotate every six seconds. Unknown skills use their configured name and an icon based on the action or trigger. No extra Workshop upload is needed for custom races. Use `!skillpreview [race_key]` for a 15-second sample without changing progression, or `!orcpreview` for Orcish Horde. The sample uses illustrative ranks and simulated ability and ultimate timers. Live play uses actual ranks and cooldowns.
 
-Open the Panorama main menu with `!wcs`. The HUD position button switches between bottom right (default) and bottom center for your session. Each click previews the new position for 1.5 seconds. The bar shows active race prestige and level. The scoreboard and chat show total prestige across races. All WCS menus use Panorama by default, including settings and admin tools. Only classic settings show the saved fallback style. Old interface preferences no longer override Panorama.
+Open **!settings → HUD → HUD Design** in Panorama UI 2 to cycle through Classic, Minimal (default), Vektor, Runes and Orbit. While alive, preview sample items and effects until you leave the HUD page. See [HUD designs](../MANUAL.md#hud-designs) for saved preferences and Weekly positions.
+
+The bar shows active race prestige and level. The scoreboard and chat show total prestige across races. All WCS menus use Panorama by default, including settings and admin tools. Only classic settings show the saved fallback style. Old interface preferences no longer override Panorama.
 
 If the server detects a menu layout, rendering or input capture failure, WCS2 falls back to classic menus for that player until reconnect or map change. If the click listener cannot register, classic menus are used until plugin reload. Inactivity never switches the interface. Missing or broken client assets can go undetected when the server layout and cursor remain valid.
 
 Use `!spendskills` or `!spend` for the interactive skill menu. Each +1 button spends one real point. Spend evenly distributes available points. Refund opens the skill refund menu. Close with the top-right button or `!wcsclose`. Escape opens the native CS2 menu. Player menus release the mouse after 30 seconds of inactivity. Restart CS2 after Workshop updates.
 
-The shared skill bar and notifications use `wcs2_hud.xml` and `wcs2_hud.css` from 3.0.1 onward. Keep the two compiled legacy resources from the 3.0.0 Workshop package when publishing updates for older servers.
-
-Build the Panorama resources with `./hud/build.ps1 -Cs2 '<CS2 installation folder>'` on Windows with Workshop Tools. Package only the compiled panorama subtree under game/csgo_addons/wcs2_preview into the Workshop VPK. Restart the client after asset updates.
+Panorama UI 2 uses `wcs2_hud_v2.xml`. For HUD-only changes use [the Windows build procedure](Panorama-Acceptance.md#windows-build) with `-HudOnly` and a current Workshop baseline. Preserve legacy resources for UI 1. Restart clients after updating Workshop assets.
 
 See the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before switching from a preview with `wcs_update stable`. To stop the Workshop download as well, remove only 3861001356 from the live and persistent client addon list.
 
