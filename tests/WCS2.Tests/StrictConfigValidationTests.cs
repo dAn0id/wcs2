@@ -129,6 +129,21 @@ public sealed class StrictConfigValidationTests : IDisposable
         Assert.Equal(65f, impact.GetLevelFloat("damage", 8));
     }
 
+    [Theory]
+    [InlineData(1, "soul_harvest", SkillTrigger.PlayerAbility, 0, "skull", "red")]
+    [InlineData(3, "hex", SkillTrigger.PlayerUltimate, 8, "mask", "gold")]
+    public void WitchDoctor_ActiveSkillSlots(int index, string key, SkillTrigger trigger, int level, string icon, string color)
+    {
+        string path = Path.Combine(FindBundledConfigDir(), "races", "witch_doctor.json");
+        var race = JsonSerializer.Deserialize<RaceDefinition>(File.ReadAllText(path), JsonOpts)!;
+        var skill = race.Skills[index];
+        Assert.Equal(key, skill.Key);
+        Assert.Equal(trigger, skill.Trigger);
+        Assert.Equal(level, skill.RequiredLevel);
+        Assert.Equal(icon, skill.Icon);
+        Assert.Equal(color, skill.IconColor);
+    }
+
     [Fact]
     public void WitchDoctor_SpiritWalkSpeedByRank()
     {
