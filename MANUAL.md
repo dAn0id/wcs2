@@ -220,7 +220,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.0)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.1)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`

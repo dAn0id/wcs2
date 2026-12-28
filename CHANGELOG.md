@@ -4,6 +4,31 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.1] - 2026-12-28
+
+### Witch Doctor
+
+- **Soul Harvest** moves to the ability slot (red skull). **Hex** moves to the ultimate slot (gold mask) and unlocks at race level 8. Learned ranks stay with their skill IDs.
+- **Hex** reaches 800–2,000 units. The server now enforces the knife restriction even if a target tries to switch weapons.
+- **Toxic Cloud** deals 3–9 damage every 0.5 seconds. The outer detonation ring matches the damage radius at every rank, from 130 to 225 units.
+- **Spirit Walk** clears hit slowdown immediately and grants 20–70% movement speed while active. Attacking ends the effect.
+
+### Night Elves
+
+- **Entangling Roots** now has a 20-second cooldown at every rank. Its radius increases from 225 to 600 units and its duration from 1.3 to 2 seconds across eight ranks.
+
+### Restock fix
+
+- One-time and recurring restocks keep your current weapon equipped, including when you hold a knife or the C4.
+
+### Updating an existing server
+
+1. Back up the entire WCS2 plugin folder, including its SQLite database. Run `wcs_update stable` in the server console or install the Linux x64 package from the [latest stable release](https://github.com/dAn0id/wcs2/releases/latest).
+2. Existing race configs are preserved. To enable the new balance, merge `witch_doctor.json` and `night_elves.json` from `WCS2/defaults/configs/races/` into `WCS2/configs/races/`. If you use unmodified defaults, copy those two files over their active counterparts.
+3. Restart CS2, run `wcs_reload validate` in the server console and reconnect.
+
+[Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) uses the same HUD and particle files as v4.0.0. Players who already have those files need no new download.
+
 ## [4.0.0] - 2026-12-28
 
 ### Added
