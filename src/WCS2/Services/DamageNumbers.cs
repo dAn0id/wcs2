@@ -232,23 +232,18 @@ internal sealed class DamageNumbers
         if (_active.Count == 0) return;
         foreach (var (info, viewer) in viewers)
         {
-            if (viewer is null) continue;
-            foreach (var text in HiddenFrom(viewer.Slot,
-                         _active.Select(n => (n.Text, n.Owner, n.Text.IsValid))))
-                info.TransmitEntities.Remove(text);
+            if (viewer is not { IsValid: true }) continue;
+            FilterFor(viewer.Slot, info.TransmitEntities, static n => n.Text.IsValid,
+                static (entities, n) => entities.Remove(n.Text));
         }
     }
 
-    // The texts a viewer must not receive: every still-valid number owned
-    // by someone else, in spawn order. The owner's own numbers stay.
-    internal static List<T> HiddenFrom<T>(int viewerSlot,
-        IEnumerable<(T Text, int Owner, bool Valid)> active)
+    // CheckTransmit runs for every viewer. Avoid per-viewer LINQ and temporary lists.
+    internal void FilterFor<T>(int viewerSlot, T target, Func<Number, bool> valid, Action<T, Number> hide)
     {
-        var hidden = new List<T>();
-        foreach (var (text, owner, valid) in active)
-            if (HideFromViewer(viewerSlot, owner, valid))
-                hidden.Add(text);
-        return hidden;
+        foreach (var n in _active)
+            if (HideFromViewer(viewerSlot, n.Owner, valid(n)))
+                hide(target, n);
     }
 
     internal void Tick(bool enabled)

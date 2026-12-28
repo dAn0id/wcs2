@@ -21,14 +21,18 @@ public sealed partial class WcsPlugin
         foreach (var p in Utilities.GetPlayers()) WeeklySpawn(p);
     }
 
+    private PlayerSession? WeeklySession(CCSPlayerController player, int amount)
+    {
+        // Native fields require a valid controller. Session lookup can rebind a slot.
+        if (!WeeklyEventRules.EligiblePlayer(_weeklyRound, amount, player,
+                static p => p.IsValid, static p => p.IsBot, static p => p.IsHLTV, static p => p.Team))
+            return null;
+        return _progression.GetTypedSession(player) is { IsLoaded: true } s ? s : null;
+    }
+
     private void WeeklySpawn(CCSPlayerController p)
     {
-        // Session lookup can rebind a shifted slot, so keep the original
-        // short-circuit order: only resolve it for an otherwise eligible player.
-        var s = _weeklyRound && p.IsValid && !p.IsBot && !p.IsHLTV && WeeklyEventRules.Playable(p.Team)
-            ? _progression.GetTypedSession(p) : null;
-        if (!WeeklyEventRules.SpawnCounts(_weeklyRound, p.IsValid, p.IsBot, p.IsHLTV, p.Team,
-                s is { IsLoaded: true }) || s == null) return;
+        if (WeeklySession(p, 1) is not { } s) return;
         s.Weekly.ResetLife();
         _weeklyPlayers[p.Slot] = (s, s.CurrentRaceKey, p.Team);
     }
@@ -67,27 +71,16 @@ public sealed partial class WcsPlugin
 
     internal void WeeklyEvent(CCSPlayerController? player, string kind, int amount = 1, CCSPlayerController? victim = null)
     {
-        // Preserve the original short-circuit order: session lookup can rebind
-        // a slot and Current can generate/persist a draw, so both run only
-        // after the cheaper guards ahead of them have passed.
-        PlayerSession? s = null;
-        WeeklyPlan? plan = null;
-        if (_weeklyRound && amount > 0 && player is { IsValid: true, IsBot: false, IsHLTV: false } &&
-            WeeklyEventRules.Playable(player.Team))
-        {
-            s = _progression.GetTypedSession(player);
-            if (s is { IsLoaded: true, IsBot: false, SteamId: > 0 }) plan = _weekly?.Current;
-        }
-        if (!WeeklyEventRules.EventGate(_weeklyRound, amount, player is { IsValid: true },
-                player?.IsBot ?? true, player?.IsHLTV ?? true, player?.Team ?? CsTeam.None,
-                s is { IsLoaded: true }, s?.IsBot ?? true, s?.SteamId ?? 0,
-                plan != null && s != null && plan.Race == s.CurrentRaceKey,
-                s?.Weekly.Valid ?? false) || player == null || s == null || plan == null) return;
+        // Reading Current can generate and persist a draw. Check the session first.
+        if (player == null || WeeklySession(player, amount) is not { } s ||
+            !WeeklyEventRules.SessionCounts(s.IsLoaded, s.IsBot, s.SteamId) ||
+            _weekly?.Current is not { } plan ||
+            !WeeklyEventRules.TrackerActive(plan.Race == s.CurrentRaceKey, s.Weekly.Valid)) return;
         bool bots = _config.WeeklyCountBots ?? plan.CountBots;
         if (victim != null)
         {
-            if (!WeeklyEventRules.VictimCounts(victim.IsValid, victim.IsHLTV, victim.Slot == player.Slot,
-                    victim.IsBot, bots, _config.FfaEnabled, player.Team == victim.Team)) return;
+            if (!victim.IsValid || !WeeklyEventRules.VictimCounts(true, victim.IsHLTV, victim.Slot == player.Slot,
+                    victim.IsBot, bots, _config.FfaEnabled, !_config.FfaEnabled && player.Team == victim.Team)) return;
         }
         else if (!WeeklyEventRules.HasEligibleOpponent(bots, _config.FfaEnabled, player.Team,
                      _weeklyPlayers.Values.Select(x => (x.Session == s, x.Team)))) return;
@@ -107,13 +100,12 @@ public sealed partial class WcsPlugin
     {
         if (victim is not { IsValid: true }) return;
         _progression.GetTypedSession(victim)?.Weekly.ResetLife();
-        if (!WeeklyEventRules.DeathCounts(attacker is { IsValid: true },
-                attacker != null && attacker.Slot == victim.Slot, _config.FfaEnabled,
-                attacker != null && attacker.Team == victim.Team) || attacker == null) return;
+        if (attacker is not { IsValid: true } ||
+            !WeeklyEventRules.DeathCounts(true, attacker.Slot == victim.Slot, _config.FfaEnabled,
+                !_config.FfaEnabled && attacker.Team == victim.Team)) return;
         foreach (string kind in WeeklyEventRules.KillEvents(weapon, headshot))
             WeeklyEvent(attacker, kind, 1, victim);
-        if (WeeklyEventRules.AssistCounts(assist is { IsValid: true },
-                assist != null && assist.Slot == attacker.Slot))
+        if (assist is { IsValid: true } && WeeklyEventRules.AssistCounts(true, assist.Slot == attacker.Slot))
             WeeklyEvent(assist, "assists", 1, victim);
     }
 }
@@ -130,8 +122,9 @@ internal static class WeeklyEventRules
 {
     internal static bool Playable(CsTeam team) => team is CsTeam.Terrorist or CsTeam.CounterTerrorist;
 
-    internal static bool SpawnCounts(bool roundActive, bool valid, bool bot, bool hltv, CsTeam team, bool loaded)
-        => roundActive && valid && !bot && !hltv && Playable(team) && loaded;
+    internal static bool EligiblePlayer<T>(bool roundActive, int amount, T player,
+        Func<T, bool> valid, Func<T, bool> bot, Func<T, bool> hltv, Func<T, CsTeam> team)
+        => roundActive && amount > 0 && valid(player) && !bot(player) && !hltv(player) && Playable(team(player));
 
     /// <summary>Events a snapshotted player earns at round end, in award order.</summary>
     internal static IReadOnlyList<string> RoundEndEvents(bool roundActive, bool warmup,
@@ -158,10 +151,10 @@ internal static class WeeklyEventRules
         => roundActive && hasSkill && raceMatches &&
            (hasOpponent || trigger is SkillTrigger.PlayerAbility or SkillTrigger.PlayerUltimate);
 
-    internal static bool EventGate(bool roundActive, int amount, bool valid, bool bot, bool hltv,
-        CsTeam team, bool loaded, bool sessionBot, ulong steamId, bool raceMatches, bool bookValid)
-        => roundActive && amount > 0 && valid && !bot && !hltv && Playable(team) &&
-           loaded && !sessionBot && steamId > 0 && raceMatches && bookValid;
+    internal static bool SessionCounts(bool loaded, bool sessionBot, ulong steamId)
+        => loaded && !sessionBot && steamId > 0;
+
+    internal static bool TrackerActive(bool raceMatches, bool bookValid) => raceMatches && bookValid;
 
     /// <summary>Whether an event against a concrete victim may count.</summary>
     internal static bool VictimCounts(bool valid, bool hltv, bool sameSlot, bool bot,

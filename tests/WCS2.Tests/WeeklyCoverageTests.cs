@@ -50,18 +50,28 @@ internal static class WeeklyFixtures
 public sealed class WeeklyEventRulesTests
 {
     [Theory]
-    [InlineData(true, true, false, false, CsTeam.Terrorist, true, true)]
-    [InlineData(true, true, false, false, CsTeam.CounterTerrorist, true, true)]
-    [InlineData(false, true, false, false, CsTeam.Terrorist, true, false)] // warmup/no round
-    [InlineData(true, false, false, false, CsTeam.Terrorist, true, false)] // invalid
-    [InlineData(true, true, true, false, CsTeam.Terrorist, true, false)] // bot
-    [InlineData(true, true, false, true, CsTeam.Terrorist, true, false)] // HLTV
-    [InlineData(true, true, false, false, CsTeam.Spectator, true, false)]
-    [InlineData(true, true, false, false, CsTeam.None, true, false)]
-    [InlineData(true, true, false, false, CsTeam.Terrorist, false, false)] // not loaded yet
-    public void SpawnCounts_OnlyLoadedHumansOnPlayableTeams(bool round, bool valid, bool bot,
-        bool hltv, CsTeam team, bool loaded, bool expected)
-        => Assert.Equal(expected, WeeklyEventRules.SpawnCounts(round, valid, bot, hltv, team, loaded));
+    [InlineData(false, 1, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, false)]
+    public void BlockedEventSkipsNativeFields(bool round, int amount, bool valid)
+    {
+        int validityReads = 0;
+        Assert.False(WeeklyEventRules.EligiblePlayer(round, amount, new object(),
+            _ => { validityReads++; return valid; },
+            _ => throw new InvalidOperationException("bot read"),
+            _ => throw new InvalidOperationException("HLTV read"),
+            _ => throw new InvalidOperationException("team read")));
+        Assert.Equal(round && amount > 0 ? 1 : 0, validityReads);
+    }
+
+    [Theory]
+    [InlineData(CsTeam.Terrorist, true)]
+    [InlineData(CsTeam.CounterTerrorist, true)]
+    [InlineData(CsTeam.Spectator, false)]
+    [InlineData(CsTeam.None, false)]
+    public void SpawnEligibility_OnlyPlayableTeams(CsTeam team, bool expected)
+        => Assert.Equal(expected, WeeklyEventRules.EligiblePlayer(true, 1, team,
+            _ => true, _ => false, _ => false, t => t));
 
     [Fact]
     public void RoundEndEvents_WinnerLoserAndDeadCombinations()
@@ -118,7 +128,9 @@ public sealed class WeeklyEventRulesTests
         bool Gate(bool round = true, int amount = 1, bool valid = true, bool bot = false, bool hltv = false,
             CsTeam team = CsTeam.Terrorist, bool loaded = true, bool sessionBot = false, ulong steam = 42,
             bool race = true, bool book = true)
-            => WeeklyEventRules.EventGate(round, amount, valid, bot, hltv, team, loaded, sessionBot, steam, race, book);
+            => WeeklyEventRules.EligiblePlayer(round, amount, team, _ => valid, _ => bot, _ => hltv, t => t)
+                && WeeklyEventRules.SessionCounts(loaded, sessionBot, steam)
+                && WeeklyEventRules.TrackerActive(race, book);
 
         Assert.True(Gate());
         Assert.True(Gate(team: CsTeam.CounterTerrorist, amount: 100));
@@ -1197,7 +1209,7 @@ public sealed class WeeklyHudCoverageTests
         Assert.Equal(0, session.SkillHudPosition);
 
         session.SkillHudPosition = 1;
-        session.CycleSkillPosition(extended: true); // skill wants anchor 2... 
+        session.CycleSkillPosition(extended: true); // skill wants anchor 2...
         Assert.Equal(2, session.SkillHudPosition);
         Assert.Equal(0, session.WeeklyHudPosition); // ...weekly anchor 3 is cleared
 

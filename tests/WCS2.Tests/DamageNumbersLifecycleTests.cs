@@ -163,16 +163,18 @@ public sealed class DamageNumbersLifecycleTests
     [Fact]
     public void HiddenFrom_OnlyOtherOwnersValidNumbersInSpawnOrder()
     {
-        var active = new[]
+        var h = new Harness();
+        List<int> Hidden(int viewer)
         {
-            ("own", 1, true),
-            ("other-a", 2, true),
-            ("other-invalid", 3, false),
-            ("other-b", 2, true)
-        };
-        Assert.Equal(["other-a", "other-b"], DamageNumbers.HiddenFrom(1, active));
-        Assert.Equal(["own", "other-a", "other-b"], DamageNumbers.HiddenFrom(9, active));
-        Assert.Empty(DamageNumbers.HiddenFrom(1, Array.Empty<(string, int, bool)>()));
+            var hidden = new List<int>();
+            h.Numbers.FilterFor(viewer, hidden, n => n.Owner != 3,
+                (items, n) => items.Add(n.Owner));
+            return hidden;
+        }
+        Assert.Empty(Hidden(1));
+        foreach (int slot in new[] { 1, 2, 3, 4 }) Assert.True(h.Draw(slot));
+        Assert.Equal([2, 4], Hidden(1));
+        Assert.Equal([1, 2, 4], Hidden(9));
     }
 
     [Fact]

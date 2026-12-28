@@ -49,7 +49,7 @@ public class EffectsHudTests
         Assert.Contains(view.Buffs, x => x.Name=="Speed" && x.Value=="+45%");
         Assert.Contains(view.Buffs, x => x.Name=="Gravity" && x.Value=="-15%");
         Assert.Contains(view.Buffs, x => x.Name=="Damage" && x.Value=="+30%" && x.Sweep==50);
-        Assert.Single(view.Buffs.Where(x => x.Name=="Defense" && x.Value=="+20%"));
+        Assert.Single(view.Buffs, x => x.Name=="Defense" && x.Value=="+20%");
         Assert.Equal(75, Assert.Single(view.Debuffs).Sweep);
         s.Timers[0] = s.Timers[0] with { Start = 15 };
         s.TargetGravity = 1.25f;
