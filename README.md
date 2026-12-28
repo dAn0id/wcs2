@@ -120,7 +120,7 @@ Use an interactive terminal such as PuTTY with `curl` and CA certificates instal
 
 The wizard registers [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) in `mm_extra_addons` for the server and clients. Players normally receive the HUD, particles and [optional player models](https://github.com/dAn0id/wcs2/wiki/Player-Models) when they connect.
 
-**New in 3.9.0** · Open `!weekly` to see the featured race and claim rewards. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
+**New in 3.9.1** · Open `!weekly` for two race-specific goals and four general objectives. All 21 bundled races have their own tasks. A paused tracker shows which race to play. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
 
 See [Menu layouts and mockups](https://github.com/dAn0id/wcs2/wiki/Menu-Layouts) for the WCS2 3.8.0 dashboard, five JSON page layouts and a working configuration.
 

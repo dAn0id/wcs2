@@ -420,6 +420,24 @@ public sealed class EngineBranchTests
     }
 
     [Fact]
+    public void WeeklySkillCountsAppliedSkillsOnlyEvenWithoutHud()
+    {
+        var game = Game();
+        var skills = new List<string>();
+        game.Engine.OnWeeklySkill = ctx => skills.Add(ctx.Skill!.Key);
+        bool miss = true;
+        game.Engine.RegisterPrimitive(new Probe("record", ctx => ctx.SuppressPulse = miss));
+        Learn(game, "thorns", SkillTrigger.PlayerVictim);
+        game.Engine.TriggerEvent(SkillTrigger.PlayerVictim, Ctx(game, SkillTrigger.PlayerVictim));
+        miss = false;
+        game.Engine.TriggerEvent(SkillTrigger.PlayerVictim, Ctx(game, SkillTrigger.PlayerVictim));
+        Learn(game, "dash", SkillTrigger.PlayerAbility).Cooldowns = [3];
+        Assert.True(game.Engine.TryActivateAbility(game.Owner, game.Session));
+        Assert.False(game.Engine.TryActivateAbility(game.Owner, game.Session));
+        Assert.Equal(["thorns", "dash"], skills);
+    }
+
+    [Fact]
     public void TryActivateAbility_ReadyUsesPlainSound()
     {
         var game = Game();

@@ -4,6 +4,15 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.1] - 2026-12-28
+
+### Weekly Challenge
+
+- Each of the 21 bundled races now has two objectives in the default six-task draw. Four general goals fill the remaining slots. New options include planting or defusing four bombs in total, assisting 12 kills and surviving eight round wins.
+- The tracker shows the featured race and **Paused** when you play another race. Switch back to resume scoring.
+- Upgrades add `configs/weekly-objectives.json` alongside your existing schedule. The current draw and progress survive the update. New objectives enter at the next reset. An admin redraw resets unclaimed progress.
+- Added regression tests for rotation, rerolls, upgrades, skill activations, the tracker and combined bomb progress.
+
 ## [3.9.0] - 2026-12-28
 
 ### Upgrade

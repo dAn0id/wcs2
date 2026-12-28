@@ -14,11 +14,73 @@ public partial class MenuWorkflowTests
         var calendar = new WeeklyCalendar(folder.FullName, () => registry.Races, Assert.Fail) { Clock = () => Sunday };
         Directory.CreateDirectory(calendar.ConfigDirectory);
         File.Copy(Path.Combine(MenuDir(), "weekly.json"), Path.Combine(calendar.ConfigDirectory, "weekly.json"), true);
+        File.Copy(Path.Combine(MenuDir(), "weekly-objectives.json"), Path.Combine(calendar.ConfigDirectory, "weekly-objectives.json"), true);
         File.Copy(Path.Combine(MenuDir(), "wcs.json"), Path.Combine(calendar.ConfigDirectory, "wcs.json"), true);
         menus.Weekly = calendar;
         calendar.Reload();
         Assert.NotNull(calendar.Current);
         return calendar;
+    }
+
+    [Fact]
+    public void WeeklyUpgradePreservesExistingDrawUntilRollover()
+    {
+        using var folder = new Folder();
+        WeeklyCalendar Calendar() => new(folder.FullName, () => registry.Races, Assert.Fail) { Clock = () => Sunday };
+        var original = Calendar();
+        Directory.CreateDirectory(original.ConfigDirectory);
+        File.Copy(Path.Combine(MenuDir(), "weekly.json"), Path.Combine(original.ConfigDirectory, "weekly.json"));
+        original.Reload();
+        var before = original.Current!;
+        session.Weekly.Sync(before);
+        session.Weekly.Counts[0] = 1;
+
+        File.Copy(Path.Combine(MenuDir(), "weekly-objectives.json"), Path.Combine(original.ConfigDirectory, "weekly-objectives.json"));
+        var updated = Calendar();
+        updated.Reload();
+        Assert.Equal(before.Tasks, updated.Current!.Tasks);
+        Assert.Equal(before.Reserves, updated.Current.Reserves);
+        Assert.False(session.Weekly.Sync(updated.Current));
+        Assert.Equal(1, session.Weekly.Counts[0]);
+        updated.Clock = () => Sunday.AddMinutes(1);
+        Assert.Equal(2, updated.Current!.Tasks.Count(t => t.Race != null));
+    }
+
+    [Fact]
+    public void WeeklyEachRaceDrawsOnlyItsOwnTwoObjectives()
+    {
+        var pool = WeeklyRules.Read(MenuDir()).Pool;
+        Assert.Equal(21, registry.Races.Count);
+        foreach (var race in registry.Races)
+        {
+            var rules = new WeeklyRules { Pool = pool, Races = [race.Key] };
+            var plan = rules.Generate(Sunday, registry.Races);
+            Assert.Equal(2, plan.Tasks.Count(t => t.Race == race.Key));
+            Assert.All(plan.Tasks.Concat(plan.Reserves), t => Assert.True(t.Eligible(race)));
+            Assert.Equal(6, plan.Tasks.Select(t => t.Event).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void WeeklyBombCombinesPlantsAndDefusesAndSkillRequiresExactKey()
+    {
+        var rules = WeeklyRules.Read(MenuDir());
+        var plan = rules.Generate(Sunday, registry.Races) with
+        {
+            Race = "human_alliance",
+            Tasks = [rules.Pool.Single(t => t.Event == "bomb"), rules.Pool.Single(t => t.Event == "skill:bash")]
+        };
+        var book = session.Weekly;
+        book.Sync(plan);
+        Assert.False(book.Record(plan, "explosion", 1));
+        Assert.False(book.Record(plan, "skill:teleport", 1));
+        Assert.True(book.Record(plan, "plants", 3));
+        Assert.True(book.Record(plan, "defuses", 1));
+        Assert.False(book.Record(plan, "plants", 1));
+        Assert.True(book.Record(plan, "skill:bash", 1));
+        Assert.Equal(4, book.Counts[0]);
+        Assert.Equal(1, book.Counts[1]);
+        Assert.Equal(1, book.Completed);
     }
 
     [Theory]
@@ -38,7 +100,18 @@ public partial class MenuWorkflowTests
         var plan = StartWeekly(folder).Current!;
         var book = session.Weekly;
         book.Sync(plan);
-        foreach (var t in plan.Tasks) book.Record(plan, t.Event, t.Goal);
+        foreach (var t in plan.Tasks)
+        {
+            if (t.Event is "double" or "triple" or "quad")
+            {
+                for (int i = 0; i < t.Goal; i++)
+                {
+                    book.ResetLife();
+                    for (int k = 0; k < 4; k++) book.Record(plan, "kills");
+                }
+            }
+            else book.Record(plan, t.Event, t.Goal);
+        }
         menus.OpenWeekly(Player);
         Assert.Equal("CLAIM", Page.Cards[Option("Weekly Bonus")].Badge);
         Assert.Equal("ui_pct_100", Page.Cards[Page.ItemOptions[0]].Meter);
@@ -90,10 +163,10 @@ public partial class MenuWorkflowTests
                 Assert.False(session.ToDbRecords().Player.WeeklyHudEnabled);
                 Assert.Equal("Off", Page.Details[Option("Weekly")]);
                 Assert.Null(WeeklyHud.Capture(session, plan));
-                Assert.Null(WeeklyHud.Capture(session, plan, "Weekly race"));
+                Assert.Null(WeeklyHud.Capture(session, plan, "Weekly race", preview: true));
                 Click("Weekly");
             }
-            var snapshot = WeeklyHud.Capture(session, plan, "Weekly race");
+            var snapshot = WeeklyHud.Capture(session, plan, "Weekly race", preview: true);
             var preview = hud.BuildDrawPlan(2, bar, true, -1, 0, false, false, snapshot);
             Assert.Contains(preview, o => o.Id == "wkHud" && o.Flag == anchor && o.On);
             Assert.Contains(preview, o => o.Id == "wkRace" && o.Text == "Weekly race");
@@ -139,7 +212,16 @@ public partial class MenuWorkflowTests
         Assert.True(session.ToDbRecords().Player.WeeklyHudEnabled);
         Assert.Equal(1, session.Weekly.Completed);
         session.CurrentRaceKey = "other";
-        Assert.Null(WeeklyHud.Capture(session,plan));
+        var paused = WeeklyHud.Capture(session, plan, "Undead Scourge");
+        Assert.NotNull(paused);
+        using var otherHud = new SkillHud();
+        otherHud.SelectLayout(true);
+        var pausedOps = otherHud.BuildDrawPlan(1, bar, false, -1, 0, true, false, paused);
+        Assert.Contains(pausedOps, o => o.Id == "wkRace" && o.Text == "Undead Scourge");
+        Assert.Contains(pausedOps, o => o.Id == "wkScore" && o.Text == "Paused");
+        Assert.Equal(1, session.Weekly.Completed);
+        session.CurrentRaceKey = plan.Race;
+        Assert.False(WeeklyHud.Capture(session, plan)!.Value.Paused);
     }
 
     [Fact]

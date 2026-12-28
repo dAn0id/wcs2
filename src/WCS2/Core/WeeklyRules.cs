@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using WCS2.Config;
+using WCS2.Skills;
 
 namespace WCS2.Core;
 
@@ -26,6 +27,13 @@ internal sealed record WeeklyReward(int Xp = 0, int Rested = 0, int Bank = 0, in
 internal sealed record WeeklyTask(string Id, string Event, int Goal, string Label, string Icon,
     WeeklyReward Reward, string? Race = null, string? HudLabel = null)
 {
+    internal bool IsSkill => Event?.StartsWith("skill:", StringComparison.Ordinal) == true;
+
+    internal bool Eligible(RaceDefinition race) =>
+        (Race == null || Race == race.Key) && (!IsSkill || race.Skills.Any(s =>
+            s.Key == Event[6..] && s.Trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim
+                or SkillTrigger.PlayerKill or SkillTrigger.PlayerDeath or SkillTrigger.PlayerAbility or SkillTrigger.PlayerUltimate));
+
     internal string ShortName => !string.IsNullOrWhiteSpace(HudLabel) ? HudLabel : Event switch
     {
         "double" => "Double kill", "triple" => "Triple kill", "quad" => "Quad kill",
@@ -61,10 +69,10 @@ internal sealed class WeeklyRules
     public string[] Races { get; init; } = [];
     public string Title { get; init; } = "{race}";
     public WeeklyReward Bonus { get; init; } = new(Bank: 5, Points: 250);
-    public WeeklyTask[] Pool { get; init; } = [];
+    public WeeklyTask[] Pool { get; set; } = [];
     public Dictionary<DateOnly, WeeklyOverride> Overrides { get; init; } = [];
     internal static readonly string[] Events = ["rounds","wins","survived","kills","damage","headshots",
-        "assists","mvp","plants","defuses","double","triple","quad","leech","knife","grenade"];
+        "bomb","win_alive","assists","mvp","plants","defuses","double","triple","quad","leech","knife","grenade"];
 
     internal static WeeklyRules Read(string dir)
     {
@@ -72,6 +80,15 @@ internal sealed class WeeklyRules
         if (!File.Exists(path)) return new() { Enabled = false };
         var rules = JsonSerializer.Deserialize<WeeklyRules>(File.ReadAllText(path), Json)
             ?? throw new InvalidDataException("Empty weekly.json");
+        // Seeded separately so upgrades can add objectives without replacing weekly.json.
+        var extra = Path.Combine(dir, "weekly-objectives.json");
+        if (rules.Enabled && rules.Pool != null && File.Exists(extra))
+        {
+            var tasks = JsonSerializer.Deserialize<WeeklyTask[]>(File.ReadAllText(extra), Json)
+                ?? throw new InvalidDataException("Empty weekly-objectives.json");
+            var existing = rules.Pool.Select(t => t?.Id).ToHashSet();
+            rules.Pool = [.. rules.Pool, .. tasks.Where(t => !existing.Contains(t?.Id))];
+        }
         rules.Validate();
         return rules;
     }
@@ -87,7 +104,9 @@ internal sealed class WeeklyRules
             throw new InvalidDataException("Invalid weekly settings, race pool, reset day or bonus.");
         var ids = new HashSet<string>();
         foreach (var t in Pool)
-            if (t == null || string.IsNullOrWhiteSpace(t.Id) || !ids.Add(t.Id) || !Events.Contains(t.Event) ||
+            if (t == null || string.IsNullOrWhiteSpace(t.Id) || !ids.Add(t.Id) || (!Events.Contains(t.Event) && !t.IsSkill) ||
+                (t.IsSkill && (string.IsNullOrWhiteSpace(t.Race) || string.IsNullOrWhiteSpace(t.Event[6..]) ||
+                    string.IsNullOrWhiteSpace(t.HudLabel))) ||
                 string.IsNullOrWhiteSpace(t.Label) || t.Label.Length > 48 || t.HudLabel?.Length > 16 || t.Goal is < 1 or > 10000000 ||
                 t.Reward?.Valid != true || t.Icon == null || !Menus.MenuIcons.Keys.Contains(t.Icon) ||
                 (t.Event == "leech" && string.IsNullOrWhiteSpace(t.Race)))
@@ -119,7 +138,7 @@ internal sealed class WeeklyRules
         if (revision > 0 && candidates[pick].Key == previous) pick = (pick + 1) % candidates.Length;
         var race = o == null || revision > 0 ? candidates[pick] :
             races.FirstOrDefault(r => r.Enabled && r.Key == o.Race) ?? throw new InvalidDataException("Inactive weekly override race.");
-        var pool = Pool.Where(t => t.Race == null || t.Race == race.Key).ToArray();
+        var pool = Pool.Where(t => t.Eligible(race)).ToArray();
         new Random(unchecked(Seed + week * 7919 + revision * 104729)).Shuffle(pool);
         var picks = o == null || revision > 0 ? pool.OrderByDescending(t => t.Race != null).DistinctBy(t => t.Event).Take(TaskCount).ToArray()
             : o.Tasks.Select(id => pool.Single(t => t.Id == id)).ToArray();

@@ -108,7 +108,8 @@ internal sealed class WeeklyBook
             var task = TaskAt(plan, i);
             if (Counts[i] >= task.Goal) continue;
             int threshold = task.Event switch { "double" => 2, "triple" => 3, "quad" => 4, _ => 0 };
-            if (threshold == 0 ? kind != task.Event : kind != "kills" || _kills.Count != threshold) continue;
+            bool matches = kind == task.Event || (task.Event == "bomb" && kind is "plants" or "defuses");
+            if (threshold == 0 ? !matches : kind != "kills" || _kills.Count != threshold) continue;
             Counts[i] += Math.Min(task.Goal - Counts[i], amount);
             changed = true;
             if (Counts[i] == task.Goal) Completed++;

@@ -2,6 +2,7 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Core;
+using WCS2.Skills;
 using WCS2.Skills.Primitives;
 
 namespace WCS2;
@@ -39,11 +40,25 @@ public sealed partial class WcsPlugin
                     entry.Race != entry.Session.CurrentRaceKey) continue;
                 WeeklyEvent(p, "rounds");
                 if (winner == p.Team) WeeklyEvent(p, "wins");
+                if (winner == p.Team && p.PawnIsAlive) WeeklyEvent(p, "win_alive");
                 if (p.PawnIsAlive) WeeklyEvent(p, "survived");
             }
         }
         _weeklyRound = false;
         _weeklyPlayers.Clear();
+    }
+
+    private void WeeklySkill(SkillContext ctx)
+    {
+        if (!_weeklyRound || ctx.Skill == null || _weekly?.Current?.Race != ctx.Race.Key) return;
+        var opponent = ctx.Trigger switch
+        {
+            SkillTrigger.PlayerAttacker or SkillTrigger.PlayerKill => ctx.Victim,
+            SkillTrigger.PlayerVictim or SkillTrigger.PlayerDeath => ctx.Attacker,
+            _ => null
+        };
+        if (opponent == null && ctx.Trigger is not (SkillTrigger.PlayerAbility or SkillTrigger.PlayerUltimate)) return;
+        WeeklyEvent(ctx.Owner, "skill:" + ctx.Skill.Key, victim: opponent);
     }
 
     internal void WeeklyEvent(CCSPlayerController? player, string kind, int amount = 1, CCSPlayerController? victim = null)

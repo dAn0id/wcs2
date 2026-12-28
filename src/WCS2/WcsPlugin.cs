@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "3.9.0";
+    public override string ModuleVersion => "3.9.1";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -129,7 +129,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                         ? Hud.EffectsHud.Capture(session!, _state.HudState(p.Slot,p.SteamID), race!, _registry, shield, Server.CurrentTime, preview,
                             !preview && _progression.World.GetAlivePawn(p) is { } pawn ? _progression.World.MaxHealthOf(pawn) : 100) : null,
                     weekly: mode == HudBarMode.Live && (preview || !hideToasts) && _skillHud.ExtendedIcons && _weekly?.Current is { } plan
-                        ? Hud.WeeklyHud.Capture(session!, plan, preview ? _registry.GetRace(plan.Race)?.Name ?? plan.Race : null) : null);
+                        ? Hud.WeeklyHud.Capture(session!, plan,
+                            preview || session!.CurrentRaceKey != plan.Race ? _registry.GetRace(plan.Race)?.Name : null, preview) : null);
             }
         }
         catch (Exception ex)
@@ -308,7 +309,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnMapEnd>(_menus.ResetMenus);
         RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
         AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
-        _engine = new SkillExecutionEngine(this) { HasSkillHud = HasSkillHud, OnSkillTriggered = _skillHud.OnSkillTriggered };
+        _engine = new SkillExecutionEngine(this)
+        {
+            HasSkillHud = HasSkillHud,
+            OnSkillTriggered = _skillHud.OnSkillTriggered,
+            OnWeeklySkill = WeeklySkill
+        };
         _effects.ShowNotice = (p, message) => ShowToast(p, "WCS2", message, 3);
         _combat.LethalSaveHandler = TryLethalSaveAgainstSkillDamage;
         _shop.BindEngine(_engine);

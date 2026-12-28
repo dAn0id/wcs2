@@ -70,6 +70,8 @@ jobs:
           test -f stage/WCS2/Microsoft.Data.Sqlite.dll
           test -f stage/WCS2/Dapper.dll
           test -f stage/WCS2/defaults/configs/wcs.json
+          test -f stage/WCS2/defaults/configs/weekly.json
+          test -f stage/WCS2/defaults/configs/weekly-objectives.json
           test -f stage/WCS2/defaults/configs/gamedata.json
           test -f stage/WCS2/ValvePak.dll
           test -f stage/WCS2/defaults/configs/items.json

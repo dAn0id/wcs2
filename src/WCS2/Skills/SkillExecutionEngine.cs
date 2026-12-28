@@ -30,6 +30,8 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     internal Func<CCSPlayerController, bool>? HasSkillHud { get; set; }
     internal Action<int, string, string>? OnSkillTriggered { get; set; }
 
+    internal Action<SkillContext>? OnWeeklySkill { get; set; }
+
     internal static bool ShouldPulse(SkillTrigger trigger, bool activated, bool applied) =>
         activated && applied && trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim or SkillTrigger.PlayerKill;
 
@@ -354,6 +356,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     var result = ExecuteActionList(ctx, skill.Actions);
                     if (result.Succeeded == 0 || result.Failed > 0) ctx.SuppressPulse = true;
                 }
+
+                if (!ctx.OwnerSession.IsBot && ctx.Activated && !ctx.SuppressPulse &&
+                    trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim or SkillTrigger.PlayerKill or SkillTrigger.PlayerDeath)
+                    OnWeeklySkill?.Invoke(ctx);
 
                 if (!ctx.OwnerSession.IsBot && ShouldPulse(trigger, ctx.Activated, !ctx.SuppressPulse))
                     OnSkillTriggered?.Invoke(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
@@ -921,8 +927,12 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
         else
         {
-            ExecuteActionList(ctx, skill.Actions);
+            var result = ExecuteActionList(ctx, skill.Actions);
+            if (result.Succeeded == 0 || result.Failed > 0) ctx.SuppressPulse = true;
         }
+
+        if (!session.IsBot && ctx.Activated && !ctx.SuppressPulse)
+            OnWeeklySkill?.Invoke(ctx);
 
         float cooldown = skill.GetCooldown(level);
         if (ctx.Activated && cooldown > 0f)

@@ -208,11 +208,11 @@ internal sealed class SkillHud : IDisposable
         }
         Toast(true, "wcsRecap");
         Toast(false, "wcsNotice");
-        if (ExtendedIcons && weekly is { } view && bar != null && (pawnAlive || view.PreviewRace != null))
+        if (ExtendedIcons && weekly is { } view && bar != null && (pawnAlive || view.Preview))
         {
             Variant("wkHud", view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
-            Text("wkRace", view.PreviewRace ?? bar.RaceName);
-            Text("wkScore", $"{view.Book.Completed} / {view.Plan.Tasks.Length}");
+            Text("wkRace", view.FeaturedRace ?? bar.RaceName);
+            Text("wkScore", view.Paused ? "Paused" : $"{view.Book.Completed} / {view.Plan.Tasks.Length}");
             for (int i = 0; i < 6; i++)
             {
                 string row = $"wkRow{i}";
