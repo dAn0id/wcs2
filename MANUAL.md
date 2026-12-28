@@ -134,6 +134,30 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 > **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins (and server console / RCON) can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`Compare Default Configs`** or `wcs_sync_defaults [list|patch|all|<file>]`.
 
+### Race balance in 4.0.1
+
+| Skill | Rank 1 | Rank 8 |
+| --- | --- | --- |
+| [Toxic Cloud](https://github.com/dAn0id/wcs2/wiki/Witch-Doctor) | 3 damage every 0.5 s within 130 units | 9 damage every 0.5 s within 225 units |
+| Soul Harvest (`ability`) | 8 damage per enemy within 325 units | 20 damage per enemy within 500 units |
+| Spirit Walk | +20% speed for 1.2 s | +70% speed for 2.4 s |
+| Hex (`ultimate`, race level 8) | 800 units for 1.2 s | 2,000 units for 2.6 s |
+| [Entangling Roots](https://github.com/dAn0id/wcs2/wiki/Night-Elf) | 225 units for 1.3 s | 600 units for 2 s |
+
+Entangling Roots has a 20-second cooldown at every rank. Spirit Walk clears hit slowdown immediately. The outer Toxic Cloud ring matches its damage radius. Restocks keep the equipped weapon selected.
+
+**Existing servers** keep their active race files after `wcs_update stable`. Back up the entire WCS2 folder including SQLite before updating. Restart CS2 after the update and run `wcs_sync_defaults list` in the server console.
+
+If you use stock races, run the following commands to replace just these two race files with the bundled versions.
+
+```text
+wcs_sync_defaults witch_doctor
+wcs_sync_defaults night_elves
+wcs_reload validate
+```
+
+If you customized either race, merge its changes from `defaults/configs/races/` into `configs/races/` manually instead. Run `wcs_reload validate` before `wcs_reload`. Reconnect and spawn again to refresh passive effects. The 4.0.0 Workshop files already contain the required assets.
+
 ### 3. Configure Admins
 
 The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these flags during installation or later through **Admin setup only**. It accepts a SteamID64 directly or lists players who joined during setup. Check the full identity against your Steam account before granting access.
