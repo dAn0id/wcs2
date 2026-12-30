@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="330" height="20" role="img" aria-label="CS2 Compatibility: passing · 30.12.2026 02:13 UTC">
-  <title>CS2 Compatibility: passing · 30.12.2026 02:13 UTC</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="330" height="20" role="img" aria-label="CS2 Compatibility: passing · 30.12.2026 09:51 UTC">
+  <title>CS2 Compatibility: passing · 30.12.2026 09:51 UTC</title>
   <clipPath id="round"><rect width="330" height="20" rx="3"/></clipPath>
   <g clip-path="url(#round)">
     <path fill="#555" d="M0 0h115v20H0z"/>
@@ -7,6 +7,6 @@
   </g>
   <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
     <text x="57.5" y="14">CS2 Compatibility</text>
-    <text x="222.5" y="14">passing · 30.12.2026 02:13 UTC</text>
+    <text x="222.5" y="14">passing · 30.12.2026 09:51 UTC</text>
   </g>
 </svg>
