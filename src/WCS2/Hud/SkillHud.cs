@@ -209,27 +209,26 @@ internal sealed class SkillHud : IDisposable
         if (mini != null && ExtendedIcons && bar != null && pawnAlive)
         {
             Flag("miRoot","Mini",true);
-            Variant("miRoot","skin"+mini.Style);
-            if (mini.Style==HudDesign.Orbit)
+            bool compact = mini.Style != HudDesign.Classic;
+            // Shift both halves by half a tile pitch per unmatched visible effect.
+            if (compact && effects != null)
             {
-                Flag("miOrbit","hasDebuffs",effects?.Debuffs.Count > 0);
-                Flag("miOrbit","hasBuffs",effects?.Buffs.Count > 0);
-                Flag("miniWeekly","hasDebuffs",effects?.Debuffs.Count > 0);
-                Variant("miOrbitPortrait",mini.Portrait);
-                Text("miOrbitLevel",bar.Level.ToString());
-                Text("miBadCount",$"{Math.Min(8,effects?.Debuffs.Count ?? 0)} / 8");
-                Text("miGoodCount",$"{Math.Min(8,effects?.Buffs.Count ?? 0)} / 8");
-                Variant("miHpRing","ring"+Percent(mini.Hp,mini.MaxHp));
-                Variant("miArmorRing","ring"+Percent(mini.Armor,100));
+                int buffs = Math.Min(EffectsHud.Capacity, effects.Buffs.Count);
+                int debuffs = Math.Min(EffectsHud.Capacity, effects.Debuffs.Count);
+                string balance = "balance" + (EffectsHud.Capacity + buffs - debuffs);
+                if (buffs > 0) Variant("fxSide0", balance);
+                if (debuffs > 0) Variant("fxSide1", balance);
             }
-            if (mini.Style==HudDesign.Vektor)
-            {
-                Flag("miAmmoLine","shown",mini.Reserve.Length>0);
-                Variant("miAmmoFill","x"+mini.AmmoPercent);
-            }
+            bool totem = mini.Style == HudDesign.Totem;
+            if (totem) Variant("miAmmoFill", "ticks" + mini.MagazineTicks);
+            Flag("miRoot","compactHud",compact);
+            // Keep the original Workshop class for clients with the Veil test package.
+            Variant("miRoot",mini.Style == HudDesign.Arcane ? "skinVeil" : "skin"+mini.Style);
+            Flag("miRoot","hasItems",!hideBar && bar.Slots.Count > 0 && bar.Items.Count > 0);
             Text("miMoney",FormattableString.Invariant($"${mini.Cash:N0}"));
-            Text("miHp",$"HP   {mini.Hp} / {mini.MaxHp}");
-            Text("miArmor",$"ARMOR   {mini.Armor}");
+            if (compact) Text("miVeilMax",$"/ {mini.MaxHp}");
+            Text("miHp",totem ? $"{mini.Hp} / {mini.MaxHp}" : compact ? mini.Hp.ToString() : $"HP   {mini.Hp} / {mini.MaxHp}");
+            Text("miArmor",compact ? mini.Armor.ToString() : $"ARMOR   {mini.Armor}");
             Text("miGun",mini.Gun);
             Text("miClip",mini.Clip);
             Text("miReserve",mini.Reserve);
@@ -238,16 +237,23 @@ internal sealed class SkillHud : IDisposable
             Text("miRace",bar.RaceName);
             Text("miPoints",bar.Unspent>0 ? $"+{bar.Unspent} SP" : "");
             Variant("miPortrait",mini.Portrait);
-            Variant("miHpFill","x"+Percent(mini.Hp,mini.MaxHp));
-            Variant("miArmorFill","x"+Percent(mini.Armor,100));
-            Variant("miXp","x"+Percent(bar.Xp,bar.RequiredXp));
+            Variant("miHpFill",(compact && !totem ? "liquid" : "x")+Percent(mini.Hp,mini.MaxHp));
+            Variant("miArmorFill",(compact && !totem ? "liquid" : "x")+Percent(mini.Armor,100));
+            int progressPercent = Percent(bar.Xp,bar.RequiredXp);
+            if (mini.Style == HudDesign.Eclipse)
+            {
+                // Both segments stop at the portrait. Fill the left half first.
+                Variant("miXp","x"+Math.Min(100, 2 * progressPercent));
+                Variant("miXpRight","x"+Math.Max(0, 2 * progressPercent - 100));
+            }
+            else Variant("miXp","x"+progressPercent);
         }
-        else if (values.ContainsKey("miRoot.Mini")) { Flag("miRoot","Mini",false); Variant("miRoot","skinClassic"); }
+        else if (values.ContainsKey("miRoot.Mini")) { Flag("miRoot","Mini",false); Flag("miRoot","compactHud",false); Flag("miRoot","hasItems",false); Variant("miRoot","skinClassic"); }
         Toast(true, "wcsRecap");
         Toast(false, "wcsNotice");
         if (ExtendedIcons && weekly is { } view && bar != null && (pawnAlive || view.Preview))
         {
-            Variant("wkHud", mini != null ? (RadarSettings.Supports(mini.Style) ? (view.Position == 1 ? "miBeside" : "miBelow") : "miWeek") : view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
+            Variant("wkHud", mini != null ? (RadarSettings.Supports(mini.Style) ? (view.Position switch { 4 => "miArmorSide", 1 => "miBeside", _ => "miBelow" }) : "miWeek") : view.Position switch { 1 => "besideRadar", 2 => "belowScore", 3 => "betweenBuyArmor", _ => "belowRadar" });
             Text("wkRace", view.FeaturedRace ?? bar.RaceName);
             Text("wkScore", view.Paused ? "Paused" : $"{view.Book.Completed} / {view.Plan.Tasks.Length}");
             for (int i = 0; i < 6; i++)

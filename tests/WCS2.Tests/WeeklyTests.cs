@@ -134,23 +134,24 @@ public partial class MenuWorkflowTests
         menus.OpenSettingsMenu(Player);
         Click("HUD");
         Click("HUD Design");
-        Assert.Equal("On",Page.Details[Option("Weekly")]);
-        Click("HUD Design");
-        foreach (var label in new[]{"Beside radar","Below radar","Off","Beside radar"})
+        Assert.Equal("Arcane",Page.Details[Option("HUD Design")]);
+        foreach (var label in new[]{"Beside radar","Below radar","Beside armor","Off","Beside radar"})
         {
             Assert.Equal(label,Page.Details[Option("Weekly")]);
+            var current = HudPreference.Parse(session.ToDbRecords().Player.HudPreference);
+            if (label == "Beside armor") Assert.Equal(RadarMode.Armor,current.Radar.Arcane);
             Click("Weekly");
         }
         Click("HUD Design");
-        Assert.Equal("On",Page.Details[Option("Weekly")]);
-        Click("HUD Design");
-        Assert.Equal("Below radar",Page.Details[Option("Weekly")]);
-        Click("Weekly");
-        Assert.Equal("Off",Page.Details[Option("Weekly")]);
-        Assert.True(session.WeeklyHudEnabled);
-        var saved=HudPreference.Parse(session.ToDbRecords().Player.HudPreference).Radar;
-        Assert.Equal(RadarMode.Below,saved.Vektor);
-        Assert.Equal(RadarMode.Off,saved.Orbit);
+        Assert.Equal("Eclipse",Page.Details[Option("HUD Design")]);
+        foreach (var label in new[]{"Beside radar","Below radar","Beside armor","Off"})
+        {
+            Assert.Equal(label,Page.Details[Option("Weekly")]);
+            var radar = HudPreference.Parse(session.ToDbRecords().Player.HudPreference).Radar;
+            Assert.Equal(RadarMode.Below,radar.Arcane);
+            if (label == "Beside armor") Assert.Equal(RadarMode.Armor,radar.Eclipse);
+            Click("Weekly");
+        }
     }
 
     [Fact]
@@ -164,13 +165,12 @@ public partial class MenuWorkflowTests
         using var hud = new SkillHud();
         hud.SelectLayout(true);
         var prefs = RadarSettings.Parse(["Classic"]); var active = new HashSet<string>();
-        Assert.Null(prefs.Resolve(HudDesign.Runes,true));
-        Assert.Null(prefs.Resolve(HudDesign.Minimal,true));
-        Assert.Equal(RadarMode.Off,prefs.Resolve(HudDesign.Orbit,false));
-        foreach (var style in new[] { HudDesign.Vektor, HudDesign.Orbit })
+        Assert.Null(prefs.Resolve(HudDesign.Classic,true));
+        Assert.Equal(RadarMode.Off,prefs.Resolve(HudDesign.Eclipse,false));
+        foreach (var style in new[] { HudDesign.Arcane, HudDesign.Eclipse, HudDesign.Totem })
         {
             var mini = new MiniState(70,100,60,1500,"race_field_medic","GLOCK-18","10","/ 3"){Style=style};
-            var expected = style == HudDesign.Vektor ? new[]{"miBeside","miBelow","off"} : new[]{"miBelow","off","miBeside"};
+            var expected = new[]{"miBeside","miBelow","miArmorSide","off"};
             foreach (var anchor in expected)
             {
                 var view = WeeklyHud.Capture(session,plan,preview:true,radar:prefs.Resolve(style,true));
@@ -186,7 +186,7 @@ public partial class MenuWorkflowTests
             }
         }
         Assert.Equal(3,session.WeeklyHudPosition);
-        Assert.Equal(RadarMode.Beside,prefs.Resolve(HudDesign.Vektor,true));
+        Assert.Equal(RadarMode.Beside,prefs.Resolve(HudDesign.Arcane,true));
     }
 
     [Fact]

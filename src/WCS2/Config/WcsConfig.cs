@@ -237,9 +237,9 @@ public sealed class WcsConfig
     public string DefaultHudDesign
     {
         get => DefaultStyle.ToString();
-        set => DefaultStyle = Hud.HudPreference.Design(value) ?? Hud.HudDesign.Minimal;
+        set => DefaultStyle = Hud.HudPreference.Design(value) ?? Hud.HudDesign.Arcane;
     }
-    internal Hud.HudDesign DefaultStyle { get; private set; } = Hud.HudDesign.Minimal;
+    internal Hud.HudDesign DefaultStyle { get; private set; } = Hud.HudDesign.Arcane;
 
     [JsonPropertyName("item_hud_enabled")]
     public bool ItemHudEnabled { get; set; } = true;

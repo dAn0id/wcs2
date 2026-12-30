@@ -1,3 +1,4 @@
+.HUD_BUYMENU_VISIBLE .SpendScreen { visibility: collapse; }
 .SpendScreen { width: 100%; height: 100%; }
 .SpendWindow {
     horizontal-align: center; vertical-align: center;

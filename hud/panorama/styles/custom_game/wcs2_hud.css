@@ -1,3 +1,4 @@
+.HUD_BUYMENU_VISIBLE .WcsScreen { visibility: collapse; }
 .WcsScreen { width: 100%; height: 100%; }
 .WcsBar {
     horizontal-align: right; vertical-align: bottom; margin-right: 306px; margin-bottom: 10px;

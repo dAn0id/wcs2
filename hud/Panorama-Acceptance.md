@@ -27,8 +27,8 @@ Review diff.json for unexpected changes. [Historical local results](https://gith
 1. Use an isolated Linux test server and two restarted clients. Mount only one package with these paths. Test old plugin with new package, new plugin with old package in mode 1 and both new components in mode 2.
 2. Check !wcs, !wcsclose, !spendskills, !shop, !settings, !wcsadmin, wcs_hud_status, wcs_ui_status, models and Human Rift. Test long German labels, two languages, different pages, permission removal, reconnect, map change, hover and cursor release at 4:3, 16:9 and 21:9.
 3. Repeat the operator example with wcs_reload validate and wcs_reload in game. Capture screenshots and hashes before and after.
-4. With UI 2 and the dashboard enabled, check Minimal on a new profile. Cycle through all [five designs](../MANUAL.md#hud-designs). Reconnect and verify the saved choice overrides the server default.
-5. While alive, verify eight sample shop icons and up to eight tiles per effect row. Leave HUD and verify the original inventory and effects. Test visibility switches, Classic position conflicts and separate Vektor and Orbit Weekly positions.
-6. Fire and reload in Vektor. Check the magazine gauge with full, partial and empty magazines.
+4. With UI 2 and the dashboard enabled, check Arcane on a new profile. Cycle through all [four designs](../MANUAL.md#hud-designs). Reconnect and verify the saved choice overrides the server default.
+5. While alive, verify eight sample shop icons and up to eight tiles per effect row. Leave HUD and verify the original inventory and effects. Test visibility switches, Classic position conflicts and separate Arcane, Eclipse and Totem Weekly positions.
+6. Check both compact designs at 1080p and 4K. Buy the first item and remove the last. Verify that effects move up and back down and that the CS2 buy menu hides all panels.
 7. Only after approval, back up the existing item and update it. Keep 3861001356 in mm_extra_addons only and mm_addon_mount_download at 1 in game/csgo/cfg/multiaddonmanager/multiaddonmanager.cfg. Restart clients and verify assets before enabling version 2.
 8. For rollback, select version 1 and reload. Restore the previous package on the same item if approved. Preserve player data and custom configuration.

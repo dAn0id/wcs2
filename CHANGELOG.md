@@ -4,6 +4,20 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.2] - 2026-12-30
+
+### HUD and Weekly Challenge
+
+- Choose Classic, Arcane, Eclipse or Totem in `!settings` under HUD. Arcane is the default when no supported personal selection or server override is present.
+- Arcane uses round health and armor gauges. Eclipse uses faceted crystals and a split XP bar. Totem shows magazine capacity with a segmented gauge.
+- The Weekly tracker identifies the challenge race even when progress is paused. Each design remembers its own tracker position.
+- Arcane, Eclipse and Totem group buffs and debuffs above the item row and reclaim the space when the row is empty.
+
+### Upgrading
+
+- Update [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) on the server and clients before using the new HUDs.
+- Minimal, Vektor, Runes and Orbit have been retired. Players with those selections follow the server default. Set `default_hud_design` in `configs/wcs.json` to override Arcane. Explicit supported player choices take priority.
+
 ## [4.0.1] - 2026-12-28
 
 ### Witch Doctor

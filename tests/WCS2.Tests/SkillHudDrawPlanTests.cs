@@ -351,7 +351,7 @@ public class SkillHudDrawPlanTests
         var ops = hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini);
         Assert.True(FlagOf(ops,"miRoot","Mini"));
         Assert.Equal("$1,000",TextOf(ops,"miMoney"));
-        Assert.True(FlagOf(ops,"miHpFill","x56"));
+        Assert.True(FlagOf(ops,"miHpFill","liquid56"));
         Assert.True(FlagOf(ops,"miPortrait","race_flame_predator"));
         Assert.Equal("/ 3",TextOf(ops,"miReserve"));
         Assert.True(FlagOf(ops,"miShade5","cd70"));
@@ -366,22 +366,96 @@ public class SkillHudDrawPlanTests
         Assert.Equal("",TextOf(changed,"miClip"));
     }
 
+    [Theory]
+    [InlineData(0,0,0)]
+    [InlineData(25,50,0)]
+    [InlineData(50,100,0)]
+    [InlineData(75,100,50)]
+    [InlineData(100,100,100)]
+    public void EclipseXpFillsAroundPortrait(int xp, int left, int right)
+    {
+        using var hud = new SkillHud();
+        hud.SelectLayout(true);
+        var mini = new MiniState(80,100,60,0,"race_custom","P250","10","/ 3"){Style=HudDesign.Eclipse};
+        var bar = Bar(Slot("a")) with { Xp = xp };
+        var ops = hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini);
+        Assert.True(FlagOf(ops,"miXp","x"+left));
+        Assert.True(FlagOf(ops,"miXpRight","x"+right));
+    }
+
+    [Theory]
+    [InlineData(0, 13, 0)]
+    [InlineData(1, 30, 1)]
+    [InlineData(11, 13, 11)]
+    [InlineData(30, 30, 13)]
+    [InlineData(32, 30, 13)]
+    [InlineData(0, 0, 0)]
+    [InlineData(0, 200, 0)]
+    [InlineData(1, 200, 1)]
+    [InlineData(100, 200, 7)]
+    [InlineData(200, 200, 13)]
+    public void TotemMagazineTicks(int clip, int capacity, int expected)
+        => Assert.Equal(expected,MiniState.Ticks(clip, capacity));
+
+    [Theory]
+    [InlineData(4,1,11)]
+    [InlineData(0,5,3)]
+    [InlineData(1,0,9)]
+    [InlineData(3,3,8)]
+    [InlineData(10,2,14)]
+    [InlineData(1,11,1)]
+    public void CenterEffectsAcrossBothGroups(int buffs,int debuffs,int balance)
+    {
+        var fx = new EffectsHud();
+        for (int i=0;i<buffs;i++) fx.Buffs.Add(new("wing","Gravity","Demo"));
+        for (int i=0;i<debuffs;i++) fx.Debuffs.Add(new("snow","Slow","Demo"));
+        foreach (var style in Enum.GetValues<HudDesign>())
+        {
+            using var hud = new SkillHud();
+            hud.SelectLayout(true);
+            var mini = style == HudDesign.Classic ? null : new MiniState(80,100,60,0,"race_custom","P250","10","/ 3"){Style=style};
+            var ops = hud.BuildDrawPlan(1,Bar(Slot("a")),false,-1,10,true,false,effects:fx,mini:mini);
+            Assert.Equal(mini != null && buffs > 0, FlagOf(ops,"fxSide0","balance"+balance) == true);
+            Assert.Equal(mini != null && debuffs > 0, FlagOf(ops,"fxSide1","balance"+balance) == true);
+        }
+    }
+
+    [Fact]
+    public void ItemRowOnlyReservesSpaceWhileVisible()
+    {
+        foreach (var style in new[] { HudDesign.Arcane, HudDesign.Eclipse, HudDesign.Totem })
+        {
+            using var hud = new SkillHud();
+            hud.SelectLayout(true);
+            var mini = new MiniState(80,100,60,0,"race_custom","P250","10","/ 3"){Style=style};
+            var empty = Bar(Slot("a"));
+            var full = empty with { Items = new[] { "axe" } };
+            foreach (var (bar,hidden,visible) in new[]{(full,false,true),(empty,false,false),(full,false,true),(full,true,false)})
+            {
+                var ops = hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini,hideBar:hidden);
+                Assert.Equal(visible,FlagOf(ops,"miRoot","hasItems"));
+                if (!hidden) Assert.Equal(visible,FlagOf(ops,"wcsItems","shown"));
+                Apply(hud,1,ops);
+            }
+        }
+    }
+
     [Fact]
     public void AllStylesCanSwitchDuringACooldown()
     {
         var hud=new SkillHud();hud.SelectLayout(true);
         foreach (var n in new[]{4,5,6}) {
             var bar=Bar(Enumerable.Range(0,n).Select(i=>Slot("s"+i,4,4,5) with {Arc=40}).ToArray());
-            foreach(var style in new[]{HudDesign.Minimal,HudDesign.Vektor,HudDesign.Runes,HudDesign.Orbit}) {
+            foreach(var style in new[]{HudDesign.Arcane,HudDesign.Eclipse,HudDesign.Totem}) {
                 Assert.Equal(style,HudDesignCycle.Parse(HudDesignCycle.Save(style,false)));
-                var mini=new MiniState(70,100,60,1500,"race_field_medic","GLOCK-18","10","/ 3"){Style=style,AmmoPercent=50};
+                var mini=new MiniState(70,100,60,1500,"race_field_medic","GLOCK-18","10","/ 3"){Style=style};
                 var ops=hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini);
-                Assert.True(FlagOf(ops,"miRoot","skin"+style));
+                Assert.True(FlagOf(ops,"miRoot",style == HudDesign.Arcane ? "skinVeil" : "skin"+style));
                 var calls=Apply(hud,1,ops);
                 Assert.Empty(Apply(hud,1,hud.BuildDrawPlan(1,bar,false,-1,10,true,false,mini:mini)));
             }
             var back=hud.BuildDrawPlan(1,bar,false,-1,11,true,false);
-            Assert.False(FlagOf(back,"miRoot","skinOrbit"));
+            Assert.False(FlagOf(back,"miRoot","skinTotem"));
             Apply(hud,1,back);
         }
     }

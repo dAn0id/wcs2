@@ -120,7 +120,7 @@ Use an interactive terminal such as PuTTY with `curl` and CA certificates instal
 
 The wizard registers [Workshop item 3861001356](https://steamcommunity.com/sharedfiles/filedetails/?id=3861001356) in `mm_extra_addons` for the server and clients. Players normally receive the HUD, particles and [optional player models](https://github.com/dAn0id/wcs2/wiki/Player-Models) when they connect.
 
-**[HUD designs in 4.0.0](https://github.com/dAn0id/wcs2/wiki/HUD-Designs)** · Choose Classic, Minimal, Vektor, Runes or Orbit in `!settings → HUD`. Preview a full shop row, buffs and debuffs while you choose. Panorama UI 2 starts with Minimal unless the server sets another `default_hud_design` in `configs/wcs.json`. Your own choice takes priority.
+**[HUD designs](https://github.com/dAn0id/wcs2/wiki/HUD-Designs)** · Choose Classic, Arcane, Eclipse or Totem in `!settings → HUD`. Preview a full shop row, buffs and debuffs while you choose. Panorama UI 2 starts with Arcane unless the server sets another `default_hud_design` in `configs/wcs.json`. Your own choice takes priority.
 
 Open `!weekly` for two race-specific goals and four general objectives. All 21 bundled races have their own tasks. A paused tracker shows which race to play. Use `!settings → HUD` to position or hide the skillbar, weekly tracker and status effects. [Weekly Challenge and HUD guide](https://github.com/dAn0id/wcs2/wiki/Weekly-Challenge)
 

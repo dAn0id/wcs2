@@ -12,7 +12,7 @@ The equipped item row shares the skill bar’s position and visibility. See [equ
 
 All active races now use their configured skills in order. Up to six slots fit on one bar. Longer lists rotate every six seconds. Unknown skills use their configured name and an icon based on the action or trigger. No extra Workshop upload is needed for custom races. Use `!skillpreview [race_key]` for a 15-second sample without changing progression, or `!orcpreview` for Orcish Horde. The sample uses illustrative ranks and simulated ability and ultimate timers. Live play uses actual ranks and cooldowns.
 
-Open **!settings → HUD → HUD Design** in Panorama UI 2 to cycle through Classic, Minimal (default), Vektor, Runes and Orbit. While alive, preview sample items and effects until you leave the HUD page. See [HUD designs](../MANUAL.md#hud-designs) for saved preferences and Weekly positions.
+Open **!settings → HUD → HUD Design** in Panorama UI 2 to cycle through Classic, Arcane (default), Eclipse and Totem. While alive, preview sample items and effects until you leave the HUD page. See [HUD designs](../MANUAL.md#hud-designs) for saved preferences and Weekly positions.
 
 The bar shows active race prestige and level. The scoreboard and chat show total prestige across races. All WCS menus use Panorama by default, including settings and admin tools. Only classic settings show the saved fallback style. Old interface preferences no longer override Panorama.
 

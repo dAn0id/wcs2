@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="85" height="100" viewBox="0 0 170 200">
+<defs>
+<radialGradient id="core" cx="45%" cy="91%" r="86%"><stop offset="0" stop-color="#fff3cd"/><stop offset="0.19" stop-color="#ff8664"/><stop offset="0.42" stop-color="#ed163e"/><stop offset="0.72" stop-color="#880422"/><stop offset="1" stop-color="#300520"/></radialGradient>
+<linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#ffbeb6"/><stop offset="0.38" stop-color="#ff3c51"/><stop offset="1" stop-color="#480526"/></linearGradient>
+</defs>
+<g transform="translate(85 100)">
+<path fill="#bd1544" d="M0 -100L85 -52V52L0 100 -85 52V-52Z"/>
+<path fill="#f96482" d="M0 -99 48 -52 85 -52Z"/><path fill="#e52b51" d="M0 -99 0 -70 48 -52Z"/><path fill="#8d1741" d="M48 -52 85 -52 60 17Z"/><path fill="#740c32" d="M85 -52 60 17 85 52Z"/><path fill="#ff98a6" d="M85 -52 64 6 76 -16Z"/><path fill="#ff4769" d="M85 52 46 47 0 99Z"/><path fill="#6d1031" d="M85 52 60 17 46 47Z"/><path fill="#d52654" d="M0 99 46 47 0 75Z"/><path fill="#bd1544" d="M0 -70 48 -52 60 17 46 47 0 75Z"/><path fill="#a10e39" d="M0 75 46 47 0 56Z"/><g transform="scale(-1 1)"><path fill="#f96482" d="M0 -99 48 -52 85 -52Z"/><path fill="#e52b51" d="M0 -99 0 -70 48 -52Z"/><path fill="#8d1741" d="M48 -52 85 -52 60 17Z"/><path fill="#740c32" d="M85 -52 60 17 85 52Z"/><path fill="#ff98a6" d="M85 -52 64 6 76 -16Z"/><path fill="#ff4769" d="M85 52 46 47 0 99Z"/><path fill="#6d1031" d="M85 52 60 17 46 47Z"/><path fill="#d52654" d="M0 99 46 47 0 75Z"/><path fill="#bd1544" d="M0 -70 48 -52 60 17 46 47 0 75Z"/><path fill="#a10e39" d="M0 75 46 47 0 56Z"/></g>
+<path fill="#ffb1b8" d="M-84 -52L0 -99 -49 -55Z M-48 -52L0 -70 -34 -53 -57 -6Z"/>
+<path fill="#570928" d="M0 -70L48 -52 60 17 42 -46Z M84 -52L84 52 68 13Z M-45 47L0 75 46 47 0 59Z"/>
+<path fill="#ff6382" d="M-84 51L-46 47 0 99Z M46 47L84 52 6 94Z M-60 17L-48 -52 -53 12 -46 47Z"/>
+<path fill="#ffb1b8" d="M-82 -51L-49 -52 -76 -47 -68 -17Z M46 47L81 52 30 67Z"/>
+<path fill="url(#core)" d="M0 -70L48 -52 60 17 46 47 0 75 -46 47 -60 17 -48 -52Z"/>
+<path fill="url(#rim)" d="M-84 -52L0 -99 84 -52 48 -52 0 -70 -48 -52Z"/>
+<path fill="url(#rim)" d="M-84 -51L-48 -52 -60 17 -84 51Z"/>
+<path fill="#fffafa" d="M-80 -53L-13 -91 -49 -56Z M-48 -51L-7 -67 -42 -49 -55 -8Z"/>
+<path d="M0 -99L84 -52V52L0 99 -84 52V-52Z" fill="none" stroke="#ff98a6" stroke-width="2"/>
+</g></svg>

@@ -244,7 +244,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.1)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.2)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -347,16 +347,15 @@ In Panorama UI 2 with the dashboard enabled, open **!settings → HUD → HUD De
 | Design | Layout | Weekly |
 | --- | --- | --- |
 | Classic | Standard CS2 vitals and separate skills | Below radar by default, beside radar, below score, between buy and armor, or Off |
-| Minimal | Health and armor bars, ammo above portrait | Between portrait and skills or Off |
-| Vektor | Angled panels and magazine gauge | Beside radar by default, below radar or Off |
-| Runes | Gold frames and shop icons above skills | Far right or Off |
-| Orbit | Circular gauges and skills, buffs fill from right to left | Below radar by default, beside radar or Off |
+| Arcane | Gold frame and round health and armor gauges | Beside radar, below radar, beside armor or Off |
+| Totem | Horizontal health and armor bars with a 13-segment ammo gauge scaled to magazine capacity | Beside radar, below radar, beside armor or Off |
+| Eclipse | Faceted crystals and XP split around the portrait | Beside radar, below radar, beside armor or Off |
 
-In Classic, **Skillbar** cycles through Bottom Right (default), Bottom Center, Bottom Left and Off. Bottom Left shares space with Weekly and may overlap chat while typing. The last panel selected there takes priority and the other returns to its default. The other four designs share a separate Skillbar On/Off switch. Minimal and Runes share Weekly visibility with Classic. Vektor and Orbit save their own Weekly choices.
+In Classic, **Skillbar** cycles through Bottom Right (default), Bottom Center, Bottom Left and Off. Bottom Left shares space with Weekly and may overlap chat while typing. The last panel selected there takes priority and the other returns to its default. Arcane, Eclipse and Totem share a Skillbar switch and save Weekly positions separately. These three designs center the visible effects as a single row, with buffs on the left and debuffs on the right. When the item row disappears, effects move down to fill the gap. Opening the CS2 buy menu hides the WCS panels.
 
 Update Workshop item `3861001356` on the server and clients before enabling the new designs. While alive with the HUD menu open, enabled rows show eight sample shop items and fill unused effect slots with tiles marked Demo. Closing the menu restores the live display.
 
-Set `"default_hud_design": "Minimal"` in `configs/wcs.json` and run `wcs_reload` to change the server default. Names are case-insensitive. Missing or unknown values select Minimal. A player's explicit choice is stored in SQLite and overrides the server default.
+Set `"default_hud_design": "Arcane"` in `configs/wcs.json` and run `wcs_reload` to change the server default. Names are case-insensitive. Missing or unknown values select Arcane. Players who previously chose Minimal, Vektor, Runes or Orbit follow the server default. A player's explicit choice is stored in SQLite and overrides the server default.
 
 **!settings → HUD → Buffs & Debuffs** shows up to eight buffs and eight debuffs in Panorama UI 2. Classic places them beside the team emblem in two rows of four. If more effects are active, the last slot counts the remaining effects. Speed and gravity show the net change. The green tiles **Fall OFF**, **Steps OFF** and **Recoil OFF** indicate that fall damage, footstep sounds or recoil are disabled. They disappear when the respective buff ends. A clockwise shade tracks the next timed change. Drain on the drop indicates the activation chance of Vampiric Aura, while Leech on the fang indicates the damage fraction healed on a successful proc. The settings preview uses sample values.
 

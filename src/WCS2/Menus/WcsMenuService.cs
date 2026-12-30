@@ -1990,7 +1990,7 @@ public sealed partial class WcsMenuService
                 {
                     Card(settings, "Weekly", "calendar", p => CycleHud(p, () =>
                         session.HudPreference = preference with { Radar = preference.Radar.Cycle(design, session.WeeklyHudEnabled) }),
-                        mode switch { RadarMode.Beside => "Beside radar", RadarMode.Below => "Below radar", _ => "Off" });
+                        mode switch { RadarMode.Beside => "Beside radar", RadarMode.Below => "Below radar", RadarMode.Armor => "Beside armor", _ => "Off" });
                 }
                 else if (Weekly?.Current != null)
                     Card(settings,"Weekly","calendar",p=>CycleHud(p,()=>session.WeeklyHudEnabled = !session.WeeklyHudEnabled),

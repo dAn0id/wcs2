@@ -522,30 +522,31 @@ public partial class MenuWorkflowTests
     public void HudDesignConfigReadsDefaultAndOverrides()
     {
         static string Read(string json) => System.Text.Json.JsonSerializer.Deserialize<WcsConfig>(json)!.DefaultHudDesign;
-        Assert.Equal("Minimal", Read("{}"));
-        Assert.Equal("Minimal", Read("{\"default_hud_design\":\"unknown\"}"));
-        foreach (var name in new[] { "Classic", "Minimal", "Vektor", "Runes", "Orbit" })
+        Assert.Equal("Arcane", Read("{}"));
+        Assert.Equal("Arcane", Read("{\"default_hud_design\":\"unknown\"}"));
+        Assert.Equal("ArcaneNoSkills|Beside|Below|Armor", WCS2.Hud.HudPreference.Parse("VeilNoSkills|Beside|Below|Armor").Save());
+        foreach (var name in new[] { "Classic", "Arcane", "Eclipse", "Totem" })
             Assert.Equal(name, Read("{\"default_hud_design\":\"" + name.ToLowerInvariant() + "\"}"));
     }
 
     [Fact]
-    public void MinimalHudSettingsRoundTrip()
+    public void CompactHudSettingsRoundTrip()
     {
         Assert.True(menus.InstallMenus(MenuCatalog.Load(MenuDir())));
         menus.ExtendedHud = () => true;
         session.SkillHudPosition = 2;
         menus.OpenSettingsMenu(Player);
         Click("HUD");
-        Assert.Equal("Minimal", Page.Details[Option("HUD Design")]);
+        Assert.Equal("Arcane", Page.Details[Option("HUD Design")]);
         Assert.Null(session.ToDbRecords().Player.HudPreference);
         Click("Skillbar");
         Assert.True(session.HudPreference.HideSkills);
         Assert.Null(session.HudPreference.Style);
-        config.DefaultHudDesign = " orbit ";
+        config.DefaultHudDesign = " eclipse ";
         menus.OpenSettingsMenu(Player);
         Click("HUD");
-        Assert.Equal("Orbit", Page.Details[Option("HUD Design")]);
-        foreach (var next in new[]{"Classic","Minimal","Vektor","Runes","Orbit"})
+        Assert.Equal("Eclipse", Page.Details[Option("HUD Design")]);
+        foreach (var next in new[]{"Totem","Classic","Arcane","Eclipse"})
         {
             Click("HUD Design");
             Assert.Equal(next, Page.Details[Option("HUD Design")]);
@@ -553,10 +554,10 @@ public partial class MenuWorkflowTests
             Assert.True(session.HudPreference.HideSkills);
         }
         config.DefaultHudDesign = "bad";
-        Assert.Equal("Minimal",config.DefaultHudDesign);
+        Assert.Equal("Arcane",config.DefaultHudDesign);
         menus.OpenSettingsMenu(Player);
         Click("HUD");
-        Assert.Equal("Orbit", Page.Details[Option("HUD Design")]);
+        Assert.Equal("Eclipse", Page.Details[Option("HUD Design")]);
         Assert.Equal(2,session.SkillHudPosition);
     }
 }

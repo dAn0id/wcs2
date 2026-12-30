@@ -379,7 +379,7 @@
 .Mini .FxSide.single .FxTile { transform: translateY(0px); }
 .Mini #wkHud { horizontal-align: left; vertical-align: bottom; margin-left: 1031px; margin-bottom: 3px; width: 272px; height: 158px; }
 .Mini .WeeklyBox, .Mini .SkillBody { background-color: #00000000; }
-.Mini #miClassicTitle, .Mini .WeeklyRace, .Mini .WcsBar .Race, .Mini .WcsBar .SkillPoints, .Mini .WcsBar .Track { visibility: collapse; }
+.Mini #miClassicTitle, .Mini .WcsBar .Race, .Mini .WcsBar .SkillPoints, .Mini .WcsBar .Track { visibility: collapse; }
 .Mini .WcsBar .ShieldTrack.charged { visibility: visible; }
 .Mini #miWeekHead, .Mini #miSkillsHead { font-family: Stratum2; text-align: center; white-space: nowrap; text-overflow: shrink; font-weight: bold; color: #fff4dc; font-size: 17px; text-align: left; color: #d5e5f7; }
 .Mini .WeeklyRow { width: 94%; }
@@ -918,13 +918,433 @@
 
 
 /* Mirror the eight buff slots from the HP panel toward the wallet. */
-.skinOrbit #fxTile0 { margin-left: 329px; }
-.skinOrbit #fxTile1 { margin-left: 282px; }
-.skinOrbit #fxTile2 { margin-left: 235px; }
-.skinOrbit #fxTile3 { margin-left: 188px; }
-.skinOrbit #fxTile4 { margin-left: 141px; }
-.skinOrbit #fxTile5 { margin-left: 94px; }
-.skinOrbit #fxTile6 { margin-left: 47px; }
-.skinOrbit #fxTile7 { margin-left: 0px; }
+.skinOrbit #fxTile0, .compactHud #fxTile0 { margin-left: 329px; }
+.skinOrbit #fxTile1, .compactHud #fxTile1 { margin-left: 282px; }
+.skinOrbit #fxTile2, .compactHud #fxTile2 { margin-left: 235px; }
+.skinOrbit #fxTile3, .compactHud #fxTile3 { margin-left: 188px; }
+.skinOrbit #fxTile4, .compactHud #fxTile4 { margin-left: 141px; }
+.skinOrbit #fxTile5, .compactHud #fxTile5 { margin-left: 94px; }
+.skinOrbit #fxTile6, .compactHud #fxTile6 { margin-left: 47px; }
+.skinOrbit #fxTile7, .compactHud #fxTile7 { margin-left: 0px; }
 .skinOrbit #fxSide0 { margin-left: 203px; }
 .skinMinimal #wcsItems { margin-bottom: 9px; }
+
+/* Veil. All dimensions use Panorama's 1080p coordinate system. */
+#miVeilMax, #miVeilArmor { visibility: collapse; }
+.compactHud #miBase { horizontal-align: center; width: 730px; height: 135px; }
+.compactHud #miSkin { visibility: visible; width: 730px; height: 135px; background-size: 100% 100%; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_veil.vsvg"); }
+.compactHud #miniBack, .compactHud #miniWeekly, .compactHud #miniSkills, .compactHud #miCart, .compactHud #miWallet, .compactHud #miMag.shown, .compactHud #miSkillsHead, .compactHud #wcsBar .Cell .Caption { visibility: collapse; }
+.compactHud #miniVitals, .compactHud #miniCenter { width: 730px; height: 135px; margin: 0px; background-color: #00000000; border: 0px solid #00000000; }
+.compactHud #miBase #miRace, .compactHud #miBase #miPoints { margin-left: 122px; width: 61px; text-align: center; color: #efcf94; font-size: 13px; }
+.compactHud #miBase #miRace { margin-top: 40px; height: 30px; white-space: normal; }
+.compactHud #miBase #miPoints { margin-top: 73px; }
+.compactHud #miXpBar { margin-left: 188px; margin-top: 98px; width: 354px; height: 7px; background-color: #090812; border: 1px solid #997546; }
+.compactHud #miXp { background-color: #ffce75; }
+.compactHud #miHpTrack, .compactHud #miArmorTrack { width: 92px; height: 92px; margin-top: 22px; border-radius: 50%; overflow: clip; border: 0px solid #00000000; }
+.compactHud #miHpTrack { margin-left: 15px; background-color: #2a0a13; }
+.compactHud #miArmorTrack { margin-left: 623px; background-color: #07142a; }
+.skinVeil #miHpFill, .skinVeil #miArmorFill, .skinEclipse #miHpFill, .skinEclipse #miArmorFill { width: 100%; vertical-align: bottom; }
+.compactHud #miHpFill { background-color: gradient(radial, 50% 80%, 0% 0%, 74% 86%, from(#ff7958), color-stop(0.45, #d11934), to(#4f0918)); }
+.compactHud #miArmorFill { background-color: gradient(radial, 50% 80%, 0% 0%, 74% 86%, from(#58eeff), color-stop(0.45, #0983df), to(#091942)); }
+.compactHud #miHpRing, .compactHud #miArmorRing { visibility: visible; width: 92px; height: 92px; border-radius: 50%; background-color: gradient(linear, 0% 0%, 0% 100%, from(#ffffff66), color-stop(0.22, #ffffff00), to(#00000033)); }
+.compactHud #miHeart, .compactHud #miShield { visibility: visible; margin-top: 36px; width: 16px; height: 16px; background-size: 100% 100%; wash-color: #fff3df; z-index: 3; }
+.compactHud #miHeart { margin-left: 53px; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_heart.vsvg"); }
+.compactHud #miShield { margin-left: 661px; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_shield.vsvg"); }
+.compactHud #miBase #miHp, .compactHud #miBase #miArmor { font-size: 32px; max-width: 82px; }
+.compactHud #miBase #miVeilMax, .compactHud #miBase #miVeilArmor { visibility: visible; margin-top: 62px; width: fit-children; max-width: 70px; horizontal-align: center; text-align: center; font-size: 12px; text-shadow: 1px 1px 2px 2 #000000; }
+.compactHud #miPortrait { margin-left: 325px; margin-top: 21px; width: 80px; height: 80px; }
+.compactHud #miBase #miLevel { margin-top: 90px; height: 23px; font-size: 18px; color: #ffe3a2; background-color: #110e15; border-radius: 9px; }
+.compactHud #miGunBox { margin-left: 549px; margin-top: 38px; width: 61px; height: 21px; }
+.compactHud #miBase #miGun { max-width: 56px; font-size: 13px; color: #efcf94; }
+.compactHud #miBase #miClip { margin-left: 545px; margin-top: 58px; width: 42px; font-size: 29px; }
+.skinVeil #miBase #miClip { margin-left: 0px; horizontal-align: center; width: fit-children; max-width: 36px; white-space: nowrap; text-overflow: shrink; }
+.compactHud #miBase #miReserve { margin-left: 588px; margin-top: 70px; width: 26px; font-size: 14px; color: #efcf94; }
+.compactHud #wkHud { vertical-align: top; margin-bottom: 0px; width: 284px; }
+.compactHud #wkHud.miArmorSide { vertical-align: bottom; margin-left: 1342px; margin-bottom: 6px; margin-top: 0px; height: 165px; }
+.compactHud #wkHud .WeeklyBox { background-color: #110f17ee; border-top: 2px solid #e8ba72; }
+/* Reserve room for the featured race even when the score reads Paused. */
+.compactHud #miWeekHead { color: #facd85; width: 37%; font-size: 14px; margin-top: 1px; }
+.compactHud .WeeklyHead .WeeklyRace { horizontal-align: left; margin-left: 38%; width: 40%; white-space: nowrap; text-overflow: shrink; font-weight: bold; color: #fff4ea; font-size: 13px; margin-top: 2px; }
+.compactHud .WeeklyHead .WeeklyScore { width: fit-children; max-width: 55px; white-space: nowrap; font-size: 14px; margin-top: 1px; }
+.compactHud #fxSide0, .compactHud #fxSide1 { horizontal-align: center; margin-left: 0px; margin-bottom: 136px; }
+.compactHud.hasItems #fxSide0, .compactHud.hasItems #fxSide1 { margin-bottom: 172px; }
+.skinVeil #wcsItems { width: 288px; horizontal-align: center; background-color: gradient(linear, 0% 0%, 0% 100%, from(#302531f7), to(#110e16f7)); border: 1px solid #d5ab69; border-radius: 6px; }
+.compactHud #wcsItems { transform: translateY(4px); }
+.compactHud #wcsBar { horizontal-align: center; margin-left: 0px; width: 360px; }
+.compactHud #wcsBar .SkillBody { height: 135px; }
+.compactHud #wcsBar .ShieldTrack.charged { margin-top: 113px; width: 118px; margin-left: 6px; }
+.compactHud #wcsBar .Tile { border-color: #deb778; background-color: #351d31; }
+.compactHud #wcsBar .Cell .Rank { height: 15px; font-size: 13px; padding: 0px 3px; }
+.compactHud #wcsBar .Cell .Time { font-size: 19px; }
+.compactHud #wcsBar.size1 .Cell { width: 54px; height: 54px; margin-top: 39px; }
+.compactHud #wcsBar.size1 .Tile { width: 54px; height: 54px; }
+.compactHud #wcsBar.size1 .Art { width: 45px; height: 45px; }
+.compactHud #wcsBar.size1 .Slot0 { margin-left: 38px; }
+.compactHud #wcsBar.size2 .Cell { width: 54px; height: 54px; margin-top: 39px; }
+.compactHud #wcsBar.size2 .Tile { width: 54px; height: 54px; }
+.compactHud #wcsBar.size2 .Art { width: 45px; height: 45px; }
+.compactHud #wcsBar.size2 .Slot0 { margin-left: 38px; }
+.compactHud #wcsBar.size2 .Slot1 { margin-left: 268px; }
+.compactHud #wcsBar.size3 .Cell { width: 54px; height: 54px; margin-top: 39px; }
+.compactHud #wcsBar.size3 .Tile { width: 54px; height: 54px; }
+.compactHud #wcsBar.size3 .Art { width: 45px; height: 45px; }
+.compactHud #wcsBar.size3 .Slot0 { margin-left: 5px; }
+.compactHud #wcsBar.size3 .Slot1 { margin-left: 68px; }
+.compactHud #wcsBar.size3 .Slot2 { margin-left: 268px; }
+.compactHud #wcsBar.size4 .Cell { width: 54px; height: 54px; margin-top: 39px; }
+.compactHud #wcsBar.size4 .Tile { width: 54px; height: 54px; }
+.compactHud #wcsBar.size4 .Art { width: 45px; height: 45px; }
+.compactHud #wcsBar.size4 .Slot0 { margin-left: 5px; }
+.compactHud #wcsBar.size4 .Slot1 { margin-left: 68px; }
+.compactHud #wcsBar.size4 .Slot2 { margin-left: 238px; }
+.compactHud #wcsBar.size4 .Slot3 { margin-left: 301px; }
+.compactHud #wcsBar.size5 .Cell { width: 36px; height: 36px; margin-top: 48px; }
+.compactHud #wcsBar.size5 .Tile { width: 36px; height: 36px; }
+.compactHud #wcsBar.size5 .Art { width: 27px; height: 27px; }
+.compactHud #wcsBar.size5 .Cell .Rank { height: 14px; font-size: 12px; padding: 0px 2px; }
+.compactHud #wcsBar.size5 .Cell .Time { font-size: 14px; }
+.compactHud #wcsBar.size5 .Slot0 { margin-left: 7px; }
+.compactHud #wcsBar.size5 .Slot1 { margin-left: 47px; }
+.compactHud #wcsBar.size5 .Slot2 { margin-left: 87px; }
+.compactHud #wcsBar.size5 .Slot3 { margin-left: 257px; }
+.compactHud #wcsBar.size5 .Slot4 { margin-left: 297px; }
+.compactHud #wcsBar.size6 .Cell { width: 36px; height: 36px; margin-top: 48px; }
+.compactHud #wcsBar.size6 .Tile { width: 36px; height: 36px; }
+.compactHud #wcsBar.size6 .Art { width: 27px; height: 27px; }
+.compactHud #wcsBar.size6 .Cell .Rank { height: 14px; font-size: 12px; padding: 0px 2px; }
+.compactHud #wcsBar.size6 .Cell .Time { font-size: 14px; }
+.compactHud #wcsBar.size6 .Slot0 { margin-left: 7px; }
+.compactHud #wcsBar.size6 .Slot1 { margin-left: 47px; }
+.compactHud #wcsBar.size6 .Slot2 { margin-left: 87px; }
+.compactHud #wcsBar.size6 .Slot3 { margin-left: 237px; }
+.compactHud #wcsBar.size6 .Slot4 { margin-left: 277px; }
+.compactHud #wcsBar.size6 .Slot5 { margin-left: 317px; }
+.compactHud .Progress.liquid0 { height: 0%; }
+.compactHud .Progress.liquid1 { height: 1%; }
+.compactHud .Progress.liquid2 { height: 2%; }
+.compactHud .Progress.liquid3 { height: 3%; }
+.compactHud .Progress.liquid4 { height: 4%; }
+.compactHud .Progress.liquid5 { height: 5%; }
+.compactHud .Progress.liquid6 { height: 6%; }
+.compactHud .Progress.liquid7 { height: 7%; }
+.compactHud .Progress.liquid8 { height: 8%; }
+.compactHud .Progress.liquid9 { height: 9%; }
+.compactHud .Progress.liquid10 { height: 10%; }
+.compactHud .Progress.liquid11 { height: 11%; }
+.compactHud .Progress.liquid12 { height: 12%; }
+.compactHud .Progress.liquid13 { height: 13%; }
+.compactHud .Progress.liquid14 { height: 14%; }
+.compactHud .Progress.liquid15 { height: 15%; }
+.compactHud .Progress.liquid16 { height: 16%; }
+.compactHud .Progress.liquid17 { height: 17%; }
+.compactHud .Progress.liquid18 { height: 18%; }
+.compactHud .Progress.liquid19 { height: 19%; }
+.compactHud .Progress.liquid20 { height: 20%; }
+.compactHud .Progress.liquid21 { height: 21%; }
+.compactHud .Progress.liquid22 { height: 22%; }
+.compactHud .Progress.liquid23 { height: 23%; }
+.compactHud .Progress.liquid24 { height: 24%; }
+.compactHud .Progress.liquid25 { height: 25%; }
+.compactHud .Progress.liquid26 { height: 26%; }
+.compactHud .Progress.liquid27 { height: 27%; }
+.compactHud .Progress.liquid28 { height: 28%; }
+.compactHud .Progress.liquid29 { height: 29%; }
+.compactHud .Progress.liquid30 { height: 30%; }
+.compactHud .Progress.liquid31 { height: 31%; }
+.compactHud .Progress.liquid32 { height: 32%; }
+.compactHud .Progress.liquid33 { height: 33%; }
+.compactHud .Progress.liquid34 { height: 34%; }
+.compactHud .Progress.liquid35 { height: 35%; }
+.compactHud .Progress.liquid36 { height: 36%; }
+.compactHud .Progress.liquid37 { height: 37%; }
+.compactHud .Progress.liquid38 { height: 38%; }
+.compactHud .Progress.liquid39 { height: 39%; }
+.compactHud .Progress.liquid40 { height: 40%; }
+.compactHud .Progress.liquid41 { height: 41%; }
+.compactHud .Progress.liquid42 { height: 42%; }
+.compactHud .Progress.liquid43 { height: 43%; }
+.compactHud .Progress.liquid44 { height: 44%; }
+.compactHud .Progress.liquid45 { height: 45%; }
+.compactHud .Progress.liquid46 { height: 46%; }
+.compactHud .Progress.liquid47 { height: 47%; }
+.compactHud .Progress.liquid48 { height: 48%; }
+.compactHud .Progress.liquid49 { height: 49%; }
+.compactHud .Progress.liquid50 { height: 50%; }
+.compactHud .Progress.liquid51 { height: 51%; }
+.compactHud .Progress.liquid52 { height: 52%; }
+.compactHud .Progress.liquid53 { height: 53%; }
+.compactHud .Progress.liquid54 { height: 54%; }
+.compactHud .Progress.liquid55 { height: 55%; }
+.compactHud .Progress.liquid56 { height: 56%; }
+.compactHud .Progress.liquid57 { height: 57%; }
+.compactHud .Progress.liquid58 { height: 58%; }
+.compactHud .Progress.liquid59 { height: 59%; }
+.compactHud .Progress.liquid60 { height: 60%; }
+.compactHud .Progress.liquid61 { height: 61%; }
+.compactHud .Progress.liquid62 { height: 62%; }
+.compactHud .Progress.liquid63 { height: 63%; }
+.compactHud .Progress.liquid64 { height: 64%; }
+.compactHud .Progress.liquid65 { height: 65%; }
+.compactHud .Progress.liquid66 { height: 66%; }
+.compactHud .Progress.liquid67 { height: 67%; }
+.compactHud .Progress.liquid68 { height: 68%; }
+.compactHud .Progress.liquid69 { height: 69%; }
+.compactHud .Progress.liquid70 { height: 70%; }
+.compactHud .Progress.liquid71 { height: 71%; }
+.compactHud .Progress.liquid72 { height: 72%; }
+.compactHud .Progress.liquid73 { height: 73%; }
+.compactHud .Progress.liquid74 { height: 74%; }
+.compactHud .Progress.liquid75 { height: 75%; }
+.compactHud .Progress.liquid76 { height: 76%; }
+.compactHud .Progress.liquid77 { height: 77%; }
+.compactHud .Progress.liquid78 { height: 78%; }
+.compactHud .Progress.liquid79 { height: 79%; }
+.compactHud .Progress.liquid80 { height: 80%; }
+.compactHud .Progress.liquid81 { height: 81%; }
+.compactHud .Progress.liquid82 { height: 82%; }
+.compactHud .Progress.liquid83 { height: 83%; }
+.compactHud .Progress.liquid84 { height: 84%; }
+.compactHud .Progress.liquid85 { height: 85%; }
+.compactHud .Progress.liquid86 { height: 86%; }
+.compactHud .Progress.liquid87 { height: 87%; }
+.compactHud .Progress.liquid88 { height: 88%; }
+.compactHud .Progress.liquid89 { height: 89%; }
+.compactHud .Progress.liquid90 { height: 90%; }
+.compactHud .Progress.liquid91 { height: 91%; }
+.compactHud .Progress.liquid92 { height: 92%; }
+.compactHud .Progress.liquid93 { height: 93%; }
+.compactHud .Progress.liquid94 { height: 94%; }
+.compactHud .Progress.liquid95 { height: 95%; }
+.compactHud .Progress.liquid96 { height: 96%; }
+.compactHud .Progress.liquid97 { height: 97%; }
+.compactHud .Progress.liquid98 { height: 98%; }
+.compactHud .Progress.liquid99 { height: 99%; }
+.compactHud .Progress.liquid100 { height: 100%; }
+
+/* Eclipse uses the same center-out effects and layout footprint as Arcane. */
+.skinEclipse #miSkin { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse.vsvg"); }
+.skinEclipse #miHpTrack, .skinEclipse #miArmorTrack { width: 85px; height: 100px; margin-top: 17.5px; background-color: #00000000; border-radius: 0px; }
+.skinEclipse #miHpTrack { margin-left: 20.5px; }
+.skinEclipse #miArmorTrack { margin-left: 624.5px; }
+.skinEclipse #miHpFill, .skinEclipse #miArmorFill { background-color: #00000000; background-repeat: no-repeat; background-size: 85px 100px; background-position: center bottom; }
+.skinEclipse #miHpFill { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_hp.vsvg"); }
+.skinEclipse #miArmorFill { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_armor.vsvg"); }
+.skinEclipse #miHeart { margin-left: 55px; }
+.skinEclipse #miShield { margin-left: 659px; }
+.skinEclipse #miBase #miVeilMax, .skinEclipse #miBase #miVeilArmor { margin-top: 66px; }
+.skinEclipse #miBase #miRace, .skinEclipse #miBase #miPoints { margin-left: 119px; width: 60px; color: #e1daff; }
+.skinEclipse #miBase #miRace { margin-top: 39px; white-space: normal; font-size: 13px; height: 30px; text-align: center; text-overflow: shrink; }
+.skinEclipse #miBase #miPoints { margin-top: 70px; font-size: 12px; color: #f5d9a1; }
+#miXpBarRight { visibility: collapse; }
+.skinEclipse #miXpBarRight { visibility: visible; margin-left: 420px; margin-top: 97px; width: 192px; height: 5px; background-color: #423f5b; }
+.skinEclipse #miXpBar { margin-left: 118px; margin-top: 97px; width: 192px; height: 5px; border: 0px solid #00000000; background-color: #423f5b; }
+.skinEclipse #miXp, .skinEclipse #miXpRight { background-color: gradient(linear, 0% 0%, 0% 100%, from(#faf4ff), to(#9c72fa)); }
+.skinEclipse #miPortrait { margin-left: 326px; margin-top: 22px; width: 78px; height: 78px; }
+.skinEclipse #miBase #miLevel { color: #eee4ff; margin-top: 92px; background-color: #100e24; border-color: #9989bc; }
+.skinEclipse #miGunBox { margin-left: 551px; margin-top: 42px; width: 60px; }
+.skinEclipse #miBase #miGun { color: #dcd7ff; }
+.skinEclipse #miBase #miClip { margin-left: 546px; margin-top: 59px; width: 39px; font-size: 25px; }
+.skinEclipse #miBase #miReserve { margin-left: 585px; margin-top: 67px; color: #c7c3ef; }
+.skinEclipse #wcsItems { width: 288px; horizontal-align: center; transform: translateY(4px); background-color: #110e21ed; border: 1px solid #ada1ed; }
+.skinEclipse #wkHud .WeeklyBox { background-color: #110e21ed; border-top: 2px solid #bba8ff; }
+.skinEclipse #miWeekHead { color: #daceff; }
+.skinEclipse #wcsBar .Tile { background-size: 100% 100%; background-repeat: no-repeat; background-color: #00000000; border: 0px solid #00000000; }
+.skinEclipse #wcsBar .Tile.mastered { brightness: 1.12; box-shadow: #00000000 0px 0px 0px 0px; }
+.skinEclipse #wcsBar .Cell .Rank { horizontal-align: center; margin-bottom: 0px; border: 1px solid #aca0d5; border-radius: 6px; background-color: #0b0b1c; }
+.skinEclipse #wcsBar .Slot0 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot0.vsvg"); }
+.skinEclipse #wcsBar .Slot0 .Art { wash-color: #b0e6ff; }
+.skinEclipse #wcsBar .Slot1 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot1.vsvg"); }
+.skinEclipse #wcsBar .Slot1 .Art { wash-color: #cdbbff; }
+.skinEclipse #wcsBar .Slot2 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot2.vsvg"); }
+.skinEclipse #wcsBar .Slot2 .Art { wash-color: #ffbfcd; }
+.skinEclipse #wcsBar .Slot3 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot3.vsvg"); }
+.skinEclipse #wcsBar .Slot3 .Art { wash-color: #ffe1a3; }
+.skinEclipse #wcsBar .Slot4 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot4.vsvg"); }
+.skinEclipse #wcsBar .Slot4 .Art { wash-color: #96ffe5; }
+.skinEclipse #wcsBar .Slot5 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_eclipse_slot5.vsvg"); }
+.skinEclipse #wcsBar .Slot5 .Art { wash-color: #f8c9ff; }
+.skinEclipse #wcsBar.size1 .Cell { width: 52px; height: 52px; margin-top: 37px; }
+.skinEclipse #wcsBar.size1 .Tile { width: 52px; height: 52px; border-radius: 13px; }
+.skinEclipse #wcsBar.size1 .Art { width: 40px; height: 40px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size1 .Slot0 { margin-left: 42px; }
+.skinEclipse #wcsBar.size2 .Cell { width: 52px; height: 52px; margin-top: 37px; }
+.skinEclipse #wcsBar.size2 .Tile { width: 52px; height: 52px; border-radius: 13px; }
+.skinEclipse #wcsBar.size2 .Art { width: 40px; height: 40px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size2 .Slot0 { margin-left: 42px; }
+.skinEclipse #wcsBar.size2 .Slot1 { margin-left: 266px; }
+.skinEclipse #wcsBar.size3 .Cell { width: 52px; height: 52px; margin-top: 37px; }
+.skinEclipse #wcsBar.size3 .Tile { width: 52px; height: 52px; border-radius: 13px; }
+.skinEclipse #wcsBar.size3 .Art { width: 40px; height: 40px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size3 .Slot0 { margin-left: 10px; }
+.skinEclipse #wcsBar.size3 .Slot1 { margin-left: 76px; }
+.skinEclipse #wcsBar.size3 .Slot2 { margin-left: 266px; }
+.skinEclipse #wcsBar.size4 .Cell { width: 52px; height: 52px; margin-top: 37px; }
+.skinEclipse #wcsBar.size4 .Tile { width: 52px; height: 52px; border-radius: 13px; }
+.skinEclipse #wcsBar.size4 .Art { width: 40px; height: 40px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size4 .Slot0 { margin-left: 10px; }
+.skinEclipse #wcsBar.size4 .Slot1 { margin-left: 76px; }
+.skinEclipse #wcsBar.size4 .Slot2 { margin-left: 232px; }
+.skinEclipse #wcsBar.size4 .Slot3 { margin-left: 298px; }
+.skinEclipse #wcsBar.size5 .Cell { width: 34px; height: 34px; margin-top: 46px; }
+.skinEclipse #wcsBar.size5 .Tile { width: 34px; height: 34px; border-radius: 9px; }
+.skinEclipse #wcsBar.size5 .Art { width: 22px; height: 22px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size5 .Slot0 { margin-left: 7px; }
+.skinEclipse #wcsBar.size5 .Slot1 { margin-left: 51px; }
+.skinEclipse #wcsBar.size5 .Slot2 { margin-left: 95px; }
+.skinEclipse #wcsBar.size5 .Slot3 { margin-left: 253px; }
+.skinEclipse #wcsBar.size5 .Slot4 { margin-left: 297px; }
+.skinEclipse #wcsBar.size6 .Cell { width: 34px; height: 34px; margin-top: 46px; }
+.skinEclipse #wcsBar.size6 .Tile { width: 34px; height: 34px; border-radius: 9px; }
+.skinEclipse #wcsBar.size6 .Art { width: 22px; height: 22px; margin-bottom: 5px; }
+.skinEclipse #wcsBar.size6 .Slot0 { margin-left: 7px; }
+.skinEclipse #wcsBar.size6 .Slot1 { margin-left: 51px; }
+.skinEclipse #wcsBar.size6 .Slot2 { margin-left: 95px; }
+.skinEclipse #wcsBar.size6 .Slot3 { margin-left: 231px; }
+.skinEclipse #wcsBar.size6 .Slot4 { margin-left: 275px; }
+.skinEclipse #wcsBar.size6 .Slot5 { margin-left: 319px; }
+
+/* Shift both effect groups by half the difference in occupied slots (47px pitch). */
+.compactHud #fxSide0.balance0 { transform: translateX(-374.5px); }
+.compactHud #fxSide1.balance0 { transform: translateX(1.5px); }
+.compactHud #fxSide0.balance1 { transform: translateX(-351px); }
+.compactHud #fxSide1.balance1 { transform: translateX(25px); }
+.compactHud #fxSide0.balance2 { transform: translateX(-327.5px); }
+.compactHud #fxSide1.balance2 { transform: translateX(48.5px); }
+.compactHud #fxSide0.balance3 { transform: translateX(-304px); }
+.compactHud #fxSide1.balance3 { transform: translateX(72px); }
+.compactHud #fxSide0.balance4 { transform: translateX(-280.5px); }
+.compactHud #fxSide1.balance4 { transform: translateX(95.5px); }
+.compactHud #fxSide0.balance5 { transform: translateX(-257px); }
+.compactHud #fxSide1.balance5 { transform: translateX(119px); }
+.compactHud #fxSide0.balance6 { transform: translateX(-233.5px); }
+.compactHud #fxSide1.balance6 { transform: translateX(142.5px); }
+.compactHud #fxSide0.balance7 { transform: translateX(-210px); }
+.compactHud #fxSide1.balance7 { transform: translateX(166px); }
+.compactHud #fxSide0.balance8 { transform: translateX(-186.5px); }
+.compactHud #fxSide1.balance8 { transform: translateX(189.5px); }
+.compactHud #fxSide0.balance9 { transform: translateX(-163px); }
+.compactHud #fxSide1.balance9 { transform: translateX(213px); }
+.compactHud #fxSide0.balance10 { transform: translateX(-139.5px); }
+.compactHud #fxSide1.balance10 { transform: translateX(236.5px); }
+.compactHud #fxSide0.balance11 { transform: translateX(-116px); }
+.compactHud #fxSide1.balance11 { transform: translateX(260px); }
+.compactHud #fxSide0.balance12 { transform: translateX(-92.5px); }
+.compactHud #fxSide1.balance12 { transform: translateX(283.5px); }
+.compactHud #fxSide0.balance13 { transform: translateX(-69px); }
+.compactHud #fxSide1.balance13 { transform: translateX(307px); }
+.compactHud #fxSide0.balance14 { transform: translateX(-45.5px); }
+.compactHud #fxSide1.balance14 { transform: translateX(330.5px); }
+.compactHud #fxSide0.balance15 { transform: translateX(-22px); }
+.compactHud #fxSide1.balance15 { transform: translateX(354px); }
+.compactHud #fxSide0.balance16 { transform: translateX(1.5px); }
+.compactHud #fxSide1.balance16 { transform: translateX(377.5px); }
+
+/* Eclipse crystal core, with a transparent perimeter outside the cut. */
+.skinEclipse #miHpRing, .skinEclipse #miArmorRing { visibility: visible; width: 85px; height: 100px; background-color: gradient(radial, 52% 47%, 0% 0%, 46% 41%, from(#08031a44), color-stop(0.55, #09032122), to(#08031a00)); }
+
+/* Totem */
+.skinTotem #miSkin { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem.vsvg"); }
+.skinTotem #miPortrait { margin-left: 22px; margin-top: 32px; width: 75px; height: 75px; }
+.skinTotem #miLevelBox { margin-left: 29px; width: 61px; }
+.skinTotem #miBase #miLevel { horizontal-align: center; margin-left: 0px; margin-top: 102px; height: 20px; font-size: 18px; background-color: #00000000; border: 0px solid #00000000; padding: 0px; }
+.skinTotem #miBase #miRace { horizontal-align: center; margin-left: 0px; margin-top: 48px; width: fit-children; max-width: 99px; height: 20px; font-size: 13px; white-space: nowrap; text-overflow: shrink; }
+.skinTotem #miBase #miPoints { horizontal-align: center; margin-left: 0px; margin-top: 12px; width: fit-children; max-width: 46px; height: 17px; font-size: 13px; white-space: nowrap; text-overflow: shrink; color: #79ebcb; }
+.skinTotem #miXpBar { margin-left: 241px; margin-top: 107px; width: 248px; height: 8px; }
+.skinTotem #miXp { background-color: gradient(linear, 0% 0%, 100% 0%, from(#138971), to(#80ffcf)); }
+.skinTotem #miHpTrack, .skinTotem #miArmorTrack { margin-top: 71px; width: 100px; height: 28px; border-radius: 4px; border: 1px solid #bc9159; }
+.skinTotem #miHpTrack { margin-left: 110px; }
+.skinTotem #miArmorTrack { margin-left: 520px; }
+.skinTotem #miHpFill { background-color: gradient(linear, 0% 0%, 0% 100%, from(#ec5240), color-stop(0.38, #b51a26), to(#530e20)); }
+.skinTotem #miArmorFill { background-color: gradient(linear, 0% 0%, 0% 100%, from(#31bbef), color-stop(0.38, #116bb0), to(#0b2949)); }
+.skinTotem #miHeart { margin-left: 115px; margin-top: 77px; }
+.skinTotem #miShield { margin-left: 599px; margin-top: 77px; }
+.skinTotem #miHpRing, .skinTotem #miArmorRing, .skinTotem #miBase #miVeilMax, .skinTotem #miBase #miVeilArmor { visibility: collapse; }
+.skinTotem #miBase #miHp, .skinTotem #miBase #miArmor { horizontal-align: center; text-align: center; font-size: 16px; width: fit-children; max-width: 72px; text-overflow: shrink; }
+.skinTotem #miBase #miHp { margin-left: 20px; }
+.skinTotem #miBase #miArmor { margin-left: 0px; margin-right: 20px; }
+.skinTotem #miGunBox { margin-left: 520px; margin-top: 46px; width: 100px; height: 22px; }
+.skinTotem #miBase #miGun { margin-top: 1px; max-width: 102px; font-size: 15px; }
+.skinTotem #miBase #miClip { horizontal-align: center; margin-left: 0px; margin-top: 53px; width: fit-children; max-width: 61px; height: 40px; font-size: 33px; white-space: nowrap; text-overflow: shrink; }
+.skinTotem #miBase #miReserve { horizontal-align: center; margin-left: 0px; margin-top: 87px; width: fit-children; max-width: 55px; height: 18px; font-size: 15px; white-space: nowrap; text-overflow: shrink; }
+.skinTotem #miAmmoLine { margin-left: 634.5px; margin-top: 36.5px; width: 72px; height: 72px; visibility: visible; }
+.skinTotem #miAmmoFill { width: 100%; height: 100%; background-color: #00000000; background-size: 100% 100%; background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_ammo.vsvg"); transition-duration: 0s; }
+.skinTotem #miAmmoFill.ticks0 { visibility: collapse; }
+.skinTotem #miAmmoFill.ticks1 { clip: radial( 50% 50%, 295deg, 10deg ); }
+.skinTotem #miAmmoFill.ticks2 { clip: radial( 50% 50%, 295deg, 20deg ); }
+.skinTotem #miAmmoFill.ticks3 { clip: radial( 50% 50%, 295deg, 30deg ); }
+.skinTotem #miAmmoFill.ticks4 { clip: radial( 50% 50%, 295deg, 40deg ); }
+.skinTotem #miAmmoFill.ticks5 { clip: radial( 50% 50%, 295deg, 50deg ); }
+.skinTotem #miAmmoFill.ticks6 { clip: radial( 50% 50%, 295deg, 60deg ); }
+.skinTotem #miAmmoFill.ticks7 { clip: radial( 50% 50%, 295deg, 70deg ); }
+.skinTotem #miAmmoFill.ticks8 { clip: radial( 50% 50%, 295deg, 80deg ); }
+.skinTotem #miAmmoFill.ticks9 { clip: radial( 50% 50%, 295deg, 90deg ); }
+.skinTotem #miAmmoFill.ticks10 { clip: radial( 50% 50%, 295deg, 100deg ); }
+.skinTotem #miAmmoFill.ticks11 { clip: radial( 50% 50%, 295deg, 110deg ); }
+.skinTotem #miAmmoFill.ticks12 { clip: radial( 50% 50%, 295deg, 120deg ); }
+.skinTotem #miAmmoFill.ticks13 { clip: radial( 50% 50%, 295deg, 130deg ); }
+.skinTotem #wcsItems { width: 288px; horizontal-align: center; background-color: #102523f5; border: 1px solid #dca86e; }
+.skinTotem #wkHud .WeeklyBox { background-color: #102523f5; border-top: 2px solid #68debf; }
+.skinTotem #miWeekHead { color: #8ff5d9; }
+.skinTotem #wcsBar .Tile { background-color: #00000000; border: 0px solid #00000000; background-repeat: no-repeat; background-size: 100% 100%; border-radius: 0px; }
+.skinTotem #wcsBar .Tile.mastered { brightness: 1.12; box-shadow: #00000000 0px 0px 0px 0px; }
+.skinTotem #wcsBar .Cell .Rank { horizontal-align: center; margin-bottom: 0px; border: 1px solid #bd9458; border-radius: 4px; background-color: #0c1a1b; }
+.skinTotem #wcsBar .Slot0 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot0.vsvg"); }
+.skinTotem #wcsBar .Slot0 .Art { wash-color: #a1f88b; }
+.skinTotem #wcsBar .Slot1 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot1.vsvg"); }
+.skinTotem #wcsBar .Slot1 .Art { wash-color: #ffcf9c; }
+.skinTotem #wcsBar .Slot2 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot2.vsvg"); }
+.skinTotem #wcsBar .Slot2 .Art { wash-color: #89efef; }
+.skinTotem #wcsBar .Slot3 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot3.vsvg"); }
+.skinTotem #wcsBar .Slot3 .Art { wash-color: #f2a0f4; }
+.skinTotem #wcsBar .Slot4 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot4.vsvg"); }
+.skinTotem #wcsBar .Slot4 .Art { wash-color: #ffe496; }
+.skinTotem #wcsBar .Slot5 .Tile { background-image: url("s2r://panorama/images/custom_game/wcs2_ui/mini_totem_slot5.vsvg"); }
+.skinTotem #wcsBar .Slot5 .Art { wash-color: #85bdff; }
+.skinTotem #wcsBar.size1 .Cell { width: 60px; height: 64px; margin-top: 35px; }
+.skinTotem #wcsBar.size1 .Tile { width: 60px; height: 64px; }
+.skinTotem #wcsBar.size1 .Art { width: 34px; height: 34px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size1 .Slot0 { margin-left: 150px; }
+.skinTotem #wcsBar.size2 .Cell { width: 60px; height: 64px; margin-top: 35px; }
+.skinTotem #wcsBar.size2 .Tile { width: 60px; height: 64px; }
+.skinTotem #wcsBar.size2 .Art { width: 34px; height: 34px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size2 .Slot0 { margin-left: 119px; }
+.skinTotem #wcsBar.size2 .Slot1 { margin-left: 181px; }
+.skinTotem #wcsBar.size3 .Cell { width: 60px; height: 64px; margin-top: 35px; }
+.skinTotem #wcsBar.size3 .Tile { width: 60px; height: 64px; }
+.skinTotem #wcsBar.size3 .Art { width: 34px; height: 34px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size3 .Slot0 { margin-left: 88px; }
+.skinTotem #wcsBar.size3 .Slot1 { margin-left: 150px; }
+.skinTotem #wcsBar.size3 .Slot2 { margin-left: 212px; }
+.skinTotem #wcsBar.size4 .Cell { width: 60px; height: 64px; margin-top: 35px; }
+.skinTotem #wcsBar.size4 .Tile { width: 60px; height: 64px; }
+.skinTotem #wcsBar.size4 .Art { width: 34px; height: 34px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size4 .Slot0 { margin-left: 57px; }
+.skinTotem #wcsBar.size4 .Slot1 { margin-left: 119px; }
+.skinTotem #wcsBar.size4 .Slot2 { margin-left: 181px; }
+.skinTotem #wcsBar.size4 .Slot3 { margin-left: 243px; }
+.skinTotem #wcsBar.size5 .Cell { width: 50px; height: 54px; margin-top: 40px; }
+.skinTotem #wcsBar.size5 .Tile { width: 50px; height: 54px; }
+.skinTotem #wcsBar.size5 .Art { width: 29px; height: 29px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size5 .Slot0 { margin-left: 55px; }
+.skinTotem #wcsBar.size5 .Slot1 { margin-left: 105px; }
+.skinTotem #wcsBar.size5 .Slot2 { margin-left: 155px; }
+.skinTotem #wcsBar.size5 .Slot3 { margin-left: 205px; }
+.skinTotem #wcsBar.size5 .Slot4 { margin-left: 255px; }
+.skinTotem #wcsBar.size6 .Cell { width: 40px; height: 44px; margin-top: 45px; }
+.skinTotem #wcsBar.size6 .Tile { width: 40px; height: 44px; }
+.skinTotem #wcsBar.size6 .Art { width: 23px; height: 23px; margin-bottom: 5px; }
+.skinTotem #wcsBar.size6 .Slot0 { margin-left: 55.83px; }
+.skinTotem #wcsBar.size6 .Slot1 { margin-left: 97.5px; }
+.skinTotem #wcsBar.size6 .Slot2 { margin-left: 139.17px; }
+.skinTotem #wcsBar.size6 .Slot3 { margin-left: 180.83px; }
+.skinTotem #wcsBar.size6 .Slot4 { margin-left: 222.5px; }
+.skinTotem #wcsBar.size6 .Slot5 { margin-left: 264.17px; }
+#miClipBox { width: 100%; height: 100%; }
+.skinVeil #miClipBox { margin-left: 549px; width: 38px; }
+.skinTotem #miClipBox { margin-left: 635px; width: 71px; }
+#miReserveBox { width: 100%; height: 100%; }
+.skinTotem #miReserveBox { margin-left: 635px; width: 71px; }
+#miRaceBox { width: 100%; height: 100%; }
+.skinTotem #miRaceBox { margin-left: 109px; width: 101px; }
+#miPointsBox { width: 100%; height: 100%; }
+.skinTotem #miPointsBox { margin-left: 340px; width: 50px; }

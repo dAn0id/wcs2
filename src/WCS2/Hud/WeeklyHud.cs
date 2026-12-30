@@ -8,7 +8,7 @@ internal readonly record struct WeeklyHud(WeeklyPlan Plan, WeeklyBook Book, int 
     {
         if (plan == null || !session.IsLoaded || session.IsBot || radar == RadarMode.Off
             || (radar == null && !session.WeeklyHudEnabled)) return null;
-        int position = radar switch { RadarMode.Beside => 1, RadarMode.Below => 0, _ => session.WeeklyHudPosition };
+        int position = radar switch { RadarMode.Beside => 1, RadarMode.Below => 0, RadarMode.Armor => 4, _ => session.WeeklyHudPosition };
         bool paused = session.CurrentRaceKey != plan.Race;
         string? title = featuredRace ?? (paused || preview ? plan.Race : null);
         if (preview)

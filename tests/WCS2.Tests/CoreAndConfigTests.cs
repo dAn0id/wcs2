@@ -1143,7 +1143,7 @@ public sealed class CoreAndConfigTests : IDisposable
         using var reopened = new SqliteWcsRepository(path, logger);
         await reopened.InitializeAsync();
         Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudEnabled);
-        Assert.Equal("RunesNoSkills|Beside|Below", (await reopened.LoadPlayerAsync(session.SteamId)).Player!.HudPreference);
+        Assert.Equal("NoSkills|Beside|Below", (await reopened.LoadPlayerAsync(session.SteamId)).Player!.HudPreference);
         Assert.False((await reopened.LoadPlayerAsync(session.SteamId)).Player!.EffectsHudEnabled);
         Assert.Equal(3, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.WeeklyHudPosition);
         Assert.Equal(1, (await reopened.LoadPlayerAsync(session.SteamId)).Player!.SkillHudPosition);
