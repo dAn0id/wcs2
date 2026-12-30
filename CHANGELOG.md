@@ -4,6 +4,13 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.3] - 2026-12-30
+
+### Changed
+- Panorama UI 2 now opens a category sidebar for `!changerace`, `!cr` and the Change Race dashboard button. Browse six races per page and eight filters per sidebar page. Changing filters returns to the first race page.
+- The sidebar reads categories from enabled race JSON files, skips empty groups and includes personal progress and alphabetical filters. Name searches and the separate Categories & Favorites menu remain available.
+- Uses the existing 4.0.2 Workshop layout. No new Workshop download or database migration is required.
+
 ## [4.0.2] - 2026-12-30
 
 ### HUD and Weekly Challenge

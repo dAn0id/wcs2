@@ -244,7 +244,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.2)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.3)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -282,7 +282,7 @@ WCS2 never changes the map or restarts the server as part of this check.
 | `!settings`, `!wcssettings` | Inspect activation, notifications, sounds, recap duration, spawn and spectator information, auto-buy. Classic controls appear only during fallback. |
 | `!wcsclose` | Close the current Panorama menu. Escape opens the CS2 menu. |
 | `!skillpreview [race_key]`, `!orcpreview` | Preview a skill bar for 15 seconds without changing progression. |
-| `!changerace [name]`, `!cr [name]` | Change your active race (with Favorites, Recently Played, search filter & unlock progress) |
+| `!changerace [name]`, `!cr [name]` | Browse race categories or search by name or key. A unique match requests a switch immediately. |
 | `!spendskills [all]`, `!spend [all]` | Open skill upgrade menu (including single-point refund at the bottom), or distribute all unused skill points evenly (`!spend all`) |
 | `!showskills`, `!myinfo [race]` | Display current race skills & XP; `!myinfo <race>` shows your own level/XP/prestige/unused points on another race without switching (unplayed races show Lv. 0) |
 | `!resetskills`, `!reset` | Reset skill points for your current race |
@@ -339,6 +339,15 @@ bind c ability
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
+
+## Change Race sidebar
+
+With the Panorama UI 2 dashboard enabled, open `!changerace` or `!cr`. The left column pages through eight filters at a time. The arrows below the race list page through six races at a time. Only nonempty filters appear.
+
+- **All Races** includes every enabled race. The sidebar displays `Standard races` as **Standard** and `Knife races` as **Knife-Only**. These labels group races and do not change weapon restrictions.
+- Set `"categories": ["Custom", "Knife races"]` in a race JSON to include it in both groups. Other category names appear as additional filters. The server does not infer Custom from a filename.
+- **Already Played** includes the current race and races with an existing progress record, even at level zero. **Not Played** shows the rest.
+- **A – H** and **I – Z** sort by race name. Other initials appear under **#**.
 
 ## HUD designs
 

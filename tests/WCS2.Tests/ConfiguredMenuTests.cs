@@ -40,7 +40,7 @@ public partial class MenuWorkflowTests
     }
 
     [Theory]
-    [InlineData("Change Race", "grid_3")]
+    [InlineData("Change Race", "sidebar")]
     [InlineData("Skills", "hero_4")]
     [InlineData("Shop", "sidebar")]
     [InlineData("Prestige", "hero_2")]
@@ -58,11 +58,19 @@ public partial class MenuWorkflowTests
         Assert.Equal(layout, Page.Layout);
         var plan = PanoramaMenus.BuildListRenderPlan(1, Page, new());
         Assert.NotEmpty(Page.ItemOptions);
-        if (layout is "grid_3" or "hero_4")
+        if (label == "Change Race")
+        {
+            Assert.Equal("All Races", Page.ShopTabs![0]);
+            Assert.Equal("CURRENT", Page.Cards[Option("Human Alliance")].Badge);
+            Assert.Null(Page.AutoBuy);
+            Assert.Null(Page.Rebuy);
+            Assert.Contains(plan, op => op.Id == "shopLabel0" && op.Text == "All Races");
+        }
+        if (layout == "hero_4")
         {
             var race = registry.GetRace(session.CurrentRaceKey)!;
-            var option = Option(layout == "grid_3" ? race.Name : race.Skills[0].Name);
-            var expected = layout == "grid_3" ? race.Description : race.Skills[0].Description;
+            var option = Option(race.Skills[0].Name);
+            var expected = race.Skills[0].Description;
             Assert.False(string.IsNullOrWhiteSpace(expected));
             int slot = Page.ItemOptions.IndexOf(option);
             Assert.Contains(plan, op => op.Id == $"listSummary{slot}" && op.Text == expected);

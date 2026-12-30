@@ -956,7 +956,25 @@ public sealed partial class WcsMenuService
 
         if (!categories && Rich(player))
         {
-            OpenRaceListMenu(player,"All races",_registry.Races.ToList(),prev);
+            var profile = _progression.GetTypedSession(player);
+            var tabs = RaceSidebar.Build(_registry.Races, _registry.Categories,
+                key => profile != null && (profile.AllRaces.ContainsKey(key) ||
+                    key.Equals(profile.CurrentRaceKey, StringComparison.OrdinalIgnoreCase)));
+            if (tabs.Count == 0) return;
+            void Show(int index)
+            {
+                if ((uint)index >= (uint)tabs.Count) return;
+                var tab = tabs[index];
+                OpenRaceListMenu(player, tab.Label, tab.Races, prev, panel =>
+                {
+                    panel.Layout = "sidebar";
+                    panel.ShopTabs = tabs.Select(t => t.Label).ToArray();
+                    panel.ShopTab = index;
+                    panel.ShopPage = index / PanoramaList.TabsPerPage;
+                    panel.SelectShopTab = Show;
+                });
+            }
+            Show(0);
             return;
         }
         var menu = CreateMenu(player, "Select Race Category", prev);
@@ -1032,7 +1050,8 @@ public sealed partial class WcsMenuService
     public static string FormatLockedRaceStatus(int requiredLevel, int totalLevel)
         => $"[Req {requiredLevel}, you: {Math.Max(0, totalLevel)}]";
 
-    private void OpenRaceListMenu(CCSPlayerController player, string title, List<RaceDefinition> races, IMenu? prev)
+    private void OpenRaceListMenu(CCSPlayerController player, string title, IReadOnlyList<RaceDefinition> races,
+        IMenu? prev, Action<PanoramaList>? configureSidebar = null)
     {
         var session = _progression.GetTypedSession(player);
         int totalLvl = session?.TotalLevel ?? 0;
@@ -1041,6 +1060,15 @@ public sealed partial class WcsMenuService
         string featuredPct = FeaturedRaceHelper.FormatBonusPercent(_config.FeaturedRaceXpFactor);
 
         var menu = CreateMenu(player, $"{title} (Total Lvl: {totalLvl})", prev);
+        var grid = menu as PanoramaList;
+        if (grid != null && Rich(player))
+        {
+            grid.Title = "Change Race";
+            grid.Context = "WCS2   /   " + title;
+            grid.Layout = "grid_3";
+            configureSidebar?.Invoke(grid);
+        }
+        else grid = null;
         foreach (var race in races)
         {
             var r = race;
@@ -1066,15 +1094,12 @@ public sealed partial class WcsMenuService
                 _effects.PrintChat(p, feedback);
             }, disable);
             SetRaceIcon(menu, option, r);
-            if (menu is PanoramaList grid && Rich(player))
+            if (grid != null)
             {
-                grid.Title = "Change Race";
-                grid.Context = "WCS2   /   " + title;
-                grid.Layout = "grid_3";
                 option.Text = r.Name;
                 grid.Details[option] = restricted || !unlocked ? status : $"Level {myLvl}{prestigeTag}{featuredTag}";
                 grid.Cards[option] = new(isCurrent ? "blue" : null, isCurrent ? "CURRENT" : restricted || !unlocked ? "LOCKED" : null,
-                    Summary: CardSummary(r.Description, 88));
+                    Summary: configureSidebar == null ? CardSummary(r.Description, 88) : null);
             }
         }
         menu.Display(player, 30);
