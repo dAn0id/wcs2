@@ -46,7 +46,10 @@ internal sealed class WeeklyCalendar(string directory, Func<IReadOnlyList<RaceDe
                 var next = _rules.Generate(now, races());
                 if (File.Exists(_file))
                 {
-                    var saved = JsonSerializer.Deserialize<WeeklyPlan>(File.ReadAllText(_file), WeeklyRules.Json);
+                    // The saved draw is a tiny JSON object; refuse absurd sizes
+                    // (64 KiB, stricter than the weekly config cap).
+                    var saved = JsonSerializer.Deserialize<WeeklyPlan>(
+                        ConfigFileReader.ReadAllTextCapped(_file, 64 * 1024), WeeklyRules.Json);
                     if (saved != null && saved.Start == next.Start && now < saved.End &&
                         races().Any(r => r.Key == saved.Race))
                     {

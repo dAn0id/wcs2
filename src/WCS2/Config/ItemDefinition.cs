@@ -30,6 +30,12 @@ public enum ItemDuration
 /// </summary>
 public sealed class ItemDefinition
 {
+    // Sanitize caps (audit M10).
+    public const int MaxCost = 1_000_000;
+    // 999 is the bundled rune_of_wisdom "effectively unlimited" sentinel.
+    public const int MaxCountCap = 999;
+    public const int MaxPerRoundCap = 1_000;
+
     // --- Identity & Economy ---
 
     [JsonPropertyName("key")]
@@ -132,33 +138,24 @@ public sealed class ItemDefinition
         if (Cost == 9000 && string.Equals(Key, "rune_of_wisdom", StringComparison.OrdinalIgnoreCase))
             Cost = 10000;
 
-        if (Cost < 0)
+        int ClampField(string field, int value, int min, int max)
         {
-            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative cost ({Cost}); clamping to 0.", Key, Cost);
-            onWarning?.Invoke("cost", $"Negative value ({Cost}); clamping to 0.");
-            Cost = 0;
+            int clamped = Math.Clamp(value, min, max);
+            if (clamped != value)
+            {
+                logger?.LogWarning("[WCS2] Shop item '{Key}' {Field} ({Value}) out of [{Min}, {Max}]; clamping to {Clamped}.",
+                    Key, field, value, min, max, clamped);
+                onWarning?.Invoke(field, $"Value {value} out of [{min}, {max}]; clamping to {clamped}.");
+            }
+            return clamped;
         }
 
-        if (RequiredLevel < 0)
-        {
-            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
-            onWarning?.Invoke("required_level", $"Negative value ({RequiredLevel}); clamping to 0.");
-            RequiredLevel = 0;
-        }
-
-        if (MaxCount < 0)
-        {
-            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_count ({MaxCount}); clamping to 0.", Key, MaxCount);
-            onWarning?.Invoke("max_count", $"Negative value ({MaxCount}); clamping to 0.");
-            MaxCount = 0;
-        }
-
-        if (MaxPerRound < 0)
-        {
-            logger?.LogWarning("[WCS2] Shop item '{Key}' has negative max_per_round ({MaxPerRound}); clamping to 0.", Key, MaxPerRound);
-            onWarning?.Invoke("max_per_round", $"Negative value ({MaxPerRound}); clamping to 0.");
-            MaxPerRound = 0;
-        }
+        Cost = ClampField("cost", Cost, 0, MaxCost);
+        RequiredLevel = ClampField("required_level", RequiredLevel, 0, RaceDefinition.MaxRequiredLevel);
+        MaxCount = ClampField("max_count", MaxCount, 0, MaxCountCap);
+        MaxPerRound = ClampField("max_per_round", MaxPerRound, 0, MaxPerRoundCap);
+        Actions ??= new List<SkillActionConfig>();
+        Actions.RemoveAll(a => a == null);
 
         if (!Enum.IsDefined(BuyMode))
         {

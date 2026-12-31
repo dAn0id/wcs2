@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 
 namespace WCS2.Config;
 
@@ -47,7 +48,7 @@ public sealed class GamedataConfig
 
         try
         {
-            string json = File.ReadAllText(path);
+            string json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxGamedataBytes);
             var cfg = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
             cfg.Dynamic ??= new DynamicGamedataConfig();
             cfg.LinuxSignatures ??= new LinuxSignaturesConfig();

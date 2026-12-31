@@ -153,7 +153,8 @@ public sealed class RaceRegistry
         bool IsNew);
 
     private static string NormalizeConfigText(string path)
-        => File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd();
+        => ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxItemsConfigBytes)
+            .Replace("\r\n", "\n").TrimEnd();
 
     // Compares bundled defaults/configs against live configs using newline-normalized text to flag new or modified files
     public List<DefaultConfigDiff> GetDefaultConfigDiffs(string moduleDir)
@@ -288,7 +289,7 @@ public sealed class RaceRegistry
 
         try
         {
-            var json = File.ReadAllText(path);
+            var json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxWcsConfigBytes);
             var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
             cfg.ValidateAndSanitize(_logger, issues != null
                 ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
@@ -452,8 +453,8 @@ public sealed class RaceRegistry
                 return false;
             }
 
-            string liveText = File.ReadAllText(livePath);
-            string defaultText = File.ReadAllText(defaultPath);
+            string liveText = ConfigFileReader.ReadAllTextCapped(livePath, ConfigFileReader.MaxWcsConfigBytes);
+            string defaultText = ConfigFileReader.ReadAllTextCapped(defaultPath, ConfigFileReader.MaxWcsConfigBytes);
             var result = WcsJsonPatcher.TryAddMissingKeys(liveText, defaultText, marker);
             if (!result.Success)
             {
@@ -485,7 +486,7 @@ public sealed class RaceRegistry
 
             // Re-validate what actually landed on disk; restore the backup if
             // the written file does not parse or lost a key.
-            string written = File.ReadAllText(livePath);
+            string written = ConfigFileReader.ReadAllTextCapped(livePath, ConfigFileReader.MaxWcsConfigBytes);
             var verify = WcsJsonPatcher.TryAddMissingKeys(written, defaultText, marker);
             if (!verify.Success || verify.PatchedText != written || written != result.PatchedText)
             {
@@ -653,7 +654,7 @@ public sealed class RaceRegistry
 
         try
         {
-            string json = File.ReadAllText(path);
+            string json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxGamedataBytes);
             _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
         }
         catch (Exception ex)
@@ -685,12 +686,23 @@ public sealed class RaceRegistry
         int skipped = 0;
         int disabled = 0;
 
-        foreach (var file in Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        var raceFiles = Directory.GetFiles(racesDir, "*.json")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        if (raceFiles.Count > ConfigFileReader.MaxRaceFiles)
+        {
+            _logger.LogWarning("[WCS2] {Count} race files found; loading only the first {Max}.",
+                raceFiles.Count, ConfigFileReader.MaxRaceFiles);
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning, "races/", "<directory>",
+                $"{raceFiles.Count} race files found; only the first {ConfigFileReader.MaxRaceFiles} are loaded."));
+            raceFiles = raceFiles.Take(ConfigFileReader.MaxRaceFiles).ToList();
+        }
+        foreach (var file in raceFiles)
         {
             string relFile = $"races/{Path.GetFileName(file)}";
             try
             {
-                var json = File.ReadAllText(file);
+                var json = ConfigFileReader.ReadAllTextCapped(file, ConfigFileReader.MaxRaceConfigBytes);
                 var race = JsonSerializer.Deserialize<RaceDefinition>(json, JsonOpts);
                 if (race == null || string.IsNullOrWhiteSpace(race.Key))
                 {
@@ -863,7 +875,7 @@ public sealed class RaceRegistry
         try
         {
             // Stage parsed items in declaration order before swapping so malformed JSON keeps prior items intact
-            var json = File.ReadAllText(itemsPath);
+            var json = ConfigFileReader.ReadAllTextCapped(itemsPath, ConfigFileReader.MaxItemsConfigBytes);
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
             var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
             var newOrder = new List<string>();
@@ -1089,8 +1101,32 @@ public sealed class RaceRegistry
                     $"Invalid delay ({a.Delay}); clamping to 0."));
                 a.Delay = 0f;
             }
+            else if (a.Delay > RaceDefinition.MaxActionDelaySeconds)
+            {
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    file,
+                    $"{fieldPrefix}[{i}].delay",
+                    $"Delay ({a.Delay}) over the {RaceDefinition.MaxActionDelaySeconds}s cap; clamping."));
+                a.Delay = RaceDefinition.MaxActionDelaySeconds;
+            }
             a.LevelValues ??= new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
             a.Params ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            // Drop null level-value lists and non-finite entries (1e999
+            // overflows to Infinity) so accessors never see them (M10/low).
+            foreach (string key in a.LevelValues.Keys.ToList())
+            {
+                var values = a.LevelValues[key];
+                if (values == null)
+                {
+                    a.LevelValues.Remove(key);
+                    continue;
+                }
+                if (values.Count > 1024)
+                    values.RemoveRange(1024, values.Count - 1024);
+                for (int v = 0; v < values.Count; v++)
+                    if (!double.IsFinite(values[v])) values[v] = 0.0;
+            }
         }
     }
 }

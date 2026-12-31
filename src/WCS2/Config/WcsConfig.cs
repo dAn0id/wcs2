@@ -38,6 +38,17 @@ public sealed class WcsConfig
 
     public const int MinXpInterval = 10;
 
+    // Sanitize caps (audit M10): generous upper bounds so a config typo (or a
+    // 1e999-style overflow) cannot overflow XP arithmetic, fill the disk with
+    // backups, or mint unbounded level-bank balances. Normal servers sit far
+    // below every cap, so clamping only ever fires on malformed values.
+    public const int MaxXpAward = 100_000;
+    public const int MaxXpInterval = 1_000_000;
+    public const int MaxBankBonus = 10_000;
+    public const int MaxDatabaseBackupKeep = 100;
+    public const int MaxTopAnnouncementLimit = 100;
+    public const float MaxRestedXpGainedPercent = 1f;
+
     [JsonPropertyName("xp_interval")]
     public int XpInterval { get; set; } = 80;
 
@@ -403,6 +414,13 @@ public sealed class WcsConfig
             onWarning?.Invoke("database_backup_keep", $"Value {DatabaseBackupKeep} must be >= 1; clamping to 1.");
             DatabaseBackupKeep = 1;
         }
+        else if (DatabaseBackupKeep > MaxDatabaseBackupKeep)
+        {
+            // Unbounded snapshot retention can fill the disk with database copies.
+            logger?.LogWarning("[WCS2] Config database_backup_keep ({Value}) must be <= 100; clamping to 100.", DatabaseBackupKeep);
+            onWarning?.Invoke("database_backup_keep", $"Value {DatabaseBackupKeep} must be <= 100; clamping to 100.");
+            DatabaseBackupKeep = MaxDatabaseBackupKeep;
+        }
 
         if (ChatPrefix == null)
         {
@@ -445,6 +463,14 @@ public sealed class WcsConfig
             UltimateNotifications = "infobox";
 
         AdminSteamIds ??= new List<ulong>();
+        if (AdminSteamIds.Contains(0UL))
+        {
+            // SteamID 0 is the unauthenticated/console placeholder; listing it would
+            // make every not-yet-authenticated player an admin (audit low).
+            logger?.LogWarning("[WCS2] Config admin_steam_ids contains 0, which is not a real SteamID; removing it.");
+            onWarning?.Invoke("admin_steam_ids", "Entry 0 is not a real SteamID and would match unauthenticated players; removing it.");
+        }
+        AdminSteamIds = AdminSteamIds.Where(id => id != 0UL).Distinct().ToList();
 
         var restrictions = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (prefix, keys) in MapRaceRestrictions ?? new())
@@ -503,9 +529,11 @@ public sealed class WcsConfig
         var thresholds = MasteryKillThresholds ?? [100, 500, 2000];
         var rewards = MasteryBankRewards ?? [1, 3, 5];
         var tiers = new SortedDictionary<int, int>();
-        for (int i = 0; i < thresholds.Count; i++)
+        // Cap tier count and per-tier bank reward (audit M10 growth bounds).
+        for (int i = 0; i < Math.Min(thresholds.Count, 64); i++)
             if (thresholds[i] > 0)
-                tiers.TryAdd(thresholds[i], i < rewards.Count ? Math.Max(0, rewards[i]) : 0);
+                tiers.TryAdd(thresholds[i],
+                    i < rewards.Count ? Math.Clamp(rewards[i], 0, MaxBankBonus) : 0);
 
         void WarnMastery(string field, string message)
         {
@@ -671,5 +699,72 @@ public sealed class WcsConfig
             ComebackAfterLosses = 2;
         }
 
+
+        // --- Audit M10: upper bounds for previously unclamped numeric fields ---
+        int ClampInt(string field, int value, int min, int max)
+        {
+            int clamped = Math.Clamp(value, min, max);
+            if (clamped != value)
+            {
+                logger?.LogWarning("[WCS2] Config {Field} ({Value}) out of [{Min}, {Max}]; clamping to {Clamped}.",
+                    field, value, min, max, clamped);
+                onWarning?.Invoke(field, $"Value {value} out of [{min}, {max}]; clamping to {clamped}.");
+            }
+            return clamped;
+        }
+
+        XpInterval = ClampInt("xp_interval", XpInterval, MinXpInterval, MaxXpInterval);
+        MinPlayersForXp = ClampInt("min_players_for_xp", MinPlayersForXp, 0, 128);
+        KillXp = ClampInt("kill_xp", KillXp, 0, MaxXpAward);
+        KillBotXp = ClampInt("kill_bot_xp", KillBotXp, 0, MaxXpAward);
+        KnifeXp = ClampInt("knife_xp", KnifeXp, 0, MaxXpAward);
+        HeadshotXp = ClampInt("headshot_xp", HeadshotXp, 0, MaxXpAward);
+        AssistXp = ClampInt("assist_xp", AssistXp, 0, MaxXpAward);
+        RoundSurvivalXp = ClampInt("round_survival_xp", RoundSurvivalXp, 0, MaxXpAward);
+        RoundWinXp = ClampInt("round_win_xp", RoundWinXp, 0, MaxXpAward);
+        BombPlantXp = ClampInt("bomb_plant_xp", BombPlantXp, 0, MaxXpAward);
+        BombExplodeXp = ClampInt("bomb_explode_xp", BombExplodeXp, 0, MaxXpAward);
+        BombDefuseXp = ClampInt("bomb_defuse_xp", BombDefuseXp, 0, MaxXpAward);
+        HostageRescueXp = ClampInt("hostage_rescue_xp", HostageRescueXp, 0, MaxXpAward);
+        // Product of the two caps (1e8) stays far from int overflow in CalculateKillXp.
+        BonusXpPerLevelDiff = ClampInt("bonus_xp_per_level_diff", BonusXpPerLevelDiff, 0, 10_000);
+        BonusXpLevelCap = ClampInt("bonus_xp_level_cap", BonusXpLevelCap, 0, 10_000);
+        // <= 0 stays the documented off switch for both streak features.
+        if (NemesisKills > 1000) NemesisKills = ClampInt("nemesis_kills", NemesisKills, 0, 1000);
+        if (BountyStreakThreshold > 1000)
+            BountyStreakThreshold = ClampInt("bounty_streak_threshold", BountyStreakThreshold, 0, 1000);
+        FeaturedRaceMaxRequiredLevel = ClampInt(
+            "featured_race_max_required_level", FeaturedRaceMaxRequiredLevel, 0, 100_000);
+        ComebackAfterLosses = ClampInt("comeback_after_losses", ComebackAfterLosses, 2, 1000);
+
+        RestedXpGainedBase = ClampInt("rested_xp_gained_base", RestedXpGainedBase, 0, MaxXpAward);
+        if (!float.IsFinite(RestedXpGainedPercent)
+            || RestedXpGainedPercent < 0f || RestedXpGainedPercent > MaxRestedXpGainedPercent)
+        {
+            float clamped = float.IsFinite(RestedXpGainedPercent)
+                ? Math.Clamp(RestedXpGainedPercent, 0f, MaxRestedXpGainedPercent)
+                : 0.01f;
+            logger?.LogWarning("[WCS2] Config rested_xp_gained_percent ({Value}) out of [0, {Max}]; clamping to {Clamped}.",
+                RestedXpGainedPercent, MaxRestedXpGainedPercent, clamped);
+            onWarning?.Invoke("rested_xp_gained_percent",
+                $"Value {RestedXpGainedPercent} out of [0, {MaxRestedXpGainedPercent}]; clamping to {clamped}.");
+            RestedXpGainedPercent = clamped;
+        }
+        RestedXpOnlineIntervalSeconds = ClampInt(
+            "rested_xp_online_interval_seconds", RestedXpOnlineIntervalSeconds, 0, 86_400);
+        RestedXpOfflineIntervalSeconds = ClampInt(
+            "rested_xp_offline_interval_seconds", RestedXpOfflineIntervalSeconds, 0, 86_400);
+        RestedXpOfflineMaxSeconds = ClampInt(
+            "rested_xp_offline_max_seconds", RestedXpOfflineMaxSeconds, 0, 31_536_000);
+        // 0 = unlimited pool stays allowed; only absurd finite caps are trimmed.
+        if (RestedXpPoolCap > 10_000_000)
+            RestedXpPoolCap = ClampInt("rested_xp_pool_cap", RestedXpPoolCap, 0, 10_000_000);
+
+        NewPlayerBankBonus = ClampInt("new_player_bank_bonus", NewPlayerBankBonus, 0, MaxBankBonus);
+        PrestigeBankBonus = ClampInt("prestige_bank_bonus", PrestigeBankBonus, 0, MaxBankBonus);
+        // 0 = unlimited prestige stays allowed.
+        if (PrestigeMax > 10_000) PrestigeMax = ClampInt("prestige_max", PrestigeMax, 0, 10_000);
+        TopAnnouncementLimit = ClampInt("top_announcement_limit", TopAnnouncementLimit, 1, MaxTopAnnouncementLimit);
+        SpawnTextDisableLevel = ClampInt("spawn_text_disable_level", SpawnTextDisableLevel, 0, 100_000);
     }
 }

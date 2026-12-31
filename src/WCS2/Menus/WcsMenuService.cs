@@ -2593,6 +2593,7 @@ public sealed partial class WcsMenuService
             try
             {
                 var result = await _repo.CreateBackupAsync(keep);
+                PrivateFilePermissions.TryRestrict(result.Path);
                 Reply($"Database backup written: {result.Path} ({result.SizeBytes} bytes, {result.PrunedCount} old backup(s) pruned, keeping {keep}).");
             }
             catch (Exception ex)

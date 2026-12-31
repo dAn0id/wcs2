@@ -262,6 +262,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _registry.DisabledRaces.FirstOrDefault(r =>
                     string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)));
         _repo.InitializeAsync().GetAwaiter().GetResult();
+        PrivateFilePermissions.RestrictDatabaseFiles(dbPath);
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
@@ -563,6 +564,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         {
             try { _repo.FlushAsync().GetAwaiter().GetResult(); } catch { }
             _repo.Dispose();
+            PrivateFilePermissions.RestrictDatabaseFiles(
+                Path.Combine(ModuleDirectory, "data", _config.DatabaseFile));
         }
     }
 
@@ -2745,6 +2748,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 try
                 {
                     var result = await _repo.CreateBackupAsync(keep);
+                    PrivateFilePermissions.TryRestrict(result.Path);
                     Reply(PluginCommandLogic.FormatDbBackupSuccess(result.Path, result.SizeBytes, result.PrunedCount, keep));
                 }
                 catch (Exception ex)
