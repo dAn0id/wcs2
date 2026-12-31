@@ -523,18 +523,36 @@ public sealed class ProgressionService : ISessionProvider
                         ?? _config.DefaultRace;
         cur.ClearRaces();
         cur.CurrentRaceKey = validRace;
-        cur.BankLevel = data.Player.BankLevel;
-        cur.RestedXp = data.Player.RestedXp;
+        // Reconcile persisted values against sanity bounds and current config caps
+        // (M11): corrupt/manipulated rows or a shrunk race config must not hydrate
+        // negative or over-cap progression that then persists again on save.
+        // Unknown/disabled races keep their values (generic bounds only) so
+        // re-enabling a race restores its progress untouched.
+        bool reconciled = false;
+        int ClampTracked(int value, int min, int max)
+        {
+            int clamped = Math.Clamp(value, min, max);
+            if (clamped != value) reconciled = true;
+            return clamped;
+        }
+        cur.BankLevel = ClampTracked(data.Player.BankLevel, 0, Data.SqliteWcsRepository.MaxSaneProgressionValue);
+        cur.RestedXp = _config.RestedXpPoolCap > 0
+            ? ClampTracked(data.Player.RestedXp, 0, _config.RestedXpPoolCap)
+            : ClampTracked(data.Player.RestedXp, 0, Data.SqliteWcsRepository.MaxSaneProgressionValue);
         cur.MenuType = string.IsNullOrWhiteSpace(data.Player.MenuType) ? _config.DefaultMenuType : data.Player.MenuType;
         cur.MenuSelectKey = string.Equals(data.Player.MenuSelectKey, "E", StringComparison.OrdinalIgnoreCase) ? "E" : "F";
         cur.InspectUltimate = data.Player.InspectUltimate;
         cur.UltimateNotifications = data.Player.UltimateNotifications ?? string.Empty;
         cur.UltimateSounds = data.Player.UltimateSounds;
         cur.SkillSounds = data.Player.SkillSounds;
-        cur.SkillSoundVolume = data.Player.SkillSoundVolume;
-        cur.EffectQuality = data.Player.EffectQuality;
+        cur.SkillSoundVolume = data.Player.SkillSoundVolume is int volume
+            ? ClampTracked(volume, 0, 100)
+            : null;
+        cur.EffectQuality = ClampTracked(data.Player.EffectQuality, 0, 3);
         cur.KillRecapEnabled = data.Player.KillRecapEnabled;
-        cur.KillRecapSeconds = data.Player.KillRecapSeconds;
+        cur.KillRecapSeconds = data.Player.KillRecapSeconds is 3 or 5 or 7 or 10 or 15
+            ? data.Player.KillRecapSeconds
+            : 7;
         cur.ShopAutoBuyEnabled = data.Player.ShopAutoBuyEnabled;
         cur.WeeklyHudEnabled = data.Player.WeeklyHudEnabled;
         cur.HudPreference = Hud.HudPreference.Parse(data.Player.HudPreference);
@@ -553,19 +571,45 @@ public sealed class ProgressionService : ISessionProvider
         foreach (var r in data.Races)
         {
             var rp = cur.GetOrCreateRaceProgress(r.RaceKey, initializeAtLevelOne: false);
-            rp.Xp = r.Xp;
-            rp.Level = r.Level;
-            rp.Unused = r.Unused;
-            rp.Prestige = r.Prestige;
-            rp.PrestigeGranted = r.PrestigeGranted;
-            rp.PrestigeLevels = r.PrestigeLevels;
+            var raceDef = _registry.GetRace(r.RaceKey);
+            int effectiveMax = raceDef?.GetEffectiveMaxLevel() ?? 0;
+            int levelCap = effectiveMax > 0
+                ? Math.Min(effectiveMax, SqliteWcsRepository.MaxSaneProgressionValue)
+                : SqliteWcsRepository.MaxSaneProgressionValue;
+            rp.Xp = ClampTracked(r.Xp, 0, SqliteWcsRepository.MaxSaneProgressionValue);
+            rp.Level = ClampTracked(r.Level, 0, levelCap);
+            rp.Unused = ClampTracked(r.Unused, 0, SqliteWcsRepository.MaxSaneProgressionValue);
+            rp.Prestige = _config.PrestigeMax > 0
+                ? ClampTracked(r.Prestige, 0, _config.PrestigeMax)
+                : ClampTracked(r.Prestige, 0, SqliteWcsRepository.MaxSaneProgressionValue);
+            rp.PrestigeGranted = ClampTracked(r.PrestigeGranted, 0, SqliteWcsRepository.MaxSaneProgressionValue);
+            rp.PrestigeLevels = ClampTracked(r.PrestigeLevels, 0, SqliteWcsRepository.MaxSaneProgressionValue);
             rp.MasteryKills = Math.Max(0, r.MasteryKills);
-            rp.MasteryTier = Math.Max(0, r.MasteryTier);
+            int masteryTierCap = Math.Max(0, _config.MasteryKillThresholds?.Count ?? 0);
+            rp.MasteryTier = masteryTierCap > 0
+                ? ClampTracked(r.MasteryTier, 0, masteryTierCap)
+                : Math.Max(0, r.MasteryTier);
+            if (reconciled)
+                cur.MarkRaceDirty(r.RaceKey);
         }
         foreach (var s in data.Skills)
         {
             var rp = cur.GetOrCreateRaceProgress(s.RaceKey, initializeAtLevelOne: false);
-            rp.Skills[s.SkillKey] = s.Level;
+            var skillDef = _registry.GetRace(s.RaceKey)?.Skills
+                .FirstOrDefault(sk => string.Equals(sk.Key, s.SkillKey, StringComparison.OrdinalIgnoreCase));
+            int skillCap = skillDef != null
+                ? Math.Clamp(skillDef.MaxLevel, 0, SqliteWcsRepository.MaxSaneProgressionValue)
+                : SqliteWcsRepository.MaxSaneProgressionValue;
+            rp.Skills[s.SkillKey] = ClampTracked(s.Level, 0, skillCap);
+            if (reconciled)
+                cur.MarkRaceDirty(s.RaceKey);
+        }
+        if (reconciled)
+        {
+            cur.IsDirty = true;
+            _logger?.LogWarning(
+                "[WCS2] Reconciled out-of-range persisted progression for SteamID {SteamId} " +
+                "against current caps; corrected values will be saved.", cur.SteamId);
         }
         bool createdCurrentRace = !cur.AllRaces.ContainsKey(cur.CurrentRaceKey);
         cur.GetOrCreateRaceProgress(cur.CurrentRaceKey);
@@ -1787,10 +1831,7 @@ public sealed class ProgressionService : ISessionProvider
         session.CurrentRaceKey = targetRace.Key;
         session.RecordRecentRace(targetRace.Key);
         session.GetOrCreateRaceProgress(targetRace.Key);
-        // Cooldowns are intentionally preserved across a race switch: the switch is
-        // instant and bindable while alive, so clearing them would let players cycle
-        // races to reuse ultimates/abilities without their configured cooldowns.
-        // Round start, map change and prestige still reset cooldowns as before.
+        session.ResetAllCooldowns();
         session.MarkRaceDirty(targetRace.Key);
     }
 

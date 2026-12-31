@@ -126,6 +126,12 @@ public sealed class RaceStatsRecord
 public sealed record DbBackupResult(string Path, long SizeBytes, int PrunedCount);
 
 /// <summary>
+/// Result of staging a database restore: the validated backup that will be
+/// swapped in on the next plugin load, and where it is staged meanwhile.
+/// </summary>
+public sealed record DbRestoreResult(string SourcePath, string PendingPath);
+
+/// <summary>
 /// Single local audit log entry for an admin menu action or <c>wcs_*</c> admin command.
 /// Stored strictly in the server's local SQLite database; never sent to telemetry.
 /// </summary>
@@ -183,4 +189,13 @@ public interface IWcsRepository : IDisposable
     /// is never reported as success and never rotates older, complete snapshots away.
     /// </summary>
     Task<DbBackupResult> CreateBackupAsync(int keep);
+
+    /// <summary>
+    /// Validates a backup snapshot (newest when <paramref name="backupFileName"/>
+    /// is null) and stages it to replace the live database on the next plugin
+    /// load; the current database is quarantined at that point, never deleted.
+    /// Throws when the candidate is missing, corrupt, from a newer schema, or
+    /// queued writes cannot be flushed first.
+    /// </summary>
+    Task<DbRestoreResult> RestoreBackupAsync(string? backupFileName = null);
 }

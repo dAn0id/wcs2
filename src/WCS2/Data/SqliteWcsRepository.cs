@@ -24,11 +24,39 @@ public sealed class SqliteWcsRepository : IWcsRepository
     internal const int MaxPendingPlayers = 512;
     internal const int MaxPendingRaceStatKeys = 256;
     internal const int MaxPendingAdminLogs = 512;
+    /// <summary>Schema version this build writes; newer databases are refused, never downgraded.</summary>
+    internal const int CurrentSchemaVersion = 13;
+    // Generous sanity bound for reconciling persisted progression values: far above
+    // anything reachable through gameplay, low enough to keep sums overflow-safe.
+    internal const int MaxSaneProgressionValue = 1_000_000;
     private static int _nativeResolverRegistered;
 
     private readonly string _databasePath;
     private readonly string _connectionString;
     private readonly ILogger _logger;
+    private readonly int _backupKeep;
+    private string? _lastAutoBackupPath;
+
+    /// <summary>
+    /// True when persistence is disabled because the database is corrupt without a
+    /// usable backup, belongs to a newer schema, or initialization failed. The plugin
+    /// keeps running (gameplay without persistence) instead of dying in Load(), and
+    /// the database file is left untouched for manual recovery.
+    /// </summary>
+    public bool IsDegraded { get; private set; }
+    public string? DegradedReason { get; private set; }
+
+    internal void EnterDegradedMode(string reason)
+    {
+        if (IsDegraded) return;
+        IsDegraded = true;
+        DegradedReason = reason;
+        _logger.LogError(
+            "[WCS2] DATABASE DEGRADED MODE: {Reason} Persistence is disabled; player progress " +
+            "will NOT be saved and existing data was left untouched at '{Path}'. Fix the problem " +
+            "and restart the plugin/server to re-enable persistence.",
+            reason, _databasePath);
+    }
     private readonly Task _writerTask;
     private readonly object _queueGate = new();
     // Only forgotten IDs need a nonzero generation. Access exclusively under _queueGate.
@@ -43,9 +71,26 @@ public sealed class SqliteWcsRepository : IWcsRepository
     // Serializes online backups so menu and console triggers can never race
     // the same-second file-name suffix check or the rotation prune.
     private readonly SemaphoreSlim _backupGate = new(1, 1);
-    private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
+    private readonly List<(long Seq, long FailedBaseline, TaskCompletionSource<bool> Tcs)> _flushWaiters = new();
     private long _nextSeq;
     private long _completedSeq;
+    // Number of queued jobs that finished without persisting (save failed after
+    // retries, admin-log/stats insert failed, forget failed). Flush waiters compare
+    // against their baseline so a flush never reports success over a dropped write.
+    private long _failedWriteCount;
+    // Disconnected-recovery snapshots scheduled but not yet re-queued. A flush
+    // must not report success while one is outstanding: its data is not in the
+    // database yet, so a load/backup would silently miss it (M7).
+    private int _pendingRecoveries;
+    // Floor for pruned _forgetGeneration tombstones (see PruneForgetGenerationsLocked).
+    private long _forgetGenerationFloor;
+    // admin_log retention: rows beyond this are pruned on insert (audit trail is
+    // operational data, not player progress). Internal seam for tests.
+    internal int AdminLogKeepLimit = 10_000;
+    // Shutdown drain caps; internal seams so tests can exercise the dropped-work
+    // path without waiting out the production timeouts.
+    internal TimeSpan WriterDrainTimeout = TimeSpan.FromSeconds(10);
+    internal TimeSpan WriterCancelTimeout = TimeSpan.FromSeconds(2);
     private bool _accepting = true;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
@@ -141,11 +186,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     private readonly Func<string, int>? _legacySkillCost;
 
-    public SqliteWcsRepository(string databasePath, ILogger logger, Func<string, int>? legacySkillCost = null)
+    public SqliteWcsRepository(string databasePath, ILogger logger, Func<string, int>? legacySkillCost = null, int backupKeep = 5)
     {
         _legacySkillCost = legacySkillCost;
         _databasePath = databasePath;
         _logger = logger;
+        _backupKeep = Math.Clamp(backupKeep, 1, 100);
         EnsureNativeLibraryResolver(databasePath, logger);
 
         var dir = Path.GetDirectoryName(databasePath);
@@ -233,10 +279,149 @@ public sealed class SqliteWcsRepository : IWcsRepository
     }
 
     /// <summary>
-    /// Enables WAL journaling, creates missing tables/indexes, applies idempotent column migrations,
-    /// and verifies database integrity via <c>PRAGMA quick_check</c>.
+    /// Startup sequence, ordered so a damaged database can never kill plugin load:
+    /// apply a staged restore, <c>quick_check</c> before any schema/migration work,
+    /// schema-version/downgrade check, auto-backup before migrating an existing
+    /// database, then WAL + schema + migrations. Corruption quarantines the file
+    /// and restores the newest valid backup; without one (or on any other init
+    /// failure) the repository enters degraded mode instead of throwing.
     /// </summary>
     public async Task InitializeAsync()
+    {
+        if (IsDegraded)
+        {
+            _logger.LogError("[WCS2] Skipping database initialization: {Reason}", DegradedReason);
+            return;
+        }
+
+        try
+        {
+            await InitializeCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            // Read-only directory, disk full, migration failure, ...: never let this
+            // escape into plugin Load(). The file is left as-is for manual recovery;
+            // a pre-migration backup (if one was taken) is named in the log.
+            _logger.LogError(ex, "[WCS2] Database initialization failed for '{Path}'.", _databasePath);
+            EnterDegradedMode(
+                $"database initialization failed ({ex.Message})." +
+                (_lastAutoBackupPath != null ? $" A pre-migration backup exists at '{_lastAutoBackupPath}'." : string.Empty));
+        }
+    }
+
+    private async Task InitializeCoreAsync()
+    {
+        string fullPath = Path.GetFullPath(_databasePath);
+        string dir = Path.GetDirectoryName(fullPath) ?? ".";
+        Directory.CreateDirectory(dir);
+
+        ApplyPendingRestore(fullPath);
+
+        bool exists = File.Exists(fullPath);
+        long length = exists ? new FileInfo(fullPath).Length : 0;
+        if (exists && length > 0)
+        {
+            var probe = await ProbeDatabaseAsync(fullPath);
+            if (!probe.Healthy && probe.Failure != ProbeFailure.Corrupt)
+            {
+                EnterDegradedMode(
+                    $"the database could not be opened for its startup check ({probe.Detail}). " +
+                    "The file was left untouched; check file permissions, disk space, and that " +
+                    "no other server instance is using the same database.");
+                return;
+            }
+            if (!probe.Healthy)
+            {
+                _logger.LogError(
+                    "[WCS2] Database '{Path}' failed its startup integrity check: {Detail}",
+                    fullPath, probe.Detail);
+                if (!TryQuarantineAndRestore(fullPath, probe.Detail))
+                {
+                    EnterDegradedMode(
+                        "the database file is corrupt and no valid backup could be restored. " +
+                        "The corrupt file was quarantined next to the database (see log above).");
+                    return;
+                }
+                probe = await ProbeDatabaseAsync(fullPath);
+                if (!probe.Healthy)
+                {
+                    EnterDegradedMode($"the restored database still fails its integrity check: {probe.Detail}");
+                    return;
+                }
+            }
+
+            if (probe.SchemaVersion is int version && version > CurrentSchemaVersion)
+            {
+                // Downgrade protection: a newer plugin wrote this database. Migrating
+                // "backwards" and re-stamping would silently corrupt newer data.
+                EnterDegradedMode(
+                    $"the database schema_version is {version}, newer than this build supports " +
+                    $"({CurrentSchemaVersion}). Refusing to downgrade or modify it; run the newer " +
+                    "plugin version or restore a backup taken before the upgrade.");
+                return;
+            }
+            if (probe.SchemaVersionUnparsable)
+            {
+                EnterDegradedMode(
+                    "the database settings.schema_version value is not a number, so compatibility " +
+                    "cannot be verified. Refusing to modify the database.");
+                return;
+            }
+            if (probe.HasTables && !probe.HasWcsTables)
+            {
+                EnterDegradedMode(
+                    "the database file contains tables but none of them are WCS2 tables; it looks " +
+                    "like a foreign SQLite file. Refusing to migrate it. Check database_file in wcs.json.");
+                return;
+            }
+            if (probe.MissingCoreColumns.Count > 0)
+            {
+                EnterDegradedMode(
+                    "the database is missing core column(s) " +
+                    string.Join(", ", probe.MissingCoreColumns) +
+                    ", which migrations cannot recreate. Refusing to modify it; restore a backup.");
+                return;
+            }
+
+            if (probe.HasWcsTables && probe.MigrationNeeded)
+            {
+                // Snapshot before touching an existing database (H7). If the snapshot
+                // cannot be taken, do not migrate unprotected.
+                try
+                {
+                    var backup = await CreateBackupCoreAsync(_backupKeep, TimeSpan.FromSeconds(5), skipFlush: true);
+                    _lastAutoBackupPath = backup.Path;
+                    _logger.LogInformation(
+                        "[WCS2] Pre-migration database backup written to '{Path}' before applying schema migrations.",
+                        backup.Path);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "[WCS2] Pre-migration database backup failed; refusing to migrate unprotected.");
+                    EnterDegradedMode(
+                        $"a pre-migration backup could not be created ({ex.Message}), so schema " +
+                        "migrations were not applied.");
+                    return;
+                }
+            }
+        }
+        else if (exists && length == 0 && ListBackupFiles(dir, Path.GetFileName(fullPath)).Count > 0)
+        {
+            // A zero-byte database next to existing backups is a truncated copy, not a
+            // fresh install: quarantine it and restore instead of starting empty.
+            _logger.LogError("[WCS2] Database '{Path}' is empty (0 bytes) but backups exist; treating it as damaged.", fullPath);
+            if (!TryQuarantineAndRestore(fullPath, "zero-byte database file"))
+            {
+                EnterDegradedMode("the database file is empty and no valid backup could be restored.");
+                return;
+            }
+        }
+
+        await ApplySchemaAndMigrationsAsync();
+    }
+
+    private async Task ApplySchemaAndMigrationsAsync()
     {
         using var conn = OpenConnection();
         await conn.ExecuteAsync("PRAGMA journal_mode=WAL;");
@@ -437,21 +622,36 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 foreach (string key in keys)
                 {
                     int cost = _legacySkillCost?.Invoke(key) ?? 32;
-                    await conn.ExecuteAsync("UPDATE races SET prestige_levels = MIN(2147483647, prestige * @cost) WHERE race_key = @key AND prestige > 0",
+                    // Overflow-safe: MIN() alone does not protect the multiplication
+                    // itself, which throws on extreme/manipulated prestige values and
+                    // would fail every startup. Compare before multiplying instead.
+                    await conn.ExecuteAsync("""
+                        UPDATE races SET prestige_levels =
+                            CASE WHEN prestige > 2147483647 / @cost THEN 2147483647
+                                 ELSE prestige * @cost END
+                        WHERE race_key = @key AND prestige > 0
+                        """,
                         new { key, cost = cost > 0 ? cost : 32 }, tx);
                 }
             }
+            // Overflow-safe total: clamp each row, sum as REAL (integer SUM throws on
+            // overflow), then clamp the cast back into int range.
             await conn.ExecuteAsync("""
-                UPDATE players SET total_level = MIN(2147483647, COALESCE(
-                    (SELECT SUM(r.level + r.prestige_levels) FROM races r WHERE r.steamid = players.steamid), 0))
+                UPDATE players SET total_level = CAST(MIN(2147483647.0, MAX(0.0, COALESCE(
+                    (SELECT SUM(MIN(2147483647.0,
+                                    MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL))))
+                     FROM races r WHERE r.steamid = players.steamid), 0.0))) AS INTEGER)
                 WHERE total_level = 0 OR EXISTS (SELECT 1 FROM races r WHERE r.steamid = players.steamid AND r.prestige > 0)
                 """, transaction: tx);
             tx.Commit();
         }
 
-        // Stamp current schema version and run a fast integrity check on startup
+        // Stamp the schema version only after schema + migrations succeeded. The
+        // startup probe already refused databases stamped newer than this build,
+        // so this can never stamp a newer database down.
         await conn.ExecuteAsync(
-            "INSERT INTO settings (setting, value) VALUES ('schema_version', '13') ON CONFLICT(setting) DO UPDATE SET value = '13';");
+            "INSERT INTO settings (setting, value) VALUES ('schema_version', @version) ON CONFLICT(setting) DO UPDATE SET value = @version;",
+            new { version = CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture) });
 
         // A failed integrity check must not hard-block startup: reads may still be
         // partially possible, and the admin needs the log line plus a restore hint.
@@ -499,15 +699,357 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return rows.Count == 0 ? "<no result>" : string.Join("; ", rows);
     }
 
+    // --- Startup probe, quarantine, restore (H4/H7/M9) ---
+
+    private enum ProbeFailure { None, Corrupt, Transient, Access }
+
+    private sealed record DatabaseProbe(
+        bool Healthy,
+        string Detail,
+        ProbeFailure Failure,
+        int? SchemaVersion,
+        bool SchemaVersionUnparsable,
+        bool HasTables,
+        bool HasWcsTables,
+        bool MigrationNeeded,
+        List<string> MissingCoreColumns);
+
+    // Columns migrations cannot recreate; a table missing one is incompatible.
+    private static readonly (string Table, string[] CoreColumns)[] CoreSchema =
+    {
+        ("players", new[] { "steamid", "name", "current_race", "lastconnect", "bank_level", "rested_xp", "menu_type" }),
+        ("races", new[] { "steamid", "race_key", "xp", "level", "unused" }),
+        ("skills", new[] { "steamid", "race_key", "skill_key", "level" }),
+    };
+
+    // Columns added by idempotent migrations; missing ones mean "migration needed"
+    // (and therefore a pre-migration backup first).
+    private static readonly (string Table, string[] Columns)[] MigratedColumns =
+    {
+        ("players", new[]
+        {
+            "ultimate_notifications", "skill_sounds", "effect_quality", "skill_sound_volume",
+            "ultimate_sounds", "menu_select_key", "kill_recap_seconds", "kill_recap_enabled",
+            "shop_auto_buy", "weekly_hud_enabled", "hud_preference", "effects_hud_enabled",
+            "weekly_hud_position", "skill_hud_position", "item_hud_enabled", "spawn_text_enabled",
+            "spectator_info_enabled", "favorite_races", "quest_date", "weekly_progress",
+            "quest_progress", "total_level",
+        }),
+        ("races", new[] { "prestige", "prestige_granted", "mastery_kills", "mastery_tier", "prestige_levels" }),
+    };
+
+    /// <summary>
+    /// Read-only-in-effect inspection of an existing database file before any schema
+    /// or migration work: integrity, schema version, table/column compatibility.
+    /// Opens the file read/write (so WAL recovery works) but issues no writes.
+    /// </summary>
+    private static async Task<DatabaseProbe> ProbeDatabaseAsync(string path)
+    {
+        try
+        {
+            var builder = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false,
+            };
+            using var conn = new SqliteConnection(builder.ToString());
+            await conn.OpenAsync();
+            await conn.ExecuteAsync("PRAGMA busy_timeout=5000;");
+
+            string check = await CheckIntegrityAsync(conn);
+            bool healthy = string.Equals(check, "ok", StringComparison.OrdinalIgnoreCase);
+
+            var tables = (await conn.QueryAsync<string>(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';"))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool hasWcs = tables.Contains("players") || tables.Contains("races") || tables.Contains("skills");
+
+            int? schemaVersion = null;
+            bool unparsable = false;
+            if (tables.Contains("settings"))
+            {
+                string? raw = await conn.QuerySingleOrDefaultAsync<string>(
+                    "SELECT value FROM settings WHERE setting = 'schema_version';");
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    if (int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+                        schemaVersion = parsed;
+                    else
+                        unparsable = true;
+                }
+            }
+
+            var missingCore = new List<string>();
+            bool migrationNeeded = schemaVersion == null || schemaVersion < CurrentSchemaVersion;
+            foreach (var (table, coreColumns) in CoreSchema)
+            {
+                if (!tables.Contains(table)) continue;
+                var cols = (await conn.QueryAsync<string>($"SELECT name FROM pragma_table_info('{table}');"))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (string col in coreColumns)
+                    if (!cols.Contains(col))
+                        missingCore.Add($"{table}.{col}");
+            }
+            foreach (var (table, columns) in MigratedColumns)
+            {
+                if (!tables.Contains(table)) continue;
+                var cols = (await conn.QueryAsync<string>($"SELECT name FROM pragma_table_info('{table}');"))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (columns.Any(c => !cols.Contains(c)))
+                    migrationNeeded = true;
+            }
+
+            return new DatabaseProbe(healthy, check,
+                healthy ? ProbeFailure.None : ProbeFailure.Corrupt,
+                schemaVersion, unparsable,
+                tables.Count > 0, hasWcs, migrationNeeded, missingCore);
+        }
+        catch (Exception ex)
+        {
+            // Classify before anyone touches the file: only genuine corruption
+            // (SQLITE_CORRUPT/NOTADB) may quarantine it. A transient lock or a
+            // permission/IO problem must degrade with the file left exactly as-is,
+            // or a healthy database could be quarantined under a running server.
+            var failure = ex switch
+            {
+                SqliteException { SqliteErrorCode: 5 or 6 } => ProbeFailure.Transient, // BUSY / LOCKED
+                SqliteException { SqliteErrorCode: 11 or 26 } => ProbeFailure.Corrupt, // CORRUPT / NOTADB
+                SqliteException => ProbeFailure.Access, // READONLY / IOERR / CANTOPEN / ...
+                UnauthorizedAccessException or IOException => ProbeFailure.Access,
+                _ => ProbeFailure.Corrupt,
+            };
+            return new DatabaseProbe(false, ex.Message, failure, null, false, false, false, false, new List<string>());
+        }
+    }
+
+    private static string UniqueSiblingPath(string path)
+    {
+        if (!File.Exists(path)) return path;
+        for (int suffix = 2; ; suffix++)
+        {
+            string candidate = $"{path}-{suffix}";
+            if (!File.Exists(candidate)) return candidate;
+        }
+    }
+
+    /// <summary>
+    /// Moves the database and its -wal/-shm sidecars aside under
+    /// <paramref name="quarantineBase"/> (sidecars keep their suffixes so the set
+    /// stays recognizable). Returns the quarantine path of the main file.
+    /// </summary>
+    private string QuarantineDatabaseFiles(string fullPath, string quarantineBase)
+    {
+        // Pooled connections would keep the old file open across the move.
+        SqliteConnection.ClearAllPools();
+        string target = UniqueSiblingPath(quarantineBase);
+        if (File.Exists(fullPath))
+            File.Move(fullPath, target);
+        foreach (string sidecar in new[] { "-wal", "-shm" })
+        {
+            string sidecarPath = fullPath + sidecar;
+            if (File.Exists(sidecarPath))
+                File.Move(sidecarPath, UniqueSiblingPath(target + sidecar));
+        }
+        return target;
+    }
+
+    private static void DeleteSidecars(string fullPath)
+    {
+        foreach (string sidecar in new[] { "-wal", "-shm" })
+        {
+            try { if (File.Exists(fullPath + sidecar)) File.Delete(fullPath + sidecar); }
+            catch { /* best-effort: a leftover sidecar next to a restored file is logged by caller paths */ }
+        }
+    }
+
+    /// <summary>
+    /// Quarantines a corrupt database and restores the newest backup that passes
+    /// <c>quick_check</c>. Returns false when no usable backup exists (the corrupt
+    /// file stays quarantined either way; nothing is silently overwritten).
+    /// </summary>
+    private bool TryQuarantineAndRestore(string fullPath, string reason)
+    {
+        string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        string quarantined;
+        try
+        {
+            quarantined = QuarantineDatabaseFiles(fullPath, $"{fullPath}.corrupt-{stamp}Z");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WCS2] Could not quarantine corrupt database '{Path}'.", fullPath);
+            return false;
+        }
+        _logger.LogError(
+            "[WCS2] Quarantined corrupt database to '{Quarantined}' (reason: {Reason}).",
+            quarantined, reason);
+
+        string dir = Path.GetDirectoryName(fullPath) ?? ".";
+        var backups = ListBackupFiles(dir, Path.GetFileName(fullPath));
+        for (int i = backups.Count - 1; i >= 0; i--)
+        {
+            string candidate = backups[i];
+            var probe = ProbeDatabaseAsync(candidate).GetAwaiter().GetResult();
+            if (!probe.Healthy || (probe.SchemaVersion is int v && v > CurrentSchemaVersion))
+            {
+                _logger.LogWarning(
+                    "[WCS2] Backup '{Candidate}' is not usable for restore ({Detail}); trying older snapshots.",
+                    candidate, probe.Healthy ? $"schema_version {probe.SchemaVersion} is newer than supported" : probe.Detail);
+                continue;
+            }
+            try
+            {
+                SqliteConnection.ClearAllPools();
+                DeleteSidecars(fullPath);
+                File.Copy(candidate, fullPath, overwrite: false);
+                _logger.LogError(
+                    "[WCS2] Restored database from backup '{Candidate}'. Progress saved after that " +
+                    "snapshot is lost; the corrupt file remains quarantined at '{Quarantined}'.",
+                    candidate, quarantined);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[WCS2] Failed restoring database from backup '{Candidate}'.", candidate);
+                return false;
+            }
+        }
+
+        _logger.LogError("[WCS2] No usable database backup found in '{Dir}' to restore from.", dir);
+        return false;
+    }
+
+    /// <summary>Path of a staged restore waiting for the next plugin load.</summary>
+    internal string PendingRestorePath => Path.GetFullPath(_databasePath) + ".restore-pending";
+
+    /// <summary>
+    /// Applies a restore staged by <see cref="RestoreBackupAsync"/>: validates the
+    /// staged file, quarantines the current database (with sidecars) as
+    /// <c>.pre-restore-*</c>, then moves the staged file into place. Runs before any
+    /// connection to the live database exists, so no writer can race the swap.
+    /// </summary>
+    private void ApplyPendingRestore(string fullPath)
+    {
+        string pending = fullPath + ".restore-pending";
+        if (!File.Exists(pending))
+            return;
+
+        var probe = ProbeDatabaseAsync(pending).GetAwaiter().GetResult();
+        if (!probe.Healthy && probe.Failure != ProbeFailure.Corrupt)
+        {
+            // Locked/unreadable right now: keep the staged restore for the next
+            // load and degrade instead of discarding it.
+            throw new InvalidOperationException(
+                $"staged database restore could not be checked ({probe.Detail}); it was kept for the next load.");
+        }
+        if (!probe.Healthy || (probe.SchemaVersion is int v && v > CurrentSchemaVersion))
+        {
+            string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string rejected = UniqueSiblingPath($"{pending}.corrupt-{stamp}Z");
+            try { File.Move(pending, rejected); } catch { /* best-effort */ }
+            _logger.LogError(
+                "[WCS2] Staged database restore '{Pending}' is not usable ({Detail}); moved it to " +
+                "'{Rejected}' and kept the current database.",
+                pending, probe.Healthy ? $"schema_version {probe.SchemaVersion} is newer than supported" : probe.Detail, rejected);
+            return;
+        }
+
+        string stamp2 = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        string? quarantined = null;
+        if (File.Exists(fullPath))
+            quarantined = QuarantineDatabaseFiles(fullPath, $"{fullPath}.pre-restore-{stamp2}Z");
+        SqliteConnection.ClearAllPools();
+        DeleteSidecars(fullPath);
+        File.Move(pending, fullPath);
+        _logger.LogWarning(
+            "[WCS2] Applied staged database restore. Previous database quarantined at '{Quarantined}'.",
+            quarantined ?? "<none>");
+    }
+
+    /// <summary>
+    /// Stages a backup restore for the next plugin load (conservative: the live
+    /// file is never swapped under the running writer). With no
+    /// <paramref name="backupFileName"/> the newest snapshot is used; an explicit
+    /// name must be a plain backup file name in the database directory. The
+    /// candidate must pass <c>quick_check</c> and schema-version checks, queued
+    /// writes must flush first, and a safety backup of the current database is
+    /// taken before staging (skipped in degraded mode, where the current file is
+    /// quarantined at apply time instead).
+    /// </summary>
+    public async Task<DbRestoreResult> RestoreBackupAsync(string? backupFileName = null)
+    {
+        string fullPath = Path.GetFullPath(_databasePath);
+        string dir = Path.GetDirectoryName(fullPath) ?? ".";
+        string dbFileName = Path.GetFileName(fullPath);
+        var backups = ListBackupFiles(dir, dbFileName);
+
+        string candidate;
+        if (string.IsNullOrWhiteSpace(backupFileName))
+        {
+            if (backups.Count == 0)
+                throw new InvalidOperationException($"No database backup found in '{dir}' to restore.");
+            candidate = backups[^1];
+        }
+        else
+        {
+            string name = backupFileName.Trim();
+            if (name != Path.GetFileName(name) || !BackupFilePattern(dbFileName).IsMatch(name))
+                throw new InvalidOperationException(
+                    $"'{backupFileName}' is not a valid backup file name for '{dbFileName}' " +
+                    "(expected a plain file name like the wcs_db_backup snapshots in the database directory).");
+            candidate = Path.Combine(dir, name);
+            if (!File.Exists(candidate))
+                throw new InvalidOperationException($"Backup '{name}' does not exist in '{dir}'.");
+        }
+
+        var probe = await ProbeDatabaseAsync(candidate);
+        if (!probe.Healthy)
+            throw new InvalidOperationException(
+                $"Backup '{Path.GetFileName(candidate)}' failed its integrity check ({probe.Detail}); restore refused.");
+        if (probe.SchemaVersion is int version && version > CurrentSchemaVersion)
+            throw new InvalidOperationException(
+                $"Backup '{Path.GetFileName(candidate)}' has schema_version {version}, newer than this " +
+                $"build supports ({CurrentSchemaVersion}); restore refused.");
+
+        if (!IsDegraded)
+        {
+            if (!await FlushAsync())
+                throw new InvalidOperationException(
+                    "Queued database writes could not be flushed; restore refused so no save is lost silently. Retry when write load settles.");
+            // Safety snapshot of the current state before staging the restore.
+            await CreateBackupAsync(_backupKeep);
+        }
+
+        string pending = PendingRestorePath;
+        string tmp = pending + ".tmp";
+        File.Copy(candidate, tmp, overwrite: true);
+        File.Move(tmp, pending, overwrite: true);
+        _logger.LogWarning(
+            "[WCS2] Database restore staged from '{Candidate}'; it takes effect on the next plugin " +
+            "load/server restart. The current database will be quarantined as .pre-restore-* at that point.",
+            candidate);
+        return new DbRestoreResult(candidate, pending);
+    }
+
     // --- Player Reads & Incremental Saves ---
 
     public async Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId)
     {
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
+        if (IsDegraded)
+            throw new InvalidOperationException($"Database degraded mode: {DegradedReason}");
 
-        // Drain any queued background writes first so fast reconnects (e.g. `retry`) never read stale pre-disconnect data
-        await FlushAsync();
+        // Drain any queued background writes first so fast reconnects (e.g. `retry`)
+        // never read stale pre-disconnect data. If the flush cannot be confirmed
+        // (timeout, or a queued write failed), refuse the stale read: the caller
+        // retries the load instead of hydrating a session on outdated progress
+        // that a later save would then roll back (M7).
+        if (!await FlushAsync())
+            throw new InvalidOperationException(
+                "Queued database writes could not be flushed before loading the player; " +
+                "refusing to read potentially stale progress. The load will be retried.");
 
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
@@ -567,6 +1109,36 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         tx.Commit();
 
+        // Generic reconciliation of persisted values (M11): a corrupt or manipulated
+        // row must not hydrate negative/exploded progression. Race-config-specific
+        // caps are applied again in ProgressionService.RestoreProfile.
+        if (player != null)
+        {
+            player.BankLevel = Math.Clamp(player.BankLevel, 0, MaxSaneProgressionValue);
+            player.RestedXp = Math.Clamp(player.RestedXp, 0, MaxSaneProgressionValue);
+            player.TotalLevel = Math.Clamp(player.TotalLevel, 0, MaxSaneProgressionValue);
+            player.SkillSoundVolume = player.SkillSoundVolume is int volume
+                ? Math.Clamp(volume, 0, 100)
+                : null;
+            player.EffectQuality = Math.Clamp(player.EffectQuality, 0, 3);
+            player.KillRecapSeconds = player.KillRecapSeconds is 3 or 5 or 7 or 10 or 15
+                ? player.KillRecapSeconds
+                : 7;
+        }
+        foreach (var race in races)
+        {
+            race.Xp = Math.Clamp(race.Xp, 0, MaxSaneProgressionValue);
+            race.Level = Math.Clamp(race.Level, 0, MaxSaneProgressionValue);
+            race.Unused = Math.Clamp(race.Unused, 0, MaxSaneProgressionValue);
+            race.Prestige = Math.Clamp(race.Prestige, 0, MaxSaneProgressionValue);
+            race.PrestigeGranted = Math.Clamp(race.PrestigeGranted, 0, MaxSaneProgressionValue);
+            race.PrestigeLevels = Math.Clamp(race.PrestigeLevels, 0, MaxSaneProgressionValue);
+            race.MasteryKills = Math.Max(0, race.MasteryKills);
+            race.MasteryTier = Math.Max(0, race.MasteryTier);
+        }
+        foreach (var skill in skills)
+            skill.Level = Math.Clamp(skill.Level, 0, MaxSaneProgressionValue);
+
         return new LoadedPlayerData
         {
             Player = player,
@@ -580,11 +1152,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
         IReadOnlyCollection<RaceRecord> races,
         IReadOnlyCollection<SkillRecord> skills)
     {
-        if (IsDisposed) return false;
+        if (IsDisposed || IsDegraded) return false;
 
         long generation;
         lock (_queueGate)
-            generation = _forgetGeneration.GetValueOrDefault(player.SteamId);
+            generation = CurrentForgetGenerationLocked(player.SteamId);
 
         // Snapshot copies so caller mutations never race with async DB write
         var pCopy = new PlayerRecord
@@ -593,9 +1165,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Name = player.Name,
             CurrentRace = player.CurrentRace,
             LastConnect = player.LastConnect,
-            BankLevel = player.BankLevel,
-            RestedXp = player.RestedXp,
-            TotalLevel = player.TotalLevel,
+            // Save-side reconciliation (M11): never persist negative/exploded values,
+            // even if a runtime bug or manipulated session produced them.
+            BankLevel = Math.Clamp(player.BankLevel, 0, MaxSaneProgressionValue),
+            RestedXp = Math.Clamp(player.RestedXp, 0, MaxSaneProgressionValue),
+            TotalLevel = Math.Clamp(player.TotalLevel, 0, MaxSaneProgressionValue),
             MenuType = player.MenuType,
             MenuSelectKey = player.MenuSelectKey,
             InspectUltimate = player.InspectUltimate,
@@ -623,24 +1197,48 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             SteamId = r.SteamId,
             RaceKey = r.RaceKey,
-            Xp = r.Xp,
-            Level = r.Level,
-            Unused = r.Unused,
-            Prestige = r.Prestige,
-            PrestigeGranted = r.PrestigeGranted,
-            PrestigeLevels = r.PrestigeLevels,
-            MasteryKills = r.MasteryKills,
-            MasteryTier = r.MasteryTier
+            Xp = Math.Clamp(r.Xp, 0, MaxSaneProgressionValue),
+            Level = Math.Clamp(r.Level, 0, MaxSaneProgressionValue),
+            Unused = Math.Clamp(r.Unused, 0, MaxSaneProgressionValue),
+            Prestige = Math.Clamp(r.Prestige, 0, MaxSaneProgressionValue),
+            PrestigeGranted = Math.Clamp(r.PrestigeGranted, 0, MaxSaneProgressionValue),
+            PrestigeLevels = Math.Clamp(r.PrestigeLevels, 0, MaxSaneProgressionValue),
+            MasteryKills = Math.Max(0, r.MasteryKills),
+            MasteryTier = Math.Max(0, r.MasteryTier)
         }).ToList();
         var sCopy = skills.Select(s => new SkillRecord
         {
             SteamId = s.SteamId,
             RaceKey = s.RaceKey,
             SkillKey = s.SkillKey,
-            Level = s.Level
+            Level = Math.Clamp(s.Level, 0, MaxSaneProgressionValue)
         }).ToList();
 
         return EnqueueSaveJob(pCopy, rCopy, sCopy, generation, recoveryAttempt: 0);
+    }
+
+    // Caller must hold _queueGate. Players without a tombstone report the pruning
+    // floor, so a stale pre-delete snapshot (older generation) still mismatches
+    // after its tombstone was pruned, while fresh saves stamp the floor value.
+    private long CurrentForgetGenerationLocked(ulong steamId)
+        => _forgetGeneration.TryGetValue(steamId, out long generation) ? generation : _forgetGenerationFloor;
+
+    // Caller must hold _queueGate. Bounds tombstone growth: entries whose forget
+    // job already completed can be dropped once the floor covers them, because
+    // any snapshot stamped before the forget carries a smaller generation.
+    private void PruneForgetGenerationsLocked()
+    {
+        if (_forgetGeneration.Count <= 4096)
+            return;
+        var prunable = _forgetGeneration
+            .Where(kv => kv.Value <= _completedSeq)
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (ulong id in prunable)
+        {
+            _forgetGenerationFloor = Math.Max(_forgetGenerationFloor, _forgetGeneration[id]);
+            _forgetGeneration.Remove(id);
+        }
     }
 
     private bool EnqueueSaveJob(
@@ -655,7 +1253,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             if (!_accepting || IsDisposed) return false;
 
-            if (generation != _forgetGeneration.GetValueOrDefault(pCopy.SteamId))
+            if (generation != CurrentForgetGenerationLocked(pCopy.SteamId))
             {
                 _logger.LogWarning("[WCS2] Discarded stale save after player deletion.");
                 return false;
@@ -689,7 +1287,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecutePlayerSaveAsync(PendingPlayerSave save)
+    private async Task<bool> ExecutePlayerSaveAsync(PendingPlayerSave save)
     {
         var pCopy = save.Player;
         var rCopy = save.Races;
@@ -698,6 +1296,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         try
         {
             await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+            return true;
         }
         catch (Exception ex)
         {
@@ -724,7 +1323,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 }
 
                 int nextAttempt = recoveryAttempt + 1;
-                void Retry() => EnqueueSaveJob(pCopy, rCopy, sCopy, save.Generation, nextAttempt, mergeUnderExisting: true);
+                Interlocked.Increment(ref _pendingRecoveries);
+                void Retry()
+                {
+                    bool queued = EnqueueSaveJob(pCopy, rCopy, sCopy, save.Generation, nextAttempt, mergeUnderExisting: true);
+                    lock (_queueGate)
+                    {
+                        Interlocked.Decrement(ref _pendingRecoveries);
+                        if (!queued)
+                            _failedWriteCount++;
+                        ReleaseFlushWaitersLocked();
+                    }
+                }
                 if (ScheduleRecoveryForTest is { } schedule)
                 {
                     schedule(Retry);
@@ -774,6 +1384,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
             {
                 ScheduleDisconnectedRecovery();
             }
+            // Not persisted (a recovery snapshot may still land later): flush
+            // waiters covering this job must not report success (M7).
+            return false;
         }
     }
 
@@ -924,7 +1537,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<TopPlayerEntry>();
 
         limit = Math.Clamp(limit, 1, 100);
@@ -937,9 +1550,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    p.current_race AS CurrentRace,
                    CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                       ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                    END AS TotalLevel,
-                   COALESCE(SUM(r.prestige), 0) AS TotalPrestige
+                   CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MAX(0.0, CAST(r.prestige AS REAL))), 0.0))) AS INTEGER) AS TotalPrestige
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
             GROUP BY p.steamid
@@ -957,7 +1570,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public async Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10)
     {
-        if (IsDisposed || string.IsNullOrWhiteSpace(raceKey))
+        if (IsDisposed || IsDegraded || string.IsNullOrWhiteSpace(raceKey))
             return new List<RaceTopPlayerEntry>();
 
         limit = Math.Clamp(limit, 1, 100);
@@ -983,7 +1596,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return (1, 1, 0);
 
         // Compute rank, player count, and total level under a single read transaction for consistency
@@ -995,7 +1608,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             """
             SELECT CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                       ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                    END
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
@@ -1013,7 +1626,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 SELECT p.steamid,
                        CASE
                            WHEN p.total_level > 0 THEN p.total_level
-                           ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                           ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                        END AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid
@@ -1032,7 +1645,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas)
     {
-        if (IsDisposed || deltas.Count == 0) return false;
+        if (IsDisposed || IsDegraded || deltas.Count == 0) return false;
 
         bool accepted = false;
         bool signal = false;
@@ -1095,6 +1708,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (IsDisposed)
             return Task.FromException<PlayerDataRowCounts>(new ObjectDisposedException(nameof(SqliteWcsRepository)));
+        if (IsDegraded)
+            return Task.FromException<PlayerDataRowCounts>(
+                new InvalidOperationException($"Database degraded mode: {DegradedReason}"));
 
         var tcs = new TaskCompletionSource<PlayerDataRowCounts>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_queueGate)
@@ -1116,7 +1732,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return tcs.Task;
     }
 
-    private async Task ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
+    private async Task<bool> ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
     {
         try
         {
@@ -1128,17 +1744,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
             int players = await conn.ExecuteAsync("DELETE FROM players WHERE steamid = @Id;", new { Id = id }, tx);
             tx.Commit();
             tcs.TrySetResult(new PlayerDataRowCounts(players, races, skills));
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[WCS2] Failed to forget stored data for SteamID {SteamId}.", steamId);
             tcs.TrySetException(ex);
+            return false;
         }
     }
 
     public bool EnqueueResetRaceStats()
     {
-        if (IsDisposed) return false;
+        if (IsDisposed || IsDegraded) return false;
 
         bool signal = false;
         lock (_queueGate)
@@ -1155,20 +1773,22 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecuteResetRaceStatsAsync()
+    private async Task<bool> ExecuteResetRaceStatsAsync()
     {
         try
         {
             using var conn = OpenConnection();
             await conn.ExecuteAsync("DELETE FROM race_stats;");
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[WCS2] Race stats reset failed.");
+            return false;
         }
     }
 
-    private async Task ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
+    private async Task<bool> ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
     {
         try
         {
@@ -1189,17 +1809,19 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     tx);
             }
             tx.Commit();
+            return true;
         }
         catch (Exception ex)
         {
             // Stats are best-effort balance data; a failed flush must never affect gameplay
             _logger.LogWarning(ex, "[WCS2] Race stats flush failed; dropping {Count} delta row(s).", copy.Count);
+            return false;
         }
     }
 
     public async Task<List<RaceStatsRecord>> GetRaceStatsAsync()
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<RaceStatsRecord>();
 
         using var conn = OpenConnection();
@@ -1216,7 +1838,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public bool EnqueueAdminLog(AdminLogRecord entry)
     {
-        if (IsDisposed || entry == null || string.IsNullOrWhiteSpace(entry.Action)) return false;
+        if (IsDisposed || IsDegraded || entry == null || string.IsNullOrWhiteSpace(entry.Action)) return false;
 
         var copy = new AdminLogRecord
         {
@@ -1247,7 +1869,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecuteAdminLogAsync(AdminLogRecord entry)
+    private async Task<bool> ExecuteAdminLogAsync(AdminLogRecord entry)
     {
         try
         {
@@ -1266,17 +1888,25 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     TargetSid = unchecked((long)entry.TargetSteamId),
                     entry.Details
                 });
+            // Retention pruning: keep only the newest AdminLogKeepLimit rows so the
+            // audit table cannot grow without bound. Admin actions are rare, so
+            // pruning on insert is cheap.
+            await conn.ExecuteAsync(
+                "DELETE FROM admin_log WHERE id NOT IN (SELECT id FROM admin_log ORDER BY id DESC LIMIT @keep);",
+                new { keep = Math.Max(1, AdminLogKeepLimit) });
+            return true;
         }
         catch (Exception ex)
         {
             // Best-effort audit logging: never disrupt admin actions
             _logger.LogWarning(ex, "[WCS2] Admin audit log insert failed for action '{Action}'.", entry.Action);
+            return false;
         }
     }
 
     public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<AdminLogRecord>();
 
         int clamped = Math.Clamp(limit, 1, 200);
@@ -1324,8 +1954,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
         var lines = new List<string>(rows.Count);
         foreach (var r in rows)
         {
-            string ts = DateTimeOffset.FromUnixTimeSeconds(r.TimestampUtc)
-                .UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            // A corrupt/manipulated timestamp outside the DateTimeOffset range must
+            // not throw and take the whole admin-log listing down with it.
+            string ts = r.TimestampUtc is >= -62135596800L and <= 253402300799L
+                ? DateTimeOffset.FromUnixTimeSeconds(r.TimestampUtc)
+                    .UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+                : $"ts={r.TimestampUtc.ToString(CultureInfo.InvariantCulture)} (out of range)";
             string actor = r.AdminSteamId == 0
                 ? (string.IsNullOrWhiteSpace(r.AdminName) ? "CONSOLE" : r.AdminName)
                 : (string.IsNullOrWhiteSpace(r.AdminName) ? r.AdminSteamId.ToString(CultureInfo.InvariantCulture) : $"{r.AdminName} ({r.AdminSteamId})");
@@ -1371,7 +2005,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         // Claim before executing: saves arriving during execution create a
                         // fresh pending entry that runs after this one (single writer), so
                         // an older snapshot can never overwrite a newer one.
-                        if (job.Generation == _forgetGeneration.GetValueOrDefault(steamId) &&
+                        if (job.Generation == CurrentForgetGenerationLocked(steamId) &&
                             _pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
                     }
@@ -1397,53 +2031,75 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     }
                 }
 
+                bool persisted = true;
                 try
                 {
                     if (playerSave != null)
-                        await ExecutePlayerSaveAsync(playerSave);
+                        persisted = await ExecutePlayerSaveAsync(playerSave);
                     else if (forgetSteamId is ulong delId && forgetCompletion != null)
-                        await ExecuteForgetPlayerAsync(delId, forgetCompletion);
+                        persisted = await ExecuteForgetPlayerAsync(delId, forgetCompletion);
                     else if (adminLog != null)
-                        await ExecuteAdminLogAsync(adminLog);
+                        persisted = await ExecuteAdminLogAsync(adminLog);
                     else if (resetRaceStats)
-                        await ExecuteResetRaceStatsAsync();
+                        persisted = await ExecuteResetRaceStatsAsync();
                     else if (raceStats is { Count: > 0 })
-                        await ExecuteRaceStatsAsync(raceStats);
+                        persisted = await ExecuteRaceStatsAsync(raceStats);
+                    // A player job whose pending save was discarded by a forget is
+                    // intentionally a no-op, not a failed write.
                 }
                 catch (Exception ex)
                 {
+                    persisted = false;
                     _logger.LogError(ex, "[WCS2] SQLite background write failed.");
                 }
 
                 lock (_queueGate)
                 {
+                    if (!persisted)
+                        _failedWriteCount++;
                     if (job.Seq > _completedSeq)
                         _completedSeq = job.Seq;
+                    PruneForgetGenerationsLocked();
                     ReleaseFlushWaitersLocked();
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            // Normal shutdown
+            // Shutdown with work still queued: the finally block reports the loss.
         }
         finally
         {
             lock (_queueGate)
             {
+                long unfinished = _nextSeq - _completedSeq;
+                if (unfinished > 0 || _writeQueue.Count > 0 || _pendingPlayers.Count > 0)
+                {
+                    // M8: never silently drop queued work on shutdown, and never let
+                    // a flush waiter covering dropped jobs report success (M7).
+                    _logger.LogError(
+                        "[WCS2] SQLite writer stopped with unfinished work: {Jobs} queued job(s), " +
+                        "{Players} pending player save(s), {AdminLogs} pending admin log(s), " +
+                        "{RaceStats} pending race-stat key(s). That data was NOT persisted.",
+                        _writeQueue.Count, _pendingPlayers.Count, _pendingAdminLogCount, _pendingRaceStats.Count);
+                    _failedWriteCount++;
+                }
                 _completedSeq = Math.Max(_completedSeq, _nextSeq);
-                ReleaseFlushWaitersLocked();
+                ReleaseFlushWaitersLocked(force: true);
             }
         }
     }
 
-    private void ReleaseFlushWaitersLocked()
+    private void ReleaseFlushWaitersLocked(bool force = false)
     {
         for (int i = _flushWaiters.Count - 1; i >= 0; i--)
         {
-            if (_flushWaiters[i].Seq <= _completedSeq)
+            if (_flushWaiters[i].Seq <= _completedSeq
+                && (force || Volatile.Read(ref _pendingRecoveries) == 0))
             {
-                _flushWaiters[i].Tcs.TrySetResult();
+                // Honest result: false when any job covered by this flush failed
+                // to persist or was dropped at shutdown.
+                _flushWaiters[i].Tcs.TrySetResult(_failedWriteCount == _flushWaiters[i].FailedBaseline);
                 _flushWaiters.RemoveAt(i);
             }
         }
@@ -1463,19 +2119,25 @@ public sealed class SqliteWcsRepository : IWcsRepository
     // waiting out the production 5s flush timeout.
     internal async Task<bool> FlushAsync(TimeSpan timeout)
     {
-        TaskCompletionSource tcs;
+        TaskCompletionSource<bool> tcs;
         lock (_queueGate)
         {
-            if (IsDisposed || !_accepting) return false;
-            if (_completedSeq >= _nextSeq) return true;
-            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _flushWaiters.Add((_nextSeq, tcs));
+            if (IsDisposed || IsDegraded || !_accepting) return false;
+            if (_completedSeq >= _nextSeq && Volatile.Read(ref _pendingRecoveries) == 0) return true;
+            tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushWaiters.Add((_nextSeq, _failedWriteCount, tcs));
         }
 
         try
         {
-            await tcs.Task.WaitAsync(timeout);
-            return true;
+            bool persisted = await tcs.Task.WaitAsync(timeout);
+            if (!persisted)
+            {
+                _logger.LogWarning(
+                    "[WCS2] SQLite FlushAsync completed but at least one queued write failed to persist; " +
+                    "the database may be missing the latest save(s).");
+            }
+            return persisted;
         }
         catch (TimeoutException)
         {
@@ -1507,14 +2169,31 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// remain. Only files matching this database's exact backup naming pattern
     /// are considered; anything else in the directory is never touched.
     /// </summary>
-    internal static List<string> SelectBackupsToPrune(
-        IEnumerable<string> fileNames, string databaseFileName, int keep)
+    internal static Regex BackupFilePattern(string databaseFileName)
     {
         string name = Regex.Escape(Path.GetFileNameWithoutExtension(databaseFileName));
         string ext = Regex.Escape(Path.GetExtension(databaseFileName));
-        var pattern = new Regex(
+        return new Regex(
             $"^{name}\\.backup-\\d{{8}}-\\d{{6}}Z(-\\d+)?{ext}$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    /// <summary>All snapshots for this database in <paramref name="dir"/>, oldest first.</summary>
+    internal static List<string> ListBackupFiles(string dir, string databaseFileName)
+    {
+        if (!Directory.Exists(dir))
+            return new List<string>();
+        var pattern = BackupFilePattern(databaseFileName);
+        return Directory.EnumerateFiles(dir)
+            .Where(f => pattern.IsMatch(Path.GetFileName(f)))
+            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    internal static List<string> SelectBackupsToPrune(
+        IEnumerable<string> fileNames, string databaseFileName, int keep)
+    {
+        var pattern = BackupFilePattern(databaseFileName);
 
         var backups = fileNames
             .Where(f => pattern.IsMatch(Path.GetFileName(f)))
@@ -1542,13 +2221,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
     }
 
-    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep, TimeSpan flushTimeout)
+    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep, TimeSpan flushTimeout, bool skipFlush = false)
     {
+        if (IsDegraded)
+            throw new InvalidOperationException($"Database backup unavailable in degraded mode: {DegradedReason}");
+
         // Drain queued saves first so the snapshot includes everything accepted so far.
         // WCS-114: an unconfirmed flush (timeout / disposed) must fail the backup
         // explicitly - no snapshot and no rotation, so older complete backups are
         // never pruned by an incomplete one and success is never reported falsely.
-        if (!await FlushAsync(flushTimeout))
+        // skipFlush is only for the pre-migration snapshot at startup, when the
+        // writer queue is still empty by construction.
+        if (!skipFlush && !await FlushAsync(flushTimeout))
         {
             _logger.LogWarning(
                 "[WCS2] Database backup aborted: queued writes could not be flushed within {TimeoutSeconds}s, snapshot would be incomplete. Existing backups were left untouched.",
@@ -1623,14 +2307,39 @@ public sealed class SqliteWcsRepository : IWcsRepository
         bool writerFinished = false;
         try
         {
-            writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(10));
+            writerFinished = _writerTask.Wait(WriterDrainTimeout);
             if (!writerFinished)
             {
+                int queuedJobs, pendingPlayers, pendingAdminLogs, pendingRaceStats;
+                lock (_queueGate)
+                {
+                    queuedJobs = _writeQueue.Count;
+                    pendingPlayers = _pendingPlayers.Count;
+                    pendingAdminLogs = _pendingAdminLogCount;
+                    pendingRaceStats = _pendingRaceStats.Count;
+                }
+                // M8: the drain cap must never drop work silently.
+                _logger.LogError(
+                    "[WCS2] SQLite writer did not drain within {DrainSeconds}s on shutdown; cancelling with " +
+                    "{Jobs} queued job(s), {Players} pending player save(s), {AdminLogs} pending admin " +
+                    "log(s), {RaceStats} pending race-stat key(s), {Recoveries} pending recovery " +
+                    "snapshot(s). Unfinished data will NOT be persisted.",
+                    WriterDrainTimeout.TotalSeconds, queuedJobs, pendingPlayers, pendingAdminLogs, pendingRaceStats,
+                    Volatile.Read(ref _pendingRecoveries));
                 _cts.Cancel();
-                writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(2));
+                writerFinished = _writerTask.Wait(WriterCancelTimeout);
             }
         }
         catch { /* ignore on shutdown */ }
+
+        if (!writerFinished && !_writerTask.IsCompleted)
+        {
+            // Do not checkpoint in parallel with a still-running writer.
+            _logger.LogError(
+                "[WCS2] SQLite writer still running after shutdown cancellation; skipping WAL " +
+                "checkpoint. The -wal file next to the database must be kept for recovery.");
+            return;
+        }
 
         // Checkpoint and truncate the WAL file so the main database file is self-contained on exit
         try

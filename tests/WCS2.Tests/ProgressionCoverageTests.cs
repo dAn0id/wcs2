@@ -74,6 +74,7 @@ public sealed class ProgressionCoverageTests
         public bool EnqueueAdminLog(AdminLogRecord entry) => true;
         public Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null) => Task.FromResult(new List<AdminLogRecord>());
         public Task<DbBackupResult> CreateBackupAsync(int keep) => Task.FromResult(new DbBackupResult("", 0, 0));
+        public Task<DbRestoreResult> RestoreBackupAsync(string? backupFileName = null) => Task.FromResult(new DbRestoreResult("", ""));
         public void Dispose() { }
     }
 
