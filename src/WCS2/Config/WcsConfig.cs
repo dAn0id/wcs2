@@ -369,6 +369,16 @@ public sealed class WcsConfig
     public string DefaultCtAgentModel { get; set; } = "characters/models/ctm_sas/ctm_sas.vmdl";
 
     /// <summary>
+    /// Set when wcs.json was missing/corrupt at cold start and no valid wcs.json.bak
+    /// could be restored, so this instance holds defaults that must NOT be trusted
+    /// for persistence (database_file/admins would silently be the defaults). The
+    /// plugin runs degraded (telemetry off, no database) until the operator fixes
+    /// wcs.json and restarts. Never serialized.
+    /// </summary>
+    [JsonIgnore]
+    public bool LoadFailedDegraded { get; internal set; }
+
+    /// <summary>
     /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
     /// logging warnings for any malformed values encountered in <c>wcs.json</c>.
     /// </summary>

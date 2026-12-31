@@ -261,6 +261,15 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _registry.GetRace(key)?.Skills.Sum(s => s.MaxLevel),
                 _registry.DisabledRaces.FirstOrDefault(r =>
                     string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)));
+        if (_config.LoadFailedDegraded)
+        {
+            // wcs.json was missing/corrupt at cold start with no valid .bak: the
+            // defaults in _config must not silently select the default database
+            // or admin list (H5). Run without persistence until it is fixed.
+            _repo.EnterDegradedMode(
+                "wcs.json could not be loaded at startup and no valid wcs.json.bak could be restored, " +
+                "so the configured database_file is unknown.");
+        }
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services

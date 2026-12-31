@@ -274,47 +274,139 @@ public sealed class RaceRegistry
     private WcsConfig LoadConfigInternal(string configDir, WcsConfig? fallback, List<ConfigValidationIssue>? issues)
     {
         var path = Path.Combine(configDir, "wcs.json");
+        // A real cold start (no previous config, not the validate dry-run) must
+        // never silently fall back to defaults: database_file, admins and the
+        // updater repo would quietly revert and progress would land in a fresh
+        // default database (H5). Restore wcs.json.bak when possible; otherwise
+        // return defaults flagged LoadFailedDegraded so the plugin disables
+        // persistence and telemetry instead of trusting them.
+        bool coldStart = fallback == null && issues == null;
+
         if (!File.Exists(path))
         {
-            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using {Mode}.",
-                path, fallback != null ? "previous config" : "defaults");
             issues?.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Warning,
                 "wcs.json",
                 "<file>",
                 "File not found; defaults would be used."));
-            return fallback ?? new WcsConfig();
+            if (fallback != null)
+            {
+                _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using previous config.", path);
+                return fallback;
+            }
+            if (coldStart && TryRestoreConfigBackup(path) is { } restoredMissing)
+                return restoredMissing;
+            if (coldStart)
+            {
+                _logger.LogError(
+                    "[WCS2] wcs.json not found at {Path} and no valid wcs.json.bak exists. " +
+                    "Refusing to silently use defaults (database_file/admins would revert); " +
+                    "running degraded without persistence. Restore wcs.json and restart.", path);
+                return new WcsConfig { TelemetryEnabled = false, LoadFailedDegraded = true };
+            }
+            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using defaults.", path);
+            return new WcsConfig();
         }
 
         try
         {
-            var json = File.ReadAllText(path);
-            var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
-            cfg.ValidateAndSanitize(_logger, issues != null
-                ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
-                : null);
-            _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
-                cfg.DefaultRace, cfg.XpInterval);
-            // WCS-99: real loads only (startup / wcs_reload), not the validate dry-run
-            // (issues != null). Console/logger only, never logs the token value.
-            if (issues == null
-                && TryGetUnixMode(path) is { } mode
-                && ConfigTokenPermissions.ShouldWarn(mode, !string.IsNullOrWhiteSpace(cfg.GitHubToken)))
-            {
-                _logger.LogWarning("{Warning}", ConfigTokenPermissions.BuildWarning(path, mode));
-            }
-            return cfg;
+            return ParseConfigFile(path, issues);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping {Mode}.",
-                path, fallback != null ? "previous config" : "defaults");
             issues?.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Error,
                 "wcs.json",
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
-            return fallback ?? new WcsConfig { TelemetryEnabled = false };
+            if (fallback != null)
+            {
+                _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping previous config.", path);
+                return fallback;
+            }
+            if (coldStart)
+            {
+                _logger.LogError(ex, "[WCS2] Failed to parse {Path} at cold start.", path);
+                if (TryRestoreConfigBackup(path) is { } restored)
+                    return restored;
+                QuarantineCorruptConfig(path);
+                _logger.LogError(
+                    "[WCS2] No valid wcs.json.bak to restore. Refusing to silently use defaults " +
+                    "(database_file/admins would revert and progress would land in a fresh default " +
+                    "database); running degraded without persistence. Fix wcs.json and restart.");
+                return new WcsConfig { TelemetryEnabled = false, LoadFailedDegraded = true };
+            }
+            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; using defaults.", path);
+            return new WcsConfig { TelemetryEnabled = false };
+        }
+    }
+
+    private WcsConfig ParseConfigFile(string path, List<ConfigValidationIssue>? issues)
+    {
+        var json = File.ReadAllText(path);
+        var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
+        cfg.ValidateAndSanitize(_logger, issues != null
+            ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
+            : null);
+        _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
+            cfg.DefaultRace, cfg.XpInterval);
+        // WCS-99: real loads only (startup / wcs_reload), not the validate dry-run
+        // (issues != null). Console/logger only, never logs the token value.
+        if (issues == null
+            && TryGetUnixMode(path) is { } mode
+            && ConfigTokenPermissions.ShouldWarn(mode, !string.IsNullOrWhiteSpace(cfg.GitHubToken)))
+        {
+            _logger.LogWarning("{Warning}", ConfigTokenPermissions.BuildWarning(path, mode));
+        }
+        return cfg;
+    }
+
+    /// <summary>
+    /// Cold-start recovery: if wcs.json.bak exists and parses, quarantine the
+    /// corrupt/missing live file, restore the backup as wcs.json, and load it.
+    /// Returns null when there is no usable backup.
+    /// </summary>
+    private WcsConfig? TryRestoreConfigBackup(string path)
+    {
+        string bakPath = path + ".bak";
+        if (!File.Exists(bakPath))
+            return null;
+        try
+        {
+            // Parse first: never replace the live file with an equally broken backup.
+            var cfg = ParseConfigFile(bakPath, issues: null);
+            if (File.Exists(path))
+                QuarantineCorruptConfig(path);
+            string tmpPath = path + ".tmp";
+            File.Copy(bakPath, tmpPath, overwrite: true);
+            TryApplyUnixMode(tmpPath, TryGetUnixMode(bakPath));
+            File.Move(tmpPath, path, overwrite: true);
+            _logger.LogError(
+                "[WCS2] Restored wcs.json from wcs.json.bak after cold-start failure. " +
+                "Check the quarantined corrupt file and your settings, then restart if needed.");
+            return cfg;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[WCS2] wcs.json.bak exists but could not be restored.");
+            return null;
+        }
+    }
+
+    private void QuarantineCorruptConfig(string path)
+    {
+        try
+        {
+            string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            string target = $"{path}.corrupt-{stamp}Z";
+            for (int suffix = 2; File.Exists(target); suffix++)
+                target = $"{path}.corrupt-{stamp}Z-{suffix}";
+            File.Move(path, target);
+            _logger.LogError("[WCS2] Quarantined corrupt wcs.json to '{Target}'.", target);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Could not quarantine corrupt wcs.json at {Path}.", path);
         }
     }
 

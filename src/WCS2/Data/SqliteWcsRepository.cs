@@ -24,11 +24,35 @@ public sealed class SqliteWcsRepository : IWcsRepository
     internal const int MaxPendingPlayers = 512;
     internal const int MaxPendingRaceStatKeys = 256;
     internal const int MaxPendingAdminLogs = 512;
+    /// <summary>Schema version this build writes; newer databases are refused, never downgraded.</summary>
+    internal const int CurrentSchemaVersion = 13;
     private static int _nativeResolverRegistered;
 
     private readonly string _databasePath;
     private readonly string _connectionString;
     private readonly ILogger _logger;
+
+    /// <summary>
+    /// True when persistence is disabled because the database is corrupt without a
+    /// usable backup, belongs to a newer schema, or initialization failed. The plugin
+    /// keeps running (gameplay without persistence) instead of dying in Load(), and
+    /// the database file is left untouched for manual recovery.
+    /// </summary>
+    public bool IsDegraded { get; private set; }
+    public string? DegradedReason { get; private set; }
+
+    internal void EnterDegradedMode(string reason)
+    {
+        if (IsDegraded) return;
+        IsDegraded = true;
+        DegradedReason = reason;
+        _logger.LogError(
+            "[WCS2] DATABASE DEGRADED MODE: {Reason} Persistence is disabled; player progress " +
+            "will NOT be saved and existing data was left untouched at '{Path}'. Fix the problem " +
+            "and restart the plugin/server to re-enable persistence.",
+            reason, _databasePath);
+    }
+
     private readonly Task _writerTask;
     private readonly object _queueGate = new();
     // Only forgotten IDs need a nonzero generation. Access exclusively under _queueGate.
@@ -238,6 +262,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public async Task InitializeAsync()
     {
+        if (IsDegraded)
+        {
+            _logger.LogError("[WCS2] Skipping database initialization: {Reason}", DegradedReason);
+            return;
+        }
+
         using var conn = OpenConnection();
         await conn.ExecuteAsync("PRAGMA journal_mode=WAL;");
         const string schema = """
@@ -505,6 +535,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
+        if (IsDegraded)
+            throw new InvalidOperationException($"Database degraded mode: {DegradedReason}");
 
         // Drain any queued background writes first so fast reconnects (e.g. `retry`) never read stale pre-disconnect data
         await FlushAsync();
@@ -580,7 +612,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         IReadOnlyCollection<RaceRecord> races,
         IReadOnlyCollection<SkillRecord> skills)
     {
-        if (IsDisposed) return false;
+        if (IsDisposed || IsDegraded) return false;
 
         long generation;
         lock (_queueGate)
@@ -924,7 +956,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<TopPlayerEntry>();
 
         limit = Math.Clamp(limit, 1, 100);
@@ -957,7 +989,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public async Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10)
     {
-        if (IsDisposed || string.IsNullOrWhiteSpace(raceKey))
+        if (IsDisposed || IsDegraded || string.IsNullOrWhiteSpace(raceKey))
             return new List<RaceTopPlayerEntry>();
 
         limit = Math.Clamp(limit, 1, 100);
@@ -983,7 +1015,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return (1, 1, 0);
 
         // Compute rank, player count, and total level under a single read transaction for consistency
@@ -1032,7 +1064,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public bool EnqueueRaceStats(IReadOnlyCollection<RaceStatsRecord> deltas)
     {
-        if (IsDisposed || deltas.Count == 0) return false;
+        if (IsDisposed || IsDegraded || deltas.Count == 0) return false;
 
         bool accepted = false;
         bool signal = false;
@@ -1095,6 +1127,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     {
         if (IsDisposed)
             return Task.FromException<PlayerDataRowCounts>(new ObjectDisposedException(nameof(SqliteWcsRepository)));
+        if (IsDegraded)
+            return Task.FromException<PlayerDataRowCounts>(
+                new InvalidOperationException($"Database degraded mode: {DegradedReason}"));
 
         var tcs = new TaskCompletionSource<PlayerDataRowCounts>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_queueGate)
@@ -1138,7 +1173,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public bool EnqueueResetRaceStats()
     {
-        if (IsDisposed) return false;
+        if (IsDisposed || IsDegraded) return false;
 
         bool signal = false;
         lock (_queueGate)
@@ -1199,7 +1234,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<RaceStatsRecord>> GetRaceStatsAsync()
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<RaceStatsRecord>();
 
         using var conn = OpenConnection();
@@ -1216,7 +1251,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public bool EnqueueAdminLog(AdminLogRecord entry)
     {
-        if (IsDisposed || entry == null || string.IsNullOrWhiteSpace(entry.Action)) return false;
+        if (IsDisposed || IsDegraded || entry == null || string.IsNullOrWhiteSpace(entry.Action)) return false;
 
         var copy = new AdminLogRecord
         {
@@ -1276,7 +1311,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null)
     {
-        if (IsDisposed)
+        if (IsDisposed || IsDegraded)
             return new List<AdminLogRecord>();
 
         int clamped = Math.Clamp(limit, 1, 200);
@@ -1466,7 +1501,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         TaskCompletionSource tcs;
         lock (_queueGate)
         {
-            if (IsDisposed || !_accepting) return false;
+            if (IsDisposed || IsDegraded || !_accepting) return false;
             if (_completedSeq >= _nextSeq) return true;
             tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _flushWaiters.Add((_nextSeq, tcs));
