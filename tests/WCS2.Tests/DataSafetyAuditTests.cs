@@ -621,7 +621,7 @@ public sealed class DataSafetyAuditTests : IDisposable
     {
         string dir = ConfigDir();
         File.WriteAllText(Path.Combine(dir, "wcs.json"),
-            "{\"kill_xp\": 1, \"pad\": \"" + new string('x', (int)RaceRegistry.MaxMainConfigBytes) + "\"}");
+            "{\"kill_xp\": 1, \"pad\": \"" + new string('x', ConfigFileReader.MaxWcsConfigBytes) + "\"}");
 
         var cfg = new RaceRegistry(NullLogger.Instance).LoadConfig(dir);
 

@@ -1831,7 +1831,10 @@ public sealed class ProgressionService : ISessionProvider
         session.CurrentRaceKey = targetRace.Key;
         session.RecordRecentRace(targetRace.Key);
         session.GetOrCreateRaceProgress(targetRace.Key);
-        session.ResetAllCooldowns();
+        // Cooldowns are intentionally preserved across a race switch: the switch is
+        // instant and bindable while alive, so clearing them would let players cycle
+        // races to reuse ultimates/abilities without their configured cooldowns.
+        // Round start, map change and prestige still reset cooldowns as before.
         session.MarkRaceDirty(targetRace.Key);
     }
 

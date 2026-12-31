@@ -285,8 +285,28 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             PluginEventDecisions.MaxSkillPointsForRace(
                 _registry.GetRace(key)?.Skills?.Sum(s => s?.MaxLevel ?? 0),
                 _registry.DisabledRaces.FirstOrDefault(r =>
-                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)));
-        _repo.InitializeAsync().GetAwaiter().GetResult();
+                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)),
+            _config.DatabaseBackupKeep);
+        if (_config.LoadFailedDegraded)
+        {
+            // wcs.json was missing/corrupt at cold start with no valid .bak: the
+            // defaults in _config must not silently select the default database
+            // or admin list (H5). Run without persistence until it is fixed.
+            _repo.EnterDegradedMode(
+                "wcs.json could not be loaded at startup and no valid wcs.json.bak could be restored, " +
+                "so the configured database_file is unknown.");
+        }
+        try
+        {
+            // InitializeAsync itself degrades instead of throwing on corrupt/newer
+            // databases; this guard is belt-and-braces so Load() can never die here.
+            _repo.InitializeAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "[WCS2] Database initialization threw unexpectedly; continuing in degraded mode.");
+            _repo.EnterDegradedMode($"database initialization failed unexpectedly ({ex.Message}).");
+        }
         PrivateFilePermissions.RestrictDatabaseFiles(dbPath);
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
@@ -317,7 +337,22 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
-        _updater = new UpdateService(this, _config, _log);
+        _updater = new UpdateService(this, _config, _log)
+        {
+            // Snapshot the database before an update installs (and possibly
+            // migrates it on next load); a failed snapshot aborts the update.
+            BeforeInstallAsync = async () =>
+            {
+                if (_repo.IsDegraded)
+                {
+                    Logger.LogWarning(
+                        "[WCS2] Database is in degraded mode ({Reason}); skipping the pre-update " +
+                        "backup snapshot. The update itself may be the fix.", _repo.DegradedReason);
+                    return;
+                }
+                await _repo.CreateBackupAsync(_config.DatabaseBackupKeep);
+            },
+        };
         _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
@@ -634,10 +669,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         {
             Phase("database flush", () =>
             {
-                bool flushed = _repo.FlushAsync().GetAwaiter().GetResult();
-                if (!flushed)
-                    Logger.LogWarning(
-                        "[WCS2] Database flush did not complete during unload; queued writes may be lost.");
+                if (!_repo.FlushAsync().GetAwaiter().GetResult())
+                    Logger.LogError(
+                        "[WCS2] Shutdown flush could not be confirmed: queued database writes may " +
+                        "not have been persisted (see writer log above for dropped work).");
             });
             Phase("database dispose", () => _repo.Dispose());
             PrivateFilePermissions.RestrictDatabaseFiles(
@@ -1626,7 +1661,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 width: 2.5f,
                 zOffset: 12f);
 
-            _poisonSmokes.StartCloud(entityId, GuardedAddTimer("timer", 
+            _poisonSmokes.StartCloud(entityId, GuardedAddTimer("timer",
                 cfg.Interval,
                 () => TickPoisonCloud(entityId, center, pending, expiresAt),
                 TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE), KillTimer);
@@ -2873,6 +2908,40 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             });
         });
 
+        // Stage a database restore from a backup snapshot (console/root-admin only).
+        // Conservative by design: the live file is never swapped under the running
+        // writer; the validated snapshot is staged and applied on next plugin load,
+        // quarantining the then-current database instead of deleting it.
+        AddCommand("wcs_db_restore", "Stage a database restore from a wcs_db_backup snapshot (newest, or named file); applies on next plugin load/restart (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, PluginReplyLogic.RootAdminDenied("run wcs_db_restore"));
+                return;
+            }
+
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+            string? backupFileName = info.ArgCount > 1 ? info.GetArg(1) : null;
+            AuditAdminAction(p, "db_restore", 0UL, PluginReplyLogic.AuditDbRestore(backupFileName));
+
+            void Reply(string message) => ScheduleCallerReply(slot, steamId, message);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var result = await _repo.RestoreBackupAsync(backupFileName);
+                    Reply(PluginCommandLogic.FormatDbRestoreStaged(result.SourcePath));
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_db_restore failed.");
+                    Reply(PluginCommandLogic.FormatDbRestoreFailure(ex.Message));
+                }
+            });
+        });
+
         // Runtime XP multiplier event command (console/root-admin only); survives map changes & wcs_reload, resets on restart
         GuardedAddCommand("wcs_xp_multiplier", "Get, set, or reset the runtime XP multiplier event: wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]", (p, info) =>
         {
@@ -3965,7 +4034,19 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         AuditAdminAction(caller, "reload", 0UL, PluginReplyLogic.AuditReload);
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry.EnsureConfigsSeeded(ModuleDirectory);
+        string previousDatabaseFile = _config.DatabaseFile;
         _config = _registry.LoadConfig(configDir, fallback: _config);
+        // M6: a database_file change cannot be applied to the live repository
+        // safely; never ignore it silently behind a success message.
+        string? databaseFileNote = null;
+        if (!string.Equals(previousDatabaseFile, _config.DatabaseFile, StringComparison.Ordinal))
+        {
+            databaseFileNote =
+                $"database_file changed ('{previousDatabaseFile}' -> '{_config.DatabaseFile}') but the " +
+                $"running database is still '{previousDatabaseFile}'; restart the server/plugin to switch. " +
+                "Progress keeps saving to the old file until then.";
+            Logger.LogWarning("[WCS2] {Note}", databaseFileNote);
+        }
         if (_config.MultikillXp == 0) _multikills = null;
         _log.SetMinimumLevel(_config.LogLevel);
         _updater.UpdateConfig(_config);
@@ -3994,6 +4075,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         string msg = PluginCommandLogic.FormatReloadSummary(
             _registry.Races.Count, _registry.Items.Count, _config.LogLevel,
             _config.UseNativeTrace, gamedata.ResolutionMode, _tracer.IsAvailable);
+        if (databaseFileNote != null)
+            msg += " WARNING: " + databaseFileNote;
+        if (_repo.IsDegraded)
+            msg += $" WARNING: database is in degraded mode ({_repo.DegradedReason})";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
@@ -4183,7 +4268,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             ? _state.GetCustomData<EnergyShield>(player, EnergyShield.Key)?.ForSameLife(session.ActiveItems)
             : null;
         _engine.CleanupPlayer(player, session);
-        _state.ResetTransientState(player, isDisconnect: false);
+        // Same life: temporary HP and the previous spawn HP/armor contribution
+        // are removed before the new loadout is applied, so race switches and
+        // skill resets can neither stack spawn bonuses nor heal for free.
+        _state.ResetTransientState(player, isDisconnect: false, sameLife: true);
         if (shield != null)
             _state.SetCustomData(player, EnergyShield.Key, shield);
     }

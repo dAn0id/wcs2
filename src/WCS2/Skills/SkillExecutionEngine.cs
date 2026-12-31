@@ -202,6 +202,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions) { World = World };
         _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions) { World = World };
 
+        // Lift Off captures the state manager on first Execute for its cleanup
+        // revert; injecting it here would force services.State access at
+        // engine construction time.
         RegisterHandler(new ArchmageLiftOffHandler() { World = World });
         RegisterHandler(_phoenixHandler);
         RegisterHandler(_wardHandler);
@@ -345,6 +348,20 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 ctx.SkillLevel = level;
                 ctx.Activated = true;
                 ctx.SuppressPulse = false;
+                ctx.SpawnWeaponAttemptConsumed = false;
+
+                // Spawn weapon grants are once per life, and the attempt is
+                // consumed before the chance roll: otherwise cycling races
+                // would re-roll e.g. Archmage Weapon of the Sorcerer until it
+                // procs, then repeat it after dropping the weapons.
+                if (trigger == SkillTrigger.PlayerSpawn
+                    && skill.Actions.Any(a => string.Equals(a.Type, "give_weapon", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string attemptKey = $"attempt:{ctx.Race.Key}:{skill.Key}";
+                    ctx.SpawnWeaponAttemptConsumed = _services.State.IsSpawnGrantConsumed(ctx.Owner, attemptKey);
+                    if (!ctx.SpawnWeaponAttemptConsumed)
+                        _services.State.RecordSpawnGrant(ctx.Owner, attemptKey);
+                }
 
                 // Resolve custom handler (if configured)
                 ISkillHandler? handler = null;
@@ -1252,6 +1269,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             var capturedSkill = ctx.Skill;
             var spawnItemKey = ctx.SpawnItemKey;
             bool sameLife = ctx.SameLifeReapply;
+            bool attemptConsumed = ctx.SpawnWeaponAttemptConsumed;
             int capturedLevel = ctx.SkillLevel;
 
             void RunDelayed()
@@ -1298,6 +1316,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     Skill = capturedSkill,
                     SpawnItemKey = spawnItemKey,
                     SameLifeReapply = sameLife,
+                    SpawnWeaponAttemptConsumed = attemptConsumed,
                     SkillLevel = capturedLevel,
                     Trigger = capturedTrigger,
                     Attacker = liveAttacker,
