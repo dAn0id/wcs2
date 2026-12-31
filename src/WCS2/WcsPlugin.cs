@@ -512,58 +512,99 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     public override void Unload(bool hotReload)
     {
-        // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
+        // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down.
+        // Every phase is guarded and timed (audit M15): a throwing teardown
+        // step must never skip the save/flush phases, and a slow phase (DB
+        // stall) is named in the log instead of freezing silently. The DB
+        // drain itself stays synchronous — disposing a live writer or
+        // abandoning queued saves would trade a bounded freeze for data
+        // loss — but its result and duration are now reported.
         _unloaded = true;
-        _panorama?.Dispose();
-        _damageNumbers.Clear();
-        _skillHud.Dispose();
-        _progression?.MarkUnloaded();
-        _teleport?.MarkUnloaded();
-        try { _restedXpTimer?.Kill(); } catch { }
-        _restedXpTimer = null;
-        try { _saveTimer?.Kill(); } catch { }
-        _saveTimer = null;
-        try { _botAbilityTimer?.Kill(); } catch { }
-        _botAbilityTimer = null;
-        try { _xpMultiplierTimer?.Kill(); } catch { }
-        _xpMultiplierTimer = null;
-        ClearAllPoisonSmokes();
-        _decoyTeleports.Clear();
+        var unloadWatch = System.Diagnostics.Stopwatch.StartNew();
+        void Phase(string name, Action body)
+        {
+            long before = unloadWatch.ElapsedMilliseconds;
+            HandlerGuard.Run($"unload phase {name}", body, Logger);
+            long took = unloadWatch.ElapsedMilliseconds - before;
+            if (took >= 1000)
+                Logger.LogWarning("[WCS2] Unload phase '{Phase}' took {Ms} ms.", name, took);
+        }
+
+        Phase("menus/hud", () =>
+        {
+            _panorama?.Dispose();
+            _damageNumbers.Clear();
+            _skillHud.Dispose();
+        });
+        Phase("services", () =>
+        {
+            _progression?.MarkUnloaded();
+            _teleport?.MarkUnloaded();
+        });
+        foreach (var timer in new[] { _restedXpTimer, _saveTimer, _botAbilityTimer, _xpMultiplierTimer })
+        {
+            try { timer?.Kill(); } catch { }
+        }
+        _restedXpTimer = _saveTimer = _botAbilityTimer = _xpMultiplierTimer = null;
+        Phase("effects", () =>
+        {
+            ClearAllPoisonSmokes();
+            _decoyTeleports.Clear();
+        });
 
         // Release native hooks and background resources before restoring online players
         try { VirtualFunctions.CCSPlayer_ItemServices_CanAcquireFunc.Unhook(OnCanAcquire, HookMode.Pre); } catch { }
         try { UnhookUserMessage(118, OnPrestigeChat, HookMode.Pre); } catch { }
         try { UnhookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre); } catch { }
-        _telemetry?.Dispose();
-        StripChallengeTagsFromSvTags();
-        _updater?.Dispose();
-        _combat?.ClearPendingSkillKills();
-
-        if (_progression != null && _engine != null && _state != null && _weapons != null)
+        Phase("telemetry/updater", () =>
         {
-            foreach (var p in Utilities.GetPlayers())
-            {
-                if (p != null && p.IsValid)
-                {
-                    var s = _progression.GetTypedSession(p);
-                    if (s != null) _engine.CleanupPlayer(p, s);
-                    _models.Apply(p, null, false, _config, Logger);
-                    _state.ResetTransientState(p, isDisconnect: false);
-                    _weapons.ClearRestrictions(p);
-                }
-            }
+            _telemetry?.Dispose();
+            StripChallengeTagsFromSvTags();
+            _updater?.Dispose();
+            _combat?.ClearPendingSkillKills();
+        });
 
-            _progression.SaveAllDirty();
-        }
-        _models.Reset();
-        _raceStats?.Flush();
+        Phase("player restore + save", () =>
+        {
+            if (_progression != null && _engine != null && _state != null && _weapons != null)
+            {
+                foreach (var p in Utilities.GetPlayers())
+                {
+                    if (p == null || !p.IsValid) continue;
+                    // One player's restore failure must not skip the rest.
+                    HandlerGuard.Run("unload player restore", () =>
+                    {
+                        var session = _progression.GetTypedSession(p);
+                        if (session != null) _engine.CleanupPlayer(p, session);
+                        _models.Apply(p, null, false, _config, Logger);
+                        _state.ResetTransientState(p, isDisconnect: false);
+                        _weapons.ClearRestrictions(p);
+                    }, Logger);
+                }
+
+                _progression.SaveAllDirty();
+            }
+            _models.Reset();
+            _raceStats?.Flush();
+        });
 
         // Synchronously drain queued SQLite writes before closing the connection
         if (_repo != null)
         {
-            try { _repo.FlushAsync().GetAwaiter().GetResult(); } catch { }
-            _repo.Dispose();
+            Phase("database flush", () =>
+            {
+                if (!_repo.FlushAsync().GetAwaiter().GetResult())
+                    Logger.LogError(
+                        "[WCS2] Shutdown flush could not be confirmed: queued database writes may " +
+                        "not have been persisted (see writer log above for dropped work).");
+            });
+            Phase("database dispose", () => _repo.Dispose());
         }
+
+        unloadWatch.Stop();
+        if (unloadWatch.ElapsedMilliseconds >= 1000)
+            Logger.LogWarning("[WCS2] Unload took {Ms} ms total (hotReload={HotReload}).",
+                unloadWatch.ElapsedMilliseconds, hotReload);
     }
 
     // --- Engine Listeners ---
