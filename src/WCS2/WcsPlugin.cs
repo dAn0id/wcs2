@@ -261,7 +261,17 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _registry.GetRace(key)?.Skills.Sum(s => s.MaxLevel),
                 _registry.DisabledRaces.FirstOrDefault(r =>
                     string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)));
-        _repo.InitializeAsync().GetAwaiter().GetResult();
+        try
+        {
+            // InitializeAsync itself degrades instead of throwing on corrupt
+            // databases; this guard is belt-and-braces so Load() can never die here.
+            _repo.InitializeAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "[WCS2] Database initialization threw unexpectedly; continuing in degraded mode.");
+            _repo.EnterDegradedMode($"database initialization failed unexpectedly ({ex.Message}).");
+        }
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
@@ -3876,6 +3886,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         string msg = PluginCommandLogic.FormatReloadSummary(
             _registry.Races.Count, _registry.Items.Count, _config.LogLevel,
             _config.UseNativeTrace, gamedata.ResolutionMode, _tracer.IsAvailable);
+        if (_repo.IsDegraded)
+            msg += $" WARNING: database is in degraded mode ({_repo.DegradedReason})";
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }
