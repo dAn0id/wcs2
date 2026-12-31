@@ -70,6 +70,14 @@ internal class SkillWorld
         }
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
     }
+    // Max health is written independently of current health when a same-life
+    // reset removes the previous race's spawn bonus (HP and max move by
+    // different amounts once the player has taken damage).
+    public virtual void WriteMaxHealth(CCSPlayerPawn pawn, int value)
+    {
+        pawn.MaxHealth = value;
+        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");
+    }
     public virtual void WriteArmor(CCSPlayerPawn pawn, int value)
     {
         pawn.ArmorValue = value;

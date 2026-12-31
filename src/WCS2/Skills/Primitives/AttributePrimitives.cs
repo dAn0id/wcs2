@@ -3,6 +3,7 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
+using WCS2.Core;
 
 namespace WCS2.Skills.Primitives;
 
@@ -28,25 +29,54 @@ public sealed class HealthPrimitive : ISkillPrimitive
         int minHp = action.GetLevelInt("min_hp", ctx.SkillLevel, 1);
         bool updateMax = action.GetBool("update_max_health", true);
 
+        int currentHp = world.HealthOf(pawn);
+        int currentMax = world.MaxHealthOf(pawn);
+        long desired;
         if (mode == "set")
         {
-            int newHp = Math.Max(minHp, amount);
-            if (maxCap > 0) newHp = Math.Min(newHp, maxCap);
-            ctx.Services.State.SetHealth(target, newHp, add: false, updateMaxHealth: updateMax, allowLowerMaxHealth: true);
+            desired = Math.Max(minHp, amount);
+            if (maxCap > 0) desired = Math.Min(desired, maxCap);
         }
         else
         {
-            if (amount > 0 && maxCap > 0 && world.HealthOf(pawn) >= maxCap)
+            if (amount > 0 && maxCap > 0 && currentHp >= maxCap)
                 return;
 
-            int desired = world.HealthOf(pawn) + amount;
+            desired = (long)currentHp + amount;
             if (maxCap > 0 && amount > 0) desired = Math.Min(desired, maxCap);
             desired = Math.Max(minHp, desired);
-            int delta = desired - world.HealthOf(pawn);
-            if (delta != 0)
+        }
+        int newHp = (int)Math.Clamp(desired, 1L, PlayerStateManager.MaxHealthCap);
+
+        if (mode == "set" || newHp != currentHp)
+        {
+            ctx.Services.State.SetHealth(target, newHp, add: false, updateMaxHealth: updateMax,
+                allowLowerMaxHealth: mode == "set");
+        }
+
+        // Spawn HP is reconciled on a same-life reset (race switch / skill
+        // reset): record exactly what this grant changed, including negative
+        // set-mode deltas (e.g. Archon Sorcerer's 50 HP spawn), so removal
+        // restores the pre-grant baseline instead of stacking or healing.
+        if (ctx.Trigger == SkillTrigger.PlayerSpawn)
+        {
+            int healthDelta = newHp - currentHp;
+            int maxDelta = 0;
+            if (updateMax && mode == "set")
             {
-                ctx.Services.State.SetHealth(target, desired, add: false, updateMaxHealth: updateMax);
+                maxDelta = newHp - currentMax;
             }
+            else if (updateMax && healthDelta > 0)
+            {
+                // SetHealth raises max only to the new HP, which would shrink
+                // the race's max when re-applying after damage (HP 70 + 50
+                // would cap max at 120 instead of restoring 150). A spawn
+                // grant raises max by the granted delta instead.
+                int newMax = Math.Clamp(currentMax + healthDelta, 1, PlayerStateManager.MaxHealthCap);
+                ctx.Services.State.SetMaxHealth(target, newMax);
+                maxDelta = newMax - currentMax;
+            }
+            ctx.Services.State.RecordSpawnHealth(target, healthDelta, maxDelta);
         }
 
         string msg = action.GetString("message");
@@ -95,8 +125,14 @@ public sealed class ArmorPrimitive : ISkillPrimitive
         int maxCap = action.GetLevelInt("max_cap", ctx.SkillLevel, 0);
         bool helmet = action.GetBool("helmet", false);
 
-        int newArmor = ResolveArmor(world.ArmorOf(pawn), amount, mode, maxCap);
+        int currentArmor = world.ArmorOf(pawn);
+        int newArmor = ResolveArmor(currentArmor, amount, mode, maxCap);
         ctx.Services.State.SetArmor(target, newArmor, add: false, giveHelmet: helmet);
+
+        // Same-life resets remove the spawn armor contribution before
+        // re-applying it, so resetting cannot refill armor for free.
+        if (ctx.Trigger == SkillTrigger.PlayerSpawn)
+            ctx.Services.State.RecordSpawnArmor(target, newArmor - currentArmor);
 
         string msg = action.GetString("message");
         if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
@@ -1376,7 +1412,10 @@ public sealed class ArchonPrimitive : ISkillPrimitive
         if (bonusHp > 0)
         {
             if (temporaryBonusHp)
-                state.SetHealth(owner, world.HealthOf(pawn) + bonusHp, add: false, updateMaxHealth: false);
+                // Tracked as temporary HP so a same-life reset (race switch /
+                // skill reset) reverts it even though that cancels the expiry
+                // timer below; AddTemporaryHealth owns the expiry subtraction.
+                state.AddTemporaryHealth(owner, bonusHp, duration, "archon_form");
             else
                 state.SetHealth(owner, bonusHp, add: true, updateMaxHealth: true);
         }
@@ -1469,17 +1508,8 @@ public sealed class ArchonPrimitive : ISkillPrimitive
             state.CancelPlayerTimers(live, "archon_fx");
             if (world.IsAlive(live))
             {
-                if (temporaryBonusHp && bonusHp > 0)
-                {
-                    // Subtract temporary bonus HP on expiry, clamped to >= 1 HP so fading out can never kill the caster
-                    var livePawn = world.GetAlivePawn(live);
-                    if (livePawn != null)
-                    {
-                        int reducedHp = Math.Max(1, world.HealthOf(livePawn) - bonusHp);
-                        state.SetHealth(live, reducedHp, add: false, updateMaxHealth: false);
-                    }
-                }
-
+                // Temporary bonus HP is subtracted by AddTemporaryHealth's own
+                // expiry (floored at 1 HP), not here, to avoid double removal.
                 if (!string.IsNullOrEmpty(endedMsg))
                     effects.PrintCenter(live, endedMsg);
             }

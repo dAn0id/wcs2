@@ -4065,7 +4065,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             ? _state.GetCustomData<EnergyShield>(player, EnergyShield.Key)?.ForSameLife(session.ActiveItems)
             : null;
         _engine.CleanupPlayer(player, session);
-        _state.ResetTransientState(player, isDisconnect: false);
+        // Same life: temporary HP and the previous spawn HP/armor contribution
+        // are removed before the new loadout is applied, so race switches and
+        // skill resets can neither stack spawn bonuses nor heal for free.
+        _state.ResetTransientState(player, isDisconnect: false, sameLife: true);
         if (shield != null)
             _state.SetCustomData(player, EnergyShield.Key, shield);
     }

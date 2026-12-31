@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Same-life HP stacking fix: switching race or resetting/refunding skills while alive no longer stacks spawn HP/armor (including Gem of Life), heals for free (Fat Guy), or keeps temporary HP from Archon Form, Soul Harvest or Lift Off. Spawn bonuses are reconciled against the current life, and health/max health are additionally bounded by a global 500 HP safety cap, well above any stock combination.
+
 ## [4.0.3] - 2026-12-30
 
 ### Changed

@@ -327,7 +327,10 @@ public readonly record struct RewindSnapshot(
 public interface IPlayerStateManager
 {
     // Core stats, movement & rendering
-    void ResetTransientState(CCSPlayerController player, bool isDisconnect = false);
+    void ResetTransientState(CCSPlayerController player, bool isDisconnect = false, bool sameLife = false);
+    void RecordSpawnHealth(CCSPlayerController player, int healthDelta, int maxHealthDelta);
+    void RecordSpawnArmor(CCSPlayerController player, int armorDelta);
+    void SetMaxHealth(CCSPlayerController player, int value);
     void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false);
     void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false);
     void SetSpeed(CCSPlayerController player, float value, bool additive = false, float duration = 0f, string? source = null);

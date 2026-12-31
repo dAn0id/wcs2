@@ -19,12 +19,18 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
 {
     internal SkillWorld World { get; init; } = SkillWorld.Live;
 
+    // Set by the engine so OnCleanup can revert the flight bonus HP without a
+    // SkillContext; Execute also captures it for directly constructed handlers.
+    internal IPlayerStateManager? State { get; init; }
+    private IPlayerStateManager? _state;
+
     private static readonly int[] DefaultBonusHp = { 5, 9, 12, 15, 18, 20 };
 
     public string Key => "archmage_lift_off";
 
     public void Execute(SkillContext ctx)
     {
+        _state ??= State ?? ctx.Services.State;
         var owner = ctx.Owner;
         var pawn = World.GetAlivePawn(owner);
         if (pawn == null)
@@ -92,7 +98,23 @@ public sealed class ArchmageLiftOffHandler : ISkillHandler
     public void OnCleanup(CCSPlayerController player, IPlayerSession session, bool isDisconnect = false)
     {
         if (isDisconnect || !World.IsValidPlayer(player)) return;
-        // PlayerStateManager.ResetTransientState already disables jetpack and clears custom data.
+        // A same-life cleanup (race switch / skill reset) must take the flight
+        // bonus HP back: ResetTransientState disables the jetpack and clears
+        // custom data, but without this the bonus would stay and stack on the
+        // next activation. On death the pawn is gone and the next spawn starts
+        // fresh, so only subtract from a living pawn.
+        _state ??= State;
+        if (_state == null) return;
+        if (!_state.GetCustomData<bool>(player, SkillStateKeys.ArchmageFlying)) return;
+        var pawn = World.GetAlivePawn(player);
+        _state.SetCustomData(player, SkillStateKeys.ArchmageFlying, false);
+        int storedBonus = _state.GetCustomData<int>(player, SkillStateKeys.ArchmageBonusHp, 0);
+        _state.SetCustomData(player, SkillStateKeys.ArchmageBonusHp, 0);
+        if (pawn != null && storedBonus > 0)
+        {
+            int newHp = Math.Max(1, World.HealthOf(pawn) - storedBonus);
+            _state.SetHealth(player, newHp, add: false, updateMaxHealth: false);
+        }
     }
 
     private static int ResolveBonusHp(SkillContext ctx)
