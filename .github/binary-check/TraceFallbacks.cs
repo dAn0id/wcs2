@@ -69,7 +69,13 @@ internal sealed class TraceFallbacks
                 if (fixedBytes >= 12)
                 {
                     string pattern = string.Join(" ", tokens);
-                    if (module.ResolveUniqueSignature(pattern, entry.RipOffset, entry.InstrSize, name,
+                    TraceSymbolKind kind = name switch
+                    {
+                        "TraceShape" => TraceSymbolKind.TraceShape,
+                        "GameTraceManager" => TraceSymbolKind.GameTraceManager,
+                        _ => TraceSymbolKind.TraceFilterVtable
+                    };
+                    if (module.ResolveUniqueSignature(pattern, entry.RipOffset, entry.InstrSize, name, kind,
                             NullLogger.Instance) == target) return pattern;
                 }
                 if (ins.FlowControl != FlowControl.Next) break;

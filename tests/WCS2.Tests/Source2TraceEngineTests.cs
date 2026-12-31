@@ -27,10 +27,18 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
 
         public FakeModule(ElfModuleBounds? bounds = null, IntPtr runtimeBase = default)
             : base([], runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
-                bounds ?? ElfModuleBounds.Empty,
+                bounds ?? new ElfModuleBounds
+                {
+                    RuntimeBase = runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
+                    LoadRanges = [new ElfAddressRange(1, ulong.MaxValue, 7)]
+                },
                 new Dictionary<string, ElfSymbolResolver.ElfSection>())
         {
         }
+
+        // The fake has no section table; segment contracts are covered by the ELF
+        // resolver tests against synthetic modules.
+        public override bool ValidateSymbolAddress(TraceSymbolKind kind, IntPtr addr, ILogger logger) => true;
 
         public override ElfResolvedSymbols ResolveDynamic(string vprof, string rtti, ILogger logger)
         {
@@ -39,7 +47,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         }
 
         public override IntPtr ResolveUniqueSignature(string pattern, int ripOffset, int instrSize,
-            string symbolName, ILogger logger)
+            string symbolName, TraceSymbolKind kind, ILogger logger)
         {
             SignatureCalls.Add(symbolName);
             return Signatures.GetValueOrDefault(symbolName);
@@ -445,4 +453,33 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset(IntPtr.Zero, (IntPtr)0x1000));
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset((IntPtr)0x1100, IntPtr.Zero));
     }
+    // ------------------------------------------------------------------
+    // Pattern strength and manager-pointer plausibility (audit M1)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void WeakGamedataPattern_IsRejectedBeforeScanning()
+    {
+        var module = CompleteModule();
+        var gamedata = new GamedataConfig { ResolutionMode = "gamedata" };
+        gamedata.LinuxSignatures.TraceShape = new SignatureEntry { Pattern = "55 48 89 E5" };
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => module);
+        Assert.False(engine.IsAvailable);
+        Assert.DoesNotContain("trace_shape", module.SignatureCalls);
+    }
+
+    [Fact]
+    public void TraceInput_ImplausibleManagerPointer_NeverCallsNative()
+    {
+        var engine = Engine(CompleteModule(), mode: "dynamic");
+        foreach (long bogus in new[] { 0L, 0x1000L, 0x1234001L, -8L })
+        {
+            *(IntPtr*)gtmCell = (IntPtr)bogus;
+            Assert.False(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
+        }
+        Assert.Equal(0, native.Calls);
+        *(IntPtr*)gtmCell = (IntPtr)FakeGtm;
+        Assert.True(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
+    }
+
 }

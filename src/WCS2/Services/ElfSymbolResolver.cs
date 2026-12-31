@@ -6,11 +6,31 @@ using Microsoft.Extensions.Logging;
 namespace WCS2.Services;
 
 /// <summary>
-/// Half-open virtual address range [Start, End) of a loaded ELF segment.
+/// Half-open virtual address range [Start, End) of a loaded ELF segment, with the
+/// segment's ELF program-header permission flags (PF_R=4, PF_W=2, PF_X=1).
 /// </summary>
-public readonly record struct ElfAddressRange(ulong Start, ulong End)
+public readonly record struct ElfAddressRange(ulong Start, ulong End, uint Flags = 0)
 {
+    public const uint FlagExecute = 1;
+    public const uint FlagWrite = 2;
+    public const uint FlagRead = 4;
+
     public bool Contains(ulong addr) => End > Start && addr >= Start && addr < End;
+
+    public bool ContainsRange(ulong addr, ulong size)
+        => size > 0 && Contains(addr) && size <= End - addr;
+}
+
+/// <summary>
+/// Which native trace symbol an address is supposed to hold. Each kind has a different
+/// segment contract (executable code, writable global slot, read-only-after-relocation
+/// vtable) that resolved addresses are validated against before any native call.
+/// </summary>
+public enum TraceSymbolKind
+{
+    TraceShape,
+    GameTraceManager,
+    TraceFilterVtable
 }
 
 /// <summary>
@@ -31,6 +51,24 @@ public sealed class ElfModuleBounds
         for (int i = 0; i < LoadRanges.Count; i++)
         {
             if (LoadRanges[i].Contains(value)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True when [addr, addr+size) lies fully inside one PT_LOAD range carrying all
+    /// <paramref name="requiredFlags"/>. Fails closed when no bounds are known: an
+    /// address that cannot be proven to be inside the mapped module is never trusted.
+    /// </summary>
+    public bool ContainsRange(IntPtr addr, ulong size, uint requiredFlags = 0)
+    {
+        if (addr == IntPtr.Zero || LoadRanges.Count == 0) return false;
+        ulong value = unchecked((ulong)addr.ToInt64());
+        for (int i = 0; i < LoadRanges.Count; i++)
+        {
+            ElfAddressRange range = LoadRanges[i];
+            if ((range.Flags & requiredFlags) == requiredFlags && range.ContainsRange(value, size))
+                return true;
         }
         return false;
     }
@@ -96,9 +134,17 @@ public class ElfLoadedModule
         int ripOffset,
         int instrSize,
         string symbolName,
+        TraceSymbolKind kind,
         ILogger logger)
         => ElfSymbolResolver.ResolveUniqueSignatureFromLoaded(
-            _data, RuntimeBase, Bounds, _sections, pattern, ripOffset, instrSize, symbolName, logger);
+            _data, RuntimeBase, Bounds, _sections, pattern, ripOffset, instrSize, symbolName, kind, logger);
+
+    /// <summary>
+    /// Validates that a resolved runtime address satisfies the segment contract for
+    /// <paramref name="kind"/> (see <see cref="TraceSymbolKind"/>) inside this module.
+    /// </summary>
+    public virtual bool ValidateSymbolAddress(TraceSymbolKind kind, IntPtr addr, ILogger logger)
+        => ElfSymbolResolver.ValidateSymbolAddress(_sections, Bounds, RuntimeBase, kind, addr, logger);
 }
 
 /// <summary>
@@ -115,19 +161,185 @@ public static class ElfSymbolResolver
     private const uint PtLoad = 1;
     private const uint RelTypeX8664Relative = 8;
 
+    // Section header flags (sh_flags).
+    internal const ulong ShfWrite = 0x1;
+    internal const ulong ShfAlloc = 0x2;
+    internal const ulong ShfExecInstr = 0x4;
+
     internal readonly struct ElfSection
     {
         public string Name { get; init; }
         public uint Type { get; init; }
+        public ulong Flags { get; init; }
         public ulong Vaddr { get; init; }
         public ulong FileOffset { get; init; }
         public ulong Size { get; init; }
 
         public bool ContainsVaddr(ulong addr) => Size > 0 && addr >= Vaddr && addr < Vaddr + Size;
+
+        public bool ContainsRange(ulong addr, ulong size)
+            => ContainsVaddr(addr) && size > 0 && size <= Vaddr + Size - addr;
     }
 
     internal static bool IsValidRipBounds(int ripOffset, int instrSize)
         => ripOffset >= 1 && ripOffset <= 16 && instrSize >= ripOffset + 4 && instrSize <= 24;
+
+    // Minimum strength for an operator-supplied gamedata byte pattern. The shipped
+    // patterns are 12-26 bytes with 8-18 concrete bytes; anything much weaker can
+    // match a unique-but-wrong location after an update and would then be called or
+    // dereferenced natively, so it is rejected before scanning.
+    internal const int MinPatternLength = 12;
+    internal const int MinPatternConcreteBytes = 8;
+    internal const int MinPatternDistinctBytes = 4;
+
+    internal static bool TryValidatePatternStrength(string? pattern, out string reason)
+    {
+        reason = string.Empty;
+        if (string.IsNullOrWhiteSpace(pattern))
+        {
+            reason = "pattern is empty";
+            return false;
+        }
+        if (!TryParseBytePattern(pattern, out byte[] bytes, out bool[] mask, out _))
+        {
+            reason = "pattern does not parse";
+            return false;
+        }
+        if (bytes.Length < MinPatternLength)
+        {
+            reason = $"pattern is only {bytes.Length} bytes (minimum {MinPatternLength})";
+            return false;
+        }
+
+        int concrete = 0;
+        var distinct = new HashSet<byte>();
+        var counts = new Dictionary<byte, int>();
+        int mostCommon = 0;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            if (!mask[i]) continue;
+            concrete++;
+            distinct.Add(bytes[i]);
+            int count = counts.GetValueOrDefault(bytes[i]) + 1;
+            counts[bytes[i]] = count;
+            mostCommon = Math.Max(mostCommon, count);
+        }
+
+        if (concrete < MinPatternConcreteBytes)
+        {
+            reason = $"pattern has only {concrete} concrete bytes (minimum {MinPatternConcreteBytes})";
+            return false;
+        }
+        if (distinct.Count < MinPatternDistinctBytes)
+        {
+            reason = $"pattern has only {distinct.Count} distinct concrete byte values (minimum {MinPatternDistinctBytes})";
+            return false;
+        }
+        if (mostCommon * 2 > concrete)
+        {
+            reason = "pattern is dominated by a single repeated byte value";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Bytes that must be readable at a symbol of this kind: a plausible
+    /// function entry, one pointer slot, or the first vtable slots.</summary>
+    internal static ulong RequiredSymbolSize(TraceSymbolKind kind) => kind switch
+    {
+        TraceSymbolKind.TraceShape => 16,
+        TraceSymbolKind.GameTraceManager => 8,
+        TraceSymbolKind.TraceFilterVtable => 0x20,
+        _ => 8
+    };
+
+    /// <summary>
+    /// Segment contract for a resolved symbol virtual address (module-relative):
+    /// TraceShape must be executable .text, the GameTraceManager slot must be an
+    /// 8-byte-aligned writable .data/.bss global, and the filter vtable must be an
+    /// 8-byte-aligned .data.rel.ro object. Anything else means a signature or
+    /// heuristic landed on the wrong target and must not be called/dereferenced.
+    /// </summary>
+    internal static bool ValidateSymbolVaddr(
+        Dictionary<string, ElfSection> sections,
+        TraceSymbolKind kind,
+        ulong vaddr,
+        string symbolName,
+        ILogger logger)
+    {
+        ulong size = RequiredSymbolSize(kind);
+        bool ok = kind switch
+        {
+            TraceSymbolKind.TraceShape =>
+                sections.TryGetValue(".text", out var text)
+                && (text.Flags & ShfExecInstr) != 0
+                && (text.Flags & ShfWrite) == 0
+                && text.ContainsRange(vaddr, size),
+            TraceSymbolKind.GameTraceManager =>
+                (vaddr & 7) == 0
+                && ((sections.TryGetValue(".data", out var dataSec) && IsWritableGlobalSlot(dataSec, vaddr, size))
+                    || (sections.TryGetValue(".bss", out var bssSec) && IsWritableGlobalSlot(bssSec, vaddr, size))),
+            TraceSymbolKind.TraceFilterVtable =>
+                (vaddr & 7) == 0
+                && sections.TryGetValue(".data.rel.ro", out var relRo)
+                && (relRo.Flags & ShfAlloc) != 0
+                && (relRo.Flags & ShfExecInstr) == 0
+                && relRo.ContainsRange(vaddr, size),
+            _ => false
+        };
+
+        if (!ok)
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: '{Symbol}' resolved to +0x{Vaddr:X}, which violates the {Kind} segment contract; rejecting.",
+                symbolName, vaddr, kind);
+        }
+        return ok;
+    }
+
+    private static bool IsWritableGlobalSlot(ElfSection section, ulong vaddr, ulong size)
+        => section.Size > 0
+           && (section.Flags & ShfWrite) != 0
+           && (section.Flags & ShfExecInstr) == 0
+           && section.ContainsRange(vaddr, size);
+
+    /// <summary>
+    /// Runtime-address form of <see cref="ValidateSymbolVaddr"/>: additionally requires
+    /// the address range to sit inside a PT_LOAD segment with matching permissions.
+    /// Fails closed when bounds are unknown.
+    /// </summary>
+    internal static bool ValidateSymbolAddress(
+        Dictionary<string, ElfSection> sections,
+        ElfModuleBounds bounds,
+        IntPtr runtimeBase,
+        TraceSymbolKind kind,
+        IntPtr addr,
+        ILogger logger)
+    {
+        if (addr == IntPtr.Zero || runtimeBase == IntPtr.Zero || !bounds.HasBounds)
+            return false;
+
+        // The vtable lives in .data.rel.ro: its PT_LOAD is usually RW in the file but
+        // may be mapped read-only after relocation, so only readability is required.
+        uint requiredFlags = kind switch
+        {
+            TraceSymbolKind.TraceShape => ElfAddressRange.FlagRead | ElfAddressRange.FlagExecute,
+            TraceSymbolKind.GameTraceManager => ElfAddressRange.FlagRead | ElfAddressRange.FlagWrite,
+            _ => ElfAddressRange.FlagRead
+        };
+        if (!bounds.ContainsRange(addr, RequiredSymbolSize(kind), requiredFlags))
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: {Kind} address 0x{Addr:X} is outside the module PT_LOAD segments with the required permissions; rejecting.",
+                kind, addr.ToInt64());
+            return false;
+        }
+
+        long offset = addr.ToInt64() - runtimeBase.ToInt64();
+        if (offset < 0) return false;
+        return ValidateSymbolVaddr(sections, kind, (ulong)offset, kind.ToString(), logger);
+    }
+
 
     // --- Runtime Base Discovery (/proc/self/maps) ---
 
@@ -215,15 +427,16 @@ public static class ElfSymbolResolver
             return false;
         }
 
-        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss) into runtime bounds.
+        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss)
+        // into runtime bounds carrying their permission flags.
         var runtimeRanges = new List<ElfAddressRange>(loadSegments.Count);
         long bias = runtimeBase.ToInt64();
-        foreach (var (segVaddr, segMemSize) in loadSegments)
+        foreach (var (segVaddr, segMemSize, segFlags, _) in loadSegments)
         {
             ulong start = unchecked((ulong)(bias + (long)segVaddr));
             ulong end = unchecked(start + segMemSize);
             if (end > start)
-                runtimeRanges.Add(new ElfAddressRange(start, end));
+                runtimeRanges.Add(new ElfAddressRange(start, end, segFlags));
         }
 
         var bounds = new ElfModuleBounds
@@ -316,10 +529,21 @@ public static class ElfSymbolResolver
         int ripOffset,
         int instrSize,
         string symbolName,
+        TraceSymbolKind kind,
         ILogger logger)
     {
         if (runtimeBase == IntPtr.Zero || string.IsNullOrWhiteSpace(pattern))
             return IntPtr.Zero;
+
+        // Fail closed: without PT_LOAD bounds a resolved address cannot be proven to
+        // lie inside the mapped module, so it must never be called or dereferenced.
+        if (!bounds.HasBounds)
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: no PT_LOAD module bounds known; refusing signature resolution for '{Symbol}'.",
+                symbolName);
+            return IntPtr.Zero;
+        }
 
         bool isRipRelative = ripOffset != 0 || instrSize != 0;
         if (isRipRelative && !IsValidRipBounds(ripOffset, instrSize))
@@ -389,7 +613,7 @@ public static class ElfSymbolResolver
         }
 
         ulong matchVaddr = textSec.Vaddr + (ulong)matchOffset;
-        IntPtr resolvedAddr;
+        ulong targetVaddr;
 
         if (isRipRelative)
         {
@@ -400,21 +624,29 @@ public static class ElfSymbolResolver
             }
 
             int disp32 = BinaryPrimitives.ReadInt32LittleEndian(textSpan.Slice(matchOffset + ripOffset, 4));
-            ulong targetVaddr = unchecked(matchVaddr + (ulong)instrSize + (ulong)(long)disp32);
-            resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)targetVaddr);
+            targetVaddr = unchecked(matchVaddr + (ulong)instrSize + (ulong)(long)disp32);
         }
         else
         {
-            resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)matchVaddr);
+            targetVaddr = matchVaddr;
         }
 
-        if (bounds.HasBounds && !bounds.ContainsAddress(resolvedAddr))
+        IntPtr resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)targetVaddr);
+        if (!bounds.ContainsAddress(resolvedAddr))
         {
             logger.LogWarning(
                 "[WCS2] ElfSymbolResolver: signature '{Symbol}' resolved target 0x{Addr:X} outside loaded libserver.so module bounds; rejecting.",
                 symbolName, resolvedAddr.ToInt64());
             return IntPtr.Zero;
         }
+
+        // The target must also satisfy the segment contract for its kind: executable
+        // .text for TraceShape, a writable aligned .data/.bss slot for the
+        // GameTraceManager pointer, .data.rel.ro for the filter vtable. A signature
+        // that drifted onto a different LEA lands in the wrong segment and is rejected
+        // here instead of being dereferenced natively.
+        if (!ValidateSymbolAddress(sections, bounds, runtimeBase, kind, resolvedAddr, logger))
+            return IntPtr.Zero;
 
         return resolvedAddr;
     }
@@ -497,11 +729,11 @@ public static class ElfSymbolResolver
     private static bool TryParseElf64(
         byte[] data,
         out ulong firstLoadVaddr,
-        out List<(ulong Vaddr, ulong MemSize)> loadSegments,
+        out List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)> loadSegments,
         out Dictionary<string, ElfSection> sections)
     {
         firstLoadVaddr = 0;
-        loadSegments = new List<(ulong Vaddr, ulong MemSize)>(4);
+        loadSegments = new List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)>(4);
         sections = new Dictionary<string, ElfSection>(StringComparer.Ordinal);
 
         if (data.Length < 64) return false;
@@ -523,7 +755,8 @@ public static class ElfSymbolResolver
 
         ulong dataLen = (ulong)data.Length;
 
-        // Collect all PT_LOAD segments (for module bounds including .bss) and find first offset-0 segment for load-bias
+        // Collect all PT_LOAD segments (for module bounds including .bss, with their
+        // permission flags) and find the first offset-0 segment for the load bias.
         bool foundFirstLoad = false;
         if (phoff > 0 && phentsize >= 56 && phnum > 0)
         {
@@ -534,10 +767,11 @@ public static class ElfSymbolResolver
                 ulong off = phoff + delta;
                 if (56UL > dataLen - off) break;
                 uint pType = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)off, 4));
-                if (pType != PtLoad) continue;
+                uint pFlags = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(off + 4), 4));
                 ulong pOffset = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 8), 8));
                 ulong pVaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 16), 8));
                 ulong pMemsz = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 40), 8));
+                if (pType != PtLoad) continue;
                 if (!foundFirstLoad && pOffset == 0)
                 {
                     firstLoadVaddr = pVaddr;
@@ -545,7 +779,7 @@ public static class ElfSymbolResolver
                 }
                 if (pMemsz > 0)
                 {
-                    loadSegments.Add((pVaddr, pMemsz));
+                    loadSegments.Add((pVaddr, pMemsz, pFlags, pOffset));
                 }
             }
         }
@@ -572,6 +806,7 @@ public static class ElfSymbolResolver
 
             uint nameIdx = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)hdrOff, 4));
             uint type = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(hdrOff + 4), 4));
+            ulong flags = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 8), 8));
             ulong vaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 16), 8));
             ulong fileOff = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 24), 8));
             ulong size = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 32), 8));
@@ -586,6 +821,7 @@ public static class ElfSymbolResolver
                 {
                     Name = name,
                     Type = type,
+                    Flags = flags,
                     Vaddr = vaddr,
                     FileOffset = fileOff,
                     Size = size

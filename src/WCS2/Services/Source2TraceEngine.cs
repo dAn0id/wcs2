@@ -340,10 +340,12 @@ public unsafe class Source2TraceEngine
                 bool dynComplete = dyn.TraceShapeAddress != IntPtr.Zero
                                    && dyn.GameTraceManagerAddress != IntPtr.Zero
                                    && dyn.TraceFilterVtableAddress != IntPtr.Zero
-                                   && (!moduleBounds.HasBounds
-                                       || (moduleBounds.ContainsAddress(dyn.TraceShapeAddress)
-                                           && moduleBounds.ContainsAddress(dyn.GameTraceManagerAddress)
-                                           && moduleBounds.ContainsAddress(dyn.TraceFilterVtableAddress)));
+                                   && moduleBounds.ContainsAddress(dyn.TraceShapeAddress)
+                                   && moduleBounds.ContainsAddress(dyn.GameTraceManagerAddress)
+                                   && moduleBounds.ContainsAddress(dyn.TraceFilterVtableAddress)
+                                   && elfModule.ValidateSymbolAddress(TraceSymbolKind.TraceShape, dyn.TraceShapeAddress, _logger)
+                                   && elfModule.ValidateSymbolAddress(TraceSymbolKind.GameTraceManager, dyn.GameTraceManagerAddress, _logger)
+                                   && elfModule.ValidateSymbolAddress(TraceSymbolKind.TraceFilterVtable, dyn.TraceFilterVtableAddress, _logger);
 
                 if (dynComplete)
                 {
@@ -368,17 +370,16 @@ public unsafe class Source2TraceEngine
             if (!resolvedComplete && allowGamedata)
             {
                 var sigs = _gamedata.LinuxSignatures;
-                IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape");
-                IntPtr gdGtm = ResolveSignatureEntry(elfModule, sigs?.GameTraceManager, "game_trace_manager");
-                IntPtr gdVtable = ResolveSignatureEntry(elfModule, sigs?.TraceFilterVtable, "trace_filter_vtable");
+                IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape", TraceSymbolKind.TraceShape);
+                IntPtr gdGtm = ResolveSignatureEntry(elfModule, sigs?.GameTraceManager, "game_trace_manager", TraceSymbolKind.GameTraceManager);
+                IntPtr gdVtable = ResolveSignatureEntry(elfModule, sigs?.TraceFilterVtable, "trace_filter_vtable", TraceSymbolKind.TraceFilterVtable);
 
                 bool gdComplete = gdTraceShape != IntPtr.Zero
                                   && gdGtm != IntPtr.Zero
                                   && gdVtable != IntPtr.Zero
-                                  && (!moduleBounds.HasBounds
-                                      || (moduleBounds.ContainsAddress(gdTraceShape)
-                                          && moduleBounds.ContainsAddress(gdGtm)
-                                          && moduleBounds.ContainsAddress(gdVtable)));
+                                  && moduleBounds.ContainsAddress(gdTraceShape)
+                                  && moduleBounds.ContainsAddress(gdGtm)
+                                  && moduleBounds.ContainsAddress(gdVtable);
 
                 if (gdComplete)
                 {
@@ -423,10 +424,21 @@ public unsafe class Source2TraceEngine
         }
     }
 
-    private IntPtr ResolveSignatureEntry(ElfLoadedModule elfModule, SignatureEntry? entry, string symbolName)
+    private IntPtr ResolveSignatureEntry(
+        ElfLoadedModule elfModule, SignatureEntry? entry, string symbolName, TraceSymbolKind kind)
     {
         if (entry == null || string.IsNullOrWhiteSpace(entry.Pattern))
             return IntPtr.Zero;
+
+        // A short/low-entropy pattern can match a unique-but-wrong location after an
+        // update; reject it before scanning instead of calling/dereferencing the hit.
+        if (!ElfSymbolResolver.TryValidatePatternStrength(entry.Pattern, out string patternReason))
+        {
+            _logger.LogWarning(
+                "[WCS2] Source2TraceEngine: rejected weak gamedata pattern for '{Symbol}': {Reason}.",
+                symbolName, patternReason);
+            return IntPtr.Zero;
+        }
 
         bool isRipRelative = entry.RipOffset != 0 || entry.InstrSize != 0;
         if (isRipRelative && !ElfSymbolResolver.IsValidRipBounds(entry.RipOffset, entry.InstrSize))
@@ -437,7 +449,7 @@ public unsafe class Source2TraceEngine
             return IntPtr.Zero;
         }
 
-        return elfModule.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, symbolName, _logger);
+        return elfModule.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, symbolName, kind, _logger);
     }
 
     internal static string FormatRelOffset(IntPtr addr, IntPtr runtimeBase)
@@ -633,6 +645,19 @@ public unsafe class Source2TraceEngine
     private static bool IsFiniteVec3(Vector3 v)
         => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
+    /// <summary>
+    /// Plausibility check for the dereferenced g_pGameTraceManager value: a real
+    /// manager object pointer is 8-byte aligned, in canonical user space, and not a
+    /// small integer or a code/data value picked up from a wrong global slot.
+    /// </summary>
+    internal static bool IsPlausibleManagerPointer(IntPtr ptr)
+    {
+        long value = ptr.ToInt64();
+        return value >= 0x10000
+               && value < 0x0000_8000_0000_0000L
+               && (value & 7) == 0;
+    }
+
     private bool TryTraceInternal(
         ref NativeRay ray,
         Vector3 start,
@@ -652,7 +677,7 @@ public unsafe class Source2TraceEngine
 
         // Dereference the global g_pGameTraceManager pointer; may still be null during early startup/map transitions.
         IntPtr gameTraceManager = *(IntPtr*)_gameTraceManagerPtrAddr;
-        if (gameTraceManager == IntPtr.Zero)
+        if (!IsPlausibleManagerPointer(gameTraceManager))
             return false;
 
         // Resolve collision entity/hierarchy IDs so the trace filter ignores the originating player pawn.

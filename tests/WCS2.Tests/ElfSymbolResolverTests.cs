@@ -69,6 +69,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         public required string Name { get; init; }
         public uint Type { get; set; } = 1; // SHT_PROGBITS
+        public ulong Flags { get; set; }
         public ulong Vaddr { get; init; }
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public ulong? SizeOverride { get; set; }
@@ -84,11 +85,18 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private sealed class SyntheticElf
     {
         public List<Section> Sections { get; } = new();
-        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize)> Phdrs { get; } = new();
+        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize, uint Flags)> Phdrs { get; } = new();
 
         public Section Add(string name, ulong vaddr, int size, uint type = 1)
         {
-            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Data = new byte[size] };
+            // Realistic sh_flags per section name (SHF_WRITE=1, SHF_ALLOC=2, SHF_EXECINSTR=4).
+            ulong flags = name switch
+            {
+                ".text" => 0x6,
+                ".data" or ".bss" or ".data.rel.ro" => 0x3,
+                _ => 0x2
+            };
+            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Flags = flags, Data = new byte[size] };
             Sections.Add(section);
             return section;
         }
@@ -147,9 +155,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
             for (int i = 0; i < Phdrs.Count; i++)
             {
                 int off = phoff + i * 56;
-                var (type, offset, vaddr, memSize) = Phdrs[i];
+                var (type, offset, vaddr, memSize, flags) = Phdrs[i];
                 W32(data, off, type);
-                W32(data, off + 4, 5); // R+X
+                W32(data, off + 4, flags);
                 W64(data, off + 8, offset);
                 W64(data, off + 16, vaddr);
                 W64(data, off + 24, vaddr);
@@ -170,6 +178,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 int hdr = shoff + (i + 1) * 64;
                 W32(data, hdr, nameOffsets[section.Name]);
                 W32(data, hdr + 4, section.Type);
+                W64(data, hdr + 8, section.Flags);
                 W64(data, hdr + 16, section.Vaddr);
                 W64(data, hdr + 24, (ulong)fileOff);
                 W64(data, hdr + 32, section.Size);
@@ -179,6 +188,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 {
                     Name = section.Name,
                     Type = section.Type,
+                    Flags = section.Flags,
                     Vaddr = section.Vaddr,
                     FileOffset = (ulong)fileOff,
                     Size = section.Size,
@@ -309,9 +319,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private static SyntheticElf CreateStandard(bool eh = true, bool rela = false, int callers = 6)
     {
         var elf = new SyntheticElf();
-        elf.Phdrs.Add((1, 0, 0, 0x50000));            // PT_LOAD covering everything
-        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000)); // second PT_LOAD
-        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000));    // PT_GNU_STACK decoy
+        elf.Phdrs.Add((1, 0, 0, 0x50000, 7));            // PT_LOAD covering everything (RWX for the fixture)
+        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000, 6)); // second PT_LOAD (RW)
+        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000, 6));    // PT_GNU_STACK decoy
 
         Section text = elf.Add(".text", TextVaddr, 0x8000);
         Section rodata = elf.Add(".rodata", RodataVaddr, 0x1000);
@@ -361,7 +371,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         bounds ??= new ElfModuleBounds
         {
             RuntimeBase = baseAddr,
-            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000) },
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 7) },
         };
         return new ElfLoadedModule(built.Data, baseAddr, bounds, built.Sections);
     }
@@ -1265,6 +1275,10 @@ public sealed class ElfSymbolResolverTests : IDisposable
         var elf = new SyntheticElf();
         elf.Add(".text", TextVaddr, textSize);
         elf.Add(".rodata", RodataVaddr, 0x100);
+        elf.Add(".data.rel.ro", DataRelRoVaddr, 0x1000);
+        elf.Add(".data", DataVaddr, 0x1000);
+        Section bss = elf.Add(".bss", BssVaddr, 0, type: 8);
+        bss.SizeOverride = 0x1000;
         return elf;
     }
 
@@ -1279,9 +1293,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
 
     private static IntPtr Sig(SyntheticElf elf, string pattern, int ripOffset = 0, int instrSize = 0,
         CapturingLogger? logger = null, ElfModuleBounds? bounds = null, IntPtr? runtimeBase = null,
-        string symbol = "TestSym")
+        string symbol = "TestSym", TraceSymbolKind kind = TraceSymbolKind.TraceShape)
         => Module(elf.Build(), runtimeBase, bounds)
-            .ResolveUniqueSignature(pattern, ripOffset, instrSize, symbol, logger ?? new CapturingLogger());
+            .ResolveUniqueSignature(pattern, ripOffset, instrSize, symbol, kind, logger ?? new CapturingLogger());
 
     private static IntPtr ExpectedAddr(ulong vaddr) => (IntPtr)(DefaultBase.ToInt64() + (long)vaddr);
 
@@ -1306,9 +1320,14 @@ public sealed class ElfSymbolResolverTests : IDisposable
     public void Signature_MatchAtTextStartAndEnd_Resolves()
     {
         Assert.Equal(ExpectedAddr(TextVaddr), Sig(SignatureElfWithPatternAt(0), "48 89 5C 24 08"));
-        int endOff = 0x1000 - SignatureBytes.Length;
+        // A TraceShape entry needs 16 readable bytes inside .text (segment contract),
+        // so the last resolvable entry sits 16 bytes before the section end.
+        int endOff = 0x1000 - 16;
         Assert.Equal(ExpectedAddr(TextVaddr + (ulong)endOff),
             Sig(SignatureElfWithPatternAt(endOff), "48 89 5C 24 08 57 48 83 EC 20"));
+        // An entry flush with the section end is rejected by the segment contract.
+        Assert.Equal(IntPtr.Zero,
+            Sig(SignatureElfWithPatternAt(0x1000 - SignatureBytes.Length), "48 89 5C 24 08 57 48 83 EC 20"));
     }
 
     [Theory]
@@ -1397,7 +1416,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateSignatureElf();
         MovRip(elf.Find(".text").Data, 0x100, 0x05, DataVaddr + 0x20); // mov rax, [rip+disp]
-        IntPtr result = Sig(elf, "48 8B 05 ?? ?? ?? ??", ripOffset: 3, instrSize: 7);
+        IntPtr result = Sig(elf, "48 8B 05 ?? ?? ?? ??", ripOffset: 3, instrSize: 7, kind: TraceSymbolKind.GameTraceManager);
         Assert.Equal(ExpectedAddr(DataVaddr + 0x20), result);
     }
 
@@ -1457,7 +1476,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         byte[] text = elf.Find(".text").Data;
         text[0x100] = 0x48;
         WI32(text, 0x101, (int)((long)DataVaddr - (long)(TextVaddr + 0x100 + 5)));
-        IntPtr result = Sig(elf, "48", ripOffset: 1, instrSize: 5);
+        IntPtr result = Sig(elf, "48", ripOffset: 1, instrSize: 5, kind: TraceSymbolKind.GameTraceManager);
         Assert.Equal(ExpectedAddr(DataVaddr), result);
     }
 
@@ -1470,7 +1489,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         byte[] prefix = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
         Place(text, 0x100, prefix);
         WI32(text, 0x110, (int)((long)DataVaddr - (long)(TextVaddr + 0x100 + 24)));
-        IntPtr result = Sig(elf, "48 89 5C 24 08 57 48 83 EC 20", ripOffset: 16, instrSize: 24);
+        IntPtr result = Sig(elf, "48 89 5C 24 08 57 48 83 EC 20", ripOffset: 16, instrSize: 24, kind: TraceSymbolKind.GameTraceManager);
         Assert.Equal(ExpectedAddr(DataVaddr), result);
     }
 
@@ -1500,10 +1519,14 @@ public sealed class ElfSymbolResolverTests : IDisposable
     }
 
     [Fact]
-    public void Signature_NoBoundsKnown_TargetIsAccepted()
+    public void Signature_NoBoundsKnown_FailsClosed()
     {
-        IntPtr result = Sig(SignatureElfWithPatternAt(), "48 89 5C", bounds: ElfModuleBounds.Empty);
-        Assert.Equal(ExpectedAddr(TextVaddr + 0x100), result);
+        // Without PT_LOAD bounds the target cannot be proven inside the mapped
+        // module, so resolution refuses instead of trusting the address.
+        var logger = new CapturingLogger();
+        IntPtr result = Sig(SignatureElfWithPatternAt(), "48 89 5C", bounds: ElfModuleBounds.Empty, logger: logger);
+        Assert.Equal(IntPtr.Zero, result);
+        Assert.True(logger.Has(LogLevel.Warning, "no PT_LOAD module bounds"));
     }
 
     // ------------------------------------------------------------------
@@ -1705,7 +1728,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((2, 0, 0, 0x1000)); // PT_DYNAMIC only
+        elf.Phdrs.Add((2, 0, 0, 0x1000, 6)); // PT_DYNAMIC only
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1714,8 +1737,8 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((1, 0x1000, 0x10000, 0));       // PT_LOAD, memsz 0
-        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000));  // PT_LOAD, file offset != 0
+        elf.Phdrs.Add((1, 0x1000, 0x10000, 0, 5));       // PT_LOAD, memsz 0
+        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000, 5));  // PT_LOAD, file offset != 0
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1837,4 +1860,93 @@ public sealed class ElfSymbolResolverTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
+    // ------------------------------------------------------------------
+    // Segment contracts, pattern strength, build identity (audit M1/M2/M3)
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("55 48 8D 05 ? ? ? ? 48 89 E5 41 57 49 89 F7 41 56 48 8D 35 ? ? ? ? 49 89 CE", true)]  // shipped trace_shape
+    [InlineData("48 8D 05 ? ? ? ? 4C 89 EA 4C 8B", true)]                                              // shipped game_trace_manager
+    [InlineData("48 8D 05 ? ? ? ? 48 89 85 D0 FE FF FF 48 B8 41 00 18 00", true)]                       // shipped trace_filter_vtable
+    [InlineData("48 89 5C 24 08", false)]                                                               // too short
+    [InlineData("48 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ??", false)]                                           // long but 1 concrete byte
+    [InlineData("48 48 48 48 48 48 48 48 48 48 48 48", false)]                                          // single repeated value
+    [InlineData("00 00 00 00 00 00 00 00 00 00 00 00", false)]                                          // zero fill
+    [InlineData("CC CC CC CC CC CC CC 48 89 E5 41 57", false)]                                          // dominated by padding byte
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("not a pattern at all here", false)]
+    public void PatternStrength_ShippedPatternsPassWeakOnesFail(string? pattern, bool expected)
+    {
+        Assert.Equal(expected, ElfSymbolResolver.TryValidatePatternStrength(pattern, out string reason));
+        Assert.Equal(expected, reason.Length == 0);
+    }
+
+    private SyntheticElf RipSignatureElf(ulong target)
+    {
+        SyntheticElf elf = CreateSignatureElf();
+        MovRip(elf.Find(".text").Data, 0x100, 0x05, target);
+        return elf;
+    }
+
+    [Theory]
+    [InlineData(DataVaddr + 0x20, true)]        // .data slot
+    [InlineData(BssVaddr + 0x20, true)]         // .bss slot
+    [InlineData(DataVaddr + 0x24, false)]       // unaligned slot
+    [InlineData(RodataVaddr + 0x20, false)]     // read-only data is not a writable global
+    [InlineData(TextVaddr + 0x400, false)]      // code is not a writable global
+    [InlineData(DataRelRoVaddr + 0x20, false)]  // vtable segment is not the GTM slot
+    [InlineData(DataVaddr + 0x1000 - 4, false)] // slot straddles section end
+    public void Signature_GtmTarget_MustBeWritableAlignedGlobal(ulong target, bool resolves)
+    {
+        IntPtr result = Sig(RipSignatureElf(target), "48 8B 05 ?? ?? ?? ??",
+            ripOffset: 3, instrSize: 7, kind: TraceSymbolKind.GameTraceManager);
+        Assert.Equal(resolves ? ExpectedAddr(target) : IntPtr.Zero, result);
+    }
+
+    [Theory]
+    [InlineData(DataRelRoVaddr + 0x40, true)]
+    [InlineData(DataRelRoVaddr + 0x44, false)]       // unaligned
+    [InlineData(DataVaddr + 0x40, false)]            // .data is not .data.rel.ro
+    [InlineData(BssVaddr + 0x40, false)]
+    [InlineData(DataRelRoVaddr + 0x1000 - 0x10, false)] // fewer than 4 vtable slots remain
+    public void Signature_VtableTarget_MustBeDataRelRo(ulong target, bool resolves)
+    {
+        IntPtr result = Sig(RipSignatureElf(target), "48 8B 05 ?? ?? ?? ??",
+            ripOffset: 3, instrSize: 7, kind: TraceSymbolKind.TraceFilterVtable);
+        Assert.Equal(resolves ? ExpectedAddr(target) : IntPtr.Zero, result);
+    }
+
+    [Fact]
+    public void Signature_TraceShapeRipTargetOutsideText_IsRejected()
+    {
+        // A drifted signature whose LEA lands in .data must not be called as code.
+        IntPtr result = Sig(RipSignatureElf(DataVaddr + 0x20), "48 8B 05 ?? ?? ?? ??",
+            ripOffset: 3, instrSize: 7, kind: TraceSymbolKind.TraceShape);
+        Assert.Equal(IntPtr.Zero, result);
+    }
+
+    [Fact]
+    public void Signature_SegmentPermissionsAreEnforced()
+    {
+        // Bounds range without PF_W: the GTM slot is not provably writable.
+        var rxBounds = new ElfModuleBounds
+        {
+            RuntimeBase = DefaultBase,
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()),
+                unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 5) }, // R+X
+        };
+        Assert.Equal(IntPtr.Zero, Sig(RipSignatureElf(DataVaddr + 0x20), "48 8B 05 ?? ?? ?? ??",
+            ripOffset: 3, instrSize: 7, bounds: rxBounds, kind: TraceSymbolKind.GameTraceManager));
+
+        // Bounds range without PF_X: TraceShape is not provably executable.
+        var rwBounds = new ElfModuleBounds
+        {
+            RuntimeBase = DefaultBase,
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()),
+                unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 6) }, // R+W
+        };
+        Assert.Equal(IntPtr.Zero, Sig(SignatureElfWithPatternAt(), "48 89 5C 24 08", bounds: rwBounds));
+    }
+
 }

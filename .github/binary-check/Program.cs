@@ -31,14 +31,14 @@ TraceFallbacks? generator = null;
 bool complete = module.Bounds.ContainsAddress(resolved.TraceShapeAddress)
              && module.Bounds.ContainsAddress(resolved.GameTraceManagerAddress)
              && module.Bounds.ContainsAddress(resolved.TraceFilterVtableAddress);
-Check("TraceShape", resolved.TraceShapeAddress, signatures.TraceShape);
-Check("GameTraceManager", resolved.GameTraceManagerAddress, signatures.GameTraceManager);
-Check("CTraceFilter", resolved.TraceFilterVtableAddress, signatures.TraceFilterVtable);
+Check("TraceShape", resolved.TraceShapeAddress, signatures.TraceShape, TraceSymbolKind.TraceShape);
+Check("GameTraceManager", resolved.GameTraceManagerAddress, signatures.GameTraceManager, TraceSymbolKind.GameTraceManager);
+Check("CTraceFilter", resolved.TraceFilterVtableAddress, signatures.TraceFilterVtable, TraceSymbolKind.TraceFilterVtable);
 File.WriteAllText("result.json", JsonSerializer.Serialize(new { rows, failed, candidates }));
 
-void Check(string name, IntPtr address, SignatureEntry entry)
+void Check(string name, IntPtr address, SignatureEntry entry, TraceSymbolKind kind)
 {
-    var fallback = module.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, name, log);
+    var fallback = module.ResolveUniqueSignature(entry.Pattern, entry.RipOffset, entry.InstrSize, name, kind, log);
     bool dynamicOk = module.Bounds.ContainsAddress(address);
     bool staticOk = module.Bounds.ContainsAddress(fallback);
     bool match = dynamicOk && staticOk && address == fallback;
