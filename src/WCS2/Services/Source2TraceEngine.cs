@@ -324,6 +324,14 @@ public unsafe class Source2TraceEngine
             IntPtr runtimeBase = elfModule.RuntimeBase;
             ElfModuleBounds moduleBounds = elfModule.Bounds;
 
+            // Bounds are mandatory: without PT_LOAD ranges no resolved address can be
+            // proven to lie inside the mapped module.
+            if (!moduleBounds.HasBounds)
+            {
+                _logger.LogError("[WCS2] Source2TraceEngine: no PT_LOAD module bounds for '{Path}'; native tracing disabled safely.", serverPath);
+                return false;
+            }
+
             IntPtr traceShapeAddr = IntPtr.Zero;
             IntPtr gtmPtrAddr = IntPtr.Zero;
             IntPtr vtableAddr = IntPtr.Zero;
@@ -340,10 +348,10 @@ public unsafe class Source2TraceEngine
                 bool dynComplete = dyn.TraceShapeAddress != IntPtr.Zero
                                    && dyn.GameTraceManagerAddress != IntPtr.Zero
                                    && dyn.TraceFilterVtableAddress != IntPtr.Zero
-                                   && (!moduleBounds.HasBounds
-                                       || (moduleBounds.ContainsAddress(dyn.TraceShapeAddress)
-                                           && moduleBounds.ContainsAddress(dyn.GameTraceManagerAddress)
-                                           && moduleBounds.ContainsAddress(dyn.TraceFilterVtableAddress)));
+                                   && moduleBounds.ContainsAddress(dyn.TraceShapeAddress)
+                                   && moduleBounds.ContainsAddress(dyn.GameTraceManagerAddress)
+                                   && moduleBounds.ContainsAddress(dyn.TraceFilterVtableAddress)
+;
 
                 if (dynComplete)
                 {
@@ -375,10 +383,9 @@ public unsafe class Source2TraceEngine
                 bool gdComplete = gdTraceShape != IntPtr.Zero
                                   && gdGtm != IntPtr.Zero
                                   && gdVtable != IntPtr.Zero
-                                  && (!moduleBounds.HasBounds
-                                      || (moduleBounds.ContainsAddress(gdTraceShape)
-                                          && moduleBounds.ContainsAddress(gdGtm)
-                                          && moduleBounds.ContainsAddress(gdVtable)));
+                                  && moduleBounds.ContainsAddress(gdTraceShape)
+                                  && moduleBounds.ContainsAddress(gdGtm)
+                                  && moduleBounds.ContainsAddress(gdVtable);
 
                 if (gdComplete)
                 {

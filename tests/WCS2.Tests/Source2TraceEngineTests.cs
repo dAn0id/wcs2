@@ -27,7 +27,11 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
 
         public FakeModule(ElfModuleBounds? bounds = null, IntPtr runtimeBase = default)
             : base([], runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
-                bounds ?? ElfModuleBounds.Empty,
+                bounds ?? new ElfModuleBounds
+                {
+                    RuntimeBase = runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
+                    LoadRanges = [new ElfAddressRange(1, ulong.MaxValue, 7)]
+                },
                 new Dictionary<string, ElfSymbolResolver.ElfSection>())
         {
         }
@@ -445,4 +449,15 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset(IntPtr.Zero, (IntPtr)0x1000));
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset((IntPtr)0x1100, IntPtr.Zero));
     }
+
+    [Fact]
+    public void Resolution_NoModuleBounds_FailsClosed()
+    {
+        // Without PT_LOAD bounds no resolved address can be proven inside the
+        // mapped module, so even a complete dynamic result is rejected.
+        var module = new FakeModule(ElfModuleBounds.Empty)
+        { DynamicHandler = () => CompleteSymbols() };
+        Assert.False(Engine(module, mode: "dynamic").IsAvailable);
+    }
+
 }

@@ -1,16 +1,25 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace WCS2.Services;
 
 /// <summary>
-/// Half-open virtual address range [Start, End) of a loaded ELF segment.
+/// Half-open virtual address range [Start, End) of a loaded ELF segment, with the
+/// segment's ELF program-header permission flags (PF_R=4, PF_W=2, PF_X=1).
 /// </summary>
-public readonly record struct ElfAddressRange(ulong Start, ulong End)
+public readonly record struct ElfAddressRange(ulong Start, ulong End, uint Flags = 0)
 {
+    public const uint FlagExecute = 1;
+    public const uint FlagWrite = 2;
+    public const uint FlagRead = 4;
+
     public bool Contains(ulong addr) => End > Start && addr >= Start && addr < End;
+
+    public bool ContainsRange(ulong addr, ulong size)
+        => size > 0 && Contains(addr) && size <= End - addr;
 }
 
 /// <summary>
@@ -31,6 +40,24 @@ public sealed class ElfModuleBounds
         for (int i = 0; i < LoadRanges.Count; i++)
         {
             if (LoadRanges[i].Contains(value)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True when [addr, addr+size) lies fully inside one PT_LOAD range carrying all
+    /// <paramref name="requiredFlags"/>. Fails closed when no bounds are known: an
+    /// address that cannot be proven to be inside the mapped module is never trusted.
+    /// </summary>
+    public bool ContainsRange(IntPtr addr, ulong size, uint requiredFlags = 0)
+    {
+        if (addr == IntPtr.Zero || LoadRanges.Count == 0) return false;
+        ulong value = unchecked((ulong)addr.ToInt64());
+        for (int i = 0; i < LoadRanges.Count; i++)
+        {
+            ElfAddressRange range = LoadRanges[i];
+            if ((range.Flags & requiredFlags) == requiredFlags && range.ContainsRange(value, size))
+                return true;
         }
         return false;
     }
@@ -119,65 +146,190 @@ public static class ElfSymbolResolver
     {
         public string Name { get; init; }
         public uint Type { get; init; }
+        public ulong Flags { get; init; }
         public ulong Vaddr { get; init; }
         public ulong FileOffset { get; init; }
         public ulong Size { get; init; }
 
         public bool ContainsVaddr(ulong addr) => Size > 0 && addr >= Vaddr && addr < Vaddr + Size;
+
+        public bool ContainsRange(ulong addr, ulong size)
+            => ContainsVaddr(addr) && size > 0 && size <= Vaddr + Size - addr;
     }
 
     internal static bool IsValidRipBounds(int ripOffset, int instrSize)
         => ripOffset >= 1 && ripOffset <= 16 && instrSize >= ripOffset + 4 && instrSize <= 24;
 
-    // --- Runtime Base Discovery (/proc/self/maps) ---
+    // --- Runtime Base Discovery & Disk/Mapped Identity (/proc/self/maps) ---
 
-    // Computes ASLR load bias (mapStart - firstLoadVaddr) from the file-offset-0 mapping, preferring an exact path match.
-    public static IntPtr FindModuleRuntimeBase(string modulePath, ulong firstLoadVaddr = 0)
+    internal readonly record struct ProcMapEntry(
+        ulong Start, ulong End, string Perms, ulong Offset,
+        uint DevMajor, uint DevMinor, ulong Inode, string Path, bool Deleted);
+
+    internal static List<ProcMapEntry> ParseProcMaps(IEnumerable<string> lines)
+    {
+        var entries = new List<ProcMapEntry>();
+        foreach (string line in lines)
+        {
+            // Format: start-end perms offset dev inode pathname
+            string[] parts = line.Split(' ', 6, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 6) continue;
+
+            int dash = parts[0].IndexOf('-');
+            if (dash <= 0) continue;
+            if (!ulong.TryParse(parts[0].AsSpan(0, dash), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong start))
+                continue;
+            if (!ulong.TryParse(parts[0].AsSpan(dash + 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong end))
+                continue;
+            if (!ulong.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong offset))
+                continue;
+
+            // dev column is "major:minor" in hex; inode is decimal.
+            string[] dev = parts[3].Split(':');
+            if (dev.Length != 2
+                || !uint.TryParse(dev[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint devMajor)
+                || !uint.TryParse(dev[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint devMinor))
+                continue;
+            if (!ulong.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong inode))
+                continue;
+
+            string path = parts[5].Trim();
+            bool deleted = path.EndsWith(" (deleted)", StringComparison.Ordinal);
+            if (deleted)
+                path = path[..^" (deleted)".Length];
+
+            entries.Add(new ProcMapEntry(start, end, parts[1], offset, devMajor, devMinor, inode, path, deleted));
+        }
+        return entries;
+    }
+
+    private static List<ProcMapEntry> ReadProcMaps()
     {
         try
         {
-            if (!File.Exists("/proc/self/maps")) return IntPtr.Zero;
-
-            string fullTarget = Path.GetFullPath(modulePath);
-            string fileName = "/" + Path.GetFileName(modulePath);
-            IntPtr fallbackMatch = IntPtr.Zero;
-
-            foreach (string line in File.ReadLines("/proc/self/maps"))
-            {
-                // Format: start-end perms offset dev inode pathname
-                int firstSpace = line.IndexOf(' ');
-                if (firstSpace <= 0) continue;
-
-                int dash = line.IndexOf('-');
-                if (dash <= 0 || dash >= firstSpace) continue;
-
-                // Preserve spaces inside pathname column (column 6+)
-                string[] parts = line.Split(' ', 6, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 6) continue;
-
-                string mappedPath = parts[5].Trim();
-                bool exact = string.Equals(mappedPath, fullTarget, StringComparison.Ordinal);
-                bool suffix = !exact && mappedPath.EndsWith(fileName, StringComparison.Ordinal);
-                if (!exact && !suffix) continue;
-
-                if (!ulong.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong fileOffset))
-                    continue;
-                if (fileOffset != 0) continue;
-
-                if (!ulong.TryParse(line.AsSpan(0, dash), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong mapStart))
-                    continue;
-
-                IntPtr loadBias = (IntPtr)unchecked((long)(mapStart - firstLoadVaddr));
-                if (exact) return loadBias;
-                if (fallbackMatch == IntPtr.Zero) fallbackMatch = loadBias;
-            }
-
-            return fallbackMatch;
+            return File.Exists("/proc/self/maps")
+                ? ParseProcMaps(File.ReadLines("/proc/self/maps"))
+                : new List<ProcMapEntry>();
         }
         catch
         {
-            return IntPtr.Zero;
+            return new List<ProcMapEntry>();
         }
+    }
+
+    // Computes ASLR load bias (mapStart - firstLoadVaddr) from the file-offset-0 mapping
+    // of exactly this path. There is deliberately no filename-suffix fallback: another
+    // directory's libserver.so must never supply the base for this file's offsets.
+    public static IntPtr FindModuleRuntimeBase(string modulePath, ulong firstLoadVaddr = 0)
+    {
+        if (string.IsNullOrWhiteSpace(modulePath)) return IntPtr.Zero;
+        string fullTarget;
+        try { fullTarget = Path.GetFullPath(modulePath); }
+        catch { return IntPtr.Zero; }
+
+        foreach (ProcMapEntry entry in ReadProcMaps())
+        {
+            if (entry.Offset == 0 && string.Equals(entry.Path, fullTarget, StringComparison.Ordinal))
+                return (IntPtr)unchecked((long)(entry.Start - firstLoadVaddr));
+        }
+        return IntPtr.Zero;
+    }
+
+    // statx(2) via libc: struct statx is 256 bytes; stx_ino is at offset 32,
+    // stx_dev_major/minor at 136/140. Only those fields are read.
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true, CharSet = CharSet.Ansi)]
+    private static extern int Statx(int dirFd, string path, int flags, uint mask, byte[] buffer);
+
+    internal static bool TryGetDiskFileIdentity(string path, out uint devMajor, out uint devMinor, out ulong inode)
+    {
+        devMajor = 0;
+        devMinor = 0;
+        inode = 0;
+        try
+        {
+            var buffer = new byte[256];
+            const int AtFdcwd = -100;
+            const uint StatxBasicStats = 0x000007FF;
+            if (Statx(AtFdcwd, path, 0, StatxBasicStats, buffer) != 0)
+                return false;
+            inode = BinaryPrimitives.ReadUInt64LittleEndian(buffer.AsSpan(32, 8));
+            devMajor = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(136, 4));
+            devMinor = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(140, 4));
+            return inode != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the file on disk is the same file (device + inode) as the module
+    /// mapped into this process, and returns its load bias. This closes the window
+    /// where libserver.so is replaced by an update while the server keeps running and
+    /// a plugin reload would apply the new file's offsets to the old mapped code.
+    /// Fails closed on any ambiguity: no exact-path mapping, several distinct inodes,
+    /// a deleted mapping, or an identity mismatch.
+    /// </summary>
+    internal static bool TryFindVerifiedRuntimeBase(
+        string modulePath, ulong firstLoadVaddr, ILogger logger, out IntPtr runtimeBase)
+    {
+        runtimeBase = IntPtr.Zero;
+        string fullTarget = Path.GetFullPath(modulePath);
+
+        var candidates = ReadProcMaps()
+            .Where(e => e.Offset == 0 && string.Equals(e.Path, fullTarget, StringComparison.Ordinal))
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            logger.LogError("[WCS2] ElfSymbolResolver: could not locate runtime base of '{Path}' in /proc/self/maps.", modulePath);
+            return false;
+        }
+
+        var identities = candidates
+            .Select(e => (e.DevMajor, e.DevMinor, e.Inode, e.Deleted))
+            .Distinct()
+            .ToList();
+        if (identities.Count != 1)
+        {
+            logger.LogError(
+                "[WCS2] ElfSymbolResolver: ambiguous mappings for '{Path}' in /proc/self/maps ({Count} distinct files); refusing to resolve native trace symbols.",
+                modulePath, identities.Count);
+            return false;
+        }
+
+        ProcMapEntry mapped = candidates[0];
+        if (mapped.Deleted)
+        {
+            logger.LogError(
+                "[WCS2] ElfSymbolResolver: mapped '{Path}' was replaced on disk since the server started (deleted inode); native tracing stays disabled until the server restarts.",
+                modulePath);
+            return false;
+        }
+
+        if (!TryGetDiskFileIdentity(fullTarget, out uint devMajor, out uint devMinor, out ulong inode))
+        {
+            logger.LogError(
+                "[WCS2] ElfSymbolResolver: could not stat '{Path}' to verify it is the mapped module; refusing to resolve native trace symbols.",
+                modulePath);
+            return false;
+        }
+
+        // The inode is the identity check. The device numbers are deliberately not
+        // required to match: on overlay/btrfs setups statx and /proc/self/maps report
+        // different device ids for the very same file, and game servers commonly run
+        // in containers. Exact path + same inode + not-deleted still catches a file
+        // replaced by an update while the old one stays mapped.
+        if (inode != mapped.Inode)
+        {
+            logger.LogError(
+                "[WCS2] ElfSymbolResolver: '{Path}' on disk (dev {DiskMajor}:{DiskMinor}, inode {DiskInode}) is not the mapped module (dev {MapMajor}:{MapMinor}, inode {MapInode}); it was probably replaced by an update while the server is running. Native tracing stays disabled until the server restarts.",
+                modulePath, devMajor, devMinor, inode, mapped.DevMajor, mapped.DevMinor, mapped.Inode);
+            return false;
+        }
+
+        runtimeBase = (IntPtr)unchecked((long)(mapped.Start - firstLoadVaddr));
+        return runtimeBase != IntPtr.Zero;
     }
 
     // --- Top-Level Module Loading & Resolution Orchestrators ---
@@ -208,22 +360,38 @@ public static class ElfSymbolResolver
             return false;
         }
 
-        IntPtr runtimeBase = FindModuleRuntimeBase(serverPath, firstLoadVaddr);
-        if (runtimeBase == IntPtr.Zero)
+        // Bounds are mandatory, not best-effort: without PT_LOAD segments there is no
+        // way to prove a resolved address lies inside the mapped module.
+        if (loadSegments.Count == 0)
         {
-            logger.LogError("[WCS2] ElfSymbolResolver: could not locate runtime base of '{Path}' in /proc/self/maps.", serverPath);
+            logger.LogError("[WCS2] ElfSymbolResolver: '{Path}' has no PT_LOAD segments; refusing to resolve native trace symbols without module bounds.", serverPath);
+            return false;
+        }
+        if (!loadSegments.Any(seg => seg.Offset == 0))
+        {
+            logger.LogError("[WCS2] ElfSymbolResolver: '{Path}' has no file-offset-0 PT_LOAD segment; cannot derive the load bias safely.", serverPath);
             return false;
         }
 
-        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss) into runtime bounds.
+        if (!TryFindVerifiedRuntimeBase(serverPath, firstLoadVaddr, logger, out IntPtr runtimeBase))
+            return false;
+
+        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss)
+        // into runtime bounds carrying their permission flags.
         var runtimeRanges = new List<ElfAddressRange>(loadSegments.Count);
         long bias = runtimeBase.ToInt64();
-        foreach (var (segVaddr, segMemSize) in loadSegments)
+        foreach (var (segVaddr, segMemSize, segFlags, _) in loadSegments)
         {
             ulong start = unchecked((ulong)(bias + (long)segVaddr));
             ulong end = unchecked(start + segMemSize);
             if (end > start)
-                runtimeRanges.Add(new ElfAddressRange(start, end));
+                runtimeRanges.Add(new ElfAddressRange(start, end, segFlags));
+        }
+
+        if (runtimeRanges.Count == 0)
+        {
+            logger.LogError("[WCS2] ElfSymbolResolver: '{Path}' produced no usable PT_LOAD bounds; refusing to resolve native trace symbols.", serverPath);
+            return false;
         }
 
         var bounds = new ElfModuleBounds
@@ -321,6 +489,16 @@ public static class ElfSymbolResolver
         if (runtimeBase == IntPtr.Zero || string.IsNullOrWhiteSpace(pattern))
             return IntPtr.Zero;
 
+        // Fail closed: without PT_LOAD bounds a resolved address cannot be proven to
+        // lie inside the mapped module, so it must never be called or dereferenced.
+        if (!bounds.HasBounds)
+        {
+            logger.LogWarning(
+                "[WCS2] ElfSymbolResolver: no PT_LOAD module bounds known; refusing signature resolution for '{Symbol}'.",
+                symbolName);
+            return IntPtr.Zero;
+        }
+
         bool isRipRelative = ripOffset != 0 || instrSize != 0;
         if (isRipRelative && !IsValidRipBounds(ripOffset, instrSize))
         {
@@ -408,7 +586,7 @@ public static class ElfSymbolResolver
             resolvedAddr = (IntPtr)unchecked(runtimeBase.ToInt64() + (long)matchVaddr);
         }
 
-        if (bounds.HasBounds && !bounds.ContainsAddress(resolvedAddr))
+        if (!bounds.ContainsAddress(resolvedAddr))
         {
             logger.LogWarning(
                 "[WCS2] ElfSymbolResolver: signature '{Symbol}' resolved target 0x{Addr:X} outside loaded libserver.so module bounds; rejecting.",
@@ -497,11 +675,11 @@ public static class ElfSymbolResolver
     private static bool TryParseElf64(
         byte[] data,
         out ulong firstLoadVaddr,
-        out List<(ulong Vaddr, ulong MemSize)> loadSegments,
+        out List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)> loadSegments,
         out Dictionary<string, ElfSection> sections)
     {
         firstLoadVaddr = 0;
-        loadSegments = new List<(ulong Vaddr, ulong MemSize)>(4);
+        loadSegments = new List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)>(4);
         sections = new Dictionary<string, ElfSection>(StringComparer.Ordinal);
 
         if (data.Length < 64) return false;
@@ -523,7 +701,8 @@ public static class ElfSymbolResolver
 
         ulong dataLen = (ulong)data.Length;
 
-        // Collect all PT_LOAD segments (for module bounds including .bss) and find first offset-0 segment for load-bias
+        // Collect all PT_LOAD segments (for module bounds including .bss, with their
+        // permission flags) and find the first offset-0 segment for the load bias.
         bool foundFirstLoad = false;
         if (phoff > 0 && phentsize >= 56 && phnum > 0)
         {
@@ -534,10 +713,11 @@ public static class ElfSymbolResolver
                 ulong off = phoff + delta;
                 if (56UL > dataLen - off) break;
                 uint pType = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)off, 4));
-                if (pType != PtLoad) continue;
+                uint pFlags = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(off + 4), 4));
                 ulong pOffset = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 8), 8));
                 ulong pVaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 16), 8));
                 ulong pMemsz = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 40), 8));
+                if (pType != PtLoad) continue;
                 if (!foundFirstLoad && pOffset == 0)
                 {
                     firstLoadVaddr = pVaddr;
@@ -545,7 +725,7 @@ public static class ElfSymbolResolver
                 }
                 if (pMemsz > 0)
                 {
-                    loadSegments.Add((pVaddr, pMemsz));
+                    loadSegments.Add((pVaddr, pMemsz, pFlags, pOffset));
                 }
             }
         }
@@ -572,6 +752,7 @@ public static class ElfSymbolResolver
 
             uint nameIdx = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)hdrOff, 4));
             uint type = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(hdrOff + 4), 4));
+            ulong flags = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 8), 8));
             ulong vaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 16), 8));
             ulong fileOff = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 24), 8));
             ulong size = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 32), 8));
@@ -586,6 +767,7 @@ public static class ElfSymbolResolver
                 {
                     Name = name,
                     Type = type,
+                    Flags = flags,
                     Vaddr = vaddr,
                     FileOffset = fileOff,
                     Size = size

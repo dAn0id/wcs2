@@ -69,6 +69,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         public required string Name { get; init; }
         public uint Type { get; set; } = 1; // SHT_PROGBITS
+        public ulong Flags { get; set; }
         public ulong Vaddr { get; init; }
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public ulong? SizeOverride { get; set; }
@@ -84,11 +85,18 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private sealed class SyntheticElf
     {
         public List<Section> Sections { get; } = new();
-        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize)> Phdrs { get; } = new();
+        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize, uint Flags)> Phdrs { get; } = new();
 
         public Section Add(string name, ulong vaddr, int size, uint type = 1)
         {
-            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Data = new byte[size] };
+            // Realistic sh_flags per section name (SHF_WRITE=1, SHF_ALLOC=2, SHF_EXECINSTR=4).
+            ulong flags = name switch
+            {
+                ".text" => 0x6,
+                ".data" or ".bss" or ".data.rel.ro" => 0x3,
+                _ => 0x2
+            };
+            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Flags = flags, Data = new byte[size] };
             Sections.Add(section);
             return section;
         }
@@ -147,9 +155,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
             for (int i = 0; i < Phdrs.Count; i++)
             {
                 int off = phoff + i * 56;
-                var (type, offset, vaddr, memSize) = Phdrs[i];
+                var (type, offset, vaddr, memSize, flags) = Phdrs[i];
                 W32(data, off, type);
-                W32(data, off + 4, 5); // R+X
+                W32(data, off + 4, flags);
                 W64(data, off + 8, offset);
                 W64(data, off + 16, vaddr);
                 W64(data, off + 24, vaddr);
@@ -170,6 +178,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 int hdr = shoff + (i + 1) * 64;
                 W32(data, hdr, nameOffsets[section.Name]);
                 W32(data, hdr + 4, section.Type);
+                W64(data, hdr + 8, section.Flags);
                 W64(data, hdr + 16, section.Vaddr);
                 W64(data, hdr + 24, (ulong)fileOff);
                 W64(data, hdr + 32, section.Size);
@@ -179,6 +188,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 {
                     Name = section.Name,
                     Type = section.Type,
+                    Flags = section.Flags,
                     Vaddr = section.Vaddr,
                     FileOffset = (ulong)fileOff,
                     Size = section.Size,
@@ -309,9 +319,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private static SyntheticElf CreateStandard(bool eh = true, bool rela = false, int callers = 6)
     {
         var elf = new SyntheticElf();
-        elf.Phdrs.Add((1, 0, 0, 0x50000));            // PT_LOAD covering everything
-        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000)); // second PT_LOAD
-        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000));    // PT_GNU_STACK decoy
+        elf.Phdrs.Add((1, 0, 0, 0x50000, 7));            // PT_LOAD covering everything (RWX for the fixture)
+        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000, 6)); // second PT_LOAD (RW)
+        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000, 6));    // PT_GNU_STACK decoy
 
         Section text = elf.Add(".text", TextVaddr, 0x8000);
         Section rodata = elf.Add(".rodata", RodataVaddr, 0x1000);
@@ -361,7 +371,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         bounds ??= new ElfModuleBounds
         {
             RuntimeBase = baseAddr,
-            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000) },
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 7) },
         };
         return new ElfLoadedModule(built.Data, baseAddr, bounds, built.Sections);
     }
@@ -1500,10 +1510,14 @@ public sealed class ElfSymbolResolverTests : IDisposable
     }
 
     [Fact]
-    public void Signature_NoBoundsKnown_TargetIsAccepted()
+    public void Signature_NoBoundsKnown_FailsClosed()
     {
-        IntPtr result = Sig(SignatureElfWithPatternAt(), "48 89 5C", bounds: ElfModuleBounds.Empty);
-        Assert.Equal(ExpectedAddr(TextVaddr + 0x100), result);
+        // Without PT_LOAD bounds the target cannot be proven inside the mapped
+        // module, so resolution refuses instead of trusting the address.
+        var logger = new CapturingLogger();
+        IntPtr result = Sig(SignatureElfWithPatternAt(), "48 89 5C", bounds: ElfModuleBounds.Empty, logger: logger);
+        Assert.Equal(IntPtr.Zero, result);
+        Assert.True(logger.Has(LogLevel.Warning, "no PT_LOAD module bounds"));
     }
 
     // ------------------------------------------------------------------
@@ -1535,6 +1549,14 @@ public sealed class ElfSymbolResolverTests : IDisposable
         var (ok, logger) = TryLoad(data);
         Assert.False(ok);
         Assert.True(logger.Has(LogLevel.Error, "could not locate runtime base"),
+            string.Join("; ", logger.Entries.Select(e => e.Message)));
+    }
+
+    private void AssertLoadRejectedWith(byte[] data, string messagePart)
+    {
+        var (ok, logger) = TryLoad(data);
+        Assert.False(ok);
+        Assert.True(logger.Has(LogLevel.Error, messagePart),
             string.Join("; ", logger.Entries.Select(e => e.Message)));
     }
 
@@ -1682,41 +1704,40 @@ public sealed class ElfSymbolResolverTests : IDisposable
 
     [Theory]
     [InlineData(32, 0UL)] // e_phoff = 0: no program headers at all
-    public void Parse_NoProgramHeaders_IsAccepted(int offset, ulong value)
+    public void Parse_NoProgramHeaders_FailsClosedWithoutBounds(int offset, ulong value)
     {
         byte[] data = CreateStandard().Build().Data;
         W64(data, offset, value);
-        AssertParseAccepted(data);
+        AssertLoadRejectedWith(data, "no PT_LOAD segments");
     }
 
     [Theory]
-    [InlineData(54, (ushort)10)]     // e_phentsize too small: phdrs ignored
-    [InlineData(56, (ushort)0)]      // e_phnum = 0
-    [InlineData(56, (ushort)0xFFFF)] // phdr table runs past EOF: stops, still parses
-    public void Parse_DegenerateProgramHeaderFields_AreAccepted(int offset, ushort value)
+    [InlineData(54, (ushort)10)] // e_phentsize too small: phdrs ignored
+    [InlineData(56, (ushort)0)]  // e_phnum = 0
+    public void Parse_DegenerateProgramHeaderFields_FailClosedWithoutBounds(int offset, ushort value)
     {
         byte[] data = CreateStandard().Build().Data;
         W16(data, offset, value);
-        AssertParseAccepted(data);
+        AssertLoadRejectedWith(data, "no PT_LOAD segments");
     }
 
     [Fact]
-    public void Parse_NoLoadSegments_IsAccepted()
+    public void Parse_NoLoadSegments_FailsClosedWithoutBounds()
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((2, 0, 0, 0x1000)); // PT_DYNAMIC only
-        AssertParseAccepted(elf.Build().Data);
+        elf.Phdrs.Add((2, 0, 0, 0x1000, 6)); // PT_DYNAMIC only
+        AssertLoadRejectedWith(elf.Build().Data, "no PT_LOAD segments");
     }
 
     [Fact]
-    public void Parse_LoadSegmentWithNonZeroOffsetAndZeroMemSize_IsAccepted()
+    public void Parse_LoadSegmentsWithoutOffsetZero_FailClosed()
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((1, 0x1000, 0x10000, 0));       // PT_LOAD, memsz 0
-        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000));  // PT_LOAD, file offset != 0
-        AssertParseAccepted(elf.Build().Data);
+        elf.Phdrs.Add((1, 0x1000, 0x10000, 0, 5));       // PT_LOAD, memsz 0
+        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000, 5));  // PT_LOAD, file offset != 0
+        AssertLoadRejectedWith(elf.Build().Data, "no file-offset-0 PT_LOAD");
     }
 
     [Fact]
@@ -1770,13 +1791,15 @@ public sealed class ElfSymbolResolverTests : IDisposable
     }
 
     [Fact]
-    public void FindModuleRuntimeBase_SuffixMatch_FallsBackToFileName()
+    public void FindModuleRuntimeBase_SuffixMatch_DoesNotFallBackToFileName()
     {
+        // A same-named file in another directory must never supply the load bias for
+        // this file's offsets.
         string? exe = MappedExecutablePath();
         if (exe == null) return;
 
         string wrongDir = Path.Combine("/nonexistent-dir-wcs2", Path.GetFileName(exe));
-        Assert.NotEqual(IntPtr.Zero, ElfSymbolResolver.FindModuleRuntimeBase(wrongDir));
+        Assert.Equal(IntPtr.Zero, ElfSymbolResolver.FindModuleRuntimeBase(wrongDir));
     }
 
     [Theory]
@@ -1837,4 +1860,38 @@ public sealed class ElfSymbolResolverTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
+    [Fact]
+    public void ProcMaps_ParsesIdentityDeletedAndSpacesInPath()
+    {
+        var entries = ElfSymbolResolver.ParseProcMaps(new[]
+        {
+            "7f0000000000-7f0000100000 r-xp 00000000 08:01 1234567 /srv/cs2/game/bin/libserver.so",
+            "7f0000100000-7f0000200000 rw-p 00100000 08:01 1234567 /srv/cs2/game/bin/libserver.so",
+            "7f0000200000-7f0000300000 r--p 00000000 00:2a 999 /srv/my server/libserver.so (deleted)",
+            "garbage line",
+            "7f0000300000-7f0000400000 rw-p 00000000 00:00 0"
+        });
+
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(0x7f0000000000UL, entries[0].Start);
+        Assert.Equal(8u, entries[0].DevMajor);
+        Assert.Equal(1u, entries[0].DevMinor);
+        Assert.Equal(1234567UL, entries[0].Inode);
+        Assert.False(entries[0].Deleted);
+        Assert.Equal("/srv/my server/libserver.so", entries[2].Path);
+        Assert.True(entries[2].Deleted);
+        Assert.Equal(999UL, entries[2].Inode);
+    }
+
+    [Fact]
+    public void DiskFileIdentity_StatsRealFileAndRejectsMissing()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string path = WriteTemp(new byte[] { 1, 2, 3 });
+        Assert.True(ElfSymbolResolver.TryGetDiskFileIdentity(path, out _, out _, out ulong inode));
+        Assert.NotEqual(0UL, inode);
+        Assert.False(ElfSymbolResolver.TryGetDiskFileIdentity(
+            "/nonexistent/definitely-not-here.so", out _, out _, out _));
+    }
+
 }
