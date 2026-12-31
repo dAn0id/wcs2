@@ -4,6 +4,11 @@ All notable changes to **WCS2** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Skill cooldowns now survive race switches, so cycling races while alive no longer refunds ultimate/ability cooldowns.
+
 ## [4.0.3] - 2026-12-30
 
 ### Changed
