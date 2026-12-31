@@ -561,7 +561,17 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         // Synchronously drain queued SQLite writes before closing the connection
         if (_repo != null)
         {
-            try { _repo.FlushAsync().GetAwaiter().GetResult(); } catch { }
+            try
+            {
+                if (!_repo.FlushAsync().GetAwaiter().GetResult())
+                    Logger.LogError(
+                        "[WCS2] Shutdown flush could not be confirmed: queued database writes may " +
+                        "not have been persisted (see writer log above for dropped work).");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "[WCS2] Shutdown flush threw; queued database writes may not have been persisted.");
+            }
             _repo.Dispose();
         }
     }
