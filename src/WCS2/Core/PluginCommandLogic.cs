@@ -239,6 +239,14 @@ public static class PluginCommandLogic
     public static string FormatDbBackupFailure(string errorMessage)
         => $"Database backup failed: {errorMessage} (see server log).";
 
+    public static string FormatDbRestoreStaged(string sourcePath)
+        => $"Database restore staged from {sourcePath}. It takes effect on the next plugin " +
+           "load/server restart; the current database will be quarantined as .pre-restore-* " +
+           "at that point (nothing is deleted). Restart now to apply it.";
+
+    public static string FormatDbRestoreFailure(string errorMessage)
+        => $"Database restore failed: {errorMessage} (see server log).";
+
     public static string FormatForgetPreview(
         ulong steamId, bool isOnline, long players, long races, long skills, long total)
         => $"[WCS2] Preview for {steamId}{(isOnline ? " [ONLINE - live session will be unloaded]" : string.Empty)}: " +
