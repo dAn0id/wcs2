@@ -36,7 +36,9 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     internal void FailCore(int slot, string reason, Action close)
     {
         MarkFailed(slot);
-        close();
+        // A throwing close must not block the fallback routing (audit M14).
+        try { close(); }
+        catch (Exception ex) { log.LogError(ex, "Menu close failed for slot {Slot}", slot); }
         log.LogWarning("Classic menu fallback for slot {Slot}: {Reason}", slot, reason);
     }
 
@@ -56,11 +58,20 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
         Action<PanoramaList> classicList, Action mainMenu, Action spendMenu)
     {
         FailCore(slot, reason, close);
-        switch (RouteFallback(view.List != null, view.Main))
+        // The classic-menu fallback itself is guarded: if it throws, the
+        // remaining slots in the tick loop still get processed (audit M14).
+        try
         {
-            case FallbackTarget.ClassicList: classicList(view.List!); break;
-            case FallbackTarget.MainMenu: mainMenu(); break;
-            default: spendMenu(); break;
+            switch (RouteFallback(view.List != null, view.Main))
+            {
+                case FallbackTarget.ClassicList: classicList(view.List!); break;
+                case FallbackTarget.MainMenu: mainMenu(); break;
+                default: spendMenu(); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Classic menu fallback failed for slot {Slot}", slot);
         }
     }
 
@@ -317,8 +328,17 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
     {
         foreach (int slot in OpenSlots())
         {
-            var p = handlers.Resolve(slot);
-            if (p == null) { handlers.Forget(slot); continue; }
+            CCSPlayerController? p;
+            try
+            {
+                p = handlers.Resolve(slot);
+                if (p == null) { handlers.Forget(slot); continue; }
+            }
+            catch (Exception ex)
+            {
+                log.LogError(ex, "Menu tick resolve failed for slot {Slot}", slot);
+                continue;
+            }
             try
             {
                 var v = _views[slot];
@@ -338,7 +358,15 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
             catch (Exception ex)
             {
                 log.LogError(ex, "Menu refresh failed");
-                if (_views.TryGetValue(slot, out var failed)) handlers.Fallback(p, failed, "refresh failed");
+                try
+                {
+                    if (_views.TryGetValue(slot, out var failed))
+                        handlers.Fallback(p, failed, "refresh failed");
+                }
+                catch (Exception fallbackEx)
+                {
+                    log.LogError(fallbackEx, "Menu fallback failed for slot {Slot}", slot);
+                }
             }
         }
     }

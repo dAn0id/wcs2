@@ -99,7 +99,7 @@ public sealed class HelpCommandsConsistencyTests
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         Assert.False(new WCS2.Menus.MenuSettings().SessionAlias);
-        Assert.Matches(@"if \(_menus.Catalog.Settings.SessionAlias\)\s+AddCommand\(""css_session""", pluginSource);
+        Assert.Matches(@"if \(_menus.Catalog.Settings.SessionAlias\)\s+GuardedAddCommand\(""css_session""", pluginSource);
         foreach (string generic in new[] { "css_rank", "css_top", "css_top10" })
             Assert.DoesNotContain(generic, registered);
 

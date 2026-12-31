@@ -232,8 +232,33 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     ISessionProvider ISkillServices.Sessions => _progression;
     Random ISkillServices.Rng => _rng;
     CounterStrikeSharp.API.Modules.Timers.Timer ISkillServices.AddTimer(float delaySeconds, Action callback, TimerFlags? flags)
-        => AddTimer(delaySeconds, callback, flags);
-    void ISkillServices.RunNextFrame(Action action) => Server.NextFrame(action);
+        => GuardedAddTimer("skill timer", delaySeconds, callback, flags);
+    void ISkillServices.RunNextFrame(Action action)
+        => Server.NextFrame(() => HandlerGuard.Run("next-frame callback", action, Logger));
+
+    // --- Handler guards (audit M14) ---
+    // Every command/event/timer registered by the plugin runs inside
+    // HandlerGuard: a throwing handler is logged (throttled for repeats)
+    // and contained instead of aborting sibling logic. Timer delays are
+    // sanitized so NaN/Infinity from config math never reach CSS timers.
+    private void GuardedAddCommand(string name, string description,
+        Action<CCSPlayerController?, CommandInfo> handler)
+        => AddCommand(name, description,
+            (player, info) => HandlerGuard.Run($"command {name}", () => handler(player, info), Logger));
+
+    private void GuardedRegisterEventHandler<T>(
+        Func<T, GameEventInfo, HookResult> handler, HookMode mode = HookMode.Post)
+        where T : CounterStrikeSharp.API.Modules.Events.GameEvent
+        => RegisterEventHandler<T>((ev, info) =>
+            HandlerGuard.Run($"event {typeof(T).Name}", () => handler(ev, info), Logger, HookResult.Continue),
+            mode);
+
+    private CounterStrikeSharp.API.Modules.Timers.Timer GuardedAddTimer(
+        string name, float delaySeconds, Action callback, TimerFlags? flags = null)
+        => AddTimer(
+            EffectsService.SafeDuration(delaySeconds, 0.01f, 86_400f, 0.01f),
+            () => HandlerGuard.Run(name, callback, Logger), flags);
+
     void ISkillServices.NotifyTeammateRevived(CCSPlayerController reviver, CCSPlayerController revived)
         => _progression.RecordReviveContract(reviver, revived);
 
@@ -301,7 +326,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         {
             DrawSkillHud();
             // Re-evaluate the current view so an earlier click cannot hide a newer preview.
-            AddTimer(Hud.PanoramaMenus.PreviewSeconds, DrawSkillHud, TimerFlags.STOP_ON_MAPCHANGE);
+            GuardedAddTimer("timer", Hud.PanoramaMenus.PreviewSeconds, DrawSkillHud, TimerFlags.STOP_ON_MAPCHANGE);
         });
         _menus.PanoramaAvailable = _panorama.Available;
         _menus.ShowList = _panorama.OpenList;
@@ -314,17 +339,26 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _menus.Weekly = _weekly;
         LoadMenuDefinitions(configDir, null, startup: true);
         _menus.ResetPanels = _panorama.Dispose;
-        try { RegisterListener<Listeners.OnCustomHudClicked>(_panorama.Click); }
+        try
+        {
+            RegisterListener<Listeners.OnCustomHudClicked>((player, layout, button) =>
+                HandlerGuard.Run("listener OnCustomHudClicked",
+                    () => _panorama.Click(player, layout, button), Logger));
+        }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Panorama input unavailable, using classic menus");
             _menus.PanoramaAvailable = _ => false;
         }
-        RegisterListener<Listeners.OnClientDisconnect>(_panorama.Forget);
-        RegisterListener<Listeners.OnClientDisconnect>(_menus.ForgetMenu);
-        RegisterListener<Listeners.OnMapEnd>(_menus.ResetMenus);
-        RegisterListener<Listeners.OnMapEnd>(_panorama.Dispose);
-        AddTimer(0.25f, _panorama.Tick, TimerFlags.REPEAT);
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+            HandlerGuard.Run("listener OnClientDisconnect (panorama)", () => _panorama.Forget(slot), Logger));
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+            HandlerGuard.Run("listener OnClientDisconnect (menus)", () => _menus.ForgetMenu(slot), Logger));
+        RegisterListener<Listeners.OnMapEnd>(() =>
+            HandlerGuard.Run("listener OnMapEnd (menus)", _menus.ResetMenus, Logger));
+        RegisterListener<Listeners.OnMapEnd>(() =>
+            HandlerGuard.Run("listener OnMapEnd (panorama)", _panorama.Dispose, Logger));
+        GuardedAddTimer("panorama tick timer", 0.25f, _panorama.Tick, TimerFlags.REPEAT);
         _engine = new SkillExecutionEngine(this)
         {
             HasSkillHud = HasSkillHud,
@@ -343,23 +377,29 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         RegisterGameEvents();
         RegisterCommands();
         RegisterTimers();
-        AddTimer(0.25f, DrawSkillHud, TimerFlags.REPEAT);
-        AddTimer(0.5f, RefreshPlayerModels, TimerFlags.REPEAT);
-        RegisterListener<Listeners.OnMapEnd>(() => WeeklyRoundStart(true));
-        RegisterListener<Listeners.OnMapEnd>(_models.Reset);
-        RegisterListener<Listeners.OnMapEnd>(() => { _skillHud.Reset(); _skillHud.ClearToasts(); _skillPreview.Clear(); _hudFailed = false; });
-        RegisterListener<Listeners.OnClientDisconnect>(slot => { _skillHud.Forget(slot); _skillPreview.Forget(slot); });
-        RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
+        GuardedAddTimer("skill HUD timer", 0.25f, DrawSkillHud, TimerFlags.REPEAT);
+        GuardedAddTimer("player model timer", 0.5f, RefreshPlayerModels, TimerFlags.REPEAT);
+        RegisterListener<Listeners.OnMapEnd>(() =>
+            HandlerGuard.Run("listener OnMapEnd (weekly)", () => WeeklyRoundStart(true), Logger));
+        RegisterListener<Listeners.OnMapEnd>(() =>
+            HandlerGuard.Run("listener OnMapEnd (models)", _models.Reset, Logger));
+        RegisterListener<Listeners.OnMapEnd>(() =>
+            HandlerGuard.Run("listener OnMapEnd (HUD)", () =>
+            { _skillHud.Reset(); _skillHud.ClearToasts(); _skillPreview.Clear(); _hudFailed = false; }, Logger));
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+            HandlerGuard.Run("listener OnClientDisconnect (HUD)",
+                () => { _skillHud.Forget(slot); _skillPreview.Forget(slot); }, Logger));
+        GuardedRegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
             if (ev.Userid is { IsValid: true } joined && PluginEventDecisions.ShouldResetHudOnConnect(true, joined.IsBot))
-                AddTimer(1.5f, () => { if (!_unloaded) { _skillHud.Dispose(); _panorama.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
+                GuardedAddTimer("timer", 1.5f, () => { if (!_unloaded) { _skillHud.Dispose(); _panorama.ResetIfIdle(); } }, TimerFlags.STOP_ON_MAPCHANGE);
             return HookResult.Continue;
         });
-        AddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
+        GuardedAddCommand("css_orcpreview", "Show the Orcish Horde HUD for 15 seconds", (p, _) =>
         {
             if (p is { IsValid: true } && PluginEventDecisions.IsValidHuman(true, p.IsBot)) StartSkillPreview(p);
         });
-        AddCommand("css_skillpreview", "Preview a race skill bar for 15 seconds", (p, info) =>
+        GuardedAddCommand("css_skillpreview", "Preview a race skill bar for 15 seconds", (p, info) =>
         {
             if (p is not { IsValid: true } || !PluginEventDecisions.IsValidHuman(true, p.IsBot)) return;
             var key = PluginCommandLogic.SkillPreviewKey(
@@ -368,7 +408,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _progression.GetSessionBySlot(p.Slot)?.CurrentRaceKey);
             if (!string.IsNullOrWhiteSpace(key)) StartSkillPreview(p, key);
         });
-        AddCommand("css_rifttest", "Compare stock and Workshop particles in front of you", (p, info) =>
+        GuardedAddCommand("css_rifttest", "Compare stock and Workshop particles in front of you", (p, info) =>
         {
             if (p == null || !_updater.IsRootAdmin(p)) return;
             var action = RiftTestLogic.Classify(
@@ -453,14 +493,14 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 }
             }
         });
-        AddCommand("wcs_ui_status", "Show menu configuration status", (p, info) =>
+        GuardedAddCommand("wcs_ui_status", "Show menu configuration status", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p)) return;
             var catalog = _menus.Catalog;
             var ui = catalog.Settings;
             info.ReplyToCommand($"[WCS2] schema=1 ui={ui.UiVersion} pages={catalog.Pages.Count} main={(ui.UiVersion == 2 ? ui.Main ?? "original" : "original")} theme={ui.Theme} size={ui.Size} lastErrors={_menus.LastErrors} warnings={catalog.Issues.Count}. Client assets unverified.");
         });
-        AddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
+        GuardedAddCommand("wcs_hud_status", "Check the Skill HUD layout", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p)) return;
             if (!_hudFailed) _skillHud.Start();
@@ -499,7 +539,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         }
         else
         {
-            AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
+            GuardedAddTimer("timer", 3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
         }
 
         _telemetry.Start();
@@ -620,7 +660,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     {
         // Precache disguise models and skill/fireball particles so clients never render missing-asset errors
         RegisterListener<Listeners.OnServerPrecacheResources>(manifest =>
-        {
+            HandlerGuard.Run("listener OnServerPrecacheResources", () =>
+            {
             _models.Precache(path => manifest.AddResource(path), Logger);
             foreach (string path in PluginEventDecisions.BuildPrecacheResources(
                          _config.DefaultBarrelModel, _config.DefaultTAgentModel,
@@ -642,28 +683,35 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             {
                 Logger.LogWarning(ex, "Workshop particle precache incomplete. Check wcs_hud_status.");
             }
-        });
+            }, Logger));
 
         // Core per-frame, combat pre-damage, visibility filtering, and footstep audio suppression hooks
         RegisterListener<Listeners.OnTick>(() =>
-        {
-            _state.OnTick();
-            CheckInspectUltimate();
-            _damageNumbers.Tick(_config.DamageNumbersEnabled);
-            CheckSpectatorInfo();
-        });
+            HandlerGuard.Run("listener OnTick", () =>
+            {
+                _state.OnTick();
+                CheckInspectUltimate();
+                _damageNumbers.Tick(_config.DamageNumbersEnabled);
+                CheckSpectatorInfo();
+            }, Logger));
 
-        RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
+        RegisterListener<Listeners.OnPlayerTakeDamagePre>((victim, info) =>
+            HandlerGuard.Run("listener OnPlayerTakeDamagePre",
+                () => OnPlayerTakeDamagePre(victim, info), Logger, HookResult.Continue));
 
-        RegisterListener<Listeners.CheckTransmit>(OnCheckTransmit);
+        RegisterListener<Listeners.CheckTransmit>(infoList =>
+            HandlerGuard.Run("listener CheckTransmit", () => OnCheckTransmit(infoList), Logger));
         RegisterListener<Listeners.OnMapEnd>(() =>
-        {
-            _effects.RiftPrecached = false;
-            _effects.SkillFxPrecached = false;
-            _damageNumbers.Clear();
-        });
-        RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));
-        RegisterEventHandler<EventPlayerHurt>((ev, _) =>
+            HandlerGuard.Run("listener OnMapEnd (effects)", () =>
+            {
+                _effects.RiftPrecached = false;
+                _effects.SkillFxPrecached = false;
+                _damageNumbers.Clear();
+            }, Logger));
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+            HandlerGuard.Run("listener OnClientDisconnect (damage numbers)",
+                () => _damageNumbers.Clear(slot), Logger));
+        GuardedRegisterEventHandler<EventPlayerHurt>((ev, _) =>
         {
             if (ev.Userid is { IsValid: true } target) WeeklyEvent(ev.Attacker, "damage", ev.DmgHealth, target);
             if (_config.DamageNumbersEnabled && !_combat.IsApplyingSkillDamage) _damageNumbers.Show(ev, _config.DamageNumbersSize, Logger);
@@ -673,79 +721,92 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         HookUserMessage(118, OnPrestigeChat, HookMode.Pre);
         HookUserMessage(208, OnFootstepSoundMessage, HookMode.Pre);
 
-        RegisterListener<Listeners.OnEntitySpawned>(OnEntitySpawned);
+        RegisterListener<Listeners.OnEntitySpawned>(entity =>
+            HandlerGuard.Run("listener OnEntitySpawned", () => OnEntitySpawned(entity), Logger));
 
         // Reset all map-scoped entities, caches, and timers across map transitions
         RegisterListener<Listeners.OnMapStart>(_ =>
-        {
-            _matchPanelVisible = false;
-            _traceProbe.ResetForMap();
-            _fireballs.Clear();
-            ClearAllPoisonSmokes();
-            _decoyTeleports.Clear();
-            _combat.ClearPendingSkillKills();
-            _state.ResetAllOnMapChange();
-            _weapons.ClearAllRestrictions();
-            _teamStreaks.Reset();
-            _progression.OnMapChange();
-            _shop.OnMapChange();
-            _menus.ClearAllTransientState();
-            _effects.OnMapStart();
-            _multikills = null;
-            _engine.OnRoundEnd();
-            _updater.OnMapStart();
-            foreach (var (delay, retry, report) in PluginEventDecisions.ModelCheckSchedule)
-                AddTimer(delay, () =>
-                {
-                    if (!_unloaded) _models.CheckAfterStart(Logger, retry: retry, report: report);
-                }, TimerFlags.STOP_ON_MAPCHANGE);
-            // Re-apply after server.cfg / gamemode_*.cfg executes on map start
-            AddTimer(3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
-        });
+            HandlerGuard.Run("listener OnMapStart", OnMapStartCore, Logger));
+
 
         RegisterListener<Listeners.OnMapEnd>(() =>
-        {
-            _fireballs.Clear();
-            ClearAllPoisonSmokes();
-            _decoyTeleports.Clear();
-            _multikills = null;
-            _engine.OnRoundEnd();
-            _combat.ClearPendingSkillKills();
-            _state.ResetAllOnMapChange();
-            _weapons.ClearAllRestrictions();
-            _teamStreaks.Reset();
-            _progression.OnMapChange();
-            _shop.OnMapChange();
-            _menus.ClearAllTransientState();
-            _progression.SaveAllDirty();
-            _raceStats.Flush();
-        });
+            HandlerGuard.Run("listener OnMapEnd", OnMapEndCore, Logger));
+
 
         // Slot-based disconnect fallback in case EventPlayerDisconnect fires after controller invalidation or is skipped
         RegisterListener<Listeners.OnClientDisconnect>(slot =>
+            HandlerGuard.Run("listener OnClientDisconnect",
+                () => OnClientDisconnectCore(slot), Logger));
+    }
+
+    private void OnMapStartCore()
+    {
+        _matchPanelVisible = false;
+        _traceProbe.ResetForMap();
+        _fireballs.Clear();
+        ClearAllPoisonSmokes();
+        _decoyTeleports.Clear();
+        _combat.ClearPendingSkillKills();
+        _state.ResetAllOnMapChange();
+        _weapons.ClearAllRestrictions();
+        _teamStreaks.Reset();
+        _progression.OnMapChange();
+        _shop.OnMapChange();
+        _menus.ClearAllTransientState();
+        _effects.OnMapStart();
+        _multikills = null;
+        _engine.OnRoundEnd();
+        _updater.OnMapStart();
+        foreach (var (delay, retry, report) in PluginEventDecisions.ModelCheckSchedule)
+            GuardedAddTimer("timer", delay, () =>
+            {
+                if (!_unloaded) _models.CheckAfterStart(Logger, retry: retry, report: report);
+            }, TimerFlags.STOP_ON_MAPCHANGE);
+        // Re-apply after server.cfg / gamemode_*.cfg executes on map start
+        GuardedAddTimer("timer", 3.0f, EnsureServerTag, TimerFlags.STOP_ON_MAPCHANGE);
+    }
+
+    private void OnMapEndCore()
+    {
+        _fireballs.Clear();
+        ClearAllPoisonSmokes();
+        _decoyTeleports.Clear();
+        _multikills = null;
+        _engine.OnRoundEnd();
+        _combat.ClearPendingSkillKills();
+        _state.ResetAllOnMapChange();
+        _weapons.ClearAllRestrictions();
+        _teamStreaks.Reset();
+        _progression.OnMapChange();
+        _shop.OnMapChange();
+        _menus.ClearAllTransientState();
+        _progression.SaveAllDirty();
+        _raceStats.Flush();
+    }
+
+    private void OnClientDisconnectCore(int slot)
+    {
+        _models.Forget(slot);
+        _fireballs.RemoveSlot(slot);
+        var existingSession = _progression.GetSessionBySlot(slot);
+        var p = Utilities.GetPlayerFromSlot(slot);
+        ulong steamId = PluginEventDecisions.ResolveSlotDisconnectSteamId(
+            existingSession?.SteamId ?? 0UL, p != null && p.IsValid, p is { IsValid: true } ? p.SteamID : 0UL);
+        if (p != null && p.IsValid)
         {
-            _models.Forget(slot);
-            _fireballs.RemoveSlot(slot);
-            var existingSession = _progression.GetSessionBySlot(slot);
-            var p = Utilities.GetPlayerFromSlot(slot);
-            ulong steamId = PluginEventDecisions.ResolveSlotDisconnectSteamId(
-                existingSession?.SteamId ?? 0UL, p != null && p.IsValid, p is { IsValid: true } ? p.SteamID : 0UL);
-            if (p != null && p.IsValid)
-            {
-                var session = _progression.GetTypedSession(p) ?? existingSession;
-                if (session != null) _engine.CleanupPlayer(p, session, isDisconnect: true);
-            }
-            if (PluginEventDecisions.ShouldClearSteamIdState(steamId))
-            {
-                _menus.ClearPlayerState(steamId);
-                _shop.OnPlayerDisconnect(steamId);
-            }
-            _multikills?.Leave(slot);
-            _state.ResetTransientStateBySlot(slot);
-            _weapons.ClearRestrictionsBySlot(slot);
-            _weeklyPlayers.Remove(slot);
-            _progression.OnPlayerDisconnectBySlot(slot);
-        });
+            var session = _progression.GetTypedSession(p) ?? existingSession;
+            if (session != null) _engine.CleanupPlayer(p, session, isDisconnect: true);
+        }
+        if (PluginEventDecisions.ShouldClearSteamIdState(steamId))
+        {
+            _menus.ClearPlayerState(steamId);
+            _shop.OnPlayerDisconnect(steamId);
+        }
+        _multikills?.Leave(slot);
+        _state.ResetTransientStateBySlot(slot);
+        _weapons.ClearRestrictionsBySlot(slot);
+        _weeklyPlayers.Remove(slot);
+        _progression.OnPlayerDisconnectBySlot(slot);
     }
 
     // --- Game Events ---
@@ -753,7 +814,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     private void RegisterGameEvents()
     {
         // Connection, disconnect, and team-change session lifecycle hooks
-        RegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerConnectFull>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -761,7 +822,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventPlayerDisconnect>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerDisconnect>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -784,7 +845,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventPlayerTeam>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerTeam>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -801,7 +862,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 {
                     int slot = player.Slot;
                     ulong steamId = player.SteamID;
-                    AddTimer(1.5f, () =>
+                    GuardedAddTimer("timer", 1.5f, () =>
                     {
                         if (_unloaded) return;
                         var p = Utilities.GetPlayerFromSlot(slot);
@@ -814,7 +875,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventPlayerSpawn>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerSpawn>((ev, _) =>
         {
             var player = ev.Userid;
             if (player == null || !player.IsValid) return HookResult.Continue;
@@ -952,7 +1013,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         var syntheticDeaths = new HashSet<int>();
         // Pre-hook rewrites CommitSuicide deaths from lethal WCS2 skill damage into a single cleanly attributed EventPlayerDeath
-        RegisterEventHandler<EventPlayerDeath>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerDeath>((ev, _) =>
         {
             var victim = ev.Userid;
             if (victim != null && victim.IsValid && _combat.TryConsumePendingSkillKill(victim.Slot, out var pending))
@@ -983,7 +1044,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         }, HookMode.Pre);
 
-        RegisterEventHandler<EventPlayerDeath>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerDeath>((ev, _) =>
         {
             var victim = ev.Userid;
             var attacker = ev.Attacker;
@@ -1112,7 +1173,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                         int vSlot = victim.Slot;
                         ulong vSteamId = victim.SteamID;
                         int capturedGen = _roundGeneration;
-                        AddTimer(hintDelay, () =>
+                        GuardedAddTimer("timer", hintDelay, () =>
                         {
                             if (_unloaded || capturedGen != _roundGeneration) return;
                             var live = Utilities.GetPlayerFromSlot(vSlot);
@@ -1148,14 +1209,14 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventPlayerJump>((ev, _) =>
+        GuardedRegisterEventHandler<EventPlayerJump>((ev, _) =>
         {
             if (ev.Userid != null && ev.Userid.IsValid)
                 _state.OnPlayerJump(ev.Userid);
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventWeaponFire>((ev, _) =>
+        GuardedRegisterEventHandler<EventWeaponFire>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -1190,7 +1251,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Re-sync invisibility alpha on newly picked-up/equipped weapons and refresh Reincarnation weapon snapshots
-        RegisterEventHandler<EventItemPickup>((ev, _) =>
+        GuardedRegisterEventHandler<EventItemPickup>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -1210,7 +1271,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventItemEquip>((ev, _) =>
+        GuardedRegisterEventHandler<EventItemEquip>((ev, _) =>
         {
             var player = ev.Userid;
             if (player != null && player.IsValid)
@@ -1220,14 +1281,14 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventCsWinPanelMatch>((_, _) =>
+        GuardedRegisterEventHandler<EventCsWinPanelMatch>((_, _) =>
         {
             _matchPanelVisible = true;
             DrawSkillHud();
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventRoundStart>((ev, _) =>
+        GuardedRegisterEventHandler<EventRoundStart>((ev, _) =>
         {
             _matchPanelVisible = false;
             _damageNumbers.Clear();
@@ -1264,7 +1325,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             if (_config.DailyQuestXp > 0)
             {
                 int capturedGen = _roundGeneration;
-                AddTimer(1.2f, () =>
+                GuardedAddTimer("timer", 1.2f, () =>
                 {
                     if (_unloaded || capturedGen != _roundGeneration) return;
                     bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
@@ -1296,7 +1357,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventRoundEnd>((ev, _) =>
+        GuardedRegisterEventHandler<EventRoundEnd>((ev, _) =>
         {
             _damageNumbers.Clear();
             _roundGeneration++;
@@ -1356,7 +1417,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Explosive molotov / fireball launch: track throw per slot, then resolve the projectile entity next frame to apply speed and VFX
-        RegisterEventHandler<EventGrenadeThrown>((ev, _) =>
+        GuardedRegisterEventHandler<EventGrenadeThrown>((ev, _) =>
         {
             var player = ev.Userid;
             if (player == null || !player.IsValid) return HookResult.Continue;
@@ -1434,7 +1495,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Explosive molotov / fireball detonation: match back to tracked throw, deal radial falloff damage, and spawn impact VFX
-        RegisterEventHandler<EventMolotovDetonate>((ev, _) =>
+        GuardedRegisterEventHandler<EventMolotovDetonate>((ev, _) =>
         {
             var player = ev.Userid;
             if (player == null || !player.IsValid) return HookResult.Continue;
@@ -1477,7 +1538,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Poison smoke cloud lifecycle: start periodic AoE poison ticks on detonation, stop immediately on expiry
-        RegisterEventHandler<EventSmokegrenadeDetonate>((ev, _) =>
+        GuardedRegisterEventHandler<EventSmokegrenadeDetonate>((ev, _) =>
         {
             int entityId = ev.Entityid;
             if (!_poisonSmokes.TryTakePending(entityId, out var pending))
@@ -1513,7 +1574,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 width: 2.5f,
                 zOffset: 12f);
 
-            _poisonSmokes.StartCloud(entityId, AddTimer(
+            _poisonSmokes.StartCloud(entityId, GuardedAddTimer("timer", 
                 cfg.Interval,
                 () => TickPoisonCloud(entityId, center, pending, expiresAt),
                 TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE), KillTimer);
@@ -1521,7 +1582,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventSmokegrenadeExpired>((ev, _) =>
+        GuardedRegisterEventHandler<EventSmokegrenadeExpired>((ev, _) =>
         {
             int entityId = ev.Entityid;
             StopPoisonCloud(entityId);
@@ -1530,40 +1591,40 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Decoy teleportation: trigger on decoy landing (default) or detonation, deduplicated per entity
-        RegisterEventHandler<EventDecoyStarted>((ev, _) =>
+        GuardedRegisterEventHandler<EventDecoyStarted>((ev, _) =>
         {
             HandleDecoyTeleport(ev.Userid, ev.Entityid, ev.X, ev.Y, ev.Z, isDetonate: false);
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventDecoyDetonate>((ev, _) =>
+        GuardedRegisterEventHandler<EventDecoyDetonate>((ev, _) =>
         {
             HandleDecoyTeleport(ev.Userid, ev.Entityid, ev.X, ev.Y, ev.Z, isDetonate: true);
             return HookResult.Continue;
         });
 
         // Objective XP awards (bomb plant/detonation/defuse and hostage rescue)
-        RegisterEventHandler<EventBombPlanted>((ev, _) =>
+        GuardedRegisterEventHandler<EventBombPlanted>((ev, _) =>
         {
             WeeklyEvent(ev.Userid, "plants");
             AwardObjective(ev.Userid, ObjectiveKind.BombPlanted, _config.BombPlantXp);
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventBombExploded>((ev, _) =>
+        GuardedRegisterEventHandler<EventBombExploded>((ev, _) =>
         {
             AwardObjective(ev.Userid, ObjectiveKind.BombExploded, _config.BombExplodeXp);
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventBombDefused>((ev, _) =>
+        GuardedRegisterEventHandler<EventBombDefused>((ev, _) =>
         {
             WeeklyEvent(ev.Userid, "defuses");
             AwardObjective(ev.Userid, ObjectiveKind.BombDefused, _config.BombDefuseXp);
             return HookResult.Continue;
         });
 
-        RegisterEventHandler<EventHostageRescued>((ev, _) =>
+        GuardedRegisterEventHandler<EventHostageRescued>((ev, _) =>
         {
             AwardObjective(ev.Userid, ObjectiveKind.HostageRescued, _config.HostageRescueXp);
             return HookResult.Continue;
@@ -1572,7 +1633,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         // Opt-in round MVP XP (WCS-86): CS2 fires round_mvp once per round for its
         // picked MVP; award through the same GiveXp path as the objective awards
         // (event multiplier, min_players_for_xp and bot handling included).
-        RegisterEventHandler<EventRoundMvp>((ev, _) =>
+        GuardedRegisterEventHandler<EventRoundMvp>((ev, _) =>
         {
             bool isWarmup = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
                 .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
@@ -2142,6 +2203,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     // Virtual hook on CCSPlayer_ItemServices::CanAcquire enforcing per-race weapon allowlists and blocklists on buy/pickup
     private HookResult OnCanAcquire(DynamicHook hook)
+        => HandlerGuard.Run("hook CanAcquire", () => OnCanAcquireCore(hook),
+            Logger, HookResult.Continue);
+
+    private HookResult OnCanAcquireCore(DynamicHook hook)
     {
         if (!_weapons.HasAnyRestrictions) return HookResult.Continue;
 
@@ -2350,7 +2415,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     private void RegisterCommands()
     {
-        AddCommand("css_wcsclose", "Close the active WCS Panorama menu", (p, _) =>
+        GuardedAddCommand("css_wcsclose", "Close the active WCS Panorama menu", (p, _) =>
         {
             if (p is { IsValid: true })
             {
@@ -2370,20 +2435,20 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             else if (!_panorama.OpenMain(p)) _menus.OpenMainMenu(p);
             DrawSkillHud();
         }
-        AddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
-        AddCommand("css_wcsinfo", "Open configured player information", (p, _) =>
+        GuardedAddCommand("css_wcs", "Open WCS main menu", MainMenuCmd);
+        GuardedAddCommand("css_wcsinfo", "Open configured player information", (p, _) =>
         {
             if (p != null && !_menus.OpenConfigured(p, "player_info")) _menus.OpenPlayerInfoMenu(p);
         });
-        AddCommand("css_wcsmenu", "Open WCS main menu", MainMenuCmd);
+        GuardedAddCommand("css_wcsmenu", "Open WCS main menu", MainMenuCmd);
         void ChangeRaceCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;
             string q = CleanChatQuery(info);
             _menus.OpenChangeRaceCategories(p, null, PluginEventDecisions.NullIfEmptyQuery(q));
         }
-        AddCommand("css_changerace", "Change WCS race", ChangeRaceCmd);
-        AddCommand("css_cr", "Change WCS race", ChangeRaceCmd);
+        GuardedAddCommand("css_changerace", "Change WCS race", ChangeRaceCmd);
+        GuardedAddCommand("css_cr", "Change WCS race", ChangeRaceCmd);
         void SpendSkillsCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null || !p.IsValid || p.IsBot) return;
@@ -2396,40 +2461,40 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             if (!_menus.UsesPanorama(p) || !_panorama.Open(p)) _menus.OpenSpendSkillsMenu(p);
             DrawSkillHud();
         }
-        AddCommand("css_spendskills", "Spend WCS skill points", SpendSkillsCmd);
-        AddCommand("css_spend", "Spend WCS skill points", SpendSkillsCmd);
-        AddCommand("css_prestige", "Prestige your maxed current race", (p, _) => { if (p != null) _menus.OpenPrestigeMenu(p); });
-        AddCommand("css_showskills", "Show current race skills", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
-        AddCommand("css_resetskills", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
-        AddCommand("css_reset", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
-        AddCommand("css_shopmenu", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
-        AddCommand("css_shop", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
-        AddCommand("css_shopinfo", "Show WCS shop item info (or one item: !shopinfo <item>)", (p, info) => { if (p != null) _menus.PrintShopInfo(p, CleanChatQuery(info)); });
-        AddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
-        AddCommand("css_gift", "Gift a shop item to an alive human teammate (!gift or !gift <player> <item>)", HandleGiftCommand);
+        GuardedAddCommand("css_spendskills", "Spend WCS skill points", SpendSkillsCmd);
+        GuardedAddCommand("css_spend", "Spend WCS skill points", SpendSkillsCmd);
+        GuardedAddCommand("css_prestige", "Prestige your maxed current race", (p, _) => { if (p != null) _menus.OpenPrestigeMenu(p); });
+        GuardedAddCommand("css_showskills", "Show current race skills", (p, _) => { if (p != null) _menus.PrintMySkills(p); });
+        GuardedAddCommand("css_resetskills", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
+        GuardedAddCommand("css_reset", "Reset current race skills", (p, _) => { if (p != null) _progression.ResetSkills(p); });
+        GuardedAddCommand("css_shopmenu", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
+        GuardedAddCommand("css_shop", "Open WCS shop menu (or quick-buy: !shop <item>)", HandleShopCommand);
+        GuardedAddCommand("css_shopinfo", "Show WCS shop item info (or one item: !shopinfo <item>)", (p, info) => { if (p != null) _menus.PrintShopInfo(p, CleanChatQuery(info)); });
+        GuardedAddCommand("css_rebuy", "Rebuy your last non-instant shop items", (p, _) => { if (p != null) _shop.TryRebuy(p, isAutoBuy: false); });
+        GuardedAddCommand("css_gift", "Gift a shop item to an alive human teammate (!gift or !gift <player> <item>)", HandleGiftCommand);
         void RaceInfoCmd(CCSPlayerController? p, CommandInfo info)
         {
             if (p == null) return;
             string q = CleanChatQuery(info);
             _menus.OpenRaceInfoCategories(p, null, PluginEventDecisions.NullIfEmptyQuery(q));
         }
-        AddCommand("css_raceinfo", "View race details", RaceInfoCmd);
-        AddCommand("css_ri", "View race details", RaceInfoCmd);
-        AddCommand("css_myraceinfo", "Show info for your current race", (p, _) =>
+        GuardedAddCommand("css_raceinfo", "View race details", RaceInfoCmd);
+        GuardedAddCommand("css_ri", "View race details", RaceInfoCmd);
+        GuardedAddCommand("css_myraceinfo", "Show info for your current race", (p, _) =>
         {
             if (p == null) return;
             var s = _progression.GetTypedSession(p);
             var r = s != null ? _registry.GetRace(s.CurrentRaceKey) : null;
             if (r != null) _menus.PrintRaceInfo(p, r);
         });
-        AddCommand("css_myinfo", "Show your skills and XP (optionally for another race: !myinfo <race>)", (p, info) =>
+        GuardedAddCommand("css_myinfo", "Show your skills and XP (optionally for another race: !myinfo <race>)", (p, info) =>
         {
             if (p == null) return;
             _menus.PrintMyInfo(p, CleanChatQuery(info));
         });
-        AddCommand("css_showxp", "Show your XP and rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
-        AddCommand("css_playerinfo", "Inspect online players", (p, _) => { if (p != null) _menus.OpenPlayerInfoMenu(p); });
-        AddCommand("css_wcstop", "Show WCS top 10 (optionally for a specific race: !wcstop <race>)", (p, info) =>
+        GuardedAddCommand("css_showxp", "Show your XP and rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
+        GuardedAddCommand("css_playerinfo", "Inspect online players", (p, _) => { if (p != null) _menus.OpenPlayerInfoMenu(p); });
+        GuardedAddCommand("css_wcstop", "Show WCS top 10 (optionally for a specific race: !wcstop <race>)", (p, info) =>
         {
             if (p == null) return;
             string query = CleanChatQuery(info);
@@ -2438,34 +2503,34 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             else
                 _menus.ShowTopPlayersByRace(p, query);
         });
-        AddCommand("css_weekly", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
-        AddCommand("css_challenge", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
-        AddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _menus.SessionView(p); });
+        GuardedAddCommand("css_weekly", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
+        GuardedAddCommand("css_challenge", "Weekly Challenge", (p, _) => { if (p != null) _menus.OpenWeekly(p); });
+        GuardedAddCommand("css_wcssession", "Show your map session summary (kills/deaths, XP and level-ups this map)", (p, _) => { if (p != null) _menus.SessionView(p); });
         if (_menus.Catalog.Settings.SessionAlias)
-            AddCommand("css_session", "Show your WCS map session", (p, _) => { if (p != null) _menus.SessionView(p); });
+            GuardedAddCommand("css_session", "Show your WCS map session", (p, _) => { if (p != null) _menus.SessionView(p); });
         // Deliberately no css_rank alias: !rank collides with stats plugins
         // (gameWE, HLstatsX). Players use !wcsrank (or !showxp) instead.
-        AddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
-        AddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
-        AddCommand("css_predict", "Predict round winner while dead/spectating: !predict t|ct", (p, info) =>
+        GuardedAddCommand("css_wcsrank", "Show your WCS rank", (p, _) => { if (p != null) _menus.ShowMyRank(p); });
+        GuardedAddCommand("css_wcshelp", "Show WCS help", (p, _) => { if (p != null) _menus.PrintHelp(p); });
+        GuardedAddCommand("css_predict", "Predict round winner while dead/spectating: !predict t|ct", (p, info) =>
         {
             if (p != null) _progression.HandlePrediction(p, explicitTeam: null, rawArg: CleanChatQuery(info));
         });
-        AddCommand("css_twin", "Predict Terrorists win this round (while dead/spectating)", (p, _) =>
+        GuardedAddCommand("css_twin", "Predict Terrorists win this round (while dead/spectating)", (p, _) =>
         {
             if (p != null) _progression.HandlePrediction(p, explicitTeam: PredictionTracker.TeamTerrorist, rawArg: null);
         });
-        AddCommand("css_ctwin", "Predict Counter-Terrorists win this round (while dead/spectating)", (p, _) =>
+        GuardedAddCommand("css_ctwin", "Predict Counter-Terrorists win this round (while dead/spectating)", (p, _) =>
         {
             if (p != null) _progression.HandlePrediction(p, explicitTeam: PredictionTracker.TeamCounterTerrorist, rawArg: null);
         });
-        AddCommand("css_quest", "Show your Daily Quest progress and reward", (p, _) => { if (p != null) _progression.ShowDailyQuestStatus(p); });
-        AddCommand("css_wcsbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
-        AddCommand("css_levelbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
-        AddCommand("css_bank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
-        AddCommand("css_settings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
-        AddCommand("css_wcssettings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
-        AddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) =>
+        GuardedAddCommand("css_quest", "Show your Daily Quest progress and reward", (p, _) => { if (p != null) _progression.ShowDailyQuestStatus(p); });
+        GuardedAddCommand("css_wcsbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
+        GuardedAddCommand("css_levelbank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
+        GuardedAddCommand("css_bank", "Open WCS Level Bank (or withdraw directly: !bank <amount|all>)", HandleBankCommand);
+        GuardedAddCommand("css_settings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
+        GuardedAddCommand("css_wcssettings", "Open WCS player settings", (p, _) => { if (p != null) _menus.OpenSettingsMenu(p); });
+        GuardedAddCommand("css_wcsadmin", "Open WCS Admin menu", (p, _) =>
         {
             if (p == null) return;
             if (!_menus.IsWcsAdmin(p))
@@ -2492,12 +2557,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _engine.TryActivateAbility(p, s!);
         }
 
-        AddCommand("ultimate", "Activate WCS Ultimate", TriggerUlt);
-        AddCommand("css_ultimate", "Activate WCS Ultimate", TriggerUlt);
-        AddCommand("ability", "Activate WCS Ability", TriggerAbil);
-        AddCommand("css_ability", "Activate WCS Ability", TriggerAbil);
+        GuardedAddCommand("ultimate", "Activate WCS Ultimate", TriggerUlt);
+        GuardedAddCommand("css_ultimate", "Activate WCS Ultimate", TriggerUlt);
+        GuardedAddCommand("ability", "Activate WCS Ability", TriggerAbil);
+        GuardedAddCommand("css_ability", "Activate WCS Ability", TriggerAbil);
 
-        AddCommand("wcs_workshop", "Check or fix Workshop downloads, or reload the current map", (p, info) =>
+        GuardedAddCommand("wcs_workshop", "Check or fix Workshop downloads, or reload the current map", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -2524,7 +2589,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Admin reload command (server console or WCS admin); 'validate' performs a side-effect-free dry-run
-        AddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>
+        GuardedAddCommand("wcs_reload", "Reload WCS configs, gamedata, races, and items (use 'validate' for dry-run)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p)) return;
             switch (PluginCommandLogic.ParseReload(
@@ -2545,20 +2610,20 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Console/RCON (or WCS admin) XP and level-bank grants for events/support (WCS-50);
         // same guard as wcs_reload, same grant semantics as the !wcsadmin menu
-        AddCommand("wcs_give_xp", "Give XP to an online player: wcs_give_xp <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_give_xp", "Give XP to an online player: wcs_give_xp <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_xp", AdminGrantCommand.MaxXpAmount, isBank: false));
-        AddCommand("wcs_give_money", "Give cash: wcs_give_money <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_give_money", "Give cash: wcs_give_money <name|steamid64> <amount> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_money", int.MaxValue, isBank: false));
-        AddCommand("wcs_give_bank", "Give level-bank levels to an online player: wcs_give_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_give_bank", "Give level-bank levels to an online player: wcs_give_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (p, info) =>
             HandleAdminGrantCommand(p, info, "wcs_give_bank", AdminGrantCommand.MaxBankAmount, isBank: true));
-        AddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
-        AddCommand("wcs_reset_skills", "Immediately reset an online player's skills (admin override, ignores resetskills_next_round): wcs_reset_skills <name|steamid64> (WCS admin/console/RCON)", HandleAdminResetSkillsCommand);
-        AddCommand("wcs_set_level", "Set an online player's active-race level exactly (clamped to the race cap, XP reset to 0): wcs_set_level <name|steamid64> <level> (WCS admin/console/RCON)", HandleAdminSetLevelCommand);
-        AddCommand("wcs_give_prestige", "Grant or revoke prestige for an online player's active race", (caller, info) => HandleAdminSetValue(caller, info, prestige: true));
-        AddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (caller, info) => HandleAdminSetValue(caller, info, prestige: false));
+        GuardedAddCommand("wcs_set_race", "Force-change an online player's active race: wcs_set_race <name|steamid64> <race_key> (WCS admin/console/RCON)", HandleAdminSetRaceCommand);
+        GuardedAddCommand("wcs_reset_skills", "Immediately reset an online player's skills (admin override, ignores resetskills_next_round): wcs_reset_skills <name|steamid64> (WCS admin/console/RCON)", HandleAdminResetSkillsCommand);
+        GuardedAddCommand("wcs_set_level", "Set an online player's active-race level exactly (clamped to the race cap, XP reset to 0): wcs_set_level <name|steamid64> <level> (WCS admin/console/RCON)", HandleAdminSetLevelCommand);
+        GuardedAddCommand("wcs_give_prestige", "Grant or revoke prestige for an online player's active race", (caller, info) => HandleAdminSetValue(caller, info, prestige: true));
+        GuardedAddCommand("wcs_set_bank", "Set an online player's level-bank balance exactly (0-10000): wcs_set_bank <name|steamid64> <levels> (WCS admin/console/RCON)", (caller, info) => HandleAdminSetValue(caller, info, prestige: false));
 
         // Root-Admin / console command to trigger an immediate async GitHub update check
-        AddCommand("wcs_update_check", "Check GitHub for WCS2 updates (console/root-admin only)", (p, _) =>
+        GuardedAddCommand("wcs_update_check", "Check GitHub for WCS2 updates (console/root-admin only)", (p, _) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2597,14 +2662,14 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             EmitNotice(p, info, PluginReplyLogic.UpdateStarting, NoticeLog.Info);
             _updater.TriggerInstallUpdate(p);
         }
-        AddCommand("wcs_update", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
-        AddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
+        GuardedAddCommand("wcs_update", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
+        GuardedAddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
 
         // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
-        AddCommand("wcs_sync_defaults", "List/install default configs or patch missing wcs.json keys (console/root-admin only)", HandleSyncDefaultsCommand);
+        GuardedAddCommand("wcs_sync_defaults", "List/install default configs or patch missing wcs.json keys (console/root-admin only)", HandleSyncDefaultsCommand);
 
         // Root-Admin / console / RCON commands for WCS2 server statistics telemetry
-        AddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2614,7 +2679,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             EmitNotice(p, info, _telemetry.GetStatusSummary(), NoticeLog.Info);
         });
 
-        AddCommand("wcs_telemetry_report", "Trigger an immediate WCS2 telemetry report (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_telemetry_report", "Trigger an immediate WCS2 telemetry report (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2626,7 +2691,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Diagnostic command (server console or Root Admin) to safely verify aligned Source2TraceEngine live
-        AddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/root-admin only)", (p, _) =>
+        GuardedAddCommand("wcs_tracetest", "Run Source2TraceEngine line+hull self-test (console/root-admin only)", (p, _) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2643,7 +2708,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Race balance statistics (server console or Root Admin); local SQLite data only
-        AddCommand("wcs_race_stats", "Show, export (csv), or reset per-race picks/kills/deaths/K-D (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_race_stats", "Show, export (csv), or reset per-race picks/kills/deaths/K-D (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2722,7 +2787,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Online SQLite backup with rotation (console/root-admin only, like wcs_race_stats)
-        AddCommand("wcs_db_backup", "Create a timestamped online backup of the WCS2 database (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_db_backup", "Create a timestamped online backup of the WCS2 database (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2756,7 +2821,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Runtime XP multiplier event command (console/root-admin only); survives map changes & wcs_reload, resets on restart
-        AddCommand("wcs_xp_multiplier", "Get, set, or reset the runtime XP multiplier event: wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]", (p, info) =>
+        GuardedAddCommand("wcs_xp_multiplier", "Get, set, or reset the runtime XP multiplier event: wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2799,7 +2864,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Admin audit log viewer (server console or Root Admin); local SQLite data only
-        AddCommand("wcs_admin_log", "Show recent admin audit log entries: wcs_admin_log [action] [count] (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_admin_log", "Show recent admin audit log entries: wcs_admin_log [action] [count] (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -2844,7 +2909,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Player inspection for support cases (WCS-34): online by name/SteamID64 from the live
         // session, offline by SteamID64 from SQLite. WCS admins and server console/RCON only.
-        AddCommand("wcs_playerinfo", "Show player progression: wcs_playerinfo <name|steamid64> (WCS admin/console only)", (p, info) =>
+        GuardedAddCommand("wcs_playerinfo", "Show player progression: wcs_playerinfo <name|steamid64> (WCS admin/console only)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -2950,7 +3015,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Version query command (server console, RCON, or player console)
-        AddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
+        GuardedAddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
         {
             string msg = PluginReplyLogic.FormatVersionConsole(ModuleVersion);
             if (p != null)
@@ -2966,7 +3031,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // List all loaded and disabled races with keys, categories, required levels, and skill counts (WCS admin/console/RCON, WCS-74)
-        AddCommand("wcs_list_races", "List loaded and disabled WCS2 races with keys and requirements (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_list_races", "List loaded and disabled WCS2 races with keys and requirements (WCS admin/console/RCON)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -2985,7 +3050,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // List all loaded shop items with keys, costs, required levels, durations, limits, and categories (WCS admin/console/RCON, WCS-80)
-        AddCommand("wcs_list_items", "List loaded WCS2 shop items with keys, costs, durations and limits (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_list_items", "List loaded WCS2 shop items with keys, costs, durations and limits (WCS admin/console/RCON)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -3004,7 +3069,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Global/per-race leaderboard for console/RCON and WCS admins (WCS-87):
         // wcs_top [limit] | wcs_top <race> [limit]; no SteamID64 in the output.
-        AddCommand("wcs_top", "Show WCS leaderboard: wcs_top [limit|race] [limit] (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_top", "Show WCS leaderboard: wcs_top [limit|race] [limit] (WCS admin/console/RCON)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -3067,7 +3132,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Compact diagnostic summary for support reports (console/root-admin only, like wcs_race_stats)
-        AddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_status", "Show compact WCS2 diagnostic status (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -3115,7 +3180,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Delete a player's stored SQLite data with mandatory 2-step confirmation (console/root-admin only, WCS-58)
-        AddCommand("wcs_forget_player", "Delete a player's stored WCS2 data: wcs_forget_player <steamid64> [confirm] (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_forget_player", "Delete a player's stored WCS2 data: wcs_forget_player <steamid64> [confirm] (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -3204,7 +3269,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Read-only JSON export of one player's stored data (console/root-admin only, WCS-70):
         // support/migration counterpart to wcs_forget_player, e.g. as a backup before deletion.
-        AddCommand("wcs_export_player", "Export a player's stored WCS2 data as JSON: wcs_export_player <steamid64> (console/root-admin only)", (p, info) =>
+        GuardedAddCommand("wcs_export_player", "Export a player's stored WCS2 data as JSON: wcs_export_player <steamid64> (console/root-admin only)", (p, info) =>
         {
             if (p != null && !_updater.IsRootAdmin(p))
             {
@@ -3269,7 +3334,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Loaded race definition as JSON for support/custom-race troubleshooting (WCS-102).
         // Race definitions carry no secrets, so WCS admin (not only root) is enough.
-        AddCommand("wcs_export_race", "Export a loaded race definition as JSON: wcs_export_race <race_key> (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_export_race", "Export a loaded race definition as JSON: wcs_export_race <race_key> (WCS admin/console/RCON)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -3314,7 +3379,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Live session dump (race + invested skills + active shop items) for
         // troubleshooting a skill/item combination on an online player (WCS-102).
-        AddCommand("wcs_dump_player", "Dump an online player's live race/skills/items as JSON: wcs_dump_player <name|steamid64> (WCS admin/console/RCON)", (p, info) =>
+        GuardedAddCommand("wcs_dump_player", "Dump an online player's live race/skills/items as JSON: wcs_dump_player <name|steamid64> (WCS admin/console/RCON)", (p, info) =>
         {
             if (p != null && !_menus.IsWcsAdmin(p))
             {
@@ -3929,7 +3994,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         if (!_traceProbe.TrySchedule(_unloaded, _config.UseNativeTrace, _tracer.IsAvailable, out int generation))
             return;
 
-        AddTimer(TraceProbeState.DelayForAttempt(attempt), () =>
+        GuardedAddTimer("timer", TraceProbeState.DelayForAttempt(attempt), () =>
         {
             if (_traceProbe.OnTimerFired(generation, _unloaded, _tracer.IsAvailable)
                 != TraceProbeTimerAction.Probe)
@@ -4001,7 +4066,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _restedXpTimer = null;
         if (PluginEventDecisions.ShouldRunRestedXpTimer(_config.RestedXpEnabled, _config.RestedXpOnlineIntervalSeconds))
         {
-            _restedXpTimer = AddTimer(_config.RestedXpOnlineIntervalSeconds, () => _progression.TickOnlineRestedXp(), TimerFlags.REPEAT);
+            _restedXpTimer = GuardedAddTimer("rested xp timer", _config.RestedXpOnlineIntervalSeconds, () => _progression.TickOnlineRestedXp(), TimerFlags.REPEAT);
         }
     }
 
@@ -4011,15 +4076,15 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Periodic background flush of dirty player sessions
         try { _saveTimer?.Kill(); } catch { }
-        _saveTimer = AddTimer(60f, () => { _progression.SaveAllDirty(); _raceStats.Flush(); }, TimerFlags.REPEAT);
+        _saveTimer = GuardedAddTimer("save timer", 60f, () => { _progression.SaveAllDirty(); _raceStats.Flush(); }, TimerFlags.REPEAT);
 
         // Periodic bot ability / ultimate triggers
         try { _botAbilityTimer?.Kill(); } catch { }
-        _botAbilityTimer = AddTimer(8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
+        _botAbilityTimer = GuardedAddTimer("bot ability timer", 8f, () => _bots.TryTriggerBotAbilities(), TimerFlags.REPEAT);
 
         // Periodic check for timed XP multiplier event expiry (survives map changes and wcs_reload)
         try { _xpMultiplierTimer?.Kill(); } catch { }
-        _xpMultiplierTimer = AddTimer(5f, () =>
+        _xpMultiplierTimer = GuardedAddTimer("xp multiplier timer", 5f, () =>
         {
             if (_unloaded) return;
             if (_progression.XpMultiplier.CheckAndExpire(DateTimeOffset.UtcNow))
@@ -4186,7 +4251,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         ulong steamId = victim.SteamID;
         int expectedRound = _roundGeneration;
 
-        AddTimer(0.4f, () =>
+        GuardedAddTimer("timer", 0.4f, () =>
         {
             var p = Utilities.GetPlayerFromSlot(slot);
             bool valid = p != null && p.IsValid && !p.IsBot;
@@ -4228,6 +4293,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     // SayText2 carries the sender separately from the chat text and recipients.
     private HookResult OnPrestigeChat(UserMessage message)
+        => HandlerGuard.Run("user message prestige chat",
+            () => OnPrestigeChatCore(message), Logger, HookResult.Continue);
+
+    private HookResult OnPrestigeChatCore(UserMessage message)
     {
         if (_unloaded || !PrestigeDisplay.IsPlayerChat(message.ReadString("messagename")))
             return HookResult.Continue;
@@ -4250,6 +4319,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     // Intercepts UserMessage 208 (soundevent) and drops footstep audio packets emitted by silent-footstep players
     private HookResult OnFootstepSoundMessage(UserMessage um)
+        => HandlerGuard.Run("user message footstep sound",
+            () => OnFootstepSoundMessageCore(um), Logger, HookResult.Continue);
+
+    private HookResult OnFootstepSoundMessageCore(UserMessage um)
     {
         if (!_state.HasAnySilentFootsteps())
             return HookResult.Continue;
