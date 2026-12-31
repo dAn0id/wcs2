@@ -105,6 +105,66 @@ public sealed class ReleaseInstallationTests : IDisposable
     }
 
     [Fact]
+    public void SymlinkedSubdirectory_RefusesInstallAndWritesNothingOutside()
+    {
+        Write("WCS2.dll", "old");
+        string outside = Path.Combine(root.FullName, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "helper.dll"), "outside original");
+        Directory.CreateDirectory(Module);
+        Directory.CreateSymbolicLink(Path.Combine(Module, "lib"), outside);
+
+        Directory.CreateDirectory(Path.Combine(Staging, "lib"));
+        File.WriteAllText(Path.Combine(Staging, "WCS2.dll"), "new");
+        File.WriteAllText(Path.Combine(Staging, "lib", "helper.dll"), "dependency");
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => UpdateService.ApplyExtractedFilesAtomically(Staging, Module, null, null));
+        Assert.Contains("linked directory", ex.Message);
+        // Nothing was installed anywhere: validation aborts before any write.
+        Assert.Equal("old", File.ReadAllText(Path.Combine(Module, "WCS2.dll")));
+        Assert.Equal("outside original", File.ReadAllText(Path.Combine(outside, "helper.dll")));
+        Assert.Empty(Directory.GetFiles(outside, "*.tmp"));
+        Assert.Empty(Directory.GetFiles(outside, "*.bak"));
+    }
+
+    [Fact]
+    public void NestedSymlinkedSubdirectory_RefusesInstall()
+    {
+        string outside = Path.Combine(root.FullName, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(Path.Combine(Module, "defaults"));
+        Directory.CreateSymbolicLink(Path.Combine(Module, "defaults", "configs"), outside);
+
+        Directory.CreateDirectory(Path.Combine(Staging, "defaults", "configs"));
+        File.WriteAllText(Path.Combine(Staging, "WCS2.dll"), "new");
+        File.WriteAllText(Path.Combine(Staging, "defaults", "configs", "items.json"), "[]");
+
+        Assert.Throws<InvalidOperationException>(
+            () => UpdateService.ApplyExtractedFilesAtomically(Staging, Module, null, null));
+        Assert.False(File.Exists(Path.Combine(outside, "items.json")));
+        Assert.False(File.Exists(Path.Combine(Module, "WCS2.dll")));
+    }
+
+    [Fact]
+    public void SymlinkedFile_IsReplacedItselfAndTargetStaysUntouched()
+    {
+        string outside = Path.Combine(root.FullName, "outside.txt");
+        File.WriteAllText(outside, "outside original");
+        Directory.CreateDirectory(Module);
+        File.CreateSymbolicLink(Path.Combine(Module, "notes.txt"), outside);
+
+        Directory.CreateDirectory(Staging);
+        File.WriteAllText(Path.Combine(Staging, "WCS2.dll"), "new");
+        File.WriteAllText(Path.Combine(Staging, "notes.txt"), "release notes");
+
+        Assert.Equal(2, UpdateService.ApplyExtractedFilesAtomically(Staging, Module, null, null));
+        Assert.Equal("release notes", File.ReadAllText(Path.Combine(Module, "notes.txt")));
+        Assert.Null(new FileInfo(Path.Combine(Module, "notes.txt")).LinkTarget);
+        Assert.Equal("outside original", File.ReadAllText(outside));
+    }
+
+    [Fact]
     public void IncompleteRelease_StopsBeforeStaging()
     {
         using (var zip = ZipFile.Open(Archive, ZipArchiveMode.Create))
