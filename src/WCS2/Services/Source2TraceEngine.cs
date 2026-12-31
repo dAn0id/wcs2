@@ -65,6 +65,14 @@ public readonly struct TraceHitResult
 /// Self-contained, crash-safe Source 2 physics raycast &amp; AABB hull tracer for Linux x64 CS2.
 /// Supports dynamic ELF64 auto-resolution (RTTI + VProf xref + caller consensus) with
 /// configurable fallback/override via configs/gamedata.json and 32-byte aligned native buffers.
+///
+/// The native ABI layouts below are verified against CS2 1.42.0.1 only. Address
+/// resolution adapts to CS2 updates, layout drift does not, so an ABI build gate
+/// (gamedata.json <c>abi_gate</c>) keeps the tracer disabled on unverified
+/// libserver.so builds: no native call, including the self-test probe, is ever made
+/// into an unknown build. Disabled means the same degraded mode as
+/// <c>use_native_trace=false</c> (line-of-sight checks fail open, dash-teleport
+/// fallback); it never changes gameplay semantics beyond losing native traces.
 /// </summary>
 public unsafe class Source2TraceEngine
 {
@@ -186,11 +194,19 @@ public unsafe class Source2TraceEngine
     private string _vtableSource = "unresolved";
     private bool _initialized;
     private bool _selfTestFailed;
+    private bool _abiGateBlocked;
+    private string? _moduleBuildId;
+    private string? _moduleSha256;
     private bool _lastEnabled;
     private string? _lastGamedataFingerprint;
 
     public bool IsEnabled { get; private set; }
-    public virtual bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed;
+    public virtual bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed && !_abiGateBlocked;
+
+    // Diagnostics for tests/status: identity of the last seen libserver.so build.
+    internal bool AbiGateBlocked => _abiGateBlocked;
+    internal string? ModuleBuildId => _moduleBuildId;
+    internal string? ModuleSha256 => _moduleSha256;
 
     // Test seam: replaces libserver.so loading so resolution branches can run
     // against a fake module; null in production (real ELF64 loader).
@@ -207,6 +223,7 @@ public unsafe class Source2TraceEngine
         _moduleLoader = moduleLoader;
         _logger = logger;
         _gamedata = gamedata ?? new GamedataConfig();
+        _gamedata.Normalize();
         IsEnabled = enabled;
         _lastEnabled = enabled;
         _lastGamedataFingerprint = ComputeGamedataFingerprint(_gamedata);
@@ -223,6 +240,7 @@ public unsafe class Source2TraceEngine
     public void Reload(bool enabled, GamedataConfig gamedata)
     {
         var nextGamedata = gamedata ?? new GamedataConfig();
+        nextGamedata.Normalize();
         string nextFingerprint = ComputeGamedataFingerprint(nextGamedata);
 
         // Clear prior self-test failure so wcs_reload can re-enable and re-verify after gamedata changes.
@@ -269,13 +287,20 @@ public unsafe class Source2TraceEngine
         string vprof = gd.Dynamic?.TraceShapeVprofString ?? string.Empty;
         string rtti = gd.Dynamic?.TraceFilterRttiName ?? string.Empty;
         var sigs = gd.LinuxSignatures;
+        var gate = gd.AbiGate;
         return string.Join('\n',
             mode,
             vprof,
             rtti,
             FormatSig(sigs?.TraceShape),
             FormatSig(sigs?.GameTraceManager),
-            FormatSig(sigs?.TraceFilterVtable));
+            FormatSig(sigs?.TraceFilterVtable),
+            // The ABI gate is part of the fingerprint: recording a verified build-id
+            // (or toggling the operator override) must force re-initialization on
+            // wcs_reload instead of reusing a blocked/cached state.
+            gate?.AllowUnverifiedBuild == true ? "abi-gate:override" : "abi-gate:enforced",
+            string.Join(',', gate?.VerifiedBuildIds ?? Enumerable.Empty<string>()),
+            string.Join(',', gate?.VerifiedSha256 ?? Enumerable.Empty<string>()));
     }
 
     // --- Symbol Resolution (Dynamic ELF64 + Gamedata Fallback) ---
@@ -285,6 +310,7 @@ public unsafe class Source2TraceEngine
         if (_initialized && !forceReinitialize) return true;
 
         _initialized = false;
+        _abiGateBlocked = false;
         _traceShape = null;
         _traceShapeAddr = IntPtr.Zero;
         _gameTraceManagerPtrAddr = IntPtr.Zero;
@@ -323,6 +349,42 @@ public unsafe class Source2TraceEngine
 
             IntPtr runtimeBase = elfModule.RuntimeBase;
             ElfModuleBounds moduleBounds = elfModule.Bounds;
+
+            _moduleBuildId = elfModule.BuildId;
+            _moduleSha256 = elfModule.Sha256;
+
+            // ABI build gate: the trace struct layouts are verified for specific
+            // libserver.so builds only. On an unknown build the tracer stays disabled
+            // (degraded mode) and not even the self-test probe may make the first
+            // native call, because that call itself is what an ABI drift would break.
+            AbiGateDecision gateDecision = EvaluateAbiGate(elfModule.BuildId, elfModule.Sha256, _gamedata.AbiGate);
+            if (gateDecision == AbiGateDecision.Blocked)
+            {
+                _abiGateBlocked = true;
+                _logger.LogError(
+                    "[WCS2] Source2TraceEngine: libserver.so build is not verified for the native trace ABI " +
+                    "(build-id={BuildId}, sha256={Sha256}); native tracing stays DISABLED in degraded mode " +
+                    "(line-of-sight checks fail open, dash-teleport fallback). After verifying the trace ABI " +
+                    "against this CS2 build, record it in configs/gamedata.json under abi_gate.verified_build_ids " +
+                    "(or abi_gate.verified_sha256) and run wcs_reload. Setting abi_gate.allow_unverified_build=true " +
+                    "overrides the gate at your own crash risk.",
+                    elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
+                return false;
+            }
+            if (gateDecision == AbiGateDecision.AllowedByOverride)
+            {
+                _logger.LogWarning(
+                    "[WCS2] Source2TraceEngine: abi_gate.allow_unverified_build=true overrides the ABI build gate " +
+                    "for unverified libserver.so build (build-id={BuildId}, sha256={Sha256}); a CS2 update that " +
+                    "changes the trace ABI can crash the server on the first native trace.",
+                    elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "[WCS2] Source2TraceEngine: libserver.so build verified for the native trace ABI (build-id={BuildId}).",
+                    elfModule.BuildId ?? "<none>");
+            }
 
             IntPtr traceShapeAddr = IntPtr.Zero;
             IntPtr gtmPtrAddr = IntPtr.Zero;
@@ -447,6 +509,35 @@ public unsafe class Source2TraceEngine
         return diff >= 0 ? $"+0x{diff:x}" : $"-0x{-diff:x}";
     }
 
+    internal enum AbiGateDecision
+    {
+        Verified,
+        AllowedByOverride,
+        Blocked
+    }
+
+    /// <summary>
+    /// Decides whether the native trace ABI may be used with this libserver.so build.
+    /// A build is verified when its ELF build-id or file SHA-256 is recorded in
+    /// gamedata.json; the explicit operator override allows anything else. With no
+    /// recorded identifiers the default is Blocked, including when the binary has no
+    /// build-id and no hash could be computed.
+    /// </summary>
+    internal static AbiGateDecision EvaluateAbiGate(string? buildId, string? sha256, AbiGateConfig? gate)
+    {
+        gate ??= new AbiGateConfig();
+        string? normalizedBuildId = AbiGateConfig.NormalizeHex(buildId);
+        string? normalizedSha256 = AbiGateConfig.NormalizeHex(sha256);
+
+        bool verified =
+            (normalizedBuildId != null && (gate.VerifiedBuildIds ?? Enumerable.Empty<string>())
+                .Any(id => AbiGateConfig.NormalizeHex(id) == normalizedBuildId))
+            || (normalizedSha256 != null && (gate.VerifiedSha256 ?? Enumerable.Empty<string>())
+                .Any(hash => AbiGateConfig.NormalizeHex(hash) == normalizedSha256));
+        if (verified) return AbiGateDecision.Verified;
+        return gate.AllowUnverifiedBuild ? AbiGateDecision.AllowedByOverride : AbiGateDecision.Blocked;
+    }
+
     // --- Public Tracing & Diagnostics API ---
 
     /// <summary>
@@ -522,7 +613,8 @@ public unsafe class Source2TraceEngine
 
         if (!EnsureInitialized(forceReinitialize: false))
         {
-            summary = "uninitialized";
+            // The probe must never be the first native call into an unverified build.
+            summary = _abiGateBlocked ? "abi-gate: unverified libserver.so build" : "uninitialized";
             return ProbeResult.Failed;
         }
 
@@ -577,7 +669,14 @@ public unsafe class Source2TraceEngine
             return "Native tracing is disabled via use_native_trace=false (kill-switch active).";
 
         if (!EnsureInitialized(forceReinitialize: false))
-            return "FAIL: Source2TraceEngine failed to initialize symbols.";
+        {
+            return _abiGateBlocked
+                ? $"FAIL: ABI build gate blocked native tracing for unverified libserver.so build " +
+                  $"(build-id={_moduleBuildId ?? "<none>"}, sha256={_moduleSha256 ?? "<unknown>"}); " +
+                  "record the build in gamedata.json abi_gate.verified_build_ids after verifying the trace ABI, " +
+                  "or set abi_gate.allow_unverified_build=true at your own risk."
+                : "FAIL: Source2TraceEngine failed to initialize symbols.";
+        }
 
         var mins = new Vector3(-16f, -16f, 0f);
         var maxs = new Vector3(16f, 16f, 72f);
@@ -643,7 +742,7 @@ public unsafe class Source2TraceEngine
         bool ignoreSelfTestFailure = false)
     {
         result = default;
-        bool ready = ignoreSelfTestFailure ? (IsEnabled && _initialized) : IsAvailable;
+        bool ready = ignoreSelfTestFailure ? (IsEnabled && _initialized && !_abiGateBlocked) : IsAvailable;
         if (!ready || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
             return false;
 

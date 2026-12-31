@@ -654,7 +654,18 @@ public sealed class RaceRegistry
         try
         {
             string json = File.ReadAllText(path);
-            _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
+            var gamedata = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+            gamedata.Normalize();
+
+            string mode = gamedata.ResolutionMode.Trim().ToLowerInvariant();
+            if (mode is not ("auto" or "dynamic" or "gamedata"))
+            {
+                issues.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Error,
+                    "gamedata.json",
+                    "resolution_mode",
+                    $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, or gamedata); native tracing would be disabled."));
+            }
         }
         catch (Exception ex)
         {

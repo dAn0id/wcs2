@@ -69,6 +69,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         public required string Name { get; init; }
         public uint Type { get; set; } = 1; // SHT_PROGBITS
+        public ulong Flags { get; set; }
         public ulong Vaddr { get; init; }
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public ulong? SizeOverride { get; set; }
@@ -84,11 +85,18 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private sealed class SyntheticElf
     {
         public List<Section> Sections { get; } = new();
-        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize)> Phdrs { get; } = new();
+        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize, uint Flags)> Phdrs { get; } = new();
 
         public Section Add(string name, ulong vaddr, int size, uint type = 1)
         {
-            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Data = new byte[size] };
+            // Realistic sh_flags per section name (SHF_WRITE=1, SHF_ALLOC=2, SHF_EXECINSTR=4).
+            ulong flags = name switch
+            {
+                ".text" => 0x6,
+                ".data" or ".bss" or ".data.rel.ro" => 0x3,
+                _ => 0x2
+            };
+            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Flags = flags, Data = new byte[size] };
             Sections.Add(section);
             return section;
         }
@@ -147,9 +155,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
             for (int i = 0; i < Phdrs.Count; i++)
             {
                 int off = phoff + i * 56;
-                var (type, offset, vaddr, memSize) = Phdrs[i];
+                var (type, offset, vaddr, memSize, flags) = Phdrs[i];
                 W32(data, off, type);
-                W32(data, off + 4, 5); // R+X
+                W32(data, off + 4, flags);
                 W64(data, off + 8, offset);
                 W64(data, off + 16, vaddr);
                 W64(data, off + 24, vaddr);
@@ -170,6 +178,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 int hdr = shoff + (i + 1) * 64;
                 W32(data, hdr, nameOffsets[section.Name]);
                 W32(data, hdr + 4, section.Type);
+                W64(data, hdr + 8, section.Flags);
                 W64(data, hdr + 16, section.Vaddr);
                 W64(data, hdr + 24, (ulong)fileOff);
                 W64(data, hdr + 32, section.Size);
@@ -179,6 +188,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 {
                     Name = section.Name,
                     Type = section.Type,
+                    Flags = section.Flags,
                     Vaddr = section.Vaddr,
                     FileOffset = (ulong)fileOff,
                     Size = section.Size,
@@ -309,9 +319,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private static SyntheticElf CreateStandard(bool eh = true, bool rela = false, int callers = 6)
     {
         var elf = new SyntheticElf();
-        elf.Phdrs.Add((1, 0, 0, 0x50000));            // PT_LOAD covering everything
-        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000)); // second PT_LOAD
-        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000));    // PT_GNU_STACK decoy
+        elf.Phdrs.Add((1, 0, 0, 0x50000, 7));            // PT_LOAD covering everything (RWX for the fixture)
+        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000, 6)); // second PT_LOAD (RW)
+        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000, 6));    // PT_GNU_STACK decoy
 
         Section text = elf.Add(".text", TextVaddr, 0x8000);
         Section rodata = elf.Add(".rodata", RodataVaddr, 0x1000);
@@ -361,7 +371,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         bounds ??= new ElfModuleBounds
         {
             RuntimeBase = baseAddr,
-            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000) },
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 7) },
         };
         return new ElfLoadedModule(built.Data, baseAddr, bounds, built.Sections);
     }
@@ -1705,7 +1715,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((2, 0, 0, 0x1000)); // PT_DYNAMIC only
+        elf.Phdrs.Add((2, 0, 0, 0x1000, 6)); // PT_DYNAMIC only
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1714,8 +1724,8 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((1, 0x1000, 0x10000, 0));       // PT_LOAD, memsz 0
-        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000));  // PT_LOAD, file offset != 0
+        elf.Phdrs.Add((1, 0x1000, 0x10000, 0, 5));       // PT_LOAD, memsz 0
+        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000, 5));  // PT_LOAD, file offset != 0
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1799,6 +1809,10 @@ public sealed class ElfSymbolResolverTests : IDisposable
         Assert.NotNull(module);
         Assert.NotEqual(IntPtr.Zero, module!.RuntimeBase);
         Assert.True(module.Bounds.HasBounds);
+        // Build identification for the ABI gate: SHA-256 always, build-id when present.
+        Assert.NotNull(module.Sha256);
+        Assert.Equal(64, module.Sha256!.Length);
+        Assert.All(module.Sha256, c => Assert.True(Uri.IsHexDigit(c)));
         Assert.All(module.Bounds.LoadRanges, r => Assert.True(r.End > r.Start));
         Assert.Equal(module.RuntimeBase, module.Bounds.RuntimeBase);
 
@@ -1837,4 +1851,27 @@ public sealed class ElfSymbolResolverTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
+    [Fact]
+    public void BuildIdNote_ParsesGnuBuildIdAndSkipsOtherNotes()
+    {
+        var note = new byte[0x60];
+        // ABI-tag note first (type 1), then the build-id note (type 3).
+        W32(note, 0, 4); W32(note, 4, 16); W32(note, 8, 1);
+        PlaceString(note, 12, "GNU");
+        int second = 12 + 4 + 16;
+        W32(note, second, 4); W32(note, second + 4, 20); W32(note, second + 8, 3);
+        PlaceString(note, second + 12, "GNU");
+        for (int i = 0; i < 20; i++) note[second + 16 + i] = (byte)i;
+
+        string? buildId = ElfSymbolResolver.TryReadBuildIdNote(note, 0, (ulong)note.Length);
+        Assert.Equal("000102030405060708090a0b0c0d0e0f10111213", buildId);
+
+        // Malformed sizes fail closed to null.
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(note, 0, 8));
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(note, 0x1000, 0x60));
+        var corrupt = (byte[])note.Clone();
+        W32(corrupt, second + 4, 0xFFFF); // desc size past the note end
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(corrupt, 0, (ulong)corrupt.Length));
+    }
+
 }

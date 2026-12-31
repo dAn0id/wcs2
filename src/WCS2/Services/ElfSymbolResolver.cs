@@ -1,16 +1,25 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace WCS2.Services;
 
 /// <summary>
-/// Half-open virtual address range [Start, End) of a loaded ELF segment.
+/// Half-open virtual address range [Start, End) of a loaded ELF segment, with the
+/// segment's ELF program-header permission flags (PF_R=4, PF_W=2, PF_X=1).
 /// </summary>
-public readonly record struct ElfAddressRange(ulong Start, ulong End)
+public readonly record struct ElfAddressRange(ulong Start, ulong End, uint Flags = 0)
 {
+    public const uint FlagExecute = 1;
+    public const uint FlagWrite = 2;
+    public const uint FlagRead = 4;
+
     public bool Contains(ulong addr) => End > Start && addr >= Start && addr < End;
+
+    public bool ContainsRange(ulong addr, ulong size)
+        => size > 0 && Contains(addr) && size <= End - addr;
 }
 
 /// <summary>
@@ -31,6 +40,24 @@ public sealed class ElfModuleBounds
         for (int i = 0; i < LoadRanges.Count; i++)
         {
             if (LoadRanges[i].Contains(value)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True when [addr, addr+size) lies fully inside one PT_LOAD range carrying all
+    /// <paramref name="requiredFlags"/>. Fails closed when no bounds are known: an
+    /// address that cannot be proven to be inside the mapped module is never trusted.
+    /// </summary>
+    public bool ContainsRange(IntPtr addr, ulong size, uint requiredFlags = 0)
+    {
+        if (addr == IntPtr.Zero || LoadRanges.Count == 0) return false;
+        ulong value = unchecked((ulong)addr.ToInt64());
+        for (int i = 0; i < LoadRanges.Count; i++)
+        {
+            ElfAddressRange range = LoadRanges[i];
+            if ((range.Flags & requiredFlags) == requiredFlags && range.ContainsRange(value, size))
+                return true;
         }
         return false;
     }
@@ -72,16 +99,28 @@ public class ElfLoadedModule
     public IntPtr RuntimeBase { get; }
     public ElfModuleBounds Bounds { get; }
 
+    /// <summary>ELF GNU build-id (lowercase hex) of the disk image, or null when the
+    /// binary carries no build-id note. Used by the trace ABI build gate.</summary>
+    public string? BuildId { get; }
+
+    /// <summary>SHA-256 (lowercase hex) of the disk image, or null when unknown
+    /// (test doubles). Used by the trace ABI build gate.</summary>
+    public string? Sha256 { get; }
+
     internal ElfLoadedModule(
         byte[] data,
         IntPtr runtimeBase,
         ElfModuleBounds bounds,
-        Dictionary<string, ElfSymbolResolver.ElfSection> sections)
+        Dictionary<string, ElfSymbolResolver.ElfSection> sections,
+        string? buildId = null,
+        string? sha256 = null)
     {
         _data = data;
         RuntimeBase = runtimeBase;
         Bounds = bounds;
         _sections = sections;
+        BuildId = buildId;
+        Sha256 = sha256;
     }
 
     public virtual ElfResolvedSymbols ResolveDynamic(
@@ -113,17 +152,22 @@ public static class ElfSymbolResolver
     private const uint ShtRela = 4;
     private const uint ShtNoBits = 8;
     private const uint PtLoad = 1;
+    private const uint PtNote = 4;
     private const uint RelTypeX8664Relative = 8;
 
     internal readonly struct ElfSection
     {
         public string Name { get; init; }
         public uint Type { get; init; }
+        public ulong Flags { get; init; }
         public ulong Vaddr { get; init; }
         public ulong FileOffset { get; init; }
         public ulong Size { get; init; }
 
         public bool ContainsVaddr(ulong addr) => Size > 0 && addr >= Vaddr && addr < Vaddr + Size;
+
+        public bool ContainsRange(ulong addr, ulong size)
+            => ContainsVaddr(addr) && size > 0 && size <= Vaddr + Size - addr;
     }
 
     internal static bool IsValidRipBounds(int ripOffset, int instrSize)
@@ -202,7 +246,7 @@ public static class ElfSymbolResolver
             return false;
         }
 
-        if (!TryParseElf64(data, out ulong firstLoadVaddr, out var loadSegments, out var sections))
+        if (!TryParseElf64(data, out ulong firstLoadVaddr, out var loadSegments, out var sections, out string? buildId))
         {
             logger.LogError("[WCS2] ElfSymbolResolver: '{Path}' is not a valid Linux x86_64 ELF64 binary.", serverPath);
             return false;
@@ -215,15 +259,16 @@ public static class ElfSymbolResolver
             return false;
         }
 
-        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss) into runtime bounds.
+        // Convert ELF PT_LOAD segments (covering .text, .rodata, .data.rel.ro, .data, and .bss)
+        // into runtime bounds carrying their permission flags.
         var runtimeRanges = new List<ElfAddressRange>(loadSegments.Count);
         long bias = runtimeBase.ToInt64();
-        foreach (var (segVaddr, segMemSize) in loadSegments)
+        foreach (var (segVaddr, segMemSize, segFlags, _) in loadSegments)
         {
             ulong start = unchecked((ulong)(bias + (long)segVaddr));
             ulong end = unchecked(start + segMemSize);
             if (end > start)
-                runtimeRanges.Add(new ElfAddressRange(start, end));
+                runtimeRanges.Add(new ElfAddressRange(start, end, segFlags));
         }
 
         var bounds = new ElfModuleBounds
@@ -232,7 +277,8 @@ public static class ElfSymbolResolver
             LoadRanges = runtimeRanges
         };
 
-        module = new ElfLoadedModule(data, runtimeBase, bounds, sections);
+        string sha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+        module = new ElfLoadedModule(data, runtimeBase, bounds, sections, buildId, sha256);
         return true;
     }
 
@@ -497,12 +543,14 @@ public static class ElfSymbolResolver
     private static bool TryParseElf64(
         byte[] data,
         out ulong firstLoadVaddr,
-        out List<(ulong Vaddr, ulong MemSize)> loadSegments,
-        out Dictionary<string, ElfSection> sections)
+        out List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)> loadSegments,
+        out Dictionary<string, ElfSection> sections,
+        out string? buildId)
     {
         firstLoadVaddr = 0;
-        loadSegments = new List<(ulong Vaddr, ulong MemSize)>(4);
+        loadSegments = new List<(ulong Vaddr, ulong MemSize, uint Flags, ulong Offset)>(4);
         sections = new Dictionary<string, ElfSection>(StringComparer.Ordinal);
+        buildId = null;
 
         if (data.Length < 64) return false;
         // Magic 0x7F 'E' 'L' 'F', EI_CLASS=2 (64-bit), EI_DATA=1 (LSB)
@@ -523,7 +571,9 @@ public static class ElfSymbolResolver
 
         ulong dataLen = (ulong)data.Length;
 
-        // Collect all PT_LOAD segments (for module bounds including .bss) and find first offset-0 segment for load-bias
+        // Collect all PT_LOAD segments (for module bounds including .bss, with their
+        // permission flags) and find the first offset-0 segment for the load bias.
+        // PT_NOTE segments are scanned for the GNU build-id at the same time.
         bool foundFirstLoad = false;
         if (phoff > 0 && phentsize >= 56 && phnum > 0)
         {
@@ -534,10 +584,17 @@ public static class ElfSymbolResolver
                 ulong off = phoff + delta;
                 if (56UL > dataLen - off) break;
                 uint pType = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)off, 4));
-                if (pType != PtLoad) continue;
+                uint pFlags = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(off + 4), 4));
                 ulong pOffset = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 8), 8));
                 ulong pVaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 16), 8));
+                ulong pFilesz = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 32), 8));
                 ulong pMemsz = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(off + 40), 8));
+                if (pType == PtNote && buildId == null)
+                {
+                    buildId = TryReadBuildIdNote(data, pOffset, pFilesz);
+                    continue;
+                }
+                if (pType != PtLoad) continue;
                 if (!foundFirstLoad && pOffset == 0)
                 {
                     firstLoadVaddr = pVaddr;
@@ -545,7 +602,7 @@ public static class ElfSymbolResolver
                 }
                 if (pMemsz > 0)
                 {
-                    loadSegments.Add((pVaddr, pMemsz));
+                    loadSegments.Add((pVaddr, pMemsz, pFlags, pOffset));
                 }
             }
         }
@@ -572,6 +629,7 @@ public static class ElfSymbolResolver
 
             uint nameIdx = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)hdrOff, 4));
             uint type = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(hdrOff + 4), 4));
+            ulong flags = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 8), 8));
             ulong vaddr = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 16), 8));
             ulong fileOff = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 24), 8));
             ulong size = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan((int)(hdrOff + 32), 8));
@@ -586,6 +644,7 @@ public static class ElfSymbolResolver
                 {
                     Name = name,
                     Type = type,
+                    Flags = flags,
                     Vaddr = vaddr,
                     FileOffset = fileOff,
                     Size = size
@@ -593,7 +652,50 @@ public static class ElfSymbolResolver
             }
         }
 
+        // Fall back to the .note.gnu.build-id section when no PT_NOTE carried it.
+        if (buildId == null
+            && sections.TryGetValue(".note.gnu.build-id", out var noteSec)
+            && noteSec.Type != ShtNoBits)
+        {
+            buildId = TryReadBuildIdNote(data, noteSec.FileOffset, noteSec.Size);
+        }
+
         return sections.ContainsKey(".text") && sections.ContainsKey(".rodata");
+    }
+
+    /// <summary>
+    /// Extracts the GNU build-id (NT_GNU_BUILD_ID, type 3, name "GNU") from an ELF note
+    /// segment/section as lowercase hex. Returns null when absent or malformed; the
+    /// caller then relies on the file SHA-256 for build identification.
+    /// </summary>
+    internal static string? TryReadBuildIdNote(byte[] data, ulong offset, ulong size)
+    {
+        ulong dataLen = (ulong)data.Length;
+        if (offset > dataLen || size > dataLen - offset || size < 12)
+            return null;
+
+        ulong pos = offset;
+        ulong end = offset + size;
+        while (pos + 12 <= end)
+        {
+            uint nameSize = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)pos, 4));
+            uint descSize = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(pos + 4), 4));
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)(pos + 8), 4));
+            ulong nameOff = pos + 12;
+            ulong descOff = nameOff + ((nameSize + 3UL) & ~3UL);
+            ulong next = descOff + ((descSize + 3UL) & ~3UL);
+            if (descOff > end || next > end || next <= pos)
+                return null;
+
+            if (type == 3 && nameSize == 4 && descSize >= 8 && descSize <= 64
+                && data[nameOff] == (byte)'G' && data[nameOff + 1] == (byte)'N'
+                && data[nameOff + 2] == (byte)'U' && data[nameOff + 3] == 0)
+            {
+                return Convert.ToHexString(data.AsSpan((int)descOff, (int)descSize)).ToLowerInvariant();
+            }
+            pos = next;
+        }
+        return null;
     }
 
     private static string ReadNullTerminatedAscii(byte[] data, ulong tableOff, ulong tableSize, uint nameIdx)

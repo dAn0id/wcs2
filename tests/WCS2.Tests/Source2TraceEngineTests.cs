@@ -18,6 +18,9 @@ namespace WCS2.Tests;
 // Only the actual libserver.so physics query needs a live CS2 server.
 public sealed unsafe class Source2TraceEngineTests : IDisposable
 {
+    private const string FakeBuildId = "0123456789abcdef0123456789abcdef01234567";
+    private const string FakeSha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
     private sealed class FakeModule : ElfLoadedModule
     {
         public Func<ElfResolvedSymbols> DynamicHandler = () => new ElfResolvedSymbols();
@@ -25,10 +28,16 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         public int DynamicCalls;
         public readonly List<string> SignatureCalls = [];
 
-        public FakeModule(ElfModuleBounds? bounds = null, IntPtr runtimeBase = default)
+        public FakeModule(ElfModuleBounds? bounds = null, IntPtr runtimeBase = default,
+            string? buildId = FakeBuildId, string? sha256 = FakeSha256)
             : base([], runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
-                bounds ?? ElfModuleBounds.Empty,
-                new Dictionary<string, ElfSymbolResolver.ElfSection>())
+                bounds ?? new ElfModuleBounds
+                {
+                    RuntimeBase = runtimeBase == default ? (IntPtr)0x10000 : runtimeBase,
+                    LoadRanges = [new ElfAddressRange(1, ulong.MaxValue, 7)]
+                },
+                new Dictionary<string, ElfSymbolResolver.ElfSection>(),
+                buildId, sha256)
         {
         }
 
@@ -121,11 +130,17 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         return module;
     }
 
+    private static GamedataConfig VerifiedGamedata(string mode = "auto")
+    {
+        var gamedata = new GamedataConfig { ResolutionMode = mode };
+        gamedata.AbiGate.VerifiedBuildIds.Add(FakeBuildId);
+        return gamedata;
+    }
+
     private Source2TraceEngine Engine(FakeModule? module, bool enabled = true,
         string mode = "auto", Action? onLoad = null)
     {
-        var gamedata = new GamedataConfig { ResolutionMode = mode };
-        return new Source2TraceEngine(NullLogger.Instance, enabled, gamedata,
+        return new Source2TraceEngine(NullLogger.Instance, enabled, VerifiedGamedata(mode),
             (_, _) => { onLoad?.Invoke(); return module; });
     }
 
@@ -156,7 +171,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         Assert.Contains("failed to initialize", engine.RunDiagnosticSelfTest(Vector3.Zero));
 
         // Loader throwing is caught the same way.
-        var throwing = new Source2TraceEngine(NullLogger.Instance, true, new GamedataConfig(),
+        var throwing = new Source2TraceEngine(NullLogger.Instance, true, VerifiedGamedata(),
             (_, _) => throw new InvalidOperationException("boom"));
         Assert.False(throwing.IsAvailable);
 
@@ -298,7 +313,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         // Invalid RIP bounds / empty pattern reject that signature entry
         // without consulting the module scanner.
         var module = CompleteModule();
-        var gamedata = new GamedataConfig { ResolutionMode = "gamedata" };
+        var gamedata = VerifiedGamedata("gamedata");
         gamedata.LinuxSignatures.GameTraceManager = new SignatureEntry
         {
             Pattern = "48 8D 05", RipOffset = 99, InstrSize = 7
@@ -317,7 +332,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
     {
         int loads = 0;
         var module = CompleteModule();
-        var gamedata = new GamedataConfig { ResolutionMode = "dynamic" };
+        var gamedata = VerifiedGamedata("dynamic");
         var engine = new Source2TraceEngine(NullLogger.Instance, false, gamedata,
             (_, _) => { loads++; return module; });
         Assert.False(engine.IsAvailable);
@@ -327,18 +342,18 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         Assert.Equal(1, loads);
 
         // Unchanged config reuses cached symbols (no module reload)...
-        engine.Reload(true, new GamedataConfig { ResolutionMode = "dynamic" });
+        engine.Reload(true, VerifiedGamedata("dynamic"));
         Assert.Equal(1, loads);
         // ...and clears a prior self-test failure.
         engine.DisableAfterFailedProbes("test");
         Assert.False(engine.IsAvailable);
         Assert.False(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
-        engine.Reload(true, new GamedataConfig { ResolutionMode = "dynamic" });
+        engine.Reload(true, VerifiedGamedata("dynamic"));
         Assert.True(engine.IsAvailable);
         Assert.Equal(1, loads);
 
         // Changed gamedata forces re-resolution.
-        var changed = new GamedataConfig { ResolutionMode = "dynamic" };
+        var changed = VerifiedGamedata("dynamic");
         changed.Dynamic.TraceShapeVprofString = "Other/String";
         engine.Reload(true, changed);
         Assert.Equal(2, loads);
@@ -445,4 +460,161 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset(IntPtr.Zero, (IntPtr)0x1000));
         Assert.Equal("+?", Source2TraceEngine.FormatRelOffset((IntPtr)0x1100, IntPtr.Zero));
     }
+    // ------------------------------------------------------------------
+    // ABI build gate (audit H3), pattern strength (M1), gamedata null normalization
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void AbiGate_UnknownBuild_BlocksTracerAndProbeWithoutNativeCall()
+    {
+        // Default gamedata records no verified builds: the tracer must stay disabled
+        // and neither resolution nor the self-test probe may touch native code.
+        var module = CompleteModule();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, new GamedataConfig(),
+            (_, _) => module);
+
+        Assert.True(engine.IsEnabled);
+        Assert.False(engine.IsAvailable);
+        Assert.True(engine.AbiGateBlocked);
+        Assert.Equal(FakeBuildId, engine.ModuleBuildId);
+        Assert.Equal(0, module.DynamicCalls);
+        Assert.Empty(module.SignatureCalls);
+        Assert.False(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
+        Assert.Equal(ProbeResult.Failed, engine.VerifyAtOrigin(Vector3.Zero, null, out string summary));
+        Assert.Contains("abi-gate", summary);
+        Assert.Contains("ABI build gate", engine.RunDiagnosticSelfTest(Vector3.Zero));
+        Assert.Equal(0, native.Calls);
+    }
+
+    [Fact]
+    public void AbiGate_VerifiedBySha256OrFormattedBuildId_AllowsTracer()
+    {
+        var bySha = new GamedataConfig { ResolutionMode = "dynamic" };
+        bySha.AbiGate.VerifiedSha256.Add(FakeSha256.ToUpperInvariant());
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, bySha,
+            (_, _) => CompleteModule());
+        Assert.True(engine.IsAvailable);
+
+        // Build-ids pasted with separators/uppercase normalize to the same value.
+        var byBuildId = new GamedataConfig { ResolutionMode = "dynamic" };
+        byBuildId.AbiGate.VerifiedBuildIds.Add("01234567-89AB-CDEF-0123-456789ABCDEF01234567");
+        engine = new Source2TraceEngine(NullLogger.Instance, true, byBuildId,
+            (_, _) => CompleteModule());
+        Assert.True(engine.IsAvailable);
+    }
+
+    [Fact]
+    public void AbiGate_OperatorOverride_AllowsUnverifiedBuild()
+    {
+        var gamedata = new GamedataConfig { ResolutionMode = "dynamic" };
+        gamedata.AbiGate.AllowUnverifiedBuild = true;
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata,
+            (_, _) => CompleteModule());
+        Assert.True(engine.IsAvailable);
+        Assert.False(engine.AbiGateBlocked);
+    }
+
+    [Fact]
+    public void AbiGate_ReloadAfterRecordingBuildId_EnablesTracer()
+    {
+        var module = CompleteModule();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true,
+            new GamedataConfig { ResolutionMode = "dynamic" }, (_, _) => module);
+        Assert.False(engine.IsAvailable);
+
+        // Operator records the build-id from the log and reloads: fingerprint change
+        // must force re-initialization instead of reusing the blocked state.
+        engine.Reload(true, VerifiedGamedata("dynamic"));
+        Assert.True(engine.IsAvailable);
+
+        // Removing the verification (or the override) blocks again on reload.
+        engine.Reload(true, new GamedataConfig { ResolutionMode = "dynamic" });
+        Assert.False(engine.IsAvailable);
+        Assert.True(engine.AbiGateBlocked);
+        Assert.Equal(0, native.Calls);
+    }
+
+    [Theory]
+    [InlineData(null, null, false, (int)Source2TraceEngine.AbiGateDecision.Blocked)]
+    [InlineData(null, null, true, (int)Source2TraceEngine.AbiGateDecision.AllowedByOverride)]
+    [InlineData("abc", null, false, (int)Source2TraceEngine.AbiGateDecision.Blocked)]
+    public void AbiGate_EvaluationDefaultsToBlocked(
+        string? buildId, string? sha256, bool allowOverride, int expected)
+    {
+        var gate = new AbiGateConfig { AllowUnverifiedBuild = allowOverride };
+        Assert.Equal(expected, (int)Source2TraceEngine.EvaluateAbiGate(buildId, sha256, gate));
+        Assert.Equal(Source2TraceEngine.AbiGateDecision.Blocked,
+            Source2TraceEngine.EvaluateAbiGate(buildId, sha256, null));
+    }
+
+    [Fact]
+    public void GamedataNulls_AreNormalizedAndGateStaysClosed()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "wcs2-gamedata-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "gamedata.json"), """
+                {
+                  "resolution_mode": null,
+                  "abi_gate": null,
+                  "dynamic": null,
+                  "linux_signatures": {
+                    "trace_shape": null,
+                    "game_trace_manager": { "pattern": null },
+                    "trace_filter_vtable": null
+                  }
+                }
+                """);
+            GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
+            Assert.Equal("auto", loaded.ResolutionMode);
+            Assert.NotNull(loaded.AbiGate);
+            Assert.False(loaded.AbiGate.AllowUnverifiedBuild);
+            Assert.NotNull(loaded.Dynamic);
+            Assert.NotNull(loaded.Dynamic.TraceShapeVprofString);
+            Assert.NotNull(loaded.LinuxSignatures.TraceShape);
+            Assert.Equal(string.Empty, loaded.LinuxSignatures.TraceShape.Pattern);
+            Assert.Equal(string.Empty, loaded.LinuxSignatures.GameTraceManager.Pattern);
+
+            // Null lists/entries inside abi_gate normalize away instead of crashing.
+            File.WriteAllText(Path.Combine(dir, "gamedata.json"), """
+                { "abi_gate": { "verified_build_ids": [null, "", "not-hex!"], "verified_sha256": null } }
+                """);
+            loaded = GamedataConfig.Load(dir, NullLogger.Instance);
+            Assert.Empty(loaded.AbiGate.VerifiedBuildIds);
+            Assert.Empty(loaded.AbiGate.VerifiedSha256);
+
+            // An engine built from all-null sub-configs does not crash; the gate
+            // simply keeps the tracer disabled.
+            var malformed = new GamedataConfig
+            {
+                ResolutionMode = null!,
+                AbiGate = null!,
+                Dynamic = null!,
+                LinuxSignatures = null!
+            };
+            var engine = new Source2TraceEngine(NullLogger.Instance, true, malformed,
+                (_, _) => CompleteModule());
+            Assert.False(engine.IsAvailable);
+            Assert.True(engine.AbiGateBlocked);
+            Assert.Equal(0, native.Calls);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Fingerprint_ChangesWithAbiGate()
+    {
+        var a = VerifiedGamedata();
+        var b = new GamedataConfig();
+        Assert.NotEqual(Source2TraceEngine.ComputeGamedataFingerprint(a),
+            Source2TraceEngine.ComputeGamedataFingerprint(b));
+        b.AbiGate.AllowUnverifiedBuild = true;
+        Assert.NotEqual(Source2TraceEngine.ComputeGamedataFingerprint(a),
+            Source2TraceEngine.ComputeGamedataFingerprint(b));
+    }
+
 }
