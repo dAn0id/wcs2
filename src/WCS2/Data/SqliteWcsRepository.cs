@@ -43,9 +43,17 @@ public sealed class SqliteWcsRepository : IWcsRepository
     // Serializes online backups so menu and console triggers can never race
     // the same-second file-name suffix check or the rotation prune.
     private readonly SemaphoreSlim _backupGate = new(1, 1);
-    private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
+    private readonly List<(long Seq, long FailedBaseline, TaskCompletionSource<bool> Tcs)> _flushWaiters = new();
     private long _nextSeq;
     private long _completedSeq;
+    // Number of queued jobs that finished without persisting (save failed after
+    // retries, admin-log/stats insert failed, forget failed). Flush waiters compare
+    // against their baseline so a flush never reports success over a dropped write.
+    private long _failedWriteCount;
+    // Disconnected-recovery snapshots scheduled but not yet re-queued. A flush
+    // must not report success while one is outstanding: its data is not in the
+    // database yet, so a load/backup would silently miss it (M7).
+    private int _pendingRecoveries;
     private bool _accepting = true;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
@@ -506,8 +514,15 @@ public sealed class SqliteWcsRepository : IWcsRepository
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
 
-        // Drain any queued background writes first so fast reconnects (e.g. `retry`) never read stale pre-disconnect data
-        await FlushAsync();
+        // Drain any queued background writes first so fast reconnects (e.g. `retry`)
+        // never read stale pre-disconnect data. If the flush cannot be confirmed
+        // (timeout, or a queued write failed), refuse the stale read: the caller
+        // retries the load instead of hydrating a session on outdated progress
+        // that a later save would then roll back (M7).
+        if (!await FlushAsync())
+            throw new InvalidOperationException(
+                "Queued database writes could not be flushed before loading the player; " +
+                "refusing to read potentially stale progress. The load will be retried.");
 
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
@@ -689,7 +704,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecutePlayerSaveAsync(PendingPlayerSave save)
+    private async Task<bool> ExecutePlayerSaveAsync(PendingPlayerSave save)
     {
         var pCopy = save.Player;
         var rCopy = save.Races;
@@ -698,6 +713,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         try
         {
             await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+            return true;
         }
         catch (Exception ex)
         {
@@ -724,7 +740,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 }
 
                 int nextAttempt = recoveryAttempt + 1;
-                void Retry() => EnqueueSaveJob(pCopy, rCopy, sCopy, save.Generation, nextAttempt, mergeUnderExisting: true);
+                Interlocked.Increment(ref _pendingRecoveries);
+                void Retry()
+                {
+                    bool queued = EnqueueSaveJob(pCopy, rCopy, sCopy, save.Generation, nextAttempt, mergeUnderExisting: true);
+                    lock (_queueGate)
+                    {
+                        Interlocked.Decrement(ref _pendingRecoveries);
+                        if (!queued)
+                            _failedWriteCount++;
+                        ReleaseFlushWaitersLocked();
+                    }
+                }
                 if (ScheduleRecoveryForTest is { } schedule)
                 {
                     schedule(Retry);
@@ -774,6 +801,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
             {
                 ScheduleDisconnectedRecovery();
             }
+            // Not persisted (a recovery snapshot may still land later): flush
+            // waiters covering this job must not report success (M7).
+            return false;
         }
     }
 
@@ -1116,7 +1146,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return tcs.Task;
     }
 
-    private async Task ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
+    private async Task<bool> ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
     {
         try
         {
@@ -1128,11 +1158,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
             int players = await conn.ExecuteAsync("DELETE FROM players WHERE steamid = @Id;", new { Id = id }, tx);
             tx.Commit();
             tcs.TrySetResult(new PlayerDataRowCounts(players, races, skills));
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[WCS2] Failed to forget stored data for SteamID {SteamId}.", steamId);
             tcs.TrySetException(ex);
+            return false;
         }
     }
 
@@ -1155,20 +1187,22 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecuteResetRaceStatsAsync()
+    private async Task<bool> ExecuteResetRaceStatsAsync()
     {
         try
         {
             using var conn = OpenConnection();
             await conn.ExecuteAsync("DELETE FROM race_stats;");
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[WCS2] Race stats reset failed.");
+            return false;
         }
     }
 
-    private async Task ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
+    private async Task<bool> ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
     {
         try
         {
@@ -1189,11 +1223,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     tx);
             }
             tx.Commit();
+            return true;
         }
         catch (Exception ex)
         {
             // Stats are best-effort balance data; a failed flush must never affect gameplay
             _logger.LogWarning(ex, "[WCS2] Race stats flush failed; dropping {Count} delta row(s).", copy.Count);
+            return false;
         }
     }
 
@@ -1247,7 +1283,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return true;
     }
 
-    private async Task ExecuteAdminLogAsync(AdminLogRecord entry)
+    private async Task<bool> ExecuteAdminLogAsync(AdminLogRecord entry)
     {
         try
         {
@@ -1266,11 +1302,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     TargetSid = unchecked((long)entry.TargetSteamId),
                     entry.Details
                 });
+            return true;
         }
         catch (Exception ex)
         {
             // Best-effort audit logging: never disrupt admin actions
             _logger.LogWarning(ex, "[WCS2] Admin audit log insert failed for action '{Action}'.", entry.Action);
+            return false;
         }
     }
 
@@ -1397,26 +1435,32 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     }
                 }
 
+                bool persisted = true;
                 try
                 {
                     if (playerSave != null)
-                        await ExecutePlayerSaveAsync(playerSave);
+                        persisted = await ExecutePlayerSaveAsync(playerSave);
                     else if (forgetSteamId is ulong delId && forgetCompletion != null)
-                        await ExecuteForgetPlayerAsync(delId, forgetCompletion);
+                        persisted = await ExecuteForgetPlayerAsync(delId, forgetCompletion);
                     else if (adminLog != null)
-                        await ExecuteAdminLogAsync(adminLog);
+                        persisted = await ExecuteAdminLogAsync(adminLog);
                     else if (resetRaceStats)
-                        await ExecuteResetRaceStatsAsync();
+                        persisted = await ExecuteResetRaceStatsAsync();
                     else if (raceStats is { Count: > 0 })
-                        await ExecuteRaceStatsAsync(raceStats);
+                        persisted = await ExecuteRaceStatsAsync(raceStats);
+                    // A player job whose pending save was discarded by a forget is
+                    // intentionally a no-op, not a failed write.
                 }
                 catch (Exception ex)
                 {
+                    persisted = false;
                     _logger.LogError(ex, "[WCS2] SQLite background write failed.");
                 }
 
                 lock (_queueGate)
                 {
+                    if (!persisted)
+                        _failedWriteCount++;
                     if (job.Seq > _completedSeq)
                         _completedSeq = job.Seq;
                     ReleaseFlushWaitersLocked();
@@ -1425,25 +1469,30 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
         catch (OperationCanceledException)
         {
-            // Normal shutdown
+            // Shutdown with work still queued: the finally block reports the loss.
         }
         finally
         {
             lock (_queueGate)
             {
+                if (_nextSeq - _completedSeq > 0 || _writeQueue.Count > 0 || _pendingPlayers.Count > 0)
+                    _failedWriteCount++;
                 _completedSeq = Math.Max(_completedSeq, _nextSeq);
-                ReleaseFlushWaitersLocked();
+                ReleaseFlushWaitersLocked(force: true);
             }
         }
     }
 
-    private void ReleaseFlushWaitersLocked()
+    private void ReleaseFlushWaitersLocked(bool force = false)
     {
         for (int i = _flushWaiters.Count - 1; i >= 0; i--)
         {
-            if (_flushWaiters[i].Seq <= _completedSeq)
+            if (_flushWaiters[i].Seq <= _completedSeq
+                && (force || Volatile.Read(ref _pendingRecoveries) == 0))
             {
-                _flushWaiters[i].Tcs.TrySetResult();
+                // Honest result: false when any job covered by this flush failed
+                // to persist or was dropped at shutdown.
+                _flushWaiters[i].Tcs.TrySetResult(_failedWriteCount == _flushWaiters[i].FailedBaseline);
                 _flushWaiters.RemoveAt(i);
             }
         }
@@ -1463,19 +1512,25 @@ public sealed class SqliteWcsRepository : IWcsRepository
     // waiting out the production 5s flush timeout.
     internal async Task<bool> FlushAsync(TimeSpan timeout)
     {
-        TaskCompletionSource tcs;
+        TaskCompletionSource<bool> tcs;
         lock (_queueGate)
         {
             if (IsDisposed || !_accepting) return false;
-            if (_completedSeq >= _nextSeq) return true;
-            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _flushWaiters.Add((_nextSeq, tcs));
+            if (_completedSeq >= _nextSeq && Volatile.Read(ref _pendingRecoveries) == 0) return true;
+            tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushWaiters.Add((_nextSeq, _failedWriteCount, tcs));
         }
 
         try
         {
-            await tcs.Task.WaitAsync(timeout);
-            return true;
+            bool persisted = await tcs.Task.WaitAsync(timeout);
+            if (!persisted)
+            {
+                _logger.LogWarning(
+                    "[WCS2] SQLite FlushAsync completed but at least one queued write failed to persist; " +
+                    "the database may be missing the latest save(s).");
+            }
+            return persisted;
         }
         catch (TimeoutException)
         {
