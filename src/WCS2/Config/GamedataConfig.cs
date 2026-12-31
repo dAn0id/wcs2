@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 
 namespace WCS2.Config;
 
@@ -47,10 +48,9 @@ public sealed class GamedataConfig
 
         try
         {
-            string json = Core.RaceRegistry.ReadConfigTextLimited(path, Core.RaceRegistry.MaxMainConfigBytes);
+            string json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxGamedataBytes);
             var cfg = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
-            cfg.Dynamic ??= new DynamicGamedataConfig();
-            cfg.LinuxSignatures ??= new LinuxSignaturesConfig();
+            cfg.Normalize();
             logger.LogInformation("[WCS2] Loaded gamedata.json (resolution_mode={Mode}).", cfg.ResolutionMode);
             return cfg;
         }
@@ -59,6 +59,33 @@ public sealed class GamedataConfig
             logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to built-in defaults.", path);
             return new GamedataConfig();
         }
+    }
+
+    // Explicit JSON nulls in nested objects/fields coalesce to defaults so
+    // the trace engine never dereferences them (audit low).
+    internal void Normalize()
+    {
+        if (string.IsNullOrWhiteSpace(ResolutionMode)) ResolutionMode = "auto";
+        Dynamic ??= new DynamicGamedataConfig();
+        Dynamic.TraceShapeVprofString = Clean(Dynamic.TraceShapeVprofString, "Physics/TraceShape (Server)");
+        Dynamic.TraceFilterRttiName = Clean(Dynamic.TraceFilterRttiName, "12CTraceFilter");
+        LinuxSignatures ??= new LinuxSignaturesConfig();
+        LinuxSignatures.TraceShape = CleanEntry(LinuxSignatures.TraceShape);
+        LinuxSignatures.GameTraceManager = CleanEntry(LinuxSignatures.GameTraceManager);
+        LinuxSignatures.TraceFilterVtable = CleanEntry(LinuxSignatures.TraceFilterVtable);
+    }
+
+    private static string Clean(string? value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback
+            : value.Length > 512 ? value[..512] : value;
+
+    private static SignatureEntry CleanEntry(SignatureEntry? entry)
+    {
+        entry ??= new SignatureEntry();
+        entry.Pattern = Clean(entry.Pattern, string.Empty);
+        entry.RipOffset = Math.Clamp(entry.RipOffset, 0, 4096);
+        entry.InstrSize = Math.Clamp(entry.InstrSize, 0, 4096);
+        return entry;
     }
 }
 

@@ -11,6 +11,16 @@ namespace WCS2.Config;
 /// </summary>
 public sealed class RaceDefinition
 {
+    // Sanitize caps (audit M10): generous bounds that only fire on malformed
+    // custom configs, keeping level arithmetic far from int overflow.
+    public const int MaxRequiredLevel = 100_000;
+    public const int MaxRaceLevel = 100_000;
+    public const int MaxTeamLimit = 64;
+    public const int MaxSkillLevel = 1_000;
+    public const int MaxEffectiveLevel = 1_000_000;
+    public const float MaxCooldownSeconds = 3_600f;
+    public const float MaxActionDelaySeconds = 300f;
+
     // --- Identity & Access Constraints ---
 
     // Null preserves the built-in selection for older race files. Empty explicitly opts out.
@@ -95,7 +105,9 @@ public sealed class RaceDefinition
     /// </summary>
     public int GetEffectiveMaxLevel()
     {
-        int skillSum = 0;
+        // Long arithmetic + hard cap: an unsanitized custom race (huge skill
+        // max_levels) must not wrap the sum negative (audit M10).
+        long skillSum = 0;
         if (Skills != null)
         {
             for (int i = 0; i < Skills.Count; i++)
@@ -106,10 +118,10 @@ public sealed class RaceDefinition
             }
         }
 
-        if (skillSum <= 0)
-            return Math.Max(MaxLevel, 32);
-
-        return MaxLevel <= 0 ? skillSum : Math.Max(MaxLevel, skillSum);
+        long effective = skillSum <= 0
+            ? Math.Max((long)MaxLevel, 32)
+            : MaxLevel <= 0 ? skillSum : Math.Max((long)MaxLevel, skillSum);
+        return (int)Math.Clamp(effective, 1, MaxEffectiveLevel);
     }
 
     [JsonIgnore]
@@ -121,77 +133,114 @@ public sealed class RaceDefinition
     /// </summary>
     public void ValidateAndSanitize(ILogger? logger = null, Action<string, string>? onWarning = null)
     {
-        if (RequiredLevel < 0)
+        void Warn(string field, string message)
         {
-            logger?.LogWarning("[WCS2] Race '{Key}' has negative required_level ({RequiredLevel}); clamping to 0.", Key, RequiredLevel);
-            onWarning?.Invoke("required_level", $"Negative value ({RequiredLevel}); clamping to 0.");
-            RequiredLevel = 0;
+            logger?.LogWarning("[WCS2] Race '{Key}' {Field}: {Message}", Key, field, message);
+            onWarning?.Invoke(field, message);
         }
 
-        if (MaxLevel < 0)
+        int ClampField(string field, int value, int min, int max)
         {
-            logger?.LogWarning("[WCS2] Race '{Key}' has negative max_level ({MaxLevel}); clamping to 0.", Key, MaxLevel);
-            onWarning?.Invoke("max_level", $"Negative value ({MaxLevel}); clamping to 0.");
-            MaxLevel = 0;
+            int clamped = Math.Clamp(value, min, max);
+            if (clamped != value)
+                Warn(field, $"Value {value} out of [{min}, {max}]; clamping to {clamped}.");
+            return clamped;
         }
 
-        if (TeamLimit < 0)
-        {
-            logger?.LogWarning("[WCS2] Race '{Key}' has negative team_limit ({TeamLimit}); clamping to 0.", Key, TeamLimit);
-            onWarning?.Invoke("team_limit", $"Negative value ({TeamLimit}); clamping to 0.");
-            TeamLimit = 0;
-        }
+        RequiredLevel = ClampField("required_level", RequiredLevel, 0, MaxRequiredLevel);
+        MaxLevel = ClampField("max_level", MaxLevel, 0, MaxRaceLevel);
+        TeamLimit = ClampField("team_limit", TeamLimit, 0, MaxTeamLimit);
 
         if (RestrictTeam < 0 || RestrictTeam > 3)
         {
-            logger?.LogWarning("[WCS2] Race '{Key}' has invalid restrict_team ({RestrictTeam}); clamping to 0.", Key, RestrictTeam);
-            onWarning?.Invoke("restrict_team", $"Invalid value ({RestrictTeam}); clamping to 0.");
+            Warn("restrict_team", $"Invalid value ({RestrictTeam}); clamping to 0.");
             RestrictTeam = 0;
         }
 
+        // Normalize explicit JSON nulls so later passes never dereference them
+        // (audit low: skills [null] / null collections in custom configs).
+        Categories = CleanStrings(Categories);
+        AllowedWeapons = CleanStrings(AllowedWeapons);
+        RestrictedWeapons = CleanStrings(RestrictedWeapons);
+        SpawnActions ??= new List<SkillActionConfig>();
+        DeathActions ??= new List<SkillActionConfig>();
+        RoundStartActions ??= new List<SkillActionConfig>();
+        RoundEndActions ??= new List<SkillActionConfig>();
+        Skills ??= new List<SkillDefinition>();
+        Skills.RemoveAll(skill => skill == null);
+
         // allowed_weapons takes precedence everywhere it is applied, so a
         // restricted_weapons list next to it would be silently ignored.
-        bool hasAllowed = AllowedWeapons != null && AllowedWeapons.Any(w => !string.IsNullOrWhiteSpace(w));
-        bool hasRestricted = RestrictedWeapons != null && RestrictedWeapons.Any(w => !string.IsNullOrWhiteSpace(w));
+        bool hasAllowed = AllowedWeapons.Count > 0;
+        bool hasRestricted = RestrictedWeapons.Count > 0;
         if (hasAllowed && hasRestricted)
         {
-            logger?.LogWarning(
-                "[WCS2] Race '{Key}' defines both allowed_weapons and restricted_weapons; allowed_weapons takes precedence and restricted_weapons is ignored.",
-                Key);
-            onWarning?.Invoke("restricted_weapons",
+            Warn("restricted_weapons",
                 "Both allowed_weapons and restricted_weapons are set; allowed_weapons takes precedence and restricted_weapons is ignored. Remove one of the two lists.");
         }
-
-        if (Skills == null) return;
 
         var seenSkillKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < Skills.Count; i++)
         {
             var skill = Skills[i];
-            if (skill == null) continue;
 
-            if (skill.MaxLevel < 1)
-            {
-                logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has invalid max_level ({MaxLevel}); clamping to 1.",
-                    Key, skill.Key, skill.MaxLevel);
-                onWarning?.Invoke($"skills[{i}].max_level", $"Skill '{skill.Key}' has invalid value ({skill.MaxLevel}); clamping to 1.");
-                skill.MaxLevel = 1;
-            }
-
-            if (skill.RequiredLevel < 0)
-            {
-                logger?.LogWarning("[WCS2] Race '{RaceKey}' skill '{SkillKey}' has negative required_level ({RequiredLevel}); clamping to 0.",
-                    Key, skill.Key, skill.RequiredLevel);
-                onWarning?.Invoke($"skills[{i}].required_level", $"Skill '{skill.Key}' has negative value ({skill.RequiredLevel}); clamping to 0.");
-                skill.RequiredLevel = 0;
-            }
+            skill.MaxLevel = ClampField($"skills[{i}].max_level", skill.MaxLevel, 1, MaxSkillLevel);
+            skill.RequiredLevel = ClampField(
+                $"skills[{i}].required_level", skill.RequiredLevel, 0, MaxRequiredLevel);
+            skill.Cooldowns = SanitizeCooldowns(skill.Cooldowns, i, Warn);
+            skill.Chances = SanitizeChances(skill.Chances, i, Warn);
+            skill.Weapons = CleanStrings(skill.Weapons);
+            skill.Actions ??= new List<SkillActionConfig>();
+            skill.Actions.RemoveAll(a => a == null);
 
             if (!string.IsNullOrWhiteSpace(skill.Key) && !seenSkillKeys.Add(skill.Key))
-            {
-                logger?.LogWarning("[WCS2] Race '{RaceKey}' defines duplicate skill key '{SkillKey}'.", Key, skill.Key);
-                onWarning?.Invoke($"skills[{i}].key", $"Duplicate skill key '{skill.Key}'.");
-            }
+                Warn($"skills[{i}].key", $"Duplicate skill key '{skill.Key}'.");
         }
+    }
+
+    private static List<string> CleanStrings(List<string>? values)
+        => values == null
+            ? new List<string>()
+            : values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToList();
+
+    // Cooldowns: finite, [0, MaxCooldownSeconds]; NaN becomes "no cooldown".
+    private static List<float> SanitizeCooldowns(
+        List<float>? values, int skillIndex, Action<string, string> warn)
+    {
+        if (values == null) return new List<float>();
+        var result = new List<float>(Math.Min(values.Count, 1024));
+        bool changed = values.Count > 1024;
+        for (int i = 0; i < Math.Min(values.Count, 1024); i++)
+        {
+            float v = values[i];
+            float clamped = float.IsNaN(v) ? 0f : Math.Clamp(v, 0f, MaxCooldownSeconds);
+            if (clamped != v) changed = true;
+            result.Add(clamped);
+        }
+        if (changed)
+            warn($"skills[{skillIndex}].cooldowns",
+                $"Cooldowns clamped to finite [0, {MaxCooldownSeconds}] seconds (max 1024 entries).");
+        return result;
+    }
+
+    // Chances: finite, [0, 100]; NaN becomes the empty-list default of 100%.
+    private static List<float> SanitizeChances(
+        List<float>? values, int skillIndex, Action<string, string> warn)
+    {
+        if (values == null) return new List<float>();
+        var result = new List<float>(Math.Min(values.Count, 1024));
+        bool changed = values.Count > 1024;
+        for (int i = 0; i < Math.Min(values.Count, 1024); i++)
+        {
+            float v = values[i];
+            float clamped = float.IsNaN(v) ? 100f : Math.Clamp(v, 0f, 100f);
+            if (clamped != v) changed = true;
+            result.Add(clamped);
+        }
+        if (changed)
+            warn($"skills[{skillIndex}].chances",
+                "Chances clamped to finite [0, 100] (max 1024 entries).");
+        return result;
     }
 
     [JsonIgnore]
@@ -215,6 +264,7 @@ public sealed class RaceDefinition
     /// </summary>
     internal void PrecomputeMetadata()
     {
+        Skills ??= new List<SkillDefinition>();
         bool hasAttacker = false;
         bool hasVictim = false;
         bool hasNonLethalVictim = false;
@@ -507,16 +557,18 @@ public sealed class SkillDefinition
 
     public float GetCooldown(int skillLevel)
     {
-        if (Cooldowns.Count == 0 || skillLevel <= 0) return 0f;
+        if (Cooldowns == null || Cooldowns.Count == 0 || skillLevel <= 0) return 0f;
         int idx = Math.Clamp(skillLevel - 1, 0, Cooldowns.Count - 1);
-        return Cooldowns[idx];
+        float value = Cooldowns[idx];
+        return float.IsNaN(value) ? 0f : Math.Clamp(value, 0f, RaceDefinition.MaxCooldownSeconds);
     }
 
     public float GetChance(int skillLevel)
     {
-        if (Chances.Count == 0 || skillLevel <= 0) return 100f;
+        if (Chances == null || Chances.Count == 0 || skillLevel <= 0) return 100f;
         int idx = Math.Clamp(skillLevel - 1, 0, Chances.Count - 1);
-        return Chances[idx];
+        float value = Chances[idx];
+        return float.IsNaN(value) ? 100f : Math.Clamp(value, 0f, 100f);
     }
 }
 
@@ -599,38 +651,51 @@ public sealed class SkillActionConfig
     /// </summary>
     public double GetLevelDouble(string key, int skillLevel, double defaultValue = 0.0)
     {
-        if (LevelValues.TryGetValue(key, out var list) && list.Count > 0)
+        // Null dictionaries/lists (explicit JSON nulls) and non-finite values
+        // (1e999 overflows to Infinity) fall back instead of throwing or
+        // propagating NaN/Infinity into gameplay math (audit M10/low).
+        if (LevelValues != null
+            && LevelValues.TryGetValue(key, out var list) && list is { Count: > 0 })
         {
             int idx = Math.Clamp(Math.Max(1, skillLevel) - 1, 0, list.Count - 1);
-            return list[idx];
+            return double.IsFinite(list[idx]) ? list[idx] : defaultValue;
         }
-        if (Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Number)
+        if (Params != null
+            && Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Number
+            && el.TryGetDouble(out double value) && double.IsFinite(value))
         {
-            return el.GetDouble();
+            return value;
         }
         return defaultValue;
     }
 
     public float GetLevelFloat(string key, int skillLevel, float defaultValue = 0f)
-        => (float)GetLevelDouble(key, skillLevel, defaultValue);
+    {
+        double value = GetLevelDouble(key, skillLevel, defaultValue);
+        return (float)Math.Clamp(value, float.MinValue, float.MaxValue);
+    }
 
     public int GetLevelInt(string key, int skillLevel, int defaultValue = 0)
-        => (int)Math.Round(GetLevelDouble(key, skillLevel, defaultValue));
+        => (int)Math.Clamp(Math.Round(GetLevelDouble(key, skillLevel, defaultValue)),
+            int.MinValue, int.MaxValue);
 
     public string GetString(string key, string defaultValue = "")
     {
-        if (Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String)
+        if (Params != null
+            && Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String)
             return el.GetString() ?? defaultValue;
         return defaultValue;
     }
 
     public bool GetBool(string key, bool defaultValue = false)
     {
-        if (Params.TryGetValue(key, out var el))
+        if (Params != null && Params.TryGetValue(key, out var el))
         {
             if (el.ValueKind == JsonValueKind.True) return true;
             if (el.ValueKind == JsonValueKind.False) return false;
-            if (el.ValueKind == JsonValueKind.Number) return el.GetInt32() != 0;
+            // 1.5 or > int.MaxValue must not throw FormatException (audit M10).
+            if (el.ValueKind == JsonValueKind.Number)
+                return el.TryGetDouble(out double value) && value != 0.0;
         }
         return defaultValue;
     }
@@ -638,7 +703,7 @@ public sealed class SkillActionConfig
     public List<string> GetStringList(string key)
     {
         var result = new List<string>();
-        if (Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Array)
+        if (Params != null && Params.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in el.EnumerateArray())
             {

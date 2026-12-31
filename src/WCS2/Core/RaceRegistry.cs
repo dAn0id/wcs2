@@ -21,20 +21,6 @@ public sealed class RaceRegistry
         WriteIndented = true
     };
 
-    // Config files are operator-edited text; anything beyond these sizes is a
-    // mistake or corruption, and reading it unbounded would be a memory risk.
-    internal const long MaxMainConfigBytes = 4 * 1024 * 1024;
-    internal const long MaxRaceConfigBytes = 2 * 1024 * 1024;
-
-    internal static string ReadConfigTextLimited(string path, long maxBytes)
-    {
-        long length = new FileInfo(path).Length;
-        if (length > maxBytes)
-            throw new InvalidDataException(
-                $"Config file '{path}' is {length} bytes, exceeding the {maxBytes}-byte safety limit; refusing to read it.");
-        return File.ReadAllText(path);
-    }
-
     private readonly ILogger _logger;
     private readonly Dictionary<string, RaceDefinition> _races = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _raceSourceFiles = new(StringComparer.OrdinalIgnoreCase);
@@ -101,9 +87,6 @@ public sealed class RaceRegistry
 
                     if (exists)
                     {
-                        // Keep the previous (possibly customized) tool as .bak before
-                        // overwriting it with the bundled version (M13).
-                        BackupFileBeforeOverwrite(destPath);
                         // Atomic swap via temp file so concurrent readers never observe a truncated tool file
                         string tmpPath = destPath + ".tmp";
                         File.Copy(srcPath, tmpPath, overwrite: true);
@@ -170,7 +153,8 @@ public sealed class RaceRegistry
         bool IsNew);
 
     private static string NormalizeConfigText(string path)
-        => ReadConfigTextLimited(path, MaxMainConfigBytes).Replace("\r\n", "\n").TrimEnd();
+        => ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxItemsConfigBytes)
+            .Replace("\r\n", "\n").TrimEnd();
 
     // Compares bundled defaults/configs against live configs using newline-normalized text to flag new or modified files
     public List<DefaultConfigDiff> GetDefaultConfigDiffs(string moduleDir)
@@ -219,38 +203,12 @@ public sealed class RaceRegistry
         return diffs;
     }
 
-    // Copies the current file to <path>.bak (atomic tmp + rename) before it is
-    // overwritten, so admin customizations are never silently destroyed (M13).
-    // Best-effort: a backup failure is logged but does not block the overwrite
-    // the admin explicitly requested.
-    private void BackupFileBeforeOverwrite(string path)
-    {
-        if (!File.Exists(path))
-            return;
-        try
-        {
-            string bakTmp = path + ".bak.tmp";
-            File.Copy(path, bakTmp, overwrite: true);
-            UnixFileMode? mode = TryGetUnixMode(path);
-            TryApplyUnixMode(bakTmp, mode);
-            File.Move(bakTmp, path + ".bak", overwrite: true);
-            _logger.LogInformation("[WCS2] Backed up '{Path}' to '{BakPath}' before overwriting it.", path, path + ".bak");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[WCS2] Failed to back up '{Path}' before overwriting it.", path);
-        }
-    }
-
-    // Copies a default config atomically via .tmp + rename with standard 0644 permissions on Linux.
-    // An existing (possibly customized) target is backed up to <target>.bak first.
-    private void CopyDefaultConfigFile(string sourcePath, string targetPath)
+    // Copies a default config atomically via .tmp + rename with standard 0644 permissions on Linux
+    private static void CopyDefaultConfigFile(string sourcePath, string targetPath)
     {
         string? dir = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
-
-        BackupFileBeforeOverwrite(targetPath);
 
         string tmpPath = targetPath + ".tmp";
         File.Copy(sourcePath, tmpPath, overwrite: true);
@@ -317,139 +275,47 @@ public sealed class RaceRegistry
     private WcsConfig LoadConfigInternal(string configDir, WcsConfig? fallback, List<ConfigValidationIssue>? issues)
     {
         var path = Path.Combine(configDir, "wcs.json");
-        // A real cold start (no previous config, not the validate dry-run) must
-        // never silently fall back to defaults: database_file, admins and the
-        // updater repo would quietly revert and progress would land in a fresh
-        // default database (H5). Restore wcs.json.bak when possible; otherwise
-        // return defaults flagged LoadFailedDegraded so the plugin disables
-        // persistence and telemetry instead of trusting them.
-        bool coldStart = fallback == null && issues == null;
-
         if (!File.Exists(path))
         {
+            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using {Mode}.",
+                path, fallback != null ? "previous config" : "defaults");
             issues?.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Warning,
                 "wcs.json",
                 "<file>",
                 "File not found; defaults would be used."));
-            if (fallback != null)
-            {
-                _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using previous config.", path);
-                return fallback;
-            }
-            if (coldStart && TryRestoreConfigBackup(path) is { } restoredMissing)
-                return restoredMissing;
-            if (coldStart)
-            {
-                _logger.LogError(
-                    "[WCS2] wcs.json not found at {Path} and no valid wcs.json.bak exists. " +
-                    "Refusing to silently use defaults (database_file/admins would revert); " +
-                    "running degraded without persistence. Restore wcs.json and restart.", path);
-                return new WcsConfig { TelemetryEnabled = false, LoadFailedDegraded = true };
-            }
-            _logger.LogWarning("[WCS2] wcs.json not found at {Path}, using defaults.", path);
-            return new WcsConfig();
+            return fallback ?? new WcsConfig();
         }
 
         try
         {
-            return ParseConfigFile(path, issues);
+            var json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxWcsConfigBytes);
+            var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
+            cfg.ValidateAndSanitize(_logger, issues != null
+                ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
+                : null);
+            _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
+                cfg.DefaultRace, cfg.XpInterval);
+            // WCS-99: real loads only (startup / wcs_reload), not the validate dry-run
+            // (issues != null). Console/logger only, never logs the token value.
+            if (issues == null
+                && TryGetUnixMode(path) is { } mode
+                && ConfigTokenPermissions.ShouldWarn(mode, !string.IsNullOrWhiteSpace(cfg.GitHubToken)))
+            {
+                _logger.LogWarning("{Warning}", ConfigTokenPermissions.BuildWarning(path, mode));
+            }
+            return cfg;
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping {Mode}.",
+                path, fallback != null ? "previous config" : "defaults");
             issues?.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Error,
                 "wcs.json",
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
-            if (fallback != null)
-            {
-                _logger.LogError(ex, "[WCS2] Failed to parse {Path}; keeping previous config.", path);
-                return fallback;
-            }
-            if (coldStart)
-            {
-                _logger.LogError(ex, "[WCS2] Failed to parse {Path} at cold start.", path);
-                if (TryRestoreConfigBackup(path) is { } restored)
-                    return restored;
-                QuarantineCorruptConfig(path);
-                _logger.LogError(
-                    "[WCS2] No valid wcs.json.bak to restore. Refusing to silently use defaults " +
-                    "(database_file/admins would revert and progress would land in a fresh default " +
-                    "database); running degraded without persistence. Fix wcs.json and restart.");
-                return new WcsConfig { TelemetryEnabled = false, LoadFailedDegraded = true };
-            }
-            _logger.LogError(ex, "[WCS2] Failed to parse {Path}; using defaults.", path);
-            return new WcsConfig { TelemetryEnabled = false };
-        }
-    }
-
-    private WcsConfig ParseConfigFile(string path, List<ConfigValidationIssue>? issues)
-    {
-        var json = ReadConfigTextLimited(path, MaxMainConfigBytes);
-        var cfg = JsonSerializer.Deserialize<WcsConfig>(ConfigText.ConvertTelemetry(json), JsonOpts) ?? new WcsConfig();
-        cfg.ValidateAndSanitize(_logger, issues != null
-            ? (field, msg) => issues.Add(new ConfigValidationIssue(ConfigValidationSeverity.Warning, "wcs.json", field, msg))
-            : null);
-        _logger.LogInformation("[WCS2] Loaded wcs.json (default_race={Race}, xp_interval={Interval}).",
-            cfg.DefaultRace, cfg.XpInterval);
-        // WCS-99: real loads only (startup / wcs_reload), not the validate dry-run
-        // (issues != null). Console/logger only, never logs the token value.
-        if (issues == null
-            && TryGetUnixMode(path) is { } mode
-            && ConfigTokenPermissions.ShouldWarn(mode, !string.IsNullOrWhiteSpace(cfg.GitHubToken)))
-        {
-            _logger.LogWarning("{Warning}", ConfigTokenPermissions.BuildWarning(path, mode));
-        }
-        return cfg;
-    }
-
-    /// <summary>
-    /// Cold-start recovery: if wcs.json.bak exists and parses, quarantine the
-    /// corrupt/missing live file, restore the backup as wcs.json, and load it.
-    /// Returns null when there is no usable backup.
-    /// </summary>
-    private WcsConfig? TryRestoreConfigBackup(string path)
-    {
-        string bakPath = path + ".bak";
-        if (!File.Exists(bakPath))
-            return null;
-        try
-        {
-            // Parse first: never replace the live file with an equally broken backup.
-            var cfg = ParseConfigFile(bakPath, issues: null);
-            if (File.Exists(path))
-                QuarantineCorruptConfig(path);
-            string tmpPath = path + ".tmp";
-            File.Copy(bakPath, tmpPath, overwrite: true);
-            TryApplyUnixMode(tmpPath, TryGetUnixMode(bakPath));
-            File.Move(tmpPath, path, overwrite: true);
-            _logger.LogError(
-                "[WCS2] Restored wcs.json from wcs.json.bak after cold-start failure. " +
-                "Check the quarantined corrupt file and your settings, then restart if needed.");
-            return cfg;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[WCS2] wcs.json.bak exists but could not be restored.");
-            return null;
-        }
-    }
-
-    private void QuarantineCorruptConfig(string path)
-    {
-        try
-        {
-            string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-            string target = $"{path}.corrupt-{stamp}Z";
-            for (int suffix = 2; File.Exists(target); suffix++)
-                target = $"{path}.corrupt-{stamp}Z-{suffix}";
-            File.Move(path, target);
-            _logger.LogError("[WCS2] Quarantined corrupt wcs.json to '{Target}'.", target);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[WCS2] Could not quarantine corrupt wcs.json at {Path}.", path);
+            return fallback ?? new WcsConfig { TelemetryEnabled = false };
         }
     }
 
@@ -540,24 +406,7 @@ public sealed class RaceRegistry
             byte[] existingBytes = File.ReadAllBytes(path);
             if (!IsParseableJsonObject(existingBytes))
             {
-                // Preserve the prior valid .bak, but do not destroy the only copy of
-                // the corrupt file either: quarantine a copy before the save
-                // overwrites it (M13).
                 _logger.LogWarning("[WCS2] Skipping wcs.json.bak update because existing wcs.json is not a valid JSON object.");
-                try
-                {
-                    string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-                    string target = $"{path}.corrupt-{stamp}Z";
-                    for (int suffix = 2; File.Exists(target); suffix++)
-                        target = $"{path}.corrupt-{stamp}Z-{suffix}";
-                    File.WriteAllBytes(target, existingBytes);
-                    TryApplyUnixMode(target, originalMode);
-                    _logger.LogWarning("[WCS2] Quarantined corrupt wcs.json copy to '{Target}' before overwriting it.", target);
-                }
-                catch (Exception quarantineEx)
-                {
-                    _logger.LogWarning(quarantineEx, "[WCS2] Could not quarantine corrupt wcs.json before overwriting it.");
-                }
                 return false;
             }
 
@@ -604,8 +453,8 @@ public sealed class RaceRegistry
                 return false;
             }
 
-            string liveText = ReadConfigTextLimited(livePath, MaxMainConfigBytes);
-            string defaultText = ReadConfigTextLimited(defaultPath, MaxMainConfigBytes);
+            string liveText = ConfigFileReader.ReadAllTextCapped(livePath, ConfigFileReader.MaxWcsConfigBytes);
+            string defaultText = ConfigFileReader.ReadAllTextCapped(defaultPath, ConfigFileReader.MaxWcsConfigBytes);
             var result = WcsJsonPatcher.TryAddMissingKeys(liveText, defaultText, marker);
             if (!result.Success)
             {
@@ -637,7 +486,7 @@ public sealed class RaceRegistry
 
             // Re-validate what actually landed on disk; restore the backup if
             // the written file does not parse or lost a key.
-            string written = ReadConfigTextLimited(livePath, MaxMainConfigBytes);
+            string written = ConfigFileReader.ReadAllTextCapped(livePath, ConfigFileReader.MaxWcsConfigBytes);
             var verify = WcsJsonPatcher.TryAddMissingKeys(written, defaultText, marker);
             if (!verify.Success || verify.PatchedText != written || written != result.PatchedText)
             {
@@ -805,7 +654,7 @@ public sealed class RaceRegistry
 
         try
         {
-            string json = ReadConfigTextLimited(path, MaxMainConfigBytes);
+            string json = ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxGamedataBytes);
             _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
         }
         catch (Exception ex)
@@ -837,12 +686,23 @@ public sealed class RaceRegistry
         int skipped = 0;
         int disabled = 0;
 
-        foreach (var file in Directory.GetFiles(racesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        var raceFiles = Directory.GetFiles(racesDir, "*.json")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        if (raceFiles.Count > ConfigFileReader.MaxRaceFiles)
+        {
+            _logger.LogWarning("[WCS2] {Count} race files found; loading only the first {Max}.",
+                raceFiles.Count, ConfigFileReader.MaxRaceFiles);
+            issues?.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Warning, "races/", "<directory>",
+                $"{raceFiles.Count} race files found; only the first {ConfigFileReader.MaxRaceFiles} are loaded."));
+            raceFiles = raceFiles.Take(ConfigFileReader.MaxRaceFiles).ToList();
+        }
+        foreach (var file in raceFiles)
         {
             string relFile = $"races/{Path.GetFileName(file)}";
             try
             {
-                var json = ReadConfigTextLimited(file, MaxRaceConfigBytes);
+                var json = ConfigFileReader.ReadAllTextCapped(file, ConfigFileReader.MaxRaceConfigBytes);
                 var race = JsonSerializer.Deserialize<RaceDefinition>(json, JsonOpts);
                 if (race == null || string.IsNullOrWhiteSpace(race.Key))
                 {
@@ -861,7 +721,10 @@ public sealed class RaceRegistry
                 if (!race.Enabled)
                 {
                     disabled++;
+                    // Null entries must not survive into legacy/migration
+                    // callbacks that sum skill levels (audit low).
                     race.Skills ??= new List<SkillDefinition>();
+                    race.Skills.RemoveAll(skill => skill == null);
                     race.Categories ??= new List<string>();
                     newDisabled.Add(race);
                     _logger.LogInformation("[WCS2] Race '{Key}' ({File}) is disabled (enabled=false); skipping.", race.Key, relFile);
@@ -936,16 +799,6 @@ public sealed class RaceRegistry
         {
             _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
             return (skipped, disabled);
-        }
-        if (newRaces.Count == 0)
-        {
-            // Cold start with nothing to fall back to: gameplay progression cannot
-            // work. Say so loudly with the recovery path instead of idling at 0 races.
-            _logger.LogError(
-                "[WCS2] NO ENABLED RACES LOADED ({Skipped} file(s) skipped as invalid, {Disabled} disabled). " +
-                "Players cannot gain XP or change race. Fix configs/races/*.json (or restore defaults " +
-                "with wcs_sync_defaults) and run wcs_reload.",
-                skipped, disabled);
         }
 
         // Sort races by required level then name, and build category indices (guaranteeing inclusion in "All races")
@@ -1025,7 +878,7 @@ public sealed class RaceRegistry
         try
         {
             // Stage parsed items in declaration order before swapping so malformed JSON keeps prior items intact
-            var json = ReadConfigTextLimited(itemsPath, MaxMainConfigBytes);
+            var json = ConfigFileReader.ReadAllTextCapped(itemsPath, ConfigFileReader.MaxItemsConfigBytes);
             var list = JsonSerializer.Deserialize<List<ItemDefinition>>(json, JsonOpts) ?? new List<ItemDefinition>();
             var newItems = new Dictionary<string, ItemDefinition>(StringComparer.OrdinalIgnoreCase);
             var newOrder = new List<string>();
@@ -1251,8 +1104,32 @@ public sealed class RaceRegistry
                     $"Invalid delay ({a.Delay}); clamping to 0."));
                 a.Delay = 0f;
             }
+            else if (a.Delay > RaceDefinition.MaxActionDelaySeconds)
+            {
+                issues?.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Warning,
+                    file,
+                    $"{fieldPrefix}[{i}].delay",
+                    $"Delay ({a.Delay}) over the {RaceDefinition.MaxActionDelaySeconds}s cap; clamping."));
+                a.Delay = RaceDefinition.MaxActionDelaySeconds;
+            }
             a.LevelValues ??= new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
             a.Params ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            // Drop null level-value lists and non-finite entries (1e999
+            // overflows to Infinity) so accessors never see them (M10/low).
+            foreach (string key in a.LevelValues.Keys.ToList())
+            {
+                var values = a.LevelValues[key];
+                if (values == null)
+                {
+                    a.LevelValues.Remove(key);
+                    continue;
+                }
+                if (values.Count > 1024)
+                    values.RemoveRange(1024, values.Count - 1024);
+                for (int v = 0; v < values.Count; v++)
+                    if (!double.IsFinite(values[v])) values[v] = 0.0;
+            }
         }
     }
 }

@@ -79,14 +79,14 @@ internal sealed class WeeklyRules
         string path = Path.Combine(dir, "weekly.json");
         if (!File.Exists(path)) return new() { Enabled = false };
         var rules = JsonSerializer.Deserialize<WeeklyRules>(
-            RaceRegistry.ReadConfigTextLimited(path, RaceRegistry.MaxMainConfigBytes), Json)
+            ConfigFileReader.ReadAllTextCapped(path, ConfigFileReader.MaxWeeklyConfigBytes), Json)
             ?? throw new InvalidDataException("Empty weekly.json");
         // Seeded separately so upgrades can add objectives without replacing weekly.json.
         var extra = Path.Combine(dir, "weekly-objectives.json");
         if (rules.Enabled && rules.Pool != null && File.Exists(extra))
         {
             var tasks = JsonSerializer.Deserialize<WeeklyTask[]>(
-                RaceRegistry.ReadConfigTextLimited(extra, RaceRegistry.MaxMainConfigBytes), Json)
+                ConfigFileReader.ReadAllTextCapped(extra, ConfigFileReader.MaxWeeklyConfigBytes), Json)
                 ?? throw new InvalidDataException("Empty weekly-objectives.json");
             var existing = rules.Pool.Select(t => t?.Id).ToHashSet();
             rules.Pool = [.. rules.Pool, .. tasks.Where(t => !existing.Contains(t?.Id))];
