@@ -24,6 +24,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
     internal const int MaxPendingPlayers = 512;
     internal const int MaxPendingRaceStatKeys = 256;
     internal const int MaxPendingAdminLogs = 512;
+    // Generous sanity bound for reconciling persisted progression values: far above
+    // anything reachable through gameplay, low enough to keep sums overflow-safe.
+    internal const int MaxSaneProgressionValue = 1_000_000;
     private static int _nativeResolverRegistered;
 
     private readonly string _databasePath;
@@ -567,6 +570,36 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         tx.Commit();
 
+        // Generic reconciliation of persisted values (M11): a corrupt or manipulated
+        // row must not hydrate negative/exploded progression. Race-config-specific
+        // caps are applied again in ProgressionService.RestoreProfile.
+        if (player != null)
+        {
+            player.BankLevel = Math.Clamp(player.BankLevel, 0, MaxSaneProgressionValue);
+            player.RestedXp = Math.Clamp(player.RestedXp, 0, MaxSaneProgressionValue);
+            player.TotalLevel = Math.Clamp(player.TotalLevel, 0, MaxSaneProgressionValue);
+            player.SkillSoundVolume = player.SkillSoundVolume is int volume
+                ? Math.Clamp(volume, 0, 100)
+                : null;
+            player.EffectQuality = Math.Clamp(player.EffectQuality, 0, 3);
+            player.KillRecapSeconds = player.KillRecapSeconds is 3 or 5 or 7 or 10 or 15
+                ? player.KillRecapSeconds
+                : 7;
+        }
+        foreach (var race in races)
+        {
+            race.Xp = Math.Clamp(race.Xp, 0, MaxSaneProgressionValue);
+            race.Level = Math.Clamp(race.Level, 0, MaxSaneProgressionValue);
+            race.Unused = Math.Clamp(race.Unused, 0, MaxSaneProgressionValue);
+            race.Prestige = Math.Clamp(race.Prestige, 0, MaxSaneProgressionValue);
+            race.PrestigeGranted = Math.Clamp(race.PrestigeGranted, 0, MaxSaneProgressionValue);
+            race.PrestigeLevels = Math.Clamp(race.PrestigeLevels, 0, MaxSaneProgressionValue);
+            race.MasteryKills = Math.Max(0, race.MasteryKills);
+            race.MasteryTier = Math.Max(0, race.MasteryTier);
+        }
+        foreach (var skill in skills)
+            skill.Level = Math.Clamp(skill.Level, 0, MaxSaneProgressionValue);
+
         return new LoadedPlayerData
         {
             Player = player,
@@ -593,9 +626,11 @@ public sealed class SqliteWcsRepository : IWcsRepository
             Name = player.Name,
             CurrentRace = player.CurrentRace,
             LastConnect = player.LastConnect,
-            BankLevel = player.BankLevel,
-            RestedXp = player.RestedXp,
-            TotalLevel = player.TotalLevel,
+            // Save-side reconciliation (M11): never persist negative/exploded values,
+            // even if a runtime bug or manipulated session produced them.
+            BankLevel = Math.Clamp(player.BankLevel, 0, MaxSaneProgressionValue),
+            RestedXp = Math.Clamp(player.RestedXp, 0, MaxSaneProgressionValue),
+            TotalLevel = Math.Clamp(player.TotalLevel, 0, MaxSaneProgressionValue),
             MenuType = player.MenuType,
             MenuSelectKey = player.MenuSelectKey,
             InspectUltimate = player.InspectUltimate,
@@ -623,21 +658,21 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             SteamId = r.SteamId,
             RaceKey = r.RaceKey,
-            Xp = r.Xp,
-            Level = r.Level,
-            Unused = r.Unused,
-            Prestige = r.Prestige,
-            PrestigeGranted = r.PrestigeGranted,
-            PrestigeLevels = r.PrestigeLevels,
-            MasteryKills = r.MasteryKills,
-            MasteryTier = r.MasteryTier
+            Xp = Math.Clamp(r.Xp, 0, MaxSaneProgressionValue),
+            Level = Math.Clamp(r.Level, 0, MaxSaneProgressionValue),
+            Unused = Math.Clamp(r.Unused, 0, MaxSaneProgressionValue),
+            Prestige = Math.Clamp(r.Prestige, 0, MaxSaneProgressionValue),
+            PrestigeGranted = Math.Clamp(r.PrestigeGranted, 0, MaxSaneProgressionValue),
+            PrestigeLevels = Math.Clamp(r.PrestigeLevels, 0, MaxSaneProgressionValue),
+            MasteryKills = Math.Max(0, r.MasteryKills),
+            MasteryTier = Math.Max(0, r.MasteryTier)
         }).ToList();
         var sCopy = skills.Select(s => new SkillRecord
         {
             SteamId = s.SteamId,
             RaceKey = s.RaceKey,
             SkillKey = s.SkillKey,
-            Level = s.Level
+            Level = Math.Clamp(s.Level, 0, MaxSaneProgressionValue)
         }).ToList();
 
         return EnqueueSaveJob(pCopy, rCopy, sCopy, generation, recoveryAttempt: 0);
@@ -937,9 +972,9 @@ public sealed class SqliteWcsRepository : IWcsRepository
                    p.current_race AS CurrentRace,
                    CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                       ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                    END AS TotalLevel,
-                   COALESCE(SUM(r.prestige), 0) AS TotalPrestige
+                   CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MAX(0.0, CAST(r.prestige AS REAL))), 0.0))) AS INTEGER) AS TotalPrestige
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
             GROUP BY p.steamid
@@ -995,7 +1030,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             """
             SELECT CASE
                        WHEN p.total_level > 0 THEN p.total_level
-                       ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                       ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                    END
             FROM players p
             LEFT JOIN races r ON r.steamid = p.steamid
@@ -1013,7 +1048,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 SELECT p.steamid,
                        CASE
                            WHEN p.total_level > 0 THEN p.total_level
-                           ELSE COALESCE(SUM(r.level + r.prestige_levels), 0)
+                           ELSE CAST(MIN(2147483647.0, MAX(0.0, COALESCE(SUM(MIN(2147483647.0, MAX(0.0, CAST(r.level AS REAL)) + MAX(0.0, CAST(r.prestige_levels AS REAL)))), 0.0))) AS INTEGER)
                        END AS tl
                 FROM players p
                 LEFT JOIN races r ON r.steamid = p.steamid
