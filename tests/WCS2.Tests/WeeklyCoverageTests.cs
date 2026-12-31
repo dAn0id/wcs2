@@ -1010,25 +1010,21 @@ public sealed class WeeklyCalendarCoverageTests
     }
 
     [Fact]
-    public void CorruptSavedDraw_WarnsThrottlesRetryAndRecovers()
+    public void CorruptSavedDraw_IsQuarantinedAndFreshDrawSaved()
     {
         using var f = new Fixture(Config);
         Directory.CreateDirectory(Path.GetDirectoryName(f.SavedDraw)!);
         File.WriteAllText(f.SavedDraw, "{corrupt");
         f.Calendar.Reload(); // Reload touches Current, which hits the corrupt file
-        Assert.Null(f.Calendar.Current);
-        Assert.Single(f.Warnings);
-        Assert.Contains("Weekly draw unavailable", f.Warnings[0]);
 
-        // Within the retry minute, Current stays null without spamming warnings
-        // even after the file is fixed.
-        File.Delete(f.SavedDraw);
-        Assert.Null(f.Calendar.Current);
-        Assert.Single(f.Warnings);
-
-        f.Now = f.Now.AddMinutes(2);
+        // Audit fix: a corrupt draw no longer disables Weekly until manual
+        // intervention. It is quarantined and a fresh draw is saved immediately.
         Assert.NotNull(f.Calendar.Current);
         Assert.Single(f.Warnings);
+        Assert.Contains("quarantined", f.Warnings[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Single(Directory.EnumerateFiles(
+            Path.GetDirectoryName(f.SavedDraw)!, "weekly-active.json.corrupt-*"));
+        Assert.Contains(f.Calendar.Current!.Race, File.ReadAllText(f.SavedDraw));
     }
 
     [Fact]

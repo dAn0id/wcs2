@@ -87,6 +87,9 @@ public sealed class RaceRegistry
 
                     if (exists)
                     {
+                        // Keep the previous (possibly customized) tool as .bak before
+                        // overwriting it with the bundled version (M13).
+                        BackupFileBeforeOverwrite(destPath);
                         // Atomic swap via temp file so concurrent readers never observe a truncated tool file
                         string tmpPath = destPath + ".tmp";
                         File.Copy(srcPath, tmpPath, overwrite: true);
@@ -202,12 +205,38 @@ public sealed class RaceRegistry
         return diffs;
     }
 
-    // Copies a default config atomically via .tmp + rename with standard 0644 permissions on Linux
-    private static void CopyDefaultConfigFile(string sourcePath, string targetPath)
+    // Copies the current file to <path>.bak (atomic tmp + rename) before it is
+    // overwritten, so admin customizations are never silently destroyed (M13).
+    // Best-effort: a backup failure is logged but does not block the overwrite
+    // the admin explicitly requested.
+    private void BackupFileBeforeOverwrite(string path)
+    {
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            string bakTmp = path + ".bak.tmp";
+            File.Copy(path, bakTmp, overwrite: true);
+            UnixFileMode? mode = TryGetUnixMode(path);
+            TryApplyUnixMode(bakTmp, mode);
+            File.Move(bakTmp, path + ".bak", overwrite: true);
+            _logger.LogInformation("[WCS2] Backed up '{Path}' to '{BakPath}' before overwriting it.", path, path + ".bak");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[WCS2] Failed to back up '{Path}' before overwriting it.", path);
+        }
+    }
+
+    // Copies a default config atomically via .tmp + rename with standard 0644 permissions on Linux.
+    // An existing (possibly customized) target is backed up to <target>.bak first.
+    private void CopyDefaultConfigFile(string sourcePath, string targetPath)
     {
         string? dir = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
+
+        BackupFileBeforeOverwrite(targetPath);
 
         string tmpPath = targetPath + ".tmp";
         File.Copy(sourcePath, tmpPath, overwrite: true);
@@ -405,7 +434,24 @@ public sealed class RaceRegistry
             byte[] existingBytes = File.ReadAllBytes(path);
             if (!IsParseableJsonObject(existingBytes))
             {
+                // Preserve the prior valid .bak, but do not destroy the only copy of
+                // the corrupt file either: quarantine a copy before the save
+                // overwrites it (M13).
                 _logger.LogWarning("[WCS2] Skipping wcs.json.bak update because existing wcs.json is not a valid JSON object.");
+                try
+                {
+                    string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                    string target = $"{path}.corrupt-{stamp}Z";
+                    for (int suffix = 2; File.Exists(target); suffix++)
+                        target = $"{path}.corrupt-{stamp}Z-{suffix}";
+                    File.WriteAllBytes(target, existingBytes);
+                    TryApplyUnixMode(target, originalMode);
+                    _logger.LogWarning("[WCS2] Quarantined corrupt wcs.json copy to '{Target}' before overwriting it.", target);
+                }
+                catch (Exception quarantineEx)
+                {
+                    _logger.LogWarning(quarantineEx, "[WCS2] Could not quarantine corrupt wcs.json before overwriting it.");
+                }
                 return false;
             }
 

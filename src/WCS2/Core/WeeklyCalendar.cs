@@ -46,7 +46,32 @@ internal sealed class WeeklyCalendar(string directory, Func<IReadOnlyList<RaceDe
                 var next = _rules.Generate(now, races());
                 if (File.Exists(_file))
                 {
-                    var saved = JsonSerializer.Deserialize<WeeklyPlan>(File.ReadAllText(_file), WeeklyRules.Json);
+                    WeeklyPlan? saved = null;
+                    try
+                    {
+                        saved = JsonSerializer.Deserialize<WeeklyPlan>(
+                            File.ReadAllText(_file), WeeklyRules.Json);
+                    }
+                    catch (Exception ex) when (ex is JsonException or NotSupportedException)
+                    {
+                        // A corrupt draw file must not disable Weekly forever:
+                        // quarantine it and draw fresh below.
+                        string stamp = DateTimeOffset.UtcNow.UtcDateTime.ToString(
+                            "yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                        string target = $"{_file}.corrupt-{stamp}Z";
+                        try
+                        {
+                            for (int suffix = 2; File.Exists(target); suffix++)
+                                target = $"{_file}.corrupt-{stamp}Z-{suffix}";
+                            File.Move(_file, target);
+                            warn($"Corrupt weekly-active.json quarantined to '{target}'; drawing a fresh weekly plan.");
+                        }
+                        catch (Exception moveEx)
+                        {
+                            warn("Corrupt weekly-active.json could not be quarantined: " + moveEx.Message);
+                            throw;
+                        }
+                    }
                     if (saved != null && saved.Start == next.Start && now < saved.End &&
                         races().Any(r => r.Key == saved.Race))
                     {
