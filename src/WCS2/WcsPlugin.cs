@@ -3847,7 +3847,19 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         AuditAdminAction(caller, "reload", 0UL, PluginReplyLogic.AuditReload);
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _registry.EnsureConfigsSeeded(ModuleDirectory);
+        string previousDatabaseFile = _config.DatabaseFile;
         _config = _registry.LoadConfig(configDir, fallback: _config);
+        // M6: a database_file change cannot be applied to the live repository
+        // safely; never ignore it silently behind a success message.
+        string? databaseFileNote = null;
+        if (!string.Equals(previousDatabaseFile, _config.DatabaseFile, StringComparison.Ordinal))
+        {
+            databaseFileNote =
+                $"database_file changed ('{previousDatabaseFile}' -> '{_config.DatabaseFile}') but the " +
+                $"running database is still '{previousDatabaseFile}'; restart the server/plugin to switch. " +
+                "Progress keeps saving to the old file until then.";
+            Logger.LogWarning("[WCS2] {Note}", databaseFileNote);
+        }
         if (_config.MultikillXp == 0) _multikills = null;
         _log.SetMinimumLevel(_config.LogLevel);
         _updater.UpdateConfig(_config);
@@ -3876,6 +3888,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         string msg = PluginCommandLogic.FormatReloadSummary(
             _registry.Races.Count, _registry.Items.Count, _config.LogLevel,
             _config.UseNativeTrace, gamedata.ResolutionMode, _tracer.IsAvailable);
+        if (databaseFileNote != null)
+            msg += " WARNING: " + databaseFileNote;
         if (caller != null) _effects.PrintChat(caller, msg);
         else Logger.LogInformation("[WCS2] {Msg}", msg);
     }

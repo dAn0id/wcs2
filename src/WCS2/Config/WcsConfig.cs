@@ -369,6 +369,26 @@ public sealed class WcsConfig
     public string DefaultCtAgentModel { get; set; } = "characters/models/ctm_sas/ctm_sas.vmdl";
 
     /// <summary>
+    /// True when <paramref name="value"/> is a plain database file name that stays
+    /// inside the data directory: no rooted path, no directory separators or
+    /// traversal, no invalid file-name characters, not "." or "..".
+    /// </summary>
+    internal static bool IsValidDatabaseFileName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        string name = value.Trim();
+        if (name is "." or ".." || name.Length > 128)
+            return false;
+        if (Path.IsPathRooted(name) || name.Contains('/') || name.Contains('\\'))
+            return false;
+        if (!string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal))
+            return false;
+        return name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+               && !name.EndsWith('.') && !name.EndsWith(' ');
+    }
+
+    /// <summary>
     /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
     /// logging warnings for any malformed values encountered in <c>wcs.json</c>.
     /// </summary>
@@ -386,6 +406,22 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config database_file is null/empty; defaulting to 'wcs2.sqlite'.");
             onWarning?.Invoke("database_file", "Null/empty; defaulting to 'wcs2.sqlite'.");
             DatabaseFile = "wcs2.sqlite";
+        }
+        else if (!IsValidDatabaseFileName(DatabaseFile))
+        {
+            // M6: an absolute path or ../ would silently move the database (and its
+            // backups) out of the data directory, and a foreign SQLite file would be
+            // "migrated" with WCS2 tables. Only plain file names are accepted.
+            logger?.LogWarning(
+                "[WCS2] Config database_file '{Value}' is not a plain file name (no paths or '..' allowed); defaulting to 'wcs2.sqlite'.",
+                DatabaseFile);
+            onWarning?.Invoke("database_file",
+                $"'{DatabaseFile}' is not a plain file name (no paths or '..' allowed); defaulting to 'wcs2.sqlite'.");
+            DatabaseFile = "wcs2.sqlite";
+        }
+        else
+        {
+            DatabaseFile = DatabaseFile.Trim();
         }
 
         ShopMaxItems = Math.Clamp(ShopMaxItems, 1, ItemHudCapacity);
