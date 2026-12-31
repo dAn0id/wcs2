@@ -26,6 +26,8 @@ public sealed class SkillEffectPrimitive : ISkillPrimitive
 // --- Weapon & Inventory Primitives ---
 
 // Grants one or more weapons ("weapon"/"weapons"), optionally stripping primary/secondary slots first.
+// On PlayerSpawn each source+weapon grant is once per life: race cycling or a
+// skill reset must not duplicate grenades/weapons (Orc HE, Archmage proc).
 public sealed class GiveWeaponPrimitive : ISkillPrimitive
 {
     public string Type => "give_weapon";
@@ -36,12 +38,50 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
         var target = ctx.ResolveSingleTarget(action.Target);
         if (!world.IsAlive(target)) return;
 
+        bool spawnGrant = ctx.Trigger == SkillTrigger.PlayerSpawn;
+        // The dispatcher already consumed this skill's once-per-life attempt
+        // (possibly on a failed chance roll); do not grant on a re-apply.
+        if (spawnGrant && ctx.SpawnWeaponAttemptConsumed) return;
+
         bool stripPrimary = action.GetBool("strip_primary", false);
         bool stripSecondary = action.GetBool("strip_secondary", false);
         var weapons = action.GetStringList("weapons");
         string single = action.GetString("weapon");
         if (!string.IsNullOrEmpty(single))
             weapons.Add(single);
+
+        // Per-life allowance: one grant per source+weapon, or one per owned
+        // stack for spawn items. Item keys ignore the current race so a race
+        // switch cannot re-grant an item weapon.
+        string GrantKey(string weapon)
+        {
+            string normalized = ctx.Services.Weapons.NormalizeWeaponName(weapon);
+            return ctx.SpawnItemKey != null
+                ? $"weapon:item:{ctx.SpawnItemKey}:{normalized}"
+                : $"weapon:{ctx.Race.Key}:{ctx.Skill?.Key ?? "spawn_actions"}:{normalized}";
+        }
+        int maxGrants = ctx.SpawnItemKey != null
+            ? Math.Max(1, ctx.OwnerSession.ActiveItems.GetValueOrDefault(ctx.SpawnItemKey))
+            : 1;
+        bool TryConsume(CCSPlayerController player, string weapon)
+        {
+            if (!spawnGrant) return true;
+            string key = GrantKey(weapon);
+            if (ctx.Services.State.IsSpawnGrantConsumed(player, key, maxGrants)) return false;
+            ctx.Services.State.RecordSpawnGrant(player, key);
+            return true;
+        }
+
+        if (spawnGrant)
+        {
+            weapons = weapons
+                .Where(w => !ctx.Services.State.IsSpawnGrantConsumed(target!, GrantKey(w), maxGrants))
+                .ToList();
+            // Fully consumed: skip strip and message too, so re-applying the
+            // race neither duplicates weapons nor strips bought replacements.
+            // (Weapon restrictions are still enforced separately on switch.)
+            if (weapons.Count == 0) return;
+        }
 
         if (stripPrimary || stripSecondary)
         {
@@ -61,14 +101,22 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
                     if (!world.IsAlive(live) || world.IsBot(live!) != targetIsBot || (!targetIsBot && world.SteamId(live) != targetSteamId))
                         return;
                     foreach (var w in listCopy)
-                        services.Weapons.GiveWeapon(live, w);
+                    {
+                        // Consume at grant time: a switch during the delay
+                        // cancels this timer without burning the allowance.
+                        if (TryConsume(live!, w))
+                            services.Weapons.GiveWeapon(live, w);
+                    }
                 }, repeat: false, tag: "give_weapon_delayed");
             }
         }
         else
         {
             foreach (var w in weapons)
-                ctx.Services.Weapons.GiveWeapon(target!, w);
+            {
+                if (TryConsume(target!, w))
+                    ctx.Services.Weapons.GiveWeapon(target!, w);
+            }
         }
 
         string msg = action.GetString("message");
@@ -385,6 +433,25 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         string msg = action.GetString("message");
         string targetSelector = string.IsNullOrWhiteSpace(action.Target) ? "self" : action.Target;
 
+        // Spawn restocks (Pyromancer molotov, Witch Doctor smoke): the
+        // immediate grant is once per life, so throwing the grenade and
+        // cycling races cannot refill it ahead of the interval. Timer ticks
+        // stay schedule-bound; total grants are counted across re-applies so
+        // max_grants cannot be reset by switching either.
+        bool spawnGrant = ctx.Trigger == SkillTrigger.PlayerSpawn;
+        string grantSource = ctx.SpawnItemKey != null
+            ? $"restock:item:{ctx.SpawnItemKey}"
+            : $"restock:{ctx.Race.Key}:{skillKey}";
+        string immediateKey = $"{grantSource}:immediate:{weapon}";
+        string totalKey = $"{grantSource}:total:{weapon}";
+        bool TryConsumeImmediate()
+        {
+            if (!spawnGrant) return true;
+            if (services.State.IsSpawnGrantConsumed(owner, immediateKey)) return false;
+            services.State.RecordSpawnGrant(owner, immediateKey);
+            return true;
+        }
+
         // Resolves live targets and grants the weapon to eligible players, returning how many received one
         int GrantOnce(CCSPlayerController liveOwner, bool suppressChat)
         {
@@ -406,12 +473,19 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
                     services.Effects.PrintChat(target, SkillHelpers.FormatMessageNames(msg, liveOwnerName, value: weapon));
                 }
             }
+            if (spawnGrant && granted > 0)
+                services.State.RecordSpawnGrant(liveOwner, totalKey);
             return granted;
         }
 
         // One-shot mode (interval <= 0): grant immediately once with no repeating timer
         if (interval <= 0f)
         {
+            if (!TryConsumeImmediate())
+            {
+                ctx.Activated = false;
+                return;
+            }
             int granted = GrantOnce(owner, suppressInitialChat);
             if (granted == 0 && (ctx.Trigger == SkillTrigger.PlayerUltimate || ctx.Trigger == SkillTrigger.PlayerAbility))
             {
@@ -425,14 +499,17 @@ public sealed class InstantRestockPrimitive : ISkillPrimitive
         float safeInterval = MathF.Max(0.5f, interval);
         string tag = $"restock_{skillKey}_{weapon}";
         int capturedRound = _roundTracker.CurrentRoundId;
-        int grantsSoFar = 0;
+        int grantsSoFar = spawnGrant ? services.State.SpawnGrantCount(owner, totalKey) : 0;
         float elapsed = 0f;
         bool stopped = false;
 
         // Replace any previous restock timer with the same tag on this player
         services.State.CancelPlayerTimersBySlot(ownerSlot, tag);
 
-        if (immediate)
+        if (maxGrants > 0 && grantsSoFar >= maxGrants)
+            return;
+
+        if (immediate && TryConsumeImmediate())
         {
             if (GrantOnce(owner, suppressInitialChat) > 0)
                 grantsSoFar++;

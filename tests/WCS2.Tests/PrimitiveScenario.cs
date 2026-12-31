@@ -47,6 +47,8 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public int RoundProcCountValue;
     public Queue<bool>? TeleportSafeResults;
     public Queue<Vector>? OwnerOrigins;
+    // Once-per-life spawn grant consumption, keyed like PlayerStateManager.
+    public readonly Dictionary<string, int> SpawnGrants = new(StringComparer.OrdinalIgnoreCase);
     public Action TimerFor(string tag) => (Action)Invocations("SchedulePlayerTimer")
         .Single(a => Equals(a[4], tag))[2]!;
     public override IEnumerable<CCSPlayerController> DeadPlayers() => [Victim, Second];
@@ -171,6 +173,12 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
                 case "IsUltimateImmune": return s.Immune;
                 case "IsFriendlyFireAllowed": return s.FreeForAll;
                 case "NormalizeWeaponName": return a[0];
+                case "SpawnGrantCount": return s.SpawnGrants.GetValueOrDefault((string)a[1]!);
+                case "IsSpawnGrantConsumed":
+                    return s.SpawnGrants.GetValueOrDefault((string)a[1]!) >= Math.Max(1, (int)a[2]!);
+                case "RecordSpawnGrant":
+                    s.SpawnGrants[(string)a[1]!] = s.SpawnGrants.GetValueOrDefault((string)a[1]!) + 1;
+                    return null;
                 case "GetVictimEvasionChance": return s.Evasion;
                 case "GetVictimDamageAbsorb": return s.Absorb;
                 case "GetTimedDamageAbsorb": return s.TimedAbsorb;
@@ -206,7 +214,7 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public SkillContext Cast(string type, object? parameters = null, int level = 1, string target = "self",
         SkillTrigger trigger = SkillTrigger.PlayerAbility, bool lethal = false, bool reapply = false, string weapon = "ak47",
         Dictionary<string, List<double>>? values = null, int damageDealt = 40,
-        bool noVictim = false, string? skillKey = null)
+        bool noVictim = false, string? skillKey = null, bool spawnAttemptConsumed = false)
     {
         var action = new SkillActionConfig { Type = type, Target = target, LevelValues = values ?? new() };
         if (parameters != null)
@@ -217,7 +225,8 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
             Skill = new() { Key = skillKey ?? (type == "freeze" ? "bash" : type), Name = type },
             SkillLevel = level, Trigger = trigger, Attacker = Victim,
             Victim = noVictim ? null : Victim, DamageDealt = damageDealt,
-            IsLethalSavePhase = lethal, SameLifeReapply = reapply, WeaponName = weapon
+            IsLethalSavePhase = lethal, SameLifeReapply = reapply, WeaponName = weapon,
+            SpawnWeaponAttemptConsumed = spawnAttemptConsumed
         };
         Engine.GetPrimitive(type).Execute(ctx, action);
         return ctx;

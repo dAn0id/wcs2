@@ -4065,7 +4065,9 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             ? _state.GetCustomData<EnergyShield>(player, EnergyShield.Key)?.ForSameLife(session.ActiveItems)
             : null;
         _engine.CleanupPlayer(player, session);
-        _state.ResetTransientState(player, isDisconnect: false);
+        // Same life: consumed once-per-life spawn weapon/restock grants stay
+        // consumed, so race switches and skill resets cannot duplicate them.
+        _state.ResetTransientState(player, isDisconnect: false, sameLife: true);
         if (shield != null)
             _state.SetCustomData(player, EnergyShield.Key, shield);
     }
