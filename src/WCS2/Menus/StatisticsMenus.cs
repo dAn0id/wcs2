@@ -77,15 +77,39 @@ public sealed partial class WcsMenuService
         list.Stats = new();
         if (list.Layout == "stats_rank")
             list.Stats.Metrics = [("Global rank", "–"), ("Ranked players", "–"), ("Total level", "–")];
+        // Rate limit + in-flight dedup per player/view (audit M16): spam
+        // clicks show a wait hint instead of queueing more DB queries.
+        ulong steamId = World.SteamId(p);
+        string kind = "stats:" + list.Layout;
+        if (!TryAcquireQuery(steamId, kind))
+        {
+            list.Context = "Please wait a moment and try again.";
+            list.Display(p, 30);
+            return;
+        }
         var request = Task.Run(fetch);
-        _ = request.ContinueWith(t => _plugin?.Logger.LogWarning(t.Exception, "Could not load {View}", list.Title),
-            TaskContinuationOptions.OnlyOnFaulted);
+        _ = request.ContinueWith(t =>
+        {
+            CompleteQuery(steamId, kind);
+            if (t.IsFaulted)
+                _plugin?.Logger.LogWarning(t.Exception, "Could not load {View}", list.Title);
+        }, TaskScheduler.Default);
         list.BeforeRender = () =>
         {
             if (!request.IsCompleted) return;
             list.BeforeRender = null;
-            if (request.IsCompletedSuccessfully) apply(request.Result);
-            else list.Context = "Statistics unavailable. Please try again.";
+            if (!request.IsCompletedSuccessfully)
+            {
+                list.Context = "Statistics unavailable. Please try again.";
+                return;
+            }
+            // Applying a late result must never throw into the render path.
+            try { apply(request.Result); }
+            catch (Exception ex)
+            {
+                _plugin?.Logger.LogWarning(ex, "Could not apply {View}", list.Title);
+                list.Context = "Statistics unavailable. Please try again.";
+            }
         };
         list.Display(p, 30);
     }

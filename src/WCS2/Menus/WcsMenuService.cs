@@ -36,6 +36,14 @@ public sealed partial class WcsMenuService
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
     // 1 while a menu-triggered database backup is running (double-click guard)
     private int _dbBackupInFlight;
+    // Per-player rate limit + in-flight dedup for leaderboard/rank queries (M16)
+    internal readonly QueryRateLimiter QueryLimiter = new();
+
+    internal bool TryAcquireQuery(ulong steamId, string kind)
+        => QueryLimiter.TryAcquire(steamId, kind, Environment.TickCount64 / 1000.0);
+
+    internal void CompleteQuery(ulong steamId, string kind)
+        => QueryLimiter.Complete(steamId, kind);
 
     public WcsMenuService(
         BasePlugin plugin,
@@ -2255,6 +2263,11 @@ public sealed partial class WcsMenuService
         if (!World.EntityValid(player) || World.IsBot(player)) return;
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
+        if (!TryAcquireQuery(steamId, "top"))
+        {
+            _effects.PrintChat(player, "Please wait a moment before requesting the leaderboard again.");
+            return;
+        }
 
         // Run SQLite leaderboard query off the game thread, then marshal chat output back via Server.NextFrame
         _ = Task.Run(async () =>
@@ -2295,6 +2308,7 @@ public sealed partial class WcsMenuService
             {
                 _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching WCS Top 10 players.");
             }
+            finally { CompleteQuery(steamId, "top"); }
         });
     }
 
@@ -2322,6 +2336,11 @@ public sealed partial class WcsMenuService
         if (Rich(player)) { TopView(player,race,parent); return; }
         string raceKey = race!.Key;
         string raceName = race.Name;
+        if (!TryAcquireQuery(steamId, "top-race"))
+        {
+            _effects.PrintChat(player, "Please wait a moment before requesting the leaderboard again.");
+            return;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -2351,6 +2370,7 @@ public sealed partial class WcsMenuService
             {
                 _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching WCS Top 10 players for race {RaceKey}.", raceKey);
             }
+            finally { CompleteQuery(steamId, "top-race"); }
         });
     }
 
@@ -2370,6 +2390,7 @@ public sealed partial class WcsMenuService
         _effects.PrintChat(player, $"Race: {ChatColors.Green}{race?.Name ?? session.CurrentRaceKey}{prestigePart}{ChatColors.Default} | Lvl {session.RaceLevel} | XP: {session.RaceXp}/{reqXp} | Rested XP: {session.RestedXp} | Bank: {session.BankLevel}");
 
         // Fetch global rank asynchronously after printing the immediate in-memory session stats
+        if (!TryAcquireQuery(steamId, "rank")) return;
         _ = Task.Run(async () =>
         {
             try
@@ -2387,6 +2408,7 @@ public sealed partial class WcsMenuService
             {
                 _plugin.Logger.LogWarning(ex, "[WCS2] Failed fetching player rank for {SteamId}.", steamId);
             }
+            finally { CompleteQuery(steamId, "rank"); }
         });
     }
 
