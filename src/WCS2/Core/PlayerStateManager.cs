@@ -157,6 +157,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public int SpawnHealthDelta { get; set; }
         public int SpawnMaxHealthDelta { get; set; }
         public int SpawnArmorDelta { get; set; }
+        // Once-per-life spawn grants already consumed (weapon grants, chance
+        // attempts for spawn weapon skills, immediate restocks). Preserved
+        // across same-life resets so race cycling cannot re-grant them;
+        // cleared on death/spawn/disconnect with the rest of the life state.
+        public Dictionary<string, int> SpawnGrantCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -430,9 +435,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             bool alive = World.TryLivePawn(player, out var livePawn);
             if (sameLife && alive)
+            {
                 RevertLifeHealthBonuses(state, livePawn);
+                // SpawnGrantCounts deliberately survive: consumed once-per-life
+                // weapon/restock grants stay consumed across the switch.
+            }
             else
+            {
                 ClearLifeHealthBonuses(state);
+                state.SpawnGrantCounts.Clear();
+            }
             ResetModifiers(state, alive);
         }
     }
@@ -484,6 +496,27 @@ public sealed class PlayerStateManager : IPlayerStateManager
     {
         if (player == null || !World.EntityValid(player)) return;
         GetOrCreate(World.Slot(player)).SpawnArmorDelta += armorDelta;
+    }
+
+    /// <summary>How many times a once-per-life spawn grant was consumed this life.</summary>
+    public int SpawnGrantCount(CCSPlayerController player, string grantKey)
+    {
+        if (player == null || !World.EntityValid(player)) return 0;
+        return _states.TryGetValue(World.Slot(player), out var state)
+            ? state.SpawnGrantCounts.GetValueOrDefault(grantKey)
+            : 0;
+    }
+
+    /// <summary>True once a spawn grant reached its per-life allowance (default: once).</summary>
+    public bool IsSpawnGrantConsumed(CCSPlayerController player, string grantKey, int maxGrants = 1)
+        => SpawnGrantCount(player, grantKey) >= Math.Max(1, maxGrants);
+
+    /// <summary>Marks one consumption of a once-per-life spawn grant.</summary>
+    public void RecordSpawnGrant(CCSPlayerController player, string grantKey)
+    {
+        if (player == null || !World.EntityValid(player)) return;
+        var counts = GetOrCreate(World.Slot(player)).SpawnGrantCounts;
+        counts[grantKey] = counts.GetValueOrDefault(grantKey) + 1;
     }
 
     internal static void ResetModifiers(TransientPlayerState state, bool alive)
