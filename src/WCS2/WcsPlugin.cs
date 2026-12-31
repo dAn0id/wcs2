@@ -272,6 +272,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         // Seed missing defaults, load wcs.json + race/item definitions, and initialize SQLite schema synchronously
         string configDir = Path.Combine(ModuleDirectory, "configs");
         _log = new FilteringLogger(Logger, LogLevel.Information);
+        // H6: roll back an update install that was interrupted by a kill or
+        // power loss before anything reads the (possibly mixed-version)
+        // files on disk. Never throws; a no-op when no journal/backups exist.
+        InstallJournal.Recover(ModuleDirectory, _log);
         _registry = new RaceRegistry(_log);
         _registry.EnsureConfigsSeeded(ModuleDirectory);
         WorkshopMigration.OnLoad(Server.GameDirectory, ModuleDirectory, ModuleVersion, _log);

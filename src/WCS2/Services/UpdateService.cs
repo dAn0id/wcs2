@@ -643,6 +643,11 @@ public sealed class UpdateService : IDisposable
             // All non-WCS2.dll files are installed first, then WCS2.pdb, then WCS2.dll LAST.
             var workshop = WorkshopMigration.Stage(_gameDirectory, check.LatestVersion, tmpDir);
             var legacyConfig = StageLegacyConfig(_plugin.ModuleDirectory, extractDir, tmpDir);
+            // A journal here means an earlier install was interrupted without
+            // a restart since (startup recovery normally handles it). Roll it
+            // back first; if that fails, ApplyFilesWithRollback refuses to
+            // start on top of the partial install.
+            InstallJournal.Recover(_plugin.ModuleDirectory, _logger);
             int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory, workshop, legacyConfig);
             _logger.LogInformation("[WCS2] Atomically installed {Count} file(s) for v{Version}.",
                 installedCount, check.LatestVersion);
@@ -1036,7 +1041,8 @@ public sealed class UpdateService : IDisposable
             installs.Insert(installs.Count - 1, (change.SrcFile, change.DestPath));
         if (legacyConfig != null)
             installs.Insert(installs.Count - 1, (legacyConfig.SrcFile, legacyConfig.DestPath));
-        return ApplyFilesWithRollback(installs, workshop, legacyConfig, fullModuleRoot);
+        return ApplyFilesWithRollback(installs, workshop, legacyConfig, fullModuleRoot,
+            journalPath: InstallJournal.JournalPath(moduleDir));
     }
 
     /// <summary>
@@ -1068,17 +1074,55 @@ public sealed class UpdateService : IDisposable
     /// already-replaced file is rolled back from its backup (files that did not
     /// exist before are removed again) so an aborted install never leaves a mix
     /// of old and new versions. Backups are deleted after a successful install.
-    /// Internal for unit tests, which simulate a mid-install failure.
+    ///
+    /// Crash safety (H6): the full plan is journaled and fsynced before the
+    /// first rename (see <see cref="InstallJournal"/>), staged files are
+    /// fsynced before they are renamed over their destination, and every
+    /// rename is followed by a directory fsync where the platform supports
+    /// it. A kill or power loss mid-install therefore leaves a journal that
+    /// startup recovery rolls back, instead of a silent version mix.
+    /// Internal for unit tests, which simulate mid-install failure and crash.
     /// </summary>
+    /// <param name="journalPath">
+    /// Where the install journal lives. Defaults to the journal file next to
+    /// the first destination; production passes the module directory journal.
+    /// </param>
+    /// <param name="simulateCrashAfterFile">
+    /// Test seam: invoked with the number of files applied so far after each
+    /// file lands. If it throws, the exception propagates without any
+    /// rollback or cleanup, exactly like a process kill at that point.
+    /// Production passes null.
+    /// </param>
     internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs,
         WorkshopMigration.Change? workshop = null, WorkshopMigration.Change? legacyConfig = null,
-        string? fullModuleRoot = null)
+        string? fullModuleRoot = null,
+        string? journalPath = null, Action<int>? simulateCrashAfterFile = null)
     {
+        if (installs.Count == 0)
+            return 0;
+
+        journalPath ??= Path.Combine(
+            Path.GetDirectoryName(installs[0].DestPath) ?? ".", InstallJournal.JournalFileName);
+
+        // Snapshot which destinations exist now; the journal plan (and thus
+        // startup recovery) is built from this, so a destination appearing or
+        // vanishing mid-install aborts instead of invalidating the plan.
+        var plan = installs
+            .Select(i => (i.DestPath, Existed: File.Exists(i.DestPath)))
+            .ToList();
+        InstallJournal.Journal journal = InstallJournal.Begin(journalPath, plan);
+
         var applied = new List<(string DestPath, string? BackupPath)>();
+        bool crashed = false;
         try
         {
-            foreach (var (srcFile, destPath) in installs)
+            for (int index = 0; index < installs.Count; index++)
             {
+                var (srcFile, destPath) = installs[index];
+                var entry = journal.Entries[index];
+                string stagePath = entry.StagePath;
+                string? backupPath = entry.BackupPath;
+
                 // Re-check right before writing so a directory swapped for a
                 // link after validation still cannot redirect the install.
                 // Staged config destinations outside the module root carry
@@ -1093,8 +1137,6 @@ public sealed class UpdateService : IDisposable
 
                 // Stage in same directory and atomically rename() so the live
                 // loaded WCS2.dll inode is never truncated.
-                string stagePath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.tmp";
-                string? backupPath = null;
                 try
                 {
                     File.Copy(srcFile, stagePath, overwrite: true);
@@ -1106,18 +1148,29 @@ public sealed class UpdateService : IDisposable
                             UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
                             UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
                     }
+                    // The staged bytes must be durable before the destination
+                    // name points at them, or power loss can expose a
+                    // zero-length/truncated file under the final name.
+                    InstallJournal.FsyncFile(stagePath);
 
                     if (workshop != null && destPath == workshop.DestPath)
                         workshop.CheckUnchanged();
                     if (legacyConfig != null && destPath == legacyConfig.DestPath)
                         legacyConfig.CheckUnchanged();
-                    if (File.Exists(destPath))
+                    if (File.Exists(destPath) != (backupPath != null))
                     {
-                        backupPath = $"{destPath}.wcs2upd_{Guid.NewGuid():N}.bak";
+                        throw new IOException(
+                            $"Destination '{destPath}' {(backupPath != null ? "vanished" : "appeared")} " +
+                            "during the update install; aborting so the install journal stays accurate.");
+                    }
+                    if (backupPath != null)
+                    {
                         File.Move(destPath, backupPath);
+                        InstallJournal.FsyncDirectory(destDir);
                     }
 
                     File.Move(stagePath, destPath);
+                    InstallJournal.FsyncDirectory(destDir);
                 }
                 catch
                 {
@@ -1127,17 +1180,35 @@ public sealed class UpdateService : IDisposable
                     // the files applied before it.
                     if (backupPath != null && File.Exists(backupPath) && !File.Exists(destPath))
                     {
-                        try { File.Move(backupPath, destPath); }
+                        try
+                        {
+                            File.Move(backupPath, destPath);
+                            InstallJournal.FsyncDirectory(destDir);
+                        }
                         catch { applied.Add((destPath, backupPath)); }
                     }
                     throw;
                 }
 
                 applied.Add((destPath, backupPath));
+
+                if (simulateCrashAfterFile != null)
+                {
+                    try { simulateCrashAfterFile(applied.Count); }
+                    catch { crashed = true; throw; }
+                }
             }
+
+            // Every file landed: commit the journal before deleting any
+            // backup, so a crash from here on cleans up instead of rolling
+            // back a complete install.
+            InstallJournal.MarkCommitted(journalPath, journal);
         }
         catch (Exception installEx)
         {
+            if (crashed)
+                throw; // simulated process death: journal + backups stay for recovery
+
             var rollbackErrors = new List<Exception>();
             for (int i = applied.Count - 1; i >= 0; i--)
             {
@@ -1153,11 +1224,13 @@ public sealed class UpdateService : IDisposable
                     {
                         File.Delete(destPath);
                     }
+                    InstallJournal.FsyncDirectory(Path.GetDirectoryName(destPath));
                 }
                 catch (Exception rollbackEx)
                 {
-                    // Keep the .bak file in place so the original can still be
-                    // restored manually; surface it in the error below.
+                    // Keep the .bak file and the journal in place so startup
+                    // recovery (or a manual restore) can still finish the
+                    // rollback; surface it in the error below.
                     rollbackErrors.Add(new IOException(
                         $"Rollback of '{destPath}' failed" +
                         (backupPath != null ? $"; original kept at '{backupPath}'." : "."),
@@ -1168,20 +1241,33 @@ public sealed class UpdateService : IDisposable
             if (rollbackErrors.Count > 0)
             {
                 throw new AggregateException(
-                    "Update install failed and rollback was incomplete; see inner exceptions.",
+                    "Update install failed and rollback was incomplete; the install journal " +
+                    "was kept so startup recovery can retry. See inner exceptions.",
                     new[] { installEx }.Concat(rollbackErrors));
             }
 
+            InstallJournal.Delete(journalPath);
             throw;
         }
 
-        foreach (var (_, backupPath) in applied)
+        bool backupsRemain = false;
+        foreach (var (destPath, backupPath) in applied)
         {
             if (backupPath == null) continue;
             // Best effort: a still-loaded assembly backup may not be deletable
-            // on Windows; a leftover .bak is harmless and never loaded.
-            try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { /* best-effort cleanup */ }
+            // on Windows. If one survives, the committed journal is kept so
+            // startup recovery deletes it instead of orphan recovery
+            // restoring it over the new file.
+            try
+            {
+                if (File.Exists(backupPath))
+                    File.Delete(backupPath);
+                InstallJournal.FsyncDirectory(Path.GetDirectoryName(destPath));
+            }
+            catch { backupsRemain = true; }
         }
+        if (!backupsRemain)
+            InstallJournal.Delete(journalPath);
 
         return applied.Count;
     }

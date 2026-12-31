@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 
 CSS = "addons/counterstrikesharp/"
@@ -728,7 +729,131 @@ def plan(root, stage, selected, profile="preserve"):
     return changes
 
 
+JOURNAL_NAME = "install-journal.json"
+
+
+def fsync_file(path):
+    """Flush file data and metadata to disk. Best effort."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def fsync_dir(path):
+    """Flush a directory so renames inside it survive power loss. Best effort."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def write_journal(backup, journal):
+    """Atomically write the install journal inside the backup directory.
+
+    Written to a temp file, fsynced, then renamed over the journal so a
+    crash mid-write cannot leave a torn journal behind.
+    """
+    tmp = backup / (JOURNAL_NAME + ".tmp")
+    tmp.write_text(json.dumps(journal, indent=2) + "\n")
+    fsync_file(tmp)
+    os.replace(tmp, backup / JOURNAL_NAME)
+    fsync_dir(backup)
+
+
+def read_journal(backup):
+    journal = json.loads((backup / JOURNAL_NAME).read_text())
+    if (not isinstance(journal, dict) or journal.get("version") != 1
+            or journal.get("state") not in ("installing", "committed", "rolled-back")
+            or not isinstance(journal.get("root"), str)
+            or not isinstance(journal.get("changes"), list)
+            or not all(isinstance(change, list) and len(change) == 2
+                       and isinstance(change[0], str) and isinstance(change[1], bool)
+                       for change in journal["changes"])):
+        raise ValueError(f"Unsupported install journal in {backup}")
+    return journal
+
+
+def recover_interrupted(root):
+    """Roll back an install that was killed or lost power mid-way (H6).
+
+    Backup directories whose journal still says "installing" describe a
+    partial install: restore every replaced file from its backup copy and
+    remove every file the install created. Committed and rolled-back
+    journals are finished installs and stay untouched, as do legacy backup
+    directories without a journal (complete and interrupted installs cannot
+    be told apart there, so they remain a manual recovery aid only).
+    Returns the recovered backup directories; raises ValueError if a
+    rollback could not be completed, leaving its journal at "installing"
+    so the next run retries.
+    """
+    recovered = []
+    if not root.parent.is_dir():
+        return recovered
+    for backup in sorted(root.parent.glob(".wcs2-backup-*")):
+        if backup.is_symlink() or not backup.is_dir():
+            continue
+        if not (backup / JOURNAL_NAME).is_file():
+            continue
+        try:
+            journal = read_journal(backup)
+        except (OSError, ValueError) as error:
+            print(f"Warning: unreadable install journal in {backup}: {error}")
+            continue
+        if journal["root"] != str(root.resolve()) or journal["state"] != "installing":
+            continue
+        print(f"Recovering interrupted install from {backup} ...")
+        failures = []
+        for rel, existed in reversed(journal["changes"]):
+            try:
+                dest = safe(root, rel)
+                if existed:
+                    copy = backup / rel
+                    if copy.is_file():
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        tmp = dest.parent / (dest.name + ".wcs2recover.tmp")
+                        shutil.copy2(copy, tmp)
+                        fsync_file(tmp)
+                        os.replace(tmp, dest)
+                        fsync_dir(dest.parent)
+                    elif not dest.exists():
+                        failures.append(f"Both {dest} and its backup {copy} are missing")
+                    # Backup copy missing but destination present: the
+                    # install died before replacing this file, so the
+                    # destination is still the original.
+                elif dest.exists() or dest.is_symlink():
+                    dest.unlink()
+                    fsync_dir(dest.parent)
+            except (OSError, ValueError) as error:
+                failures.append(str(error))
+        for rel in reversed(journal.get("directories", [])):
+            try:
+                (root / rel).rmdir()
+            except OSError:
+                pass  # Only removes directories the install created empty.
+        if failures:
+            print("Recovery incomplete. Keep CS2 stopped. Recovery files:", backup)
+            print(*failures, sep="\n")
+            raise ValueError(f"Could not roll back interrupted install in {backup}")
+        journal["state"] = "rolled-back"
+        write_journal(backup, journal)
+        print("Interrupted install rolled back. Server files restored.")
+        recovered.append(backup)
+    return recovered
+
+
 def install(root, stage, changes):
+    # A previous setup run may have been killed mid-install; restore the
+    # consistent pre-install state before planning anything on top of it.
+    recover_interrupted(root)
     backup = Path(tempfile.mkdtemp(prefix=".wcs2-backup-", dir=root.parent))
     print("Backup and file list:", backup)
     created = []
@@ -740,16 +865,39 @@ def install(root, stage, changes):
             copy = backup / rel
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(dest, copy)
+            fsync_file(copy)
+            fsync_dir(copy.parent)
             if dest.stat().st_uid != os.geteuid():
                 raise ValueError(f"Run as the owner of {dest}")
-    (backup / "new-files.txt").write_text("".join(
+    new_files = backup / "new-files.txt"
+    new_files.write_text("".join(
         str(rel) + "\n" for rel in changes if not (backup / rel).exists()))
+    fsync_file(new_files)
+    # Journal the full plan and fsync it before the first destination is
+    # touched, so a kill or power loss from here on is recoverable by
+    # recover_interrupted() instead of leaving a silent version mix.
+    planned_directories = []
+    for rel in changes:
+        for parent in (root / rel).parents:
+            if parent == root or parent.exists():
+                break
+            planned_directories.append(str(parent.relative_to(root)))
+    journal = {
+        "version": 1,
+        "root": str(root.resolve()),
+        "state": "installing",
+        "started": time.time(),
+        "changes": [[str(rel), (backup / rel).exists()] for rel in changes],
+        "directories": sorted(set(planned_directories)),
+    }
+    write_journal(backup, journal)
     try:
         for rel in changes:
             dest = safe(root, rel)
             for parent in reversed(dest.parents):
                 if not parent.exists():
                     parent.mkdir()
+                    fsync_dir(parent.parent)
                     directories.append(parent)
             if (backup / rel).exists():
                 if dest.read_bytes() != (backup / rel).read_bytes():
@@ -759,9 +907,15 @@ def install(root, stage, changes):
                 original.parent.mkdir(parents=True, exist_ok=True)
                 os.link(dest, original)
                 replaced.append(rel)
+                # Staged bytes durable before the name points at them, then
+                # the rename itself durable via the directory fsync.
+                fsync_file(stage / rel)
                 os.replace(stage / rel, dest)
+                fsync_dir(dest.parent)
             else:
+                fsync_file(stage / rel)
                 os.link(stage / rel, dest)
+                fsync_dir(dest.parent)
                 created.append(rel)
     except BaseException:
         print("Rolling back file changes...")
@@ -780,11 +934,22 @@ def install(root, stage, changes):
         for directory in reversed(directories):
             undo(os.rmdir, directory)
         if failures:
+            # Leave the journal at "installing": the next setup run (or
+            # recover_interrupted) retries the rollback from the backups.
             print("Rollback incomplete. Keep CS2 stopped. Recovery files:", backup)
             print(*failures, sep="\n")
         else:
+            journal["state"] = "rolled-back"
+            try:
+                write_journal(backup, journal)
+            except OSError:
+                pass  # Recovery replaying a finished rollback is a no-op.
             print("Rollback complete. Server files restored.")
         raise
+    # All files landed. Only now may the journal stop describing a partial
+    # install; the backup directory itself is retained for manual recovery.
+    journal["state"] = "committed"
+    write_journal(backup, journal)
 
 
 def check_stopped(game):
@@ -1139,6 +1304,9 @@ def install_wizard(args):
     lock = os.open(game, os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     check_stopped(game)
+    # Roll back a setup run that was killed mid-install before inspecting
+    # or changing anything, so component detection sees consistent files.
+    recover_interrupted(root)
     try:
         css_detected = safe(root, CSS + "api/CounterStrikeSharp.API.dll").exists()
     except (ValueError, OSError):

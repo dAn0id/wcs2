@@ -4,6 +4,7 @@ from pathlib import Path
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -270,6 +271,120 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((self.root / "old").read_bytes(), b"original")
         self.assertFalse((self.root / "new").exists())
         self.assertFalse((self.root / "nested").exists())
+
+    def backup_dirs(self):
+        return sorted(self.root.parent.glob(".wcs2-backup-*"))
+
+    def test_install_journal_committed(self):
+        (self.root / "old").write_bytes(b"original")
+        (self.stage / "old").write_bytes(b"updated")
+        (self.stage / "new").write_bytes(b"created")
+        with patch("setup.fsync_file", wraps=setup.fsync_file) as fsync_file, \
+                patch("setup.fsync_dir", wraps=setup.fsync_dir) as fsync_dir:
+            setup.install(self.root, self.stage, ["old", "new"])
+        self.assertEqual((self.root / "old").read_bytes(), b"updated")
+        self.assertEqual((self.root / "new").read_bytes(), b"created")
+        self.assertTrue(fsync_file.called)
+        self.assertTrue(fsync_dir.called)
+        (backup,) = self.backup_dirs()
+        journal = setup.read_journal(backup)
+        self.assertEqual(journal["state"], "committed")
+        self.assertEqual(journal["root"], str(self.root.resolve()))
+        self.assertEqual(journal["changes"], [["old", True], ["new", False]])
+        self.assertEqual((backup / "old").read_bytes(), b"original")
+        self.assertEqual((backup / "new-files.txt").read_text(), "new\n")
+        # A committed journal is a finished install: recovery is a no-op.
+        self.assertEqual(setup.recover_interrupted(self.root), [])
+        self.assertEqual((self.root / "old").read_bytes(), b"updated")
+
+    def test_killed_install_is_rolled_back_by_recovery(self):
+        (self.root / "old").write_bytes(b"original")
+        (self.stage / "old").write_bytes(b"updated")
+        (self.stage / "new").write_bytes(b"created")
+        # Kill the installer process right after the first destination file
+        # lands, so no in-process rollback can run: only the journal and the
+        # backup directory survive, exactly like a real kill/power loss.
+        script = (
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "import setup\n"
+            "root, stage = Path(sys.argv[1]), Path(sys.argv[2])\n"
+            "real_replace = os.replace\n"
+            "def kill_after_first(src, dst):\n"
+            "    real_replace(src, dst)\n"
+            "    if Path(dst).is_relative_to(root):\n"
+            "        os._exit(42)\n"
+            "os.replace = kill_after_first\n"
+            "setup.install(root, stage, ['old', 'new'])\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(self.root), str(self.stage)],
+            cwd=Path(setup.__file__).parent, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 42, result.stderr)
+        # The partial install a crash used to leave behind silently:
+        self.assertEqual((self.root / "old").read_bytes(), b"updated")
+        self.assertFalse((self.root / "new").exists())
+        (backup,) = self.backup_dirs()
+        self.assertEqual(setup.read_journal(backup)["state"], "installing")
+
+        recovered = setup.recover_interrupted(self.root)
+
+        self.assertEqual(recovered, [backup])
+        self.assertEqual((self.root / "old").read_bytes(), b"original")
+        self.assertFalse((self.root / "new").exists())
+        self.assertEqual(setup.read_journal(backup)["state"], "rolled-back")
+        self.assertEqual(setup.recover_interrupted(self.root), [])
+
+    def test_recovery_removes_created_files_and_directories(self):
+        # Hand-built interrupted state: one file replaced, one created in a
+        # new directory, one not yet reached.
+        (self.root / "old").write_bytes(b"updated")
+        nested = self.root / "nested"
+        nested.mkdir()
+        (nested / "new").write_bytes(b"created")
+        (self.root / "untouched").write_bytes(b"original")
+        backup = self.root.parent / ".wcs2-backup-manual"
+        backup.mkdir()
+        (backup / "old").write_bytes(b"original")
+        (backup / "untouched").write_bytes(b"original")
+        setup.write_journal(backup, {
+            "version": 1, "root": str(self.root.resolve()), "state": "installing",
+            "started": 0,
+            "changes": [["old", True], ["nested/new", False],
+                        ["untouched", True]],
+            "directories": ["nested"],
+        })
+
+        self.assertEqual(setup.recover_interrupted(self.root), [backup])
+        self.assertEqual((self.root / "old").read_bytes(), b"original")
+        self.assertFalse(nested.exists())
+        self.assertEqual((self.root / "untouched").read_bytes(), b"original")
+
+    def test_recovery_ignores_legacy_backup_without_journal(self):
+        (self.root / "old").write_bytes(b"updated")
+        backup = self.root.parent / ".wcs2-backup-legacy"
+        backup.mkdir()
+        (backup / "old").write_bytes(b"original")
+        (backup / "new-files.txt").write_text("")
+
+        self.assertEqual(setup.recover_interrupted(self.root), [])
+        self.assertEqual((self.root / "old").read_bytes(), b"updated")
+
+    def test_install_recovers_interrupted_predecessor_first(self):
+        (self.root / "old").write_bytes(b"half-updated")
+        backup = self.root.parent / ".wcs2-backup-manual"
+        backup.mkdir()
+        (backup / "old").write_bytes(b"original")
+        setup.write_journal(backup, {
+            "version": 1, "root": str(self.root.resolve()), "state": "installing",
+            "started": 0, "changes": [["old", True]], "directories": [],
+        })
+        (self.stage / "old").write_bytes(b"updated")
+
+        setup.install(self.root, self.stage, ["old"])
+
+        self.assertEqual((self.root / "old").read_bytes(), b"updated")
+        self.assertEqual(setup.read_journal(backup)["state"], "rolled-back")
 
     def test_existing_metamod(self):
         for rel in setup.MM:
