@@ -31,8 +31,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly ILogger _logger;
     private readonly Task _writerTask;
     private readonly object _queueGate = new();
-    // Only forgotten IDs need a nonzero generation. Access exclusively under _queueGate.
+    // Forget tombstones. Access exclusively under _queueGate.
     private readonly Dictionary<ulong, long> _forgetGeneration = new();
+    // Floor for pruned _forgetGeneration tombstones (see PruneForgetGenerationsLocked).
+    private long _forgetGenerationFloor;
+    // admin_log retention: rows beyond this are pruned on insert (audit trail is
+    // operational data, not player progress). Internal seam for tests.
+    internal int AdminLogKeepLimit = 10_000;
     internal Action<Action>? ScheduleRecoveryForTest { get; set; }
     private readonly Queue<WriteJob> _writeQueue = new();
     private readonly Dictionary<ulong, PendingPlayerSave> _pendingPlayers = new();
@@ -584,7 +589,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
         long generation;
         lock (_queueGate)
-            generation = _forgetGeneration.GetValueOrDefault(player.SteamId);
+            generation = CurrentForgetGenerationLocked(player.SteamId);
 
         // Snapshot copies so caller mutations never race with async DB write
         var pCopy = new PlayerRecord
@@ -643,6 +648,30 @@ public sealed class SqliteWcsRepository : IWcsRepository
         return EnqueueSaveJob(pCopy, rCopy, sCopy, generation, recoveryAttempt: 0);
     }
 
+    // Caller must hold _queueGate. Players without a tombstone report the pruning
+    // floor, so a stale pre-delete snapshot (older generation) still mismatches
+    // after its tombstone was pruned, while fresh saves stamp the floor value.
+    private long CurrentForgetGenerationLocked(ulong steamId)
+        => _forgetGeneration.TryGetValue(steamId, out long generation) ? generation : _forgetGenerationFloor;
+
+    // Caller must hold _queueGate. Bounds tombstone growth: entries whose forget
+    // job already completed can be dropped once the floor covers them, because
+    // any snapshot stamped before the forget carries a smaller generation.
+    private void PruneForgetGenerationsLocked()
+    {
+        if (_forgetGeneration.Count <= 4096)
+            return;
+        var prunable = _forgetGeneration
+            .Where(kv => kv.Value <= _completedSeq)
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (ulong id in prunable)
+        {
+            _forgetGenerationFloor = Math.Max(_forgetGenerationFloor, _forgetGeneration[id]);
+            _forgetGeneration.Remove(id);
+        }
+    }
+
     private bool EnqueueSaveJob(
         PlayerRecord pCopy,
         List<RaceRecord> rCopy,
@@ -655,7 +684,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         {
             if (!_accepting || IsDisposed) return false;
 
-            if (generation != _forgetGeneration.GetValueOrDefault(pCopy.SteamId))
+            if (generation != CurrentForgetGenerationLocked(pCopy.SteamId))
             {
                 _logger.LogWarning("[WCS2] Discarded stale save after player deletion.");
                 return false;
@@ -1266,6 +1295,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     TargetSid = unchecked((long)entry.TargetSteamId),
                     entry.Details
                 });
+            // Retention pruning: keep only the newest AdminLogKeepLimit rows so the
+            // audit table cannot grow without bound. Admin actions are rare, so
+            // pruning on insert is cheap.
+            await conn.ExecuteAsync(
+                "DELETE FROM admin_log WHERE id NOT IN (SELECT id FROM admin_log ORDER BY id DESC LIMIT @keep);",
+                new { keep = Math.Max(1, AdminLogKeepLimit) });
         }
         catch (Exception ex)
         {
@@ -1324,8 +1359,12 @@ public sealed class SqliteWcsRepository : IWcsRepository
         var lines = new List<string>(rows.Count);
         foreach (var r in rows)
         {
-            string ts = DateTimeOffset.FromUnixTimeSeconds(r.TimestampUtc)
-                .UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            // A corrupt/manipulated timestamp outside the DateTimeOffset range must
+            // not throw and take the whole admin-log listing down with it.
+            string ts = r.TimestampUtc is >= -62135596800L and <= 253402300799L
+                ? DateTimeOffset.FromUnixTimeSeconds(r.TimestampUtc)
+                    .UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+                : $"ts={r.TimestampUtc.ToString(CultureInfo.InvariantCulture)} (out of range)";
             string actor = r.AdminSteamId == 0
                 ? (string.IsNullOrWhiteSpace(r.AdminName) ? "CONSOLE" : r.AdminName)
                 : (string.IsNullOrWhiteSpace(r.AdminName) ? r.AdminSteamId.ToString(CultureInfo.InvariantCulture) : $"{r.AdminName} ({r.AdminSteamId})");
@@ -1371,7 +1410,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                         // Claim before executing: saves arriving during execution create a
                         // fresh pending entry that runs after this one (single writer), so
                         // an older snapshot can never overwrite a newer one.
-                        if (job.Generation == _forgetGeneration.GetValueOrDefault(steamId) &&
+                        if (job.Generation == CurrentForgetGenerationLocked(steamId) &&
                             _pendingPlayers.Remove(steamId, out var claimed))
                             playerSave = claimed;
                     }
@@ -1419,6 +1458,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 {
                     if (job.Seq > _completedSeq)
                         _completedSeq = job.Seq;
+                    PruneForgetGenerationsLocked();
                     ReleaseFlushWaitersLocked();
                 }
             }

@@ -30,13 +30,21 @@ internal sealed class DamageNumbers
 
     internal bool Visible(ulong steamId) => !_hidden.Contains(steamId);
 
+    // Opt-out set is session-scoped and capped (audit low): entries are
+    // dropped on disconnect (Forget) and the set never grows past the cap.
+    internal const int MaxHiddenPlayers = 512;
+    internal int HiddenCount => _hidden.Count;
+
     internal bool Toggle(ulong steamId, int slot)
     {
         if (_hidden.Remove(steamId)) return true;
+        if (_hidden.Count >= MaxHiddenPlayers) _hidden.Clear();
         _hidden.Add(steamId);
         Clear(slot);
         return false;
     }
+
+    internal void Forget(ulong steamId) => _hidden.Remove(steamId);
 
     internal static Color DamageColor(int damage) => damage switch
     {

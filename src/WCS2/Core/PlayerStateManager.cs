@@ -196,6 +196,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
     internal SkillWorld World { get; init; } = SkillWorld.Live;
     private readonly BasePlugin _plugin;
     private readonly Dictionary<int, TransientPlayerState> _states = new();
+    // Cached OnTick snapshot (audit low): rebuilt only when states are
+    // added/removed instead of allocating _states.ToArray() every tick.
+    private (int Slot, TransientPlayerState State)[] _tickSnapshot = [];
+    private int _statesVersion;
+    private int _tickSnapshotVersion = -1;
     private readonly Dictionary<int, RewindRingBuffer> _rewindBuffers = new();
     private readonly Dictionary<uint, int> _entityHiddenFromSlot = new();
     private readonly HashSet<int> _silentPawnIndices = new();
@@ -235,6 +240,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             s = new TransientPlayerState();
             _states[slot] = s;
+            _statesVersion++;
         }
         return s;
     }
@@ -290,6 +296,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.DisguisePropIndex = 0;
         }
         _states.Clear();
+        _statesVersion++;
         _rewindBuffers.Clear();
         _entityHiddenFromSlot.Clear();
         _silentPawnIndices.Clear();
@@ -318,6 +325,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         SetHiddenFromEnemies(state, false);
         ClearSilentFootstepsInternal(state);
         _states.Remove(slot);
+        _statesVersion++;
     }
 
     internal static bool MatchesOldRender((uint Pawn, int Argb)? pending, uint pawn, Color current) =>
@@ -400,6 +408,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             RemoveAttackerFromDamageRecaps(slot);
             _states.Remove(slot);
+            _statesVersion++;
         }
         else
         {
@@ -1755,8 +1764,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity)
     {
         if (!World.EntityValid(player) || !World.EntityValid(entity)) return;
-        GetOrCreate(World.Slot(player)).SpawnedEntities.Add(entity);
+        var state = GetOrCreate(World.Slot(player));
+        // Growth cap (audit low): tracked props are round-scoped; refuse to
+        // track beyond a generous bound instead of growing without limit.
+        if (state.SpawnedEntities.Count >= MaxTrackedEntitiesPerPlayer) return;
+        state.SpawnedEntities.Add(entity);
     }
+
+    internal const int MaxTrackedEntitiesPerPlayer = 128;
+    internal const int MaxTimersPerPlayer = 256;
 
     /// <summary>
     /// Identity check for slot-based timers: same bot flag, and for humans the same SteamID.
@@ -1796,6 +1812,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.OwnerIsBot = isBot;
         }
         long generation = state.Generation;
+
+        // Growth cap (audit low): at the cap, cancel the oldest one-shot
+        // timer to make room instead of growing state.Timers without bound.
+        if (state.Timers.Count >= MaxTimersPerPlayer)
+        {
+            int evict = state.Timers.FindIndex(t => t.Duration > 0);
+            if (evict < 0) evict = 0;
+            try { World.Cancel(state.Timers[evict].Timer); } catch { }
+            state.Timers.RemoveAt(evict);
+        }
 
         TimerFlags flags = repeat ? (TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE) : TimerFlags.STOP_ON_MAPCHANGE;
 
@@ -2173,7 +2199,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (_states.Count == 0) return;
 
-        foreach (var (slot, state) in _states.ToArray())
+        if (_tickSnapshotVersion != _statesVersion)
+        {
+            _tickSnapshot = _states.Select(e => (e.Key, e.Value)).ToArray();
+            _tickSnapshotVersion = _statesVersion;
+        }
+        foreach (var (slot, state) in _tickSnapshot)
         {
             // Skip states removed/replaced mid-tick so a reused slot is never ticked with stale state.
             if (!_states.TryGetValue(slot, out var currentState) || !ReferenceEquals(currentState, state)) continue;

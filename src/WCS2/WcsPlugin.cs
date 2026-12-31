@@ -739,6 +739,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             {
                 _menus.ClearPlayerState(steamId);
                 _shop.OnPlayerDisconnect(steamId);
+                _damageNumbers.Forget(steamId);
             }
             _multikills?.Leave(slot);
             _state.ResetTransientStateBySlot(slot);
