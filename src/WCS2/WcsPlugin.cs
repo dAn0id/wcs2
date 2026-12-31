@@ -260,8 +260,17 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             PluginEventDecisions.MaxSkillPointsForRace(
                 _registry.GetRace(key)?.Skills.Sum(s => s.MaxLevel),
                 _registry.DisabledRaces.FirstOrDefault(r =>
-                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)));
-        _repo.InitializeAsync().GetAwaiter().GetResult();
+                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)),
+            _config.DatabaseBackupKeep);
+        try
+        {
+            _repo.InitializeAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "[WCS2] Database initialization threw unexpectedly; continuing in degraded mode.");
+            _repo.EnterDegradedMode($"database initialization failed unexpectedly ({ex.Message}).");
+        }
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
         _effects = new EffectsService(this, _config);
@@ -291,7 +300,22 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
-        _updater = new UpdateService(this, _config, _log);
+        _updater = new UpdateService(this, _config, _log)
+        {
+            // Snapshot the database before an update installs (and possibly
+            // migrates it on next load); a failed snapshot aborts the update.
+            BeforeInstallAsync = async () =>
+            {
+                if (_repo.IsDegraded)
+                {
+                    Logger.LogWarning(
+                        "[WCS2] Database is in degraded mode ({Reason}); skipping the pre-update " +
+                        "backup snapshot. The update itself may be the fix.", _repo.DegradedReason);
+                    return;
+                }
+                await _repo.CreateBackupAsync(_config.DatabaseBackupKeep);
+            },
+        };
         _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
@@ -2751,6 +2775,40 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 {
                     Logger.LogWarning(ex, "[WCS2] wcs_db_backup failed.");
                     Reply(PluginCommandLogic.FormatDbBackupFailure(ex.Message));
+                }
+            });
+        });
+
+        // Stage a database restore from a backup snapshot (console/root-admin only).
+        // Conservative by design: the live file is never swapped under the running
+        // writer; the validated snapshot is staged and applied on next plugin load,
+        // quarantining the then-current database instead of deleting it.
+        AddCommand("wcs_db_restore", "Stage a database restore from a wcs_db_backup snapshot (newest, or named file); applies on next plugin load/restart (console/root-admin only)", (p, info) =>
+        {
+            if (p != null && !_updater.IsRootAdmin(p))
+            {
+                _effects.PrintChat(p, PluginReplyLogic.RootAdminDenied("run wcs_db_restore"));
+                return;
+            }
+
+            int slot = p?.Slot ?? -1;
+            ulong steamId = p?.SteamID ?? 0UL;
+            string? backupFileName = info.ArgCount > 1 ? info.GetArg(1) : null;
+            AuditAdminAction(p, "db_restore", 0UL, PluginReplyLogic.AuditDbRestore(backupFileName));
+
+            void Reply(string message) => ScheduleCallerReply(slot, steamId, message);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var result = await _repo.RestoreBackupAsync(backupFileName);
+                    Reply(PluginCommandLogic.FormatDbRestoreStaged(result.SourcePath));
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "[WCS2] wcs_db_restore failed.");
+                    Reply(PluginCommandLogic.FormatDbRestoreFailure(ex.Message));
                 }
             });
         });

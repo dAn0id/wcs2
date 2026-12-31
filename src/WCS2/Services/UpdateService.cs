@@ -70,6 +70,14 @@ public sealed class UpdateService : IDisposable
     private readonly object _notifyLock = new();
     private readonly HashSet<ulong> _notifiedAdminsThisMap = new();
 
+    /// <summary>
+    /// Optional hook invoked after the release archive is verified but before any
+    /// file is installed. Wired by the plugin to take a database backup snapshot,
+    /// so a bad update that migrates/damages the DB always has a restore point
+    /// (H7). If the hook throws, the update is aborted before installing.
+    /// </summary>
+    public Func<Task>? BeforeInstallAsync { get; set; }
+
     private volatile WcsConfig _config;
     private UpdateCheckResult? _cachedResult;
     private DateTimeOffset _lastCheckUtc = DateTimeOffset.MinValue;
@@ -637,6 +645,26 @@ public sealed class UpdateService : IDisposable
                     dllVersionError ?? "Extracted WCS2.dll version could not be verified. Update aborted.",
                     isError: true);
                 return;
+            }
+
+            // Pre-install database snapshot (H7): abort the update if it fails,
+            // rather than installing a version that may migrate the DB with no
+            // restore point.
+            if (BeforeInstallAsync is { } beforeInstall)
+            {
+                try
+                {
+                    await beforeInstall();
+                }
+                catch (Exception backupEx)
+                {
+                    _logger.LogError(backupEx, "[WCS2] Pre-update database backup failed; update aborted before installing.");
+                    NotifyRequester(requesterSlot, requesterSteamId,
+                        $"Update aborted: pre-update database backup failed ({backupEx.Message}). " +
+                        "Fix the database/backup problem or run wcs_db_backup manually, then retry.",
+                        isError: true);
+                    return;
+                }
             }
 
             // Atomically replace files in ModuleDirectory via POSIX rename() (never truncates live WCS2.dll!)

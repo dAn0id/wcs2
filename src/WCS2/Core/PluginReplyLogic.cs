@@ -361,6 +361,8 @@ public static class PluginReplyLogic
         => $"{targetName} bank {oldBank} -> {levels} via wcs_set_bank";
 
     public static string AuditDbBackup(int keep) => $"wcs_db_backup keep={keep}";
+    public static string AuditDbRestore(string? backupFileName)
+        => $"wcs_db_restore {(string.IsNullOrWhiteSpace(backupFileName) ? "<newest>" : backupFileName.Trim())}";
     public const string AuditRaceStatsReset = "wcs_race_stats reset";
     public const string AuditReload = "wcs_reload";
     public const string AuditXpReset = "reset to 1x";
