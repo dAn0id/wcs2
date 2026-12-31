@@ -148,6 +148,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsSpiritWalking { get; set; }
         public bool SpiritWalkBreakOnAttack { get; set; }
         public Dictionary<string, int> TempHealthBonuses { get; } = new(StringComparer.OrdinalIgnoreCase);
+        // Net HP/max-HP/armor granted by PlayerSpawn effects (race spawn actions,
+        // spawn skills, spawn items) during the current life. A same-life reset
+        // (race switch, skill reset/refund, prestige) removes exactly this
+        // contribution before the new loadout is applied, so spawn bonuses can
+        // neither stack across race cycles nor heal for free. Cleared without
+        // subtraction on death/spawn, where the engine resets the pawn anyway.
+        public int SpawnHealthDelta { get; set; }
+        public int SpawnMaxHealthDelta { get; set; }
+        public int SpawnArmorDelta { get; set; }
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -189,6 +198,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<int, (float SkillDamage, float TotalDamage, string? LastSource)> WcsDamageByAttacker { get; } = new();
     }
+
+    /// <summary>
+    /// Hard safety-net ceiling for pawn health and max health. The strongest
+    /// stock combination (Barbarian spawn HP + Gem of Life + capped heals/temp
+    /// HP) stays well below 300, so 500 never clips legitimate play; it only
+    /// bounds config mistakes and any remaining stacking vector.
+    /// </summary>
+    public const int MaxHealthCap = 500;
 
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
     private const float RewindSampleInterval = 0.25f;
@@ -323,7 +340,15 @@ public sealed class PlayerStateManager : IPlayerStateManager
     internal static bool MatchesOldRender((uint Pawn, int Argb)? pending, uint pawn, Color current) =>
         pending is { } old && old.Pawn == pawn && current.A < 255 && old.Argb == current.ToArgb();
 
-    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
+    /// <summary>
+    /// Clears transient modifiers. With <paramref name="sameLife"/> (race switch,
+    /// skill reset/refund, prestige while alive) temporary HP and the current
+    /// life's spawn HP/armor contribution are subtracted from the pawn first, so
+    /// re-applying the new loadout cannot stack bonuses or heal for free. On
+    /// death/spawn the contribution is only forgotten: the engine has already
+    /// reset the pawn, and subtracting would punish the fresh life.
+    /// </summary>
+    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false, bool sameLife = false)
     {
         if (player == null || !World.EntityValid(player)) return;
         int slot = World.Slot(player);
@@ -403,8 +428,62 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         else
         {
-            ResetModifiers(state, World.TryLivePawn(player, out _));
+            bool alive = World.TryLivePawn(player, out var livePawn);
+            if (sameLife && alive)
+                RevertLifeHealthBonuses(state, livePawn);
+            else
+                ClearLifeHealthBonuses(state);
+            ResetModifiers(state, alive);
         }
+    }
+
+    // Subtracts temporary HP (Soul Harvest, Archon form, ...) and the spawn
+    // HP/armor contribution from a living pawn. Their expiry timers were
+    // already cancelled above, so without this the bonus HP would become
+    // permanent and re-applying spawn effects would stack on top of it.
+    // HP floors at 1: removing a bonus must never kill the player.
+    private void RevertLifeHealthBonuses(TransientPlayerState state, CCSPlayerPawn pawn)
+    {
+        int tempHp = 0;
+        foreach (int bonus in state.TempHealthBonuses.Values)
+            tempHp += Math.Max(0, bonus);
+
+        if (tempHp != 0 || state.SpawnHealthDelta != 0 || state.SpawnMaxHealthDelta != 0)
+        {
+            int newHp = Math.Clamp(World.HealthOf(pawn) - tempHp - state.SpawnHealthDelta, 1, MaxHealthCap);
+            int newMax = Math.Clamp(World.MaxHealthOf(pawn) - state.SpawnMaxHealthDelta, 1, MaxHealthCap);
+            World.WriteHealth(pawn, newHp);
+            if (newMax != World.MaxHealthOf(pawn))
+                World.WriteMaxHealth(pawn, newMax);
+        }
+
+        if (state.SpawnArmorDelta != 0)
+            World.WriteArmor(pawn, Math.Clamp(World.ArmorOf(pawn) - state.SpawnArmorDelta, 0, 250));
+
+        ClearLifeHealthBonuses(state);
+    }
+
+    private static void ClearLifeHealthBonuses(TransientPlayerState state)
+    {
+        state.SpawnHealthDelta = 0;
+        state.SpawnMaxHealthDelta = 0;
+        state.SpawnArmorDelta = 0;
+    }
+
+    /// <summary>Records HP/max-HP granted by a PlayerSpawn effect this life (see TransientPlayerState).</summary>
+    public void RecordSpawnHealth(CCSPlayerController player, int healthDelta, int maxHealthDelta)
+    {
+        if (player == null || !World.EntityValid(player)) return;
+        var state = GetOrCreate(World.Slot(player));
+        state.SpawnHealthDelta += healthDelta;
+        state.SpawnMaxHealthDelta += maxHealthDelta;
+    }
+
+    /// <summary>Records armor granted by a PlayerSpawn effect this life (see TransientPlayerState).</summary>
+    public void RecordSpawnArmor(CCSPlayerController player, int armorDelta)
+    {
+        if (player == null || !World.EntityValid(player)) return;
+        GetOrCreate(World.Slot(player)).SpawnArmorDelta += armorDelta;
     }
 
     internal static void ResetModifiers(TransientPlayerState state, bool alive)
@@ -466,6 +545,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HexIncomingDamageMultiplier = 1.0f;
         state.IsSpiritWalking = false;
         state.SpiritWalkBreakOnAttack = false;
+        // Temp HP and spawn HP/armor deltas were already reverted (same-life
+        // reset) or forgotten (death/spawn) by ResetTransientState.
         state.TempHealthBonuses.Clear();
         state.PassiveAirDash = null;
         state.TimedAirDash = null;
@@ -518,10 +599,22 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
         if (!World.TryLivePawn(player, out var pawn)) return;
-        int newHp = Math.Max(1, add ? World.HealthOf(pawn) + value : value);
+        // Global safety-net cap (see MaxHealthCap); long math so extreme
+        // config values cannot overflow past the clamp.
+        long desired = add ? (long)World.HealthOf(pawn) + value : value;
+        int newHp = (int)Math.Clamp(desired, 1L, MaxHealthCap);
         bool setMax = updateMaxHealth && (newHp > World.MaxHealthOf(pawn)
             || (allowLowerMaxHealth && newHp != World.MaxHealthOf(pawn)));
         World.WriteHealth(pawn, newHp, setMax);
+    }
+
+    /// <summary>Writes max health independently of current health, clamped to [1, MaxHealthCap].</summary>
+    public void SetMaxHealth(CCSPlayerController player, int value)
+    {
+        if (!World.TryLivePawn(player, out var pawn)) return;
+        int clamped = Math.Clamp(value, 1, MaxHealthCap);
+        if (clamped != World.MaxHealthOf(pawn))
+            World.WriteMaxHealth(pawn, clamped);
     }
 
     public void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false)
@@ -1632,11 +1725,18 @@ public sealed class PlayerStateManager : IPlayerStateManager
         CancelPlayerTimers(player, timerTag);
 
         state.TempHealthBonuses.TryGetValue(key, out int previousBonus);
-        int delta = bonusHp - previousBonus;
-        state.TempHealthBonuses[key] = bonusHp;
+        // Store only the bonus that actually fits under the global HP cap, so
+        // expiry/cleanup subtracts exactly what was granted.
+        int baseHp = World.HealthOf(pawn) - previousBonus;
+        int effectiveBonus = Math.Clamp(bonusHp, 0, Math.Max(0, MaxHealthCap - baseHp));
+        int delta = effectiveBonus - previousBonus;
+        if (effectiveBonus > 0)
+            state.TempHealthBonuses[key] = effectiveBonus;
+        else
+            state.TempHealthBonuses.Remove(key);
 
         if (delta != 0)
-            World.WriteHealth(pawn, Math.Max(1, World.HealthOf(pawn) + delta));
+            World.WriteHealth(pawn, Math.Clamp(World.HealthOf(pawn) + delta, 1, MaxHealthCap));
 
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);

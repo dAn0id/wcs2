@@ -369,14 +369,18 @@ public sealed class PrimitiveExecutionTests
     }
 
     [Fact]
-    public void Archon_ExpiringBonusHealthCannotKillCaster()
+    public void Archon_BonusHealthIsTrackedTemporaryHp()
     {
         var game = new PrimitiveScenario();
         game.Cast("archon", new { bonus_hp = 50 });
-        Assert.Equal(110, Assert.Single(game.Invocations("SetHealth"))[1]);
-        game.Health = 15;
+        // Temporary HP goes through AddTemporaryHealth so expiry and same-life
+        // resets both revert exactly the granted bonus (floored at 1 HP there).
+        var temp = Assert.Single(game.Invocations("AddTemporaryHealth"));
+        Assert.Equal(50, temp[1]);
+        Assert.Equal("archon_form", temp[3]);
+        Assert.Empty(game.Invocations("SetHealth"));
         game.TimerFor("archon_end")();
-        Assert.Equal(1, game.Invocations("SetHealth").Last()[1]);
+        Assert.Empty(game.Invocations("SetHealth")); // no double subtraction on expiry
     }
 
     [Theory]

@@ -181,7 +181,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions) { World = World };
         _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions) { World = World };
 
-        RegisterHandler(new ArchmageLiftOffHandler() { World = World });
+        RegisterHandler(new ArchmageLiftOffHandler() { World = World, State = _services.State });
         RegisterHandler(_phoenixHandler);
         RegisterHandler(_wardHandler);
         RegisterHandler(new WardenRestorationHandler() { World = World });

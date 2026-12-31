@@ -205,6 +205,7 @@ internal sealed class FakeSkillWorld : SkillWorld
         Hp[Index(pawn)] = value;
         if (setMax) MaxHp[Index(pawn)] = value;
     }
+    public override void WriteMaxHealth(CCSPlayerPawn pawn, int value) => MaxHp[Index(pawn)] = value;
     public override void WriteArmor(CCSPlayerPawn pawn, int value) => Armor[Index(pawn)] = value;
     public override GameTimer Schedule(BasePlugin plugin, float seconds, Action callback, TimerFlags flags)
     {
