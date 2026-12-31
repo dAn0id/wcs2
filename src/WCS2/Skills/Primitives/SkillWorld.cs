@@ -301,13 +301,30 @@ internal class SkillWorld
     // so callers never hide the player model without a prop to show instead.
     public virtual CDynamicProp? CreatePropDisguise(CCSPlayerPawn pawn, string modelPath)
     {
-        var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
-        if (prop == null || !prop.IsValid) return null;
-        prop.SetModel(modelPath);
-        prop.Teleport(pawn.AbsOrigin ?? Vector.Zero, pawn.AbsRotation ?? QAngle.Zero, Vector.Zero);
-        prop.DispatchSpawn();
-        prop.AcceptInput("SetParent", pawn, prop, "!activator");
-        return prop;
+        // The model is supplied via spawn KeyValues: SetModel before
+        // DispatchSpawn triggers CS2's EF_IN_STAGING_LIST assertion
+        // (audit M4, same path as the PlayerModels probe).
+        CDynamicProp? prop = null;
+        try
+        {
+            prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
+            if (prop == null || !prop.IsValid) return null;
+            using var keys = new CEntityKeyValues();
+            keys.SetString("model", modelPath.Trim());
+            prop.DispatchSpawn(keys);
+            if (!prop.IsValid) return null;
+            prop.Teleport(pawn.AbsOrigin ?? Vector.Zero, pawn.AbsRotation ?? QAngle.Zero, Vector.Zero);
+            prop.AcceptInput("SetParent", pawn, prop, "!activator");
+            return prop;
+        }
+        catch
+        {
+            if (prop is { IsValid: true })
+            {
+                try { prop.Remove(); } catch { /* already removed */ }
+            }
+            return null;
+        }
     }
     public virtual uint PropIndex(CDynamicProp prop) => prop.Index;
 

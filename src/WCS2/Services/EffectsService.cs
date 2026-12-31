@@ -1107,14 +1107,23 @@ public sealed partial class EffectsService : IEffectsService
             hasOwner: owner != null, lifetime,
             create: () => Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override"),
             isValid: prop => prop.IsValid,
-            setModel: (prop, model) => prop.SetModel(model),
             teleport: prop => prop.Teleport(origin, angles, Vector.Zero),
             setExplosion: (prop, damage, radius) =>
             {
                 prop.ExplodeDamage = damage;
                 prop.ExplodeRadius = radius;
             },
-            dispatchSpawn: prop => prop.DispatchSpawn(),
+            // Model via KeyValues at spawn: SetModel before DispatchSpawn
+            // triggers CS2's EF_IN_STAGING_LIST assertion (audit M4, same
+            // path as the PlayerModels probe).
+            dispatchSpawn: prop =>
+            {
+                using var keys = new CEntityKeyValues();
+                keys.SetString("model", mdl);
+                keys.SetVector("origin", origin);
+                keys.SetVector("angles", new Vector(angles.X, angles.Y, angles.Z));
+                prop.DispatchSpawn(keys);
+            },
             setHealth: (prop, health) =>
             {
                 prop.Health = health;
@@ -1136,35 +1145,60 @@ public sealed partial class EffectsService : IEffectsService
             scheduleRemoval: (life, remove) => AddTimer(life,
                 () => RunEntityCleanup(0, new Action[] { remove }),
                 TimerFlags.STOP_ON_MAPCHANGE),
-            remove: prop => prop.Remove());
+            remove: prop => prop.Remove(),
+            log: ex => Logger.LogWarning(ex, "Prop spawn failed for {Model}", mdl));
     }
 
     // Prop spawn lifecycle: a missing/invalid entity spawns nothing,
-    // explosion fields are set before spawn, explosive health after spawn
-    // (so prop_data defaults do not overwrite it), ownership binds only
-    // with an owner, and only a positive lifetime schedules removal —
-    // which itself re-checks validity at fire time.
+    // explosion fields are set before spawn, the model arrives via the
+    // spawn KeyValues (never SetModel before DispatchSpawn, audit M4),
+    // teleport/health/ownership happen after spawn, and only a positive
+    // lifetime schedules removal — which itself re-checks validity at
+    // fire time. Any failure removes the half-spawned prop instead of
+    // leaking it.
     internal static T? ExecuteSpawnProp<T>(string model, bool explosive,
         float explosionDamage, float explosionRadius, bool hasOwner, float lifetime,
-        Func<T?> create, Func<T, bool> isValid, Action<T, string> setModel,
+        Func<T?> create, Func<T, bool> isValid,
         Action<T> teleport, Action<T, float, float> setExplosion, Action<T> dispatchSpawn,
         Action<T, int> setHealth, Action<T> bindOwner,
-        Action<float, Action> scheduleRemoval, Action<T> remove)
+        Action<float, Action> scheduleRemoval, Action<T> remove,
+        Action<Exception>? log = null)
         where T : class
     {
         var (_, propHealth, schedule) = PlanProp(model, model, explosive, lifetime);
-        var prop = create();
-        if (prop == null || !isValid(prop)) return null;
+        T? prop = null;
+        bool completed = false;
+        try
+        {
+            prop = create();
+            if (prop == null || !isValid(prop)) return null;
 
-        setModel(prop, model);
-        teleport(prop);
-        if (explosive) setExplosion(prop, explosionDamage, explosionRadius);
-        dispatchSpawn(prop);
-        if (propHealth is { } health) setHealth(prop, health);
-        if (hasOwner) bindOwner(prop);
-        if (schedule)
-            scheduleRemoval(lifetime, () => { if (isValid(prop)) remove(prop); });
-        return prop;
+            if (explosive) setExplosion(prop, explosionDamage, explosionRadius);
+            dispatchSpawn(prop);
+            if (!isValid(prop)) return null;
+            teleport(prop);
+            if (propHealth is { } health) setHealth(prop, health);
+            if (hasOwner) bindOwner(prop);
+            if (schedule)
+            {
+                var spawned = prop;
+                scheduleRemoval(lifetime, () => { if (isValid(spawned)) remove(spawned); });
+            }
+            completed = true;
+            return prop;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke(ex);
+            return null;
+        }
+        finally
+        {
+            if (!completed && prop != null && isValid(prop))
+            {
+                try { remove(prop); } catch { /* already removed */ }
+            }
+        }
     }
 
     public void PrintChat(CCSPlayerController player, string message)
