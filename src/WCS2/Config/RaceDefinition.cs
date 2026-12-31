@@ -11,6 +11,9 @@ namespace WCS2.Config;
 /// </summary>
 public sealed class RaceDefinition
 {
+    // Action delay cap (audit M10; the full cap set is in the M10 PR).
+    public const float MaxActionDelaySeconds = 300f;
+
     // --- Identity & Access Constraints ---
 
     // Null preserves the built-in selection for older race files. Empty explicitly opts out.

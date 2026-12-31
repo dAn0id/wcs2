@@ -633,6 +633,34 @@ public unsafe class Source2TraceEngine
     private static bool IsFiniteVec3(Vector3 v)
         => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
+    // Source 2 world coordinates live within roughly +/-16384 units; twice that is
+    // generous headroom for any legitimate trace while keeping absurd magnitudes
+    // (which can only come from corrupt state) out of the native physics query.
+    internal const float MaxCoordinateMagnitude = 32768f;
+    // Hull extents are player/prop sized; 2048 units per axis is far beyond any
+    // legitimate hull and rejects inverted or runaway boxes.
+    internal const float MaxHullExtent = 2048f;
+
+    internal static bool IsTraceInputSane(NativeRay ray, Vector3 start, Vector3 end)
+    {
+        if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))
+            return false;
+        if (Math.Abs(start.X) > MaxCoordinateMagnitude
+            || Math.Abs(start.Y) > MaxCoordinateMagnitude
+            || Math.Abs(start.Z) > MaxCoordinateMagnitude
+            || Math.Abs(end.X) > MaxCoordinateMagnitude
+            || Math.Abs(end.Y) > MaxCoordinateMagnitude
+            || Math.Abs(end.Z) > MaxCoordinateMagnitude)
+            return false;
+        // Hull box must be well-formed: mins <= maxs per axis and bounded extent.
+        // (Line rays carry zero mins/maxs and pass trivially.)
+        return ray.Mins.X <= ray.Maxs.X && ray.Mins.Y <= ray.Maxs.Y && ray.Mins.Z <= ray.Maxs.Z
+               && Math.Abs(ray.Mins.X) <= MaxHullExtent && Math.Abs(ray.Maxs.X) <= MaxHullExtent
+               && Math.Abs(ray.Mins.Y) <= MaxHullExtent && Math.Abs(ray.Maxs.Y) <= MaxHullExtent
+               && Math.Abs(ray.Mins.Z) <= MaxHullExtent && Math.Abs(ray.Maxs.Z) <= MaxHullExtent;
+    }
+
+
     private bool TryTraceInternal(
         ref NativeRay ray,
         Vector3 start,
@@ -647,7 +675,7 @@ public unsafe class Source2TraceEngine
         if (!ready || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
             return false;
 
-        if (!IsFiniteVec3(start) || !IsFiniteVec3(end) || !IsFiniteVec3(ray.Mins) || !IsFiniteVec3(ray.Maxs))
+        if (!IsTraceInputSane(ray, start, end))
             return false;
 
         // Dereference the global g_pGameTraceManager pointer; may still be null during early startup/map transitions.

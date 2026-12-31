@@ -182,6 +182,22 @@ public static class ElfSymbolResolver
 
     // --- Top-Level Module Loading & Resolution Orchestrators ---
 
+    // Streamed, size-capped module read (audit low): avoids ReadAllBytes'
+    // extra copy and refuses absurd files instead of allocating unbounded
+    // memory on the game thread. libserver.so is a few hundred MB at most.
+    internal const long MaxModuleBytes = 1024L * 1024 * 1024;
+
+    internal static byte[] ReadModuleBytes(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > MaxModuleBytes)
+            throw new InvalidDataException(
+                $"Module '{path}' is {stream.Length} bytes, over the {MaxModuleBytes}-byte limit.");
+        byte[] data = new byte[stream.Length];
+        stream.ReadExactly(data);
+        return data;
+    }
+
     public static bool TryLoadModule(string serverPath, ILogger logger, out ElfLoadedModule? module)
     {
         module = null;
@@ -194,7 +210,7 @@ public static class ElfSymbolResolver
         byte[] data;
         try
         {
-            data = File.ReadAllBytes(serverPath);
+            data = ReadModuleBytes(serverPath);
         }
         catch (Exception ex)
         {

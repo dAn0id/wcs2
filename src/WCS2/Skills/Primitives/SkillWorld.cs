@@ -54,7 +54,9 @@ internal class SkillWorld
     public virtual bool Connected(CCSPlayerController player) => player.Connected == PlayerConnectedState.Connected;
     public virtual bool PawnAlive(CCSPlayerController player) => player.PawnIsAlive;
     public virtual GameTimer Schedule(BasePlugin plugin, float seconds, Action callback, TimerFlags flags)
-        => plugin.AddTimer(seconds, callback, flags);
+        => plugin.AddTimer(
+            WCS2.Services.EffectsService.SafeDuration(seconds, 0.01f, 3600f, 0.01f),
+            callback, flags);
     public virtual void Cancel(GameTimer timer) => timer.Kill();
     public virtual void CommitDeath(CCSPlayerController player) => player.CommitSuicide(false, true);
     public virtual void PrintToChatAll(string message) => Server.PrintToChatAll(message);
@@ -140,6 +142,25 @@ internal class SkillWorld
                 entity.Remove();
         }
         catch { /* entity may already be freed */ }
+    }
+    // Deferred-removal identity (audit low): capture index+handle when an
+    // entity is tracked and re-check before removing it later, so a recycled
+    // entity index never causes a foreign entity to be removed.
+    public virtual (uint Index, uint Handle) EntityIdentity(CBaseEntity entity)
+    {
+        try { return (entity.Index, entity.EntityHandle.Raw); }
+        catch { return (0, 0); }
+    }
+
+    public virtual void RemoveTrackedEntity(CBaseEntity? entity, uint index, uint handle)
+    {
+        if (entity == null) return;
+        if (handle != 0)
+        {
+            var (liveIndex, liveHandle) = EntityIdentity(entity);
+            if (liveIndex != index || liveHandle != handle) return;
+        }
+        RemoveEntity(entity);
     }
     public virtual bool PawnEntityAlive(CCSPlayerPawn? pawn) =>
         pawn != null && pawn.IsValid && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE;

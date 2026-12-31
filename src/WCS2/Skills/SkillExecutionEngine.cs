@@ -1298,14 +1298,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
             }
 
+            // Defense in depth: config sanitize already caps delay, but an
+            // unsanitized definition must not schedule Infinity/huge timers.
+            float delay = float.IsFinite(capturedAction.Delay)
+                ? Math.Clamp(capturedAction.Delay, 0.01f, RaceDefinition.MaxActionDelaySeconds)
+                : RaceDefinition.MaxActionDelaySeconds;
             if (capturedTrigger == SkillTrigger.PlayerDeath)
             {
                 // PlayerDeath is followed immediately by ResetTransientState, so use a round-guarded plugin timer
-                _services.AddTimer(capturedAction.Delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
+                _services.AddTimer(delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
             }
             else
             {
-                _delayed.Schedule(scheduleOwner, capturedAction.Delay, RunDelayed,
+                _delayed.Schedule(scheduleOwner, delay, RunDelayed,
                     tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }

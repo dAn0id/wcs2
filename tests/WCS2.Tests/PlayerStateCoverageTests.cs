@@ -384,8 +384,8 @@ public sealed class PlayerStateCoverageTests
         state.SilentFootsteps = true;
         state.SilentFootstepsPawnIndex = 7;
         state.HiddenFromEnemies = true;
-        state.SpawnedEntities.Add(Token<CBaseEntity>());
-        state.SpawnedEntities.Add(null!);
+        state.SpawnedEntities.Add((Token<CBaseEntity>(), 0, 0));
+        state.SpawnedEntities.Add((null!, 0, 0));
         states.SchedulePlayerTimer(world.Owner, 5f, () => { });
         states.RecordTotalDamageDealt(2, 1, 10);
 

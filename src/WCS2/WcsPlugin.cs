@@ -660,6 +660,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         {
             _effects.RiftPrecached = false;
             _effects.SkillFxPrecached = false;
+            _effects.OnMapEnd();
             _damageNumbers.Clear();
         });
         RegisterListener<Listeners.OnClientDisconnect>(slot => _damageNumbers.Clear(slot));

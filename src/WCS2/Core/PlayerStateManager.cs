@@ -184,7 +184,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<uint, int> PendingShots { get; } = new();
         public Dictionary<uint, (int Clip, int Reserve)> LastAmmoByWeaponHandle { get; } = new();
         public List<PlayerTimerEntry> Timers { get; } = new();
-        public List<CBaseEntity> SpawnedEntities { get; } = new();
+        // Tracked with entity identity for deferred-removal re-checks.
+        public List<(CBaseEntity Entity, uint Index, uint Handle)> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<int, (float SkillDamage, float TotalDamage, string? LastSource)> WcsDamageByAttacker { get; } = new();
@@ -311,8 +312,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         state.Timers.Clear();
 
-        foreach (var ent in state.SpawnedEntities)
-            World.RemoveEntity(ent);
+        foreach (var (ent, index, handle) in state.SpawnedEntities)
+            World.RemoveTrackedEntity(ent, index, handle);
         state.SpawnedEntities.Clear();
         ClearPropDisguiseInternal(state);
         SetHiddenFromEnemies(state, false);
@@ -338,8 +339,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.Timers.Clear();
 
         // 2. Remove tracked spawned entities (props/wards/etc.)
-        foreach (var ent in state.SpawnedEntities)
-            World.RemoveEntity(ent);
+        foreach (var (ent, index, handle) in state.SpawnedEntities)
+            World.RemoveTrackedEntity(ent, index, handle);
         state.SpawnedEntities.Clear();
 
         // 3. Remove prop disguise and update O(1) filter counters
@@ -581,7 +582,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.SpeedMultipliers[source] = Math.Clamp(multiplier, 0.1f, 3.0f);
         ApplySpeed(pawn, state);
 
-        if (duration > 0f)
+        if (float.IsFinite(duration) && duration > 0f)
         {
             int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
@@ -1270,9 +1271,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // Schema FOV bounds (audit low): CS2 FOV outside this range is invalid.
+    internal static uint ClampFov(uint fov) => Math.Clamp(fov, 30u, 160u);
+
     public void SetFov(CCSPlayerController player, uint fov, float duration = 0f)
     {
         if (!World.EntityValid(player)) return;
+        fov = ClampFov(fov);
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "fov_temp");
         state.HasCustomFov = fov != 90;
@@ -1510,7 +1515,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         bool knifeOnly = true,
         string? chickenModel = null)
     {
-        if (!World.TryLivePawn(player, out var pawn) || durationSeconds <= 0f) return;
+        if (!World.TryLivePawn(player, out var pawn) || float.IsNaN(durationSeconds) || durationSeconds <= 0f) return;
 
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "hex_chicken");
@@ -1745,7 +1750,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             if (_activeDisguiseCount > 0)
                 _activeDisguiseCount--;
-            World.RemoveEntity(state.DisguiseProp);
+            // Only remove if it is still the tracked prop (index re-check).
+            var (index, _) = World.EntityIdentity(state.DisguiseProp);
+            if (state.DisguisePropIndex == 0 || index == state.DisguisePropIndex)
+                World.RemoveEntity(state.DisguiseProp);
             state.DisguiseProp = null;
         }
     }
@@ -1755,7 +1763,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity)
     {
         if (!World.EntityValid(player) || !World.EntityValid(entity)) return;
-        GetOrCreate(World.Slot(player)).SpawnedEntities.Add(entity);
+        var (index, handle) = World.EntityIdentity(entity);
+        GetOrCreate(World.Slot(player)).SpawnedEntities.Add((entity, index, handle));
     }
 
     /// <summary>
@@ -1775,7 +1784,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // having to re-implement the check.
     public void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null)
     {
+        // NaN/Infinity delays never reach the CSS timer (audit low); the
+        // delay is also capped so a config value cannot pin a timer forever.
         if (!World.EntityValid(player) || delaySeconds <= 0f) return;
+        // NaN/+Infinity become the cap so cleanup timers still eventually
+        // run instead of leaving timed state applied forever.
+        delaySeconds = float.IsNaN(delaySeconds) ? 3600f : Math.Min(delaySeconds, 3600f);
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
         bool isBot = World.IsBot(player);

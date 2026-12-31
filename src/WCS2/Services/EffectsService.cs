@@ -90,6 +90,26 @@ public sealed partial class EffectsService : IEffectsService
         _activeParticleCount = 0;
     }
 
+    // Map end frees every visual entity; drop the tracked references and
+    // budgets here too instead of carrying stale entities into the next map
+    // (audit low: _visuals was only cleared on map start).
+    public void OnMapEnd() => OnMapStart();
+
+    // Deferred-removal identity capture that never throws (test sink
+    // entities have no native handle); (0, 0) disables the re-check.
+    internal static (uint Index, uint Handle) EntityIdentity(CBaseEntity entity)
+    {
+        try { return (entity.Index, entity.EntityHandle.Raw); }
+        catch { return (0, 0); }
+    }
+
+    internal static bool IdentityMatches(CBaseEntity entity, uint index, uint handle)
+        => handle == 0 || EntityIdentity(entity) == (index, handle);
+
+    // Math.Clamp propagates NaN; timer durations must always be finite.
+    internal static float SafeDuration(float value, float min, float max, float fallback)
+        => float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+
     internal static bool IsParticleBudgetExhausted(int activeParticles) => activeParticles >= MaxConcurrentParticles;
 
     // --- Beam Rendering (Budget-Capped) ---
@@ -127,7 +147,7 @@ public sealed partial class EffectsService : IEffectsService
     {
         var beam = create();
         if (beam == null || !isValid(beam)) return null;
-        configure(beam, Math.Clamp(width, 0.5f, 15f));
+        configure(beam, SafeDuration(width, 0.5f, 15f, 2f));
         track(beam);
         return beam;
     }
@@ -138,11 +158,18 @@ public sealed partial class EffectsService : IEffectsService
 
         int spawnedCount = beams.Count;
         _activeBeamCount += spawnedCount;
-        float life = Math.Clamp(duration, 0.1f, 3.5f);
-        var removals = beams.Select<CBeam, Action>(beam => () =>
+        float life = SafeDuration(duration, 0.1f, 3.5f, 1f);
+        // Capture entity identity: if the index was recycled before the
+        // cleanup timer fires, never remove the foreign entity (audit low).
+        var removals = beams.Select<CBeam, Action>(beam =>
         {
-            _visuals.Remove(beam);
-            if (beam.IsValid) beam.Remove();
+            var (index, handle) = EntityIdentity(beam);
+            return () =>
+            {
+                _visuals.Remove(beam);
+                if (beam.IsValid && IdentityMatches(beam, index, handle))
+                    beam.Remove();
+            };
         }).ToList();
         AddTimer(life, () => RunEntityCleanup(spawnedCount, removals),
             TimerFlags.STOP_ON_MAPCHANGE);
@@ -169,13 +196,15 @@ public sealed partial class EffectsService : IEffectsService
         if (beam == null) return;
 
         _activeBeamCount++;
-        float life = Math.Clamp(duration, 0.1f, 3.0f);
+        float life = SafeDuration(duration, 0.1f, 3.0f, 1f);
+        var (index, handle) = EntityIdentity(beam);
         AddTimer(life, () => RunEntityCleanup(1, new Action[]
         {
             () =>
             {
                 _visuals.Remove(beam);
-                if (beam.IsValid) beam.Remove();
+                if (beam.IsValid && IdentityMatches(beam, index, handle))
+                    beam.Remove();
             }
         }), TimerFlags.STOP_ON_MAPCHANGE);
     }
@@ -214,7 +243,7 @@ public sealed partial class EffectsService : IEffectsService
             startVec.Y = nextY;
         }
 
-        ScheduleBeamCleanup(ringBeams, Math.Clamp(duration, 0.1f, 3.0f));
+        ScheduleBeamCleanup(ringBeams, SafeDuration(duration, 0.1f, 3.0f, 1f));
     }
 
     public void DrawHelix(
@@ -591,10 +620,10 @@ public sealed partial class EffectsService : IEffectsService
         ulong steamId = World.SteamId(player);
         bool isBot = World.IsBot(player);
 
-        float clampedDur = Math.Clamp(duration, 0.2f, 10.0f);
-        float clampedInterval = Math.Clamp(interval, 0.05f, 0.5f);
-        float clampedSegLife = Math.Clamp(segmentLife, 0.1f, 3.0f);
-        float clampedWidth = Math.Clamp(width, 0.5f, 15f);
+        float clampedDur = SafeDuration(duration, 0.2f, 10.0f, 1f);
+        float clampedInterval = SafeDuration(interval, 0.05f, 0.5f, 0.1f);
+        float clampedSegLife = SafeDuration(segmentLife, 0.1f, 3.0f, 0.45f);
+        float clampedWidth = SafeDuration(width, 0.5f, 15f, 3f);
         float expiresAt = Now + clampedDur;
 
         float prevX = initOrigin.X;
@@ -804,24 +833,29 @@ public sealed partial class EffectsService : IEffectsService
     // Budget accounting shared by the particle test sink (no native entity to remove).
     private void ScheduleParticleBudgetCleanup(float durationSeconds)
     {
-        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        AddTimer(SafeDuration(durationSeconds, 0.2f, 10.0f, 1f), () =>
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1),
             TimerFlags.STOP_ON_MAPCHANGE);
         _activeParticleCount++;
     }
 
-    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds) =>
+    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
+    {
+        // Identity re-check at fire time (audit low): a recycled index/handle
+        // must not stop/remove a foreign entity.
+        var (index, handle) = EntityIdentity(particle);
         ScheduleParticleCleanup(particle, durationSeconds,
             track: p => _visuals.Add(p),
             untrack: p => _visuals.Remove(p),
             stopAndRemove: p =>
             {
-                if (p.IsValid)
+                if (p.IsValid && IdentityMatches(p, index, handle))
                 {
                     p.AcceptInput("Stop");
                     p.Remove();
                 }
             });
+    }
 
     // A spawned particle is tracked immediately and untracked/stopped by
     // the cleanup timer; budget accounting lives in the core below.
@@ -838,7 +872,7 @@ public sealed partial class EffectsService : IEffectsService
     // when stopping/removing the entity fails (already removed on map end).
     internal void ScheduleParticleCleanupCore(float durationSeconds, Action untrack, Action stopAndRemove)
     {
-        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        AddTimer(SafeDuration(durationSeconds, 0.2f, 10.0f, 1f), () =>
         {
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
             untrack();
@@ -859,7 +893,8 @@ public sealed partial class EffectsService : IEffectsService
     // UM_Shake payload bounds: amplitude/frequency/duration outside the
     // engine's sane range clamp instead of producing a violent or stuck shake.
     internal static (float Amp, float Freq, float Dur) PlanShake(float amplitude, float frequency, float duration)
-        => (Math.Clamp(amplitude, 1f, 30f), Math.Clamp(frequency, 1f, 250f), Math.Clamp(duration, 0.1f, 5f));
+        => (SafeDuration(amplitude, 1f, 30f, 1f), SafeDuration(frequency, 1f, 250f, 1f),
+            SafeDuration(duration, 0.1f, 5f, 0.1f));
 
     public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
     {
@@ -1103,6 +1138,8 @@ public sealed partial class EffectsService : IEffectsService
         var (mdl, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
         if (PropSink != null)
             return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
+        uint spawnedIndex = 0;
+        uint spawnedHandle = 0;
         return ExecuteSpawnProp(mdl, explosive, explosionDamage, explosionRadius,
             hasOwner: owner != null, lifetime,
             create: () => Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override"),
@@ -1114,7 +1151,11 @@ public sealed partial class EffectsService : IEffectsService
                 prop.ExplodeDamage = damage;
                 prop.ExplodeRadius = radius;
             },
-            dispatchSpawn: prop => prop.DispatchSpawn(),
+            dispatchSpawn: prop =>
+            {
+                prop.DispatchSpawn();
+                (spawnedIndex, spawnedHandle) = EntityIdentity(prop);
+            },
             setHealth: (prop, health) =>
             {
                 prop.Health = health;
@@ -1136,7 +1177,13 @@ public sealed partial class EffectsService : IEffectsService
             scheduleRemoval: (life, remove) => AddTimer(life,
                 () => RunEntityCleanup(0, new Action[] { remove }),
                 TimerFlags.STOP_ON_MAPCHANGE),
-            remove: prop => prop.Remove());
+            // Deferred removal re-checks identity so a recycled index/handle
+            // never removes a foreign entity (audit low).
+            remove: prop =>
+            {
+                if (prop.IsValid && IdentityMatches(prop, spawnedIndex, spawnedHandle))
+                    prop.Remove();
+            });
     }
 
     // Prop spawn lifecycle: a missing/invalid entity spawns nothing,
