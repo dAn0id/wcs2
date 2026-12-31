@@ -369,6 +369,36 @@ public sealed class WcsConfig
     public string DefaultCtAgentModel { get; set; } = "characters/models/ctm_sas/ctm_sas.vmdl";
 
     /// <summary>
+    /// Set when wcs.json was missing/corrupt at cold start and no valid wcs.json.bak
+    /// could be restored, so this instance holds defaults that must NOT be trusted
+    /// for persistence (database_file/admins would silently be the defaults). The
+    /// plugin runs degraded (telemetry off, no database) until the operator fixes
+    /// wcs.json and restarts. Never serialized.
+    /// </summary>
+    [JsonIgnore]
+    public bool LoadFailedDegraded { get; internal set; }
+
+    /// <summary>
+    /// True when <paramref name="value"/> is a plain database file name that stays
+    /// inside the data directory: no rooted path, no directory separators or
+    /// traversal, no invalid file-name characters, not "." or "..".
+    /// </summary>
+    internal static bool IsValidDatabaseFileName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        string name = value.Trim();
+        if (name is "." or ".." || name.Length > 128)
+            return false;
+        if (Path.IsPathRooted(name) || name.Contains('/') || name.Contains('\\'))
+            return false;
+        if (!string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal))
+            return false;
+        return name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+               && !name.EndsWith('.') && !name.EndsWith(' ');
+    }
+
+    /// <summary>
     /// Normalizes null/blank strings and clamps out-of-range numeric settings to safe runtime bounds,
     /// logging warnings for any malformed values encountered in <c>wcs.json</c>.
     /// </summary>
@@ -387,6 +417,22 @@ public sealed class WcsConfig
             onWarning?.Invoke("database_file", "Null/empty; defaulting to 'wcs2.sqlite'.");
             DatabaseFile = "wcs2.sqlite";
         }
+        else if (!IsValidDatabaseFileName(DatabaseFile))
+        {
+            // M6: an absolute path or ../ would silently move the database (and its
+            // backups) out of the data directory, and a foreign SQLite file would be
+            // "migrated" with WCS2 tables. Only plain file names are accepted.
+            logger?.LogWarning(
+                "[WCS2] Config database_file '{Value}' is not a plain file name (no paths or '..' allowed); defaulting to 'wcs2.sqlite'.",
+                DatabaseFile);
+            onWarning?.Invoke("database_file",
+                $"'{DatabaseFile}' is not a plain file name (no paths or '..' allowed); defaulting to 'wcs2.sqlite'.");
+            DatabaseFile = "wcs2.sqlite";
+        }
+        else
+        {
+            DatabaseFile = DatabaseFile.Trim();
+        }
 
         ShopMaxItems = Math.Clamp(ShopMaxItems, 1, ItemHudCapacity);
         SkillSoundVolume = Math.Clamp(SkillSoundVolume, 0, 100);
@@ -402,6 +448,13 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Config database_backup_keep ({Value}) must be >= 1; clamping to 1.", DatabaseBackupKeep);
             onWarning?.Invoke("database_backup_keep", $"Value {DatabaseBackupKeep} must be >= 1; clamping to 1.");
             DatabaseBackupKeep = 1;
+        }
+        else if (DatabaseBackupKeep > 100)
+        {
+            // Unbounded snapshot retention can fill the disk with database copies.
+            logger?.LogWarning("[WCS2] Config database_backup_keep ({Value}) must be <= 100; clamping to 100.", DatabaseBackupKeep);
+            onWarning?.Invoke("database_backup_keep", $"Value {DatabaseBackupKeep} must be <= 100; clamping to 100.");
+            DatabaseBackupKeep = 100;
         }
 
         if (ChatPrefix == null)
@@ -445,6 +498,14 @@ public sealed class WcsConfig
             UltimateNotifications = "infobox";
 
         AdminSteamIds ??= new List<ulong>();
+        if (AdminSteamIds.Contains(0UL))
+        {
+            // SteamID 0 is the unauthenticated/console placeholder; listing it would
+            // make every not-yet-authenticated player an admin.
+            logger?.LogWarning("[WCS2] Config admin_steam_ids contains 0, which is not a real SteamID; removing it.");
+            onWarning?.Invoke("admin_steam_ids", "Entry 0 is not a real SteamID and would match unauthenticated players; removing it.");
+        }
+        AdminSteamIds = AdminSteamIds.Where(id => id != 0UL).Distinct().ToList();
 
         var restrictions = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (prefix, keys) in MapRaceRestrictions ?? new())
