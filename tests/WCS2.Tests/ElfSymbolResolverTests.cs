@@ -18,6 +18,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private const ulong TextVaddr = 0x10000;
     private const ulong RodataVaddr = 0x20000;
     private const ulong EhVaddr = 0x28000;
+    private const ulong EhFrameVaddr = 0x2C000;
     private const ulong DataRelRoVaddr = 0x30000;
     private const ulong RelaVaddr = 0x38000;
     private const ulong DataVaddr = 0x40000;
@@ -69,6 +70,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         public required string Name { get; init; }
         public uint Type { get; set; } = 1; // SHT_PROGBITS
+        public ulong Flags { get; set; }
         public ulong Vaddr { get; init; }
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public ulong? SizeOverride { get; set; }
@@ -84,11 +86,18 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private sealed class SyntheticElf
     {
         public List<Section> Sections { get; } = new();
-        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize)> Phdrs { get; } = new();
+        public List<(uint Type, ulong Offset, ulong Vaddr, ulong MemSize, uint Flags)> Phdrs { get; } = new();
 
         public Section Add(string name, ulong vaddr, int size, uint type = 1)
         {
-            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Data = new byte[size] };
+            // Realistic sh_flags per section name (SHF_WRITE=1, SHF_ALLOC=2, SHF_EXECINSTR=4).
+            ulong flags = name switch
+            {
+                ".text" => 0x6,
+                ".data" or ".bss" or ".data.rel.ro" => 0x3,
+                _ => 0x2
+            };
+            var section = new Section { Name = name, Vaddr = vaddr, Type = type, Flags = flags, Data = new byte[size] };
             Sections.Add(section);
             return section;
         }
@@ -147,9 +156,9 @@ public sealed class ElfSymbolResolverTests : IDisposable
             for (int i = 0; i < Phdrs.Count; i++)
             {
                 int off = phoff + i * 56;
-                var (type, offset, vaddr, memSize) = Phdrs[i];
+                var (type, offset, vaddr, memSize, flags) = Phdrs[i];
                 W32(data, off, type);
-                W32(data, off + 4, 5); // R+X
+                W32(data, off + 4, flags);
                 W64(data, off + 8, offset);
                 W64(data, off + 16, vaddr);
                 W64(data, off + 24, vaddr);
@@ -170,6 +179,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 int hdr = shoff + (i + 1) * 64;
                 W32(data, hdr, nameOffsets[section.Name]);
                 W32(data, hdr + 4, section.Type);
+                W64(data, hdr + 8, section.Flags);
                 W64(data, hdr + 16, section.Vaddr);
                 W64(data, hdr + 24, (ulong)fileOff);
                 W64(data, hdr + 32, section.Size);
@@ -179,6 +189,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
                 {
                     Name = section.Name,
                     Type = section.Type,
+                    Flags = section.Flags,
                     Vaddr = section.Vaddr,
                     FileOffset = (ulong)fileOff,
                     Size = section.Size,
@@ -262,19 +273,50 @@ public sealed class ElfSymbolResolverTests : IDisposable
             AddCaller(text, startCallOff + i * 0x100, global, kind, instrBack, callTarget);
     }
 
-    private static void WriteEhFrameHdr(byte[] eh, params ulong[] funcVaddrs)
+    /// <summary>
+    /// Writes a .eh_frame_hdr table plus matching .eh_frame CIE/FDEs (augmentation
+    /// "zR", FDE encoding pcrel|sdata4). Each FDE range extends to the next function
+    /// (or 0x2000 for the last) unless explicit ranges are given.
+    /// </summary>
+    private static void WriteEhFrameHdr(SyntheticElf elf, params ulong[] funcVaddrs)
+        => WriteEhFrameHdr(elf, funcVaddrs.Select((func, i) =>
+            (func, i + 1 < funcVaddrs.Length && funcVaddrs[i + 1] > func
+                ? funcVaddrs[i + 1] - func
+                : 0x2000UL)).ToArray());
+
+    private static void WriteEhFrameHdr(SyntheticElf elf, params (ulong Func, ulong Range)[] entries)
     {
+        byte[] eh = elf.Find(".eh_frame_hdr").Data;
         Array.Clear(eh);
         eh[0] = 1;    // version
         eh[1] = 0x1B; // eh_frame_ptr_enc: pcrel|sdata4
         eh[2] = 0x03; // fde_count_enc: udata4
         eh[3] = 0x3B; // table_enc: datarel|sdata4
-        WI32(eh, 4, -0x100); // eh_frame_ptr (unused by resolver)
-        W32(eh, 8, (uint)funcVaddrs.Length);
-        for (int i = 0; i < funcVaddrs.Length; i++)
+        WI32(eh, 4, (int)((long)EhFrameVaddr - (long)(EhVaddr + 4))); // eh_frame_ptr
+        W32(eh, 8, (uint)entries.Length);
+
+        byte[] frame = elf.Find(".eh_frame").Data;
+        Array.Clear(frame);
+        // CIE: length, id=0, version=1, "zR\0", code_align=1, data_align=-8 (0x78),
+        // return_reg=16, aug_len=1, FDE encoding 0x1B, padding. Total 20 bytes.
+        W32(frame, 0, 16);
+        W32(frame, 4, 0);
+        frame[8] = 1;
+        frame[9] = (byte)'z'; frame[10] = (byte)'R'; frame[11] = 0;
+        frame[12] = 1; frame[13] = 0x78; frame[14] = 16; frame[15] = 1; frame[16] = 0x1B;
+
+        for (int i = 0; i < entries.Length; i++)
         {
-            WI32(eh, 12 + i * 8, (int)((long)funcVaddrs[i] - (long)EhVaddr)); // initial_loc, datarel
-            WI32(eh, 16 + i * 8, 0); // fde_ptr (unused)
+            int fdeOff = 20 + i * 20;
+            ulong fdeVaddr = EhFrameVaddr + (ulong)fdeOff;
+            WI32(eh, 12 + i * 8, (int)((long)entries[i].Func - (long)EhVaddr)); // initial_loc, datarel
+            WI32(eh, 16 + i * 8, (int)((long)fdeVaddr - (long)EhVaddr));       // fde_ptr, datarel
+
+            W32(frame, fdeOff, 16);                                  // length
+            W32(frame, fdeOff + 4, (uint)(fdeOff + 4));              // CIE_pointer back to CIE at 0
+            WI32(frame, fdeOff + 8, (int)((long)entries[i].Func - (long)(fdeVaddr + 8))); // initial_location, pcrel
+            W32(frame, fdeOff + 12, (uint)entries[i].Range);         // address_range
+            frame[fdeOff + 16] = 0;                                  // augmentation length
         }
     }
 
@@ -309,13 +351,14 @@ public sealed class ElfSymbolResolverTests : IDisposable
     private static SyntheticElf CreateStandard(bool eh = true, bool rela = false, int callers = 6)
     {
         var elf = new SyntheticElf();
-        elf.Phdrs.Add((1, 0, 0, 0x50000));            // PT_LOAD covering everything
-        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000)); // second PT_LOAD
-        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000));    // PT_GNU_STACK decoy
+        elf.Phdrs.Add((1, 0, 0, 0x50000, 7));            // PT_LOAD covering everything (RWX for the fixture)
+        elf.Phdrs.Add((1, 0x1000, 0x30000, 0x20000, 6)); // second PT_LOAD (RW)
+        elf.Phdrs.Add((0x6474E551, 0, 0, 0x1000, 6));    // PT_GNU_STACK decoy
 
         Section text = elf.Add(".text", TextVaddr, 0x8000);
         Section rodata = elf.Add(".rodata", RodataVaddr, 0x1000);
         Section? ehSec = eh ? elf.Add(".eh_frame_hdr", EhVaddr, 0x1000) : null;
+        if (eh) elf.Add(".eh_frame", EhFrameVaddr, 0x1000);
         Section dataRelRo = elf.Add(".data.rel.ro", DataRelRoVaddr, 0x1000);
         Section? relaSec = rela ? elf.Add(".rela.dyn", RelaVaddr, 0x1000, type: 4) : null;
         elf.Add(".data", DataVaddr, 0x1000);
@@ -341,7 +384,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         W64(dataRelRo.Data, 0x210, MethodVaddr);
 
         if (ehSec != null)
-            WriteEhFrameHdr(ehSec.Data, TextVaddr + 0x800, FuncVaddr, TextVaddr + 0x1800);
+            WriteEhFrameHdr(elf, TextVaddr + 0x800, FuncVaddr, TextVaddr + 0x1800);
 
         if (relaSec != null)
         {
@@ -361,7 +404,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         bounds ??= new ElfModuleBounds
         {
             RuntimeBase = baseAddr,
-            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000) },
+            LoadRanges = new[] { new ElfAddressRange(unchecked((ulong)DefaultBase.ToInt64()), unchecked((ulong)DefaultBase.ToInt64()) + 0x100000, 7) },
         };
         return new ElfLoadedModule(built.Data, baseAddr, bounds, built.Sections);
     }
@@ -905,7 +948,8 @@ public sealed class ElfSymbolResolverTests : IDisposable
     public void EhFrame_BinarySearch_PicksGreatestStartNotAfterXref()
     {
         SyntheticElf elf = StandardWithBrokenPrologue();
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data,
+        Place(elf.Find(".text").Data, 0x1080, 0x55, 0x48, 0x89, 0xE5); // plausible entry
+        WriteEhFrameHdr(elf,
             TextVaddr, TextVaddr + 0x800, FuncVaddr, TextVaddr + 0x1080, TextVaddr + 0x1800, TextVaddr + 0x4000);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(TextVaddr + 0x1080, result.TraceShapeOffset);
@@ -915,7 +959,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     public void EhFrame_EntryExactlyAtXref_IsAccepted()
     {
         SyntheticElf elf = StandardWithBrokenPrologue();
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, TextVaddr + LeaOff);
+        WriteEhFrameHdr(elf, TextVaddr + LeaOff);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(TextVaddr + LeaOff, result.TraceShapeOffset);
     }
@@ -924,7 +968,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     public void EhFrame_XrefBeforeFirstEntry_FallsBackToPrologue()
     {
         SyntheticElf elf = CreateStandard();
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, TextVaddr + 0x1800, TextVaddr + 0x2000);
+        WriteEhFrameHdr(elf, TextVaddr + 0x1800, TextVaddr + 0x2000);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(FuncVaddr, result.TraceShapeOffset);
     }
@@ -933,7 +977,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     public void EhFrame_FunctionStartOutsideText_FallsBackToPrologue()
     {
         SyntheticElf elf = CreateStandard();
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, TextVaddr - 0x1000);
+        WriteEhFrameHdr(elf, TextVaddr - 0x1000);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(FuncVaddr, result.TraceShapeOffset);
     }
@@ -943,7 +987,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         // Only entry is .text start: 0x1100 bytes before the xref (> 4096 limit).
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, TextVaddr);
+        WriteEhFrameHdr(elf, TextVaddr);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(FuncVaddr, result.TraceShapeOffset);
     }
@@ -955,7 +999,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         byte[] text = elf.Find(".text").Data;
         Array.Clear(text, LeaOff, 7);
         LeaRip(text, FuncOff + 4096, 0x05, VprofVaddr);
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, FuncVaddr);
+        WriteEhFrameHdr(elf, FuncVaddr);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(FuncVaddr, result.TraceShapeOffset);
     }
@@ -967,7 +1011,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         byte[] text = elf.Find(".text").Data;
         Array.Clear(text, LeaOff, 7);
         LeaRip(text, FuncOff + 4097, 0x05, VprofVaddr);
-        WriteEhFrameHdr(elf.Find(".eh_frame_hdr").Data, FuncVaddr);
+        WriteEhFrameHdr(elf, FuncVaddr);
         ElfResolvedSymbols result = Resolve(elf);
         Assert.Equal(0UL, result.TraceShapeOffset); // prologue is also out of fallback range
     }
@@ -1102,15 +1146,17 @@ public sealed class ElfSymbolResolverTests : IDisposable
     [Theory]
     [InlineData((int)CallerKind.RsiLea)]
     [InlineData((int)CallerKind.RcxMov)]
-    public void Consensus_NonRdiLoads_ResolveViaAnyRegisterFallback(int kindValue)
+    public void Consensus_NonRdiLoads_DoNotResolve(int kindValue)
     {
+        // The any-register fallback was removed: a global loaded into rsi/rcx before
+        // TraceShape calls is not evidence it is the trace manager (arg0 = rdi), and
+        // dereferencing a wrong-but-popular global would crash natively.
         SyntheticElf elf = CreateStandard(callers: 0);
         AddCallers(elf.Find(".text").Data, 6, GlobalVaddr, (CallerKind)kindValue);
         var logger = new CapturingLogger();
         ElfResolvedSymbols result = Resolve(elf, logger: logger);
-        Assert.Equal(GlobalVaddr, result.GameTraceManagerOffset);
-        Assert.True(logger.Has(LogLevel.Information, "via caller consensus"));
-        Assert.False(logger.Has(LogLevel.Information, "mov-rdi"));
+        Assert.Equal(0UL, result.GameTraceManagerOffset);
+        Assert.True(logger.Has(LogLevel.Warning, "caller consensus insufficient"));
     }
 
     [Fact]
@@ -1162,10 +1208,11 @@ public sealed class ElfSymbolResolverTests : IDisposable
     }
 
     [Fact]
-    public void Consensus_RdiPickFailsButAnyRegisterPickSucceeds()
+    public void Consensus_RdiSplitWithPopularRsiGlobal_StillFails()
     {
-        // rdi loads split 6xA / 4xB (fails), but every caller also LEAs A into rsi,
-        // so the any-register count for A is 10/10.
+        // rdi loads split 6xA / 4xB (fails the strict pick) while every caller LEAs A
+        // into rsi. Without the removed any-register fallback this must not resolve:
+        // popularity in the wrong register is not arg0 evidence.
         SyntheticElf elf = CreateStandard(callers: 0);
         byte[] text = elf.Find(".text").Data;
         for (int i = 0; i < 10; i++)
@@ -1175,10 +1222,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
             LeaRip(text, callOff - 16, 0x35, GlobalVaddr);
             CallRel(text, callOff, FuncVaddr);
         }
-        var logger = new CapturingLogger();
-        ElfResolvedSymbols result = Resolve(elf, logger: logger);
-        Assert.Equal(GlobalVaddr, result.GameTraceManagerOffset);
-        Assert.False(logger.Has(LogLevel.Information, "mov-rdi"));
+        Assert.Equal(0UL, Resolve(elf).GameTraceManagerOffset);
     }
 
     [Theory]
@@ -1705,7 +1749,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((2, 0, 0, 0x1000)); // PT_DYNAMIC only
+        elf.Phdrs.Add((2, 0, 0, 0x1000, 6)); // PT_DYNAMIC only
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1714,8 +1758,8 @@ public sealed class ElfSymbolResolverTests : IDisposable
     {
         SyntheticElf elf = CreateStandard();
         elf.Phdrs.Clear();
-        elf.Phdrs.Add((1, 0x1000, 0x10000, 0));       // PT_LOAD, memsz 0
-        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000));  // PT_LOAD, file offset != 0
+        elf.Phdrs.Add((1, 0x1000, 0x10000, 0, 5));       // PT_LOAD, memsz 0
+        elf.Phdrs.Add((1, 0x2000, 0x20000, 0x1000, 5));  // PT_LOAD, file offset != 0
         AssertParseAccepted(elf.Build().Data);
     }
 
@@ -1837,4 +1881,60 @@ public sealed class ElfSymbolResolverTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
+    [Fact]
+    public void EhFrame_FdeRangeEndingBeforeXref_IsRejected()
+    {
+        // Table entry looks right, but the FDE range ends before the xref: the xref
+        // belongs to a different function, so this start must not be called.
+        SyntheticElf elf = StandardWithBrokenPrologue();
+        WriteEhFrameHdr(elf, (FuncVaddr, 0x80UL)); // xref at +0x100 is outside
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void EhFrame_FdeInitialLocationMismatch_IsRejected()
+    {
+        SyntheticElf elf = StandardWithBrokenPrologue();
+        WriteEhFrameHdr(elf, (FuncVaddr, 0x2000UL));
+        // Corrupt the FDE initial_location so it disagrees with the table entry.
+        byte[] frame = elf.Find(".eh_frame").Data;
+        WI32(frame, 20 + 8, WI32Value(frame, 20 + 8) + 0x10);
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    private static int WI32Value(byte[] buf, int off)
+        => BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan(off, 4));
+
+    [Fact]
+    public void EhFrame_PaddingBytesAtFunctionStart_AreRejected()
+    {
+        SyntheticElf elf = StandardWithBrokenPrologue();
+        byte[] text = elf.Find(".text").Data;
+        Place(text, FuncOff, 0xCC, 0xCC, 0xCC, 0xCC); // int3 padding, not a prologue
+        WriteEhFrameHdr(elf, (FuncVaddr, 0x2000UL));
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void EhFrame_UnalignedStartWithPlausiblePrologue_Resolves()
+    {
+        SyntheticElf elf = CreateStandard(callers: 0);
+        byte[] text = elf.Find(".text").Data;
+        Array.Clear(text, FuncOff - 1, 5);
+        Place(text, FuncOff + 1, 0x55, 0x48, 0x89, 0xE5); // unaligned push rbp entry
+        WriteEhFrameHdr(elf, (FuncVaddr + 1, 0x2000UL));
+        Assert.Equal(FuncVaddr + 1, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void EhFrame_UnalignedStartWithoutPrologue_IsRejected()
+    {
+        SyntheticElf elf = CreateStandard(callers: 0);
+        byte[] text = elf.Find(".text").Data;
+        Array.Clear(text, FuncOff - 1, 5);
+        Place(text, FuncOff + 1, 0x37, 0x37, 0x37, 0x37); // not a prologue, not aligned
+        WriteEhFrameHdr(elf, (FuncVaddr + 1, 0x2000UL));
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
 }
