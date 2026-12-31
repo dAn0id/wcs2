@@ -16,6 +16,19 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
     internal SkillWorld World { get; init; } = SkillWorld.Live;
 
     private const int DefaultMaxBarrelsPerRound = 10;
+    // Hard caps (audit low): a custom race config cannot raise the per-owner
+    // or global physics-prop count, or the prop lifetime, without bound.
+    internal const int MaxBarrelsPerOwnerCap = 32;
+    internal const int MaxBarrelsGlobalCap = 128;
+    internal const float MaxBarrelLifetimeSeconds = 300f;
+
+    internal static int ClampMaxBarrels(int configured)
+        => Math.Clamp(configured, 1, MaxBarrelsPerOwnerCap);
+
+    internal static float ClampBarrelLifetime(float configured)
+        => float.IsFinite(configured) && configured > 0f
+            ? Math.Min(configured, MaxBarrelLifetimeSeconds)
+            : 60f;
     private static readonly string[] AllowedWeapons = { "weapon_p250", "weapon_knife", "weapon_c4" };
 
     private readonly RoundTracker _roundTracker;
@@ -133,6 +146,7 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
                 maxBarrels = action.GetLevelInt("max_barrels", ctx.SkillLevel, DefaultMaxBarrelsPerRound);
         }
 
+        maxBarrels = ClampMaxBarrels(maxBarrels);
         ulong ownerKey = GetOwnerKey(owner);
         if (!_barrelsByOwner.TryGetValue(ownerKey, out var list))
         {
@@ -142,6 +156,18 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
 
         // Prune destroyed or invalid barrels
         list.RemoveAll(b => b is not { IsValid: true });
+        int globalBarrels = 0;
+        foreach (var owned in _barrelsByOwner.Values)
+        {
+            owned.RemoveAll(b => b is not { IsValid: true });
+            globalBarrels += owned.Count;
+        }
+        if (globalBarrels >= MaxBarrelsGlobalCap)
+        {
+            ctx.Activated = false;
+            ctx.Services.Effects.PrintChat(owner, "Barrel limit reached (server-wide prop cap)!");
+            return;
+        }
         if (list.Count >= maxBarrels)
         {
             ctx.Activated = false;
@@ -217,9 +243,10 @@ public sealed class DefiladedDestructorHandler : ISkillHandler
         float explosionRadius = action != null && SkillHelpers.HasKey(action, "explosion_radius")
             ? action.GetLevelFloat("explosion_radius", ctx.SkillLevel, 220f)
             : 220f;
-        float lifetime = action != null && SkillHelpers.HasKey(action, "lifetime")
-            ? action.GetLevelFloat("lifetime", ctx.SkillLevel, 60f)
-            : 60f;
+        float lifetime = ClampBarrelLifetime(
+            action != null && SkillHelpers.HasKey(action, "lifetime")
+                ? action.GetLevelFloat("lifetime", ctx.SkillLevel, 60f)
+                : 60f);
 
         var prop = ctx.Services.Effects.SpawnPhysicsProp(
             spawnPos,

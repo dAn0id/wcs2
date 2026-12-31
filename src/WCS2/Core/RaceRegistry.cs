@@ -709,7 +709,10 @@ public sealed class RaceRegistry
                 if (!race.Enabled)
                 {
                     disabled++;
+                    // Null entries must not survive into legacy/migration
+                    // callbacks that sum skill levels (audit low).
                     race.Skills ??= new List<SkillDefinition>();
+                    race.Skills.RemoveAll(skill => skill == null);
                     race.Categories ??= new List<string>();
                     newDisabled.Add(race);
                     _logger.LogInformation("[WCS2] Race '{Key}' ({File}) is disabled (enabled=false); skipping.", race.Key, relFile);
@@ -784,6 +787,17 @@ public sealed class RaceRegistry
         {
             _logger.LogWarning("[WCS2] No valid races parsed during reload; keeping {Count} previously loaded races.", _races.Count);
             return (skipped, disabled);
+        }
+
+        if (newRaces.Count == 0)
+        {
+            // Cold start with nothing to fall back to: gameplay progression cannot
+            // work. Say so loudly with the recovery path instead of idling at 0 races.
+            _logger.LogError(
+                "[WCS2] NO ENABLED RACES LOADED ({Skipped} file(s) skipped as invalid, {Disabled} disabled). " +
+                "Players cannot gain XP or change race. Fix configs/races/*.json (or restore defaults " +
+                "with wcs_sync_defaults) and run wcs_reload.",
+                skipped, disabled);
         }
 
         // Sort races by required level then name, and build category indices (guaranteeing inclusion in "All races")

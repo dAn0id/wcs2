@@ -141,7 +141,8 @@ public sealed partial class WcsMenuService
     public bool IsWcsAdmin(CCSPlayerController player)
     {
         if (player == null || !World.EntityValid(player) || World.IsBot(player)) return false;
-        if (_config.AdminSteamIds.Contains(World.SteamId(player))) return true;
+        ulong steamId = World.SteamId(player);
+        if (steamId != 0 && _config.AdminSteamIds.Contains(steamId)) return true;
         return Runtime.HasPermission(player, "@css/root")
             || Runtime.HasPermission(player, "@wcs/admin");
     }
