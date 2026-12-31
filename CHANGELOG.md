@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - Spawn weapon/grenade grants are now once per life (Orc HE, Archmage Weapon of the Sorcerer, Pyromancer/Witch Doctor restocks), so switching race or resetting/refunding skills while alive can no longer duplicate them; the Archmage chance attempt is consumed before the roll, so it cannot be re-rolled by cycling races.
 - Update installs are now crash-safe: the in-game updater and `setup.py` write an fsynced install journal before replacing any file, copy each original to its backup while it stays in place and replace it with a single atomic rename (so `WCS2.dll` exists at every instant), fsync staged files and directories around every rename, and roll a kill/power-loss-interrupted install back to the previous file set on the next start instead of silently leaving a mix of old and new versions.
+### Security
+- The SSH setup launcher now downloads the wizard from a pinned, immutable commit and verifies its SHA-256 before running it instead of fetching unpinned code from `main`. Package downloads are size-capped, archive extraction enforces entry-count and extracted-size limits, and old `.wcs2-backup-*` directories are rotated (the newest five are kept).
 
 ## [4.0.3] - 2026-12-30
 

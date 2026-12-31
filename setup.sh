@@ -45,6 +45,25 @@ if ! find_python; then
     find_python || fail "Python is still unavailable or too old. Install Python 3.9+ and retry."
 fi
 printf '  Using %s as %s\n' "$("$py" -I --version)" "$(id -un)"
-wizard=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.py) || fail "Wizard download failed."
-[ -n "$wizard" ] || fail "Empty wizard download."
+# The wizard is pinned to a released tag and verified by SHA-256 before it
+# runs, so a change on main never reaches installers unreviewed. Bump both
+# values together when a release ships a new setup.py: the hash is the
+# SHA-256 of setup.py at WIZARD_REF.
+WIZARD_REF=v4.0.3
+WIZARD_SHA256=c9d7c56c4b1e13c206fb34929ffcaeacc05e2cfcfa2356cc3daebaadc1adecdf
+wizard_file=$(mktemp "${TMPDIR:-/tmp}/wcs2-wizard.XXXXXX") || fail "Cannot create a temporary file."
+trap 'rm -f "$wizard_file"' EXIT HUP INT TERM
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 \
+    --max-filesize 1048576 -o "$wizard_file" \
+    "https://raw.githubusercontent.com/dAn0id/wcs2/$WIZARD_REF/setup.py" \
+    || fail "Wizard download failed."
+[ -s "$wizard_file" ] || fail "Empty wizard download."
+"$py" -I -c 'import hashlib, sys
+data = open(sys.argv[1], "rb").read()
+sys.exit(hashlib.sha256(data).hexdigest() != sys.argv[2])' \
+    "$wizard_file" "$WIZARD_SHA256" \
+    || fail "Wizard SHA-256 mismatch for $WIZARD_REF. Refusing to run it."
+wizard=$(cat "$wizard_file") || fail "Cannot read the downloaded wizard."
+rm -f "$wizard_file"
+trap - EXIT HUP INT TERM
 exec "$py" -I -c "$wizard" "$@"

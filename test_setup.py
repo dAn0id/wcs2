@@ -446,6 +446,119 @@ class SetupTests(unittest.TestCase):
             setup.unpack(setup.OPTIONS[0], self.stage)
         self.assertFalse(list(self.stage.iterdir()))
 
+    def _unpack_archive(self, name, files, kind):
+        """Run unpack() against a crafted archive with a matching pinned hash."""
+        import hashlib
+        import tarfile
+        import zipfile
+        buffer = io.BytesIO()
+        if kind == "zip":
+            with zipfile.ZipFile(buffer, "w") as archive:
+                for path, data in files.items():
+                    archive.writestr(path, data)
+        else:
+            with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+                for path, data in files.items():
+                    info = tarfile.TarInfo(path)
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+        data = buffer.getvalue()
+        url, _, prefix = setup.PACKAGES[name]
+        pinned = (url, hashlib.sha256(data).hexdigest(), prefix)
+
+        def download(args, check):
+            (self.stage.parent / "download").write_bytes(data)
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.dict(setup.PACKAGES, {name: pinned}), \
+                patch("setup.subprocess.run", side_effect=download) as run:
+            setup.unpack(name, self.stage)
+        return run
+
+    def test_package_download_size_limit(self):
+        run = self._unpack_archive(setup.OPTIONS[1], {"addons/test.dll": b"data"}, "zip")
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--max-filesize") + 1],
+                         str(setup.MAX_DOWNLOAD_BYTES))
+        self.assertEqual((self.stage / "addons/test.dll").read_bytes(), b"data")
+
+    def test_archive_entry_limit(self):
+        for name, kind in [(setup.OPTIONS[1], "zip"), (setup.OPTIONS[3], "tar")]:
+            files = {f"{kind}{i}.txt": b"x" for i in range(3)}
+            with self.subTest(kind=kind), \
+                    patch.object(setup, "MAX_ARCHIVE_ENTRIES", 2), \
+                    self.assertRaisesRegex(ValueError, "entries"):
+                self._unpack_archive(name, files, kind)
+
+    def test_archive_size_limits(self):
+        with patch.object(setup, "MAX_ENTRY_BYTES", 10), \
+                self.assertRaisesRegex(ValueError, "exceeds"):
+            self._unpack_archive(setup.OPTIONS[1], {"big.bin": b"x" * 100}, "zip")
+        with patch.object(setup, "MAX_ENTRY_BYTES", 10), \
+                self.assertRaisesRegex(ValueError, "exceeds"):
+            self._unpack_archive(setup.OPTIONS[3], {"big.bin": b"x" * 100}, "tar")
+        files = {"a.bin": b"x" * 60, "b.bin": b"y" * 60}
+        with patch.object(setup, "MAX_EXTRACTED_BYTES", 100), \
+                self.assertRaisesRegex(ValueError, "extracts to more"):
+            self._unpack_archive(setup.OPTIONS[1], files, "zip")
+
+    def test_backup_rotation(self):
+        import os
+        parent = self.root.parent
+        backups = []
+        for i in range(7):
+            backup = parent / f".wcs2-backup-{i}"
+            backup.mkdir()
+            os.utime(backup, (1000 + i, 1000 + i))
+            backups.append(backup)
+        outside = parent / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        (parent / ".wcs2-backup-link").symlink_to(outside, target_is_directory=True)
+        (parent / "unrelated").mkdir()
+        setup.rotate_backups(parent, keep=5)
+        self.assertEqual([b.exists() for b in backups],
+                         [False, False, True, True, True, True, True])
+        self.assertTrue((parent / ".wcs2-backup-link").is_symlink())
+        self.assertEqual((outside / "keep.txt").read_text(), "keep")
+        self.assertTrue((parent / "unrelated").is_dir())
+
+    def test_install_rotates_backups(self):
+        import os
+        parent = self.root.parent
+        for i in range(6):
+            backup = parent / f".wcs2-backup-old{i}"
+            backup.mkdir()
+            os.utime(backup, (1000 + i, 1000 + i))
+        (self.stage / "new").write_bytes(b"test")
+        setup.install(self.root, self.stage, ["new"])
+        remaining = [p for p in parent.iterdir()
+                     if p.name.startswith(".wcs2-backup-") and p.is_dir()]
+        self.assertEqual(len(remaining), setup.BACKUP_KEEP)
+        self.assertFalse((parent / ".wcs2-backup-old0").exists())
+        self.assertFalse((parent / ".wcs2-backup-old1").exists())
+        self.assertTrue(any((p / "new-files.txt").exists() for p in remaining))
+
+    def test_install_refuses_symlinked_parent(self):
+        outside = self.stage.parent / "outside"
+        outside.mkdir()
+        (self.root / "addons").symlink_to(outside, target_is_directory=True)
+        staged = self.stage / "addons/file"
+        staged.parent.mkdir(parents=True)
+        staged.write_bytes(b"test")
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            setup.install(self.root, self.stage, ["addons/file"])
+        self.assertFalse((outside / "file").exists())
+
+    def test_wizard_pin(self):
+        import re
+        script = Path("setup.sh").read_text()
+        self.assertRegex(script, r"WIZARD_REF=v[0-9]+[.][0-9]+[.][0-9]+")
+        self.assertRegex(script, r"WIZARD_SHA256=[0-9a-f]{64}")
+        self.assertIn("$WIZARD_REF/setup.py", script)
+        self.assertNotIn("/main/setup.py", script)
+        self.assertIn("--max-filesize", script)
+
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
@@ -640,34 +753,79 @@ except EOFError:
                 if child.poll() is None:
                     child.kill()
 
+    def _bootstrap_stubs(self, directory, python_code):
+        import shutil
+        import sys
+
+        def stub(name, code):
+            path = directory / name
+            path.write_text("#!/bin/sh\n" + code + "\n")
+            path.chmod(0o755)
+        stub("uname", "echo Linux x86_64")
+        stub("id", "echo 1000")
+        stub("sudo", 'echo "$@" >> actions; exec "$@"')
+        stub("apt-get", 'if [ "$1" = install ]; then echo installed > ready; fi')
+        stub("curl", 'out=; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then shift; out=$1; fi; '
+                     'shift; done; printf "wizard\\n" > "$out"')
+        stub("python3", python_code + '; exec ' + sys.executable + ' "$@"')
+        for tool in ("mktemp", "cat", "rm"):
+            stub(tool, f'exec {shutil.which(tool)} "$@"')
+
+    def _pinned_script(self, directory, wizard=b"wizard\n"):
+        import hashlib
+        import re
+        script = re.sub(r"WIZARD_SHA256=[0-9a-f]{64}",
+                        "WIZARD_SHA256=" + hashlib.sha256(wizard).hexdigest(),
+                        Path("setup.sh").read_text())
+        path = directory / "setup.sh"
+        path.write_text(script)
+        return path
+
     def test_shell_bootstrap(self):
         import os
         import pty
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            def stub(name, code):
-                path = directory / name
-                path.write_text("#!/bin/sh\n" + code + "\n")
-                path.chmod(0o755)
-            stub("uname", "echo Linux x86_64")
-            stub("id", "echo 1000")
-            stub("sudo", 'echo "$@" >> actions; exec "$@"')
-            stub("apt-get", 'if [ "$1" = install ]; then echo installed > ready; fi')
-            stub("curl", 'echo wizard')
-            stub("python3", 'test -f ready || exit 1; if [ "$3" = wizard ]; then echo started >> actions; fi')
+            self._bootstrap_stubs(
+                directory,
+                'test -f ready || exit 1; '
+                'if [ "$3" = wizard ]; then echo started >> actions; exit 0; fi')
+            script = self._pinned_script(directory)
             master, slave = pty.openpty()
             self.addCleanup(os.close, master)
             self.addCleanup(os.close, slave)
             for answer, expected in [(b"n\n", 1), (b"y\n", 0), (b"", 0)]:
                 os.write(master, answer)
-                result = subprocess.run(["/bin/sh", str(Path("setup.sh").resolve())], env={"PATH": tmp},
+                result = subprocess.run(["/bin/sh", str(script)], env={"PATH": tmp},
                                         cwd=tmp, stdin=slave, stdout=slave, timeout=5)
                 self.assertEqual(result.returncode, expected)
                 if expected:
                     self.assertFalse((directory / "actions").exists())
             self.assertEqual((directory / "actions").read_text().splitlines(),
                              ["apt-get update", "apt-get install python3", "started", "started"])
+
+    def test_shell_bootstrap_rejects_tampered_wizard(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            self._bootstrap_stubs(
+                directory,
+                'if [ "$3" = wizard ]; then echo started >> actions; exit 0; fi')
+            # Unmodified pin: the stub wizard does not match the pinned hash.
+            script = directory / "setup.sh"
+            script.write_text(Path("setup.sh").read_text())
+            result = subprocess.run(["/bin/sh", str(script), "--help"], env={"PATH": tmp},
+                                    cwd=tmp, capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SHA-256 mismatch", result.stderr)
+            self.assertFalse((directory / "actions").exists())
+            # Same download with the matching pin starts the wizard.
+            script = self._pinned_script(directory)
+            result = subprocess.run(["/bin/sh", str(script), "--help"], env={"PATH": tmp},
+                                    cwd=tmp, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((directory / "actions").read_text().splitlines(), ["started"])
 
 
 if __name__ == "__main__":

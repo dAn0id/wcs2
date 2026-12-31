@@ -39,6 +39,18 @@ PACKAGES = {
     WCS2: None,
 }
 OPTIONS = list(PACKAGES) + ["Register Metamod in gameinfo.gi", "MultiAddonManager / WCS2 " + ITEM]
+# Hard bounds for downloads and extraction. Package hashes are pinned (or, for
+# WCS2, taken from the release metadata), so these limits only matter for a
+# compromised or misbehaving download source; they keep a bad archive from
+# filling the disk before or during extraction. The largest legitimate
+# package (CounterStrikeSharp with the .NET runtime) is far below these caps.
+MAX_DOWNLOAD_BYTES = 256 << 20
+MAX_ARCHIVE_ENTRIES = 20000
+MAX_ENTRY_BYTES = 256 << 20
+MAX_EXTRACTED_BYTES = 1 << 30
+# Backups (.wcs2-backup-* next to the csgo directory) kept after a
+# successful install; older ones are removed.
+BACKUP_KEEP = 5
 
 
 def ask(prompt):
@@ -637,12 +649,32 @@ def unpack(name, stage):
     url, digest, prefix = latest_wcs2() if name == WCS2 else PACKAGES[name]
     print("Downloading and verifying", url.rsplit("/", 1)[-1] if name == WCS2 else name, flush=True)
     package = stage.parent / "download"
-    subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
-                    "--connect-timeout", "15", "--max-time", "300", "-o", str(package), url], check=True)
-    if hashlib.sha256(package.read_bytes()).hexdigest() != digest:
+    try:
+        subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
+                        "--connect-timeout", "15", "--max-time", "300",
+                        "--max-filesize", str(MAX_DOWNLOAD_BYTES),
+                        "-o", str(package), url], check=True)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"Download failed for {name} (curl exit {error.returncode}). "
+                         f"Packages over {MAX_DOWNLOAD_BYTES >> 20} MiB are refused.") from error
+    hasher = hashlib.sha256()
+    with package.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            hasher.update(chunk)
+    if hasher.hexdigest() != digest:
         raise ValueError("SHA-256 mismatch for " + name)
 
-    def save(path, source):
+    entries = 0
+    extracted = 0
+
+    def count_entry():
+        nonlocal entries
+        entries += 1
+        if entries > MAX_ARCHIVE_ENTRIES:
+            raise ValueError(f"Archive for {name} has more than {MAX_ARCHIVE_ENTRIES} entries.")
+
+    def save(path, source, declared):
+        nonlocal extracted
         if name == OPTIONS[0] and Path(path) not in MM:
             source.close()
             return
@@ -651,21 +683,39 @@ def unpack(name, stage):
             return
         if path.startswith("/") or ".." in Path(path).parts:
             raise ValueError("Unsafe archive path")
+        if declared < 0 or declared > MAX_ENTRY_BYTES:
+            raise ValueError(f"Archive entry {path} exceeds the {MAX_ENTRY_BYTES >> 20} MiB limit.")
+        if extracted + declared > MAX_EXTRACTED_BYTES:
+            raise ValueError(f"Archive for {name} extracts to more than "
+                             f"{MAX_EXTRACTED_BYTES >> 20} MiB.")
         target = stage / prefix / path
         target.parent.mkdir(parents=True, exist_ok=True)
+        written = 0
         with source, target.open("xb") as out:
-            shutil.copyfileobj(source, out)
+            while True:
+                chunk = source.read(1 << 20)
+                if not chunk:
+                    break
+                written += len(chunk)
+                # The declared size is checked above; count the actual bytes
+                # too so a lying header cannot bypass the limits.
+                if written > MAX_ENTRY_BYTES or extracted + written > MAX_EXTRACTED_BYTES:
+                    raise ValueError(f"Archive entry {path} exceeds the extraction limits.")
+                out.write(chunk)
+        extracted += written
 
     if url.endswith(".zip"):
         with zipfile.ZipFile(package) as archive:
             for entry in archive.infolist():
+                count_entry()
                 if not entry.is_dir():
-                    save(entry.filename, archive.open(entry))
+                    save(entry.filename, archive.open(entry), entry.file_size)
     else:
         with tarfile.open(package) as archive:
             for entry in archive:
+                count_entry()
                 if entry.isfile():
-                    save(entry.name, archive.extractfile(entry))
+                    save(entry.name, archive.extractfile(entry), entry.size)
     package.unlink()
 
 
@@ -850,6 +900,43 @@ def recover_interrupted(root):
     return recovered
 
 
+def rotate_backups(directory, keep=BACKUP_KEEP, protect=None):
+    """Keep the newest `keep` .wcs2-backup-* directories, remove the rest.
+
+    Only real directories directly inside `directory` are considered; a
+    symlinked backup name is left alone so rotation can never delete through
+    a link. `protect` (the backup just created) is never removed.
+    """
+    candidates = []
+    try:
+        for path in directory.iterdir():
+            if (path.name.startswith(".wcs2-backup-")
+                    and not path.is_symlink() and path.is_dir()):
+                candidates.append((path.stat().st_mtime, path.name, path))
+    except OSError:
+        return
+    candidates.sort(reverse=True)
+    candidates = [path for _, _, path in candidates]
+    for stale in candidates[keep:]:
+        if protect is not None and stale == protect:
+            continue
+        try:
+            shutil.rmtree(stale)
+            print("Removed old backup:", stale)
+        except OSError as error:
+            print(f"Could not remove old backup {stale}: {error}")
+
+
+def read_regular(path):
+    """Read a file without following a final-component symlink (TOCTOU)."""
+    import stat
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"Expected a regular file at {path}")
+        return stream.read()
+
+
 def install(root, stage, changes):
     # A previous setup run may have been killed mid-install; restore the
     # consistent pre-install state before planning anything on top of it.
@@ -864,10 +951,18 @@ def install(root, stage, changes):
         if dest.exists():
             copy = backup / rel
             copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(dest, copy)
-            fsync_file(copy)
+            import stat
+            fd = os.open(dest, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as source, copy.open("xb") as out:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError(f"Expected a regular file at {dest}")
+                shutil.copyfileobj(source, out)
+                os.fchmod(out.fileno(), stat.S_IMODE(info.st_mode))
+                out.flush()
+                os.fsync(out.fileno())
             fsync_dir(copy.parent)
-            if dest.stat().st_uid != os.geteuid():
+            if info.st_uid != os.geteuid():
                 raise ValueError(f"Run as the owner of {dest}")
     new_files = backup / "new-files.txt"
     new_files.write_text("".join(
@@ -899,13 +994,23 @@ def install(root, stage, changes):
                     parent.mkdir()
                     fsync_dir(parent.parent)
                     directories.append(parent)
+            # Re-validate after creating parents and immediately before the
+            # write: safe() rejects any symlink component, so a directory
+            # swapped for a link since the backup phase aborts the install
+            # instead of redirecting the write. A swap in the remaining
+            # instant before os.replace/os.link by someone who can already
+            # write to the csgo tree cannot be fully excluded without
+            # dir_fd-relative operations throughout; the flock is advisory.
+            dest = safe(root, rel)
             if (backup / rel).exists():
-                if dest.read_bytes() != (backup / rel).read_bytes():
+                if read_regular(dest) != (backup / rel).read_bytes():
                     raise ValueError(f"File changed during setup: {dest}")
                 shutil.copymode(dest, stage / rel)
                 original = stage.parent / "originals" / rel
                 original.parent.mkdir(parents=True, exist_ok=True)
                 os.link(dest, original)
+                if not os.path.samestat(dest.stat(), original.stat()):
+                    raise ValueError(f"File changed during setup: {dest}")
                 replaced.append(rel)
                 # Staged bytes durable before the name points at them, then
                 # the rename itself durable via the directory fsync.
@@ -914,6 +1019,7 @@ def install(root, stage, changes):
                 fsync_dir(dest.parent)
             else:
                 fsync_file(stage / rel)
+                # os.link fails rather than overwriting if dest appeared.
                 os.link(stage / rel, dest)
                 fsync_dir(dest.parent)
                 created.append(rel)
@@ -950,6 +1056,11 @@ def install(root, stage, changes):
     # install; the backup directory itself is retained for manual recovery.
     journal["state"] = "committed"
     write_journal(backup, journal)
+    # Only rotate after a successful install: a failed run keeps its backup
+    # (and all older ones) for recovery. recover_interrupted() at the start
+    # of install() has already dealt with any older "installing" journal,
+    # so rotation cannot delete a backup recovery still needs.
+    rotate_backups(root.parent, protect=backup)
 
 
 def check_stopped(game):
