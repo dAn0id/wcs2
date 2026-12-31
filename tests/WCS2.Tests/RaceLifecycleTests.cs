@@ -120,7 +120,7 @@ public sealed class RaceLifecycleTests
     }
 
     [Fact]
-    public void SwitchingAndResetting_PreservesOtherRaceAndClearsCooldowns()
+    public void SwitchingAndResetting_PreservesOtherRaceAndCooldowns()
     {
         SwitchRace(player, race);
         Assert.True(TryAllocatePoint(player, race, "a", out _));
@@ -131,11 +131,14 @@ public sealed class RaceLifecycleTests
         SwitchRace(player, other);
         Assert.Null(player.PendingRaceKey);
         Assert.True(player.ShowRaceArrival);
-        Assert.False(player.IsOnCooldown("a", out _));
+        // Race cycling must not refund cooldowns (ultimate/ability spam exploit).
+        Assert.True(player.IsOnCooldown("a", out float remaining));
+        Assert.Equal(9, remaining);
         Assert.Equal(0, AllocateEvenly(player, other, out _));
         Assert.False(CanPrestige(player, other, 0, out _, out _, out _, out _));
         ApplyLevels(player, 0, 8);
         SwitchRace(player, race);
+        Assert.True(player.IsOnCooldown("a", out _)); // still cooling down after cycling back
         Assert.Equal(1, player.GetSkillLevel("a"));
         Assert.Equal(new[] { race.Key, other.Key }, player.RecentRaceKeys);
         player.PendingSkillReset = true;
