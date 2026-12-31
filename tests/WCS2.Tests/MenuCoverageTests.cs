@@ -1074,6 +1074,7 @@ public partial class MenuCoverageTests : IDisposable
             new() { SteamId = 556, Name = "Bob", CurrentRace = "removed_race", TotalLevel = 200 }
         ];
         game.Calls.Clear();
+        menus.QueryLimiter.Reset(); // simulate the M16 cooldown having elapsed
         menus.ShowTopPlayers(Player);
         await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("#1") && m.Contains("Alice") && m.Contains("★2")
@@ -1107,6 +1108,7 @@ public partial class MenuCoverageTests : IDisposable
             new() { SteamId = 556, Name = "Bob", Level = 20, Xp = 100 }
         ];
         game.Calls.Clear();
+        menus.QueryLimiter.Reset(); // simulate the M16 cooldown having elapsed
         menus.ShowTopPlayersByRace(Player, "human_alliance");
         await RunFrameAsync();
         Assert.Contains(Messages, m => m.Contains("WCS Top 10 — Human Alliance"));
