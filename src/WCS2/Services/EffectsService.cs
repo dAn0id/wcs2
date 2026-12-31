@@ -1136,12 +1136,19 @@ public sealed partial class EffectsService : IEffectsService
         float lifetime = 30f)
     {
         var (mdl, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        float safeDamage = SafeDuration(explosionDamage, 0f, 1_000f, 90f);
+        float safeRadius = SafeDuration(explosionRadius, 0f, 2_000f, 220f);
+        // Positive lifetimes are capped; <= 0 keeps the documented
+        // "until map end" meaning for direct callers (barrel handler clamps
+        // its own config lifetime before calling).
+        float safeLifetime = float.IsNaN(lifetime) ? 30f
+            : lifetime > 300f ? 300f : lifetime;
         if (PropSink != null)
-            return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
+            return PropSink(origin, angles, mdl, explosive, safeDamage, safeRadius, owner, safeLifetime);
         uint spawnedIndex = 0;
         uint spawnedHandle = 0;
-        return ExecuteSpawnProp(mdl, explosive, explosionDamage, explosionRadius,
-            hasOwner: owner != null, lifetime,
+        return ExecuteSpawnProp(mdl, explosive, safeDamage, safeRadius,
+            hasOwner: owner != null, safeLifetime,
             create: () => Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override"),
             isValid: prop => prop.IsValid,
             setModel: (prop, model) => prop.SetModel(model),
