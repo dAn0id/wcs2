@@ -148,20 +148,6 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsSpiritWalking { get; set; }
         public bool SpiritWalkBreakOnAttack { get; set; }
         public Dictionary<string, int> TempHealthBonuses { get; } = new(StringComparer.OrdinalIgnoreCase);
-        // Net HP/max-HP/armor granted by PlayerSpawn effects (race spawn actions,
-        // spawn skills, spawn items) during the current life. A same-life reset
-        // (race switch, skill reset/refund, prestige) removes exactly this
-        // contribution before the new loadout is applied, so spawn bonuses can
-        // neither stack across race cycles nor heal for free. Cleared without
-        // subtraction on death/spawn, where the engine resets the pawn anyway.
-        public int SpawnHealthDelta { get; set; }
-        public int SpawnMaxHealthDelta { get; set; }
-        public int SpawnArmorDelta { get; set; }
-        // Once-per-life spawn grants already consumed (weapon grants, chance
-        // attempts for spawn weapon skills, immediate restocks). Preserved
-        // across same-life resets so race cycling cannot re-grant them;
-        // cleared on death/spawn/disconnect with the rest of the life state.
-        public Dictionary<string, int> SpawnGrantCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -198,19 +184,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public Dictionary<uint, int> PendingShots { get; } = new();
         public Dictionary<uint, (int Clip, int Reserve)> LastAmmoByWeaponHandle { get; } = new();
         public List<PlayerTimerEntry> Timers { get; } = new();
-        public List<CBaseEntity> SpawnedEntities { get; } = new();
+        // Tracked with entity identity for deferred-removal re-checks.
+        public List<(CBaseEntity Entity, uint Index, uint Handle)> SpawnedEntities { get; } = new();
         public Dictionary<string, object?> CustomData { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> RoundProcCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<int, (float SkillDamage, float TotalDamage, string? LastSource)> WcsDamageByAttacker { get; } = new();
     }
-
-    /// <summary>
-    /// Hard safety-net ceiling for pawn health and max health. The strongest
-    /// stock combination (Barbarian spawn HP + Gem of Life + capped heals/temp
-    /// HP) stays well below 300, so 500 never clips legitimate play; it only
-    /// bounds config mistakes and any remaining stacking vector.
-    /// </summary>
-    public const int MaxHealthCap = 500;
 
     private const int MaxRewindSnapshots = 48; // 12 seconds at 0.25s intervals
     private const float RewindSampleInterval = 0.25f;
@@ -218,6 +197,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
     internal SkillWorld World { get; init; } = SkillWorld.Live;
     private readonly BasePlugin _plugin;
     private readonly Dictionary<int, TransientPlayerState> _states = new();
+    // Cached OnTick snapshot (audit low): rebuilt only when states are
+    // added/removed instead of allocating _states.ToArray() every tick.
+    private (int Slot, TransientPlayerState State)[] _tickSnapshot = [];
+    private int _statesVersion;
+    private int _tickSnapshotVersion = -1;
     private readonly Dictionary<int, RewindRingBuffer> _rewindBuffers = new();
     private readonly Dictionary<uint, int> _entityHiddenFromSlot = new();
     private readonly HashSet<int> _silentPawnIndices = new();
@@ -257,6 +241,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             s = new TransientPlayerState();
             _states[slot] = s;
+            _statesVersion++;
         }
         return s;
     }
@@ -312,6 +297,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.DisguisePropIndex = 0;
         }
         _states.Clear();
+        _statesVersion++;
         _rewindBuffers.Clear();
         _entityHiddenFromSlot.Clear();
         _silentPawnIndices.Clear();
@@ -333,27 +319,20 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         state.Timers.Clear();
 
-        foreach (var ent in state.SpawnedEntities)
-            World.RemoveEntity(ent);
+        foreach (var (ent, index, handle) in state.SpawnedEntities)
+            World.RemoveTrackedEntity(ent, index, handle);
         state.SpawnedEntities.Clear();
         ClearPropDisguiseInternal(state);
         SetHiddenFromEnemies(state, false);
         ClearSilentFootstepsInternal(state);
         _states.Remove(slot);
+        _statesVersion++;
     }
 
     internal static bool MatchesOldRender((uint Pawn, int Argb)? pending, uint pawn, Color current) =>
         pending is { } old && old.Pawn == pawn && current.A < 255 && old.Argb == current.ToArgb();
 
-    /// <summary>
-    /// Clears transient modifiers. With <paramref name="sameLife"/> (race switch,
-    /// skill reset/refund, prestige while alive) temporary HP and the current
-    /// life's spawn HP/armor contribution are subtracted from the pawn first, so
-    /// re-applying the new loadout cannot stack bonuses or heal for free. On
-    /// death/spawn the contribution is only forgotten: the engine has already
-    /// reset the pawn, and subtracting would punish the fresh life.
-    /// </summary>
-    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false, bool sameLife = false)
+    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
     {
         if (player == null || !World.EntityValid(player)) return;
         int slot = World.Slot(player);
@@ -368,8 +347,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.Timers.Clear();
 
         // 2. Remove tracked spawned entities (props/wards/etc.)
-        foreach (var ent in state.SpawnedEntities)
-            World.RemoveEntity(ent);
+        foreach (var (ent, index, handle) in state.SpawnedEntities)
+            World.RemoveTrackedEntity(ent, index, handle);
         state.SpawnedEntities.Clear();
 
         // 3. Remove prop disguise and update O(1) filter counters
@@ -430,93 +409,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             RemoveAttackerFromDamageRecaps(slot);
             _states.Remove(slot);
+            _statesVersion++;
         }
         else
         {
-            bool alive = World.TryLivePawn(player, out var livePawn);
-            if (sameLife && alive)
-            {
-                RevertLifeHealthBonuses(state, livePawn);
-                // SpawnGrantCounts deliberately survive: consumed once-per-life
-                // weapon/restock grants stay consumed across the switch.
-            }
-            else
-            {
-                ClearLifeHealthBonuses(state);
-                state.SpawnGrantCounts.Clear();
-            }
-            ResetModifiers(state, alive);
+            ResetModifiers(state, World.TryLivePawn(player, out _));
         }
-    }
-
-    // Subtracts temporary HP (Soul Harvest, Archon form, ...) and the spawn
-    // HP/armor contribution from a living pawn. Their expiry timers were
-    // already cancelled above, so without this the bonus HP would become
-    // permanent and re-applying spawn effects would stack on top of it.
-    // HP floors at 1: removing a bonus must never kill the player.
-    private void RevertLifeHealthBonuses(TransientPlayerState state, CCSPlayerPawn pawn)
-    {
-        int tempHp = 0;
-        foreach (int bonus in state.TempHealthBonuses.Values)
-            tempHp += Math.Max(0, bonus);
-
-        if (tempHp != 0 || state.SpawnHealthDelta != 0 || state.SpawnMaxHealthDelta != 0)
-        {
-            int newHp = Math.Clamp(World.HealthOf(pawn) - tempHp - state.SpawnHealthDelta, 1, MaxHealthCap);
-            int newMax = Math.Clamp(World.MaxHealthOf(pawn) - state.SpawnMaxHealthDelta, 1, MaxHealthCap);
-            World.WriteHealth(pawn, newHp);
-            if (newMax != World.MaxHealthOf(pawn))
-                World.WriteMaxHealth(pawn, newMax);
-        }
-
-        if (state.SpawnArmorDelta != 0)
-            World.WriteArmor(pawn, Math.Clamp(World.ArmorOf(pawn) - state.SpawnArmorDelta, 0, 250));
-
-        ClearLifeHealthBonuses(state);
-    }
-
-    private static void ClearLifeHealthBonuses(TransientPlayerState state)
-    {
-        state.SpawnHealthDelta = 0;
-        state.SpawnMaxHealthDelta = 0;
-        state.SpawnArmorDelta = 0;
-    }
-
-    /// <summary>Records HP/max-HP granted by a PlayerSpawn effect this life (see TransientPlayerState).</summary>
-    public void RecordSpawnHealth(CCSPlayerController player, int healthDelta, int maxHealthDelta)
-    {
-        if (player == null || !World.EntityValid(player)) return;
-        var state = GetOrCreate(World.Slot(player));
-        state.SpawnHealthDelta += healthDelta;
-        state.SpawnMaxHealthDelta += maxHealthDelta;
-    }
-
-    /// <summary>Records armor granted by a PlayerSpawn effect this life (see TransientPlayerState).</summary>
-    public void RecordSpawnArmor(CCSPlayerController player, int armorDelta)
-    {
-        if (player == null || !World.EntityValid(player)) return;
-        GetOrCreate(World.Slot(player)).SpawnArmorDelta += armorDelta;
-    }
-
-    /// <summary>How many times a once-per-life spawn grant was consumed this life.</summary>
-    public int SpawnGrantCount(CCSPlayerController player, string grantKey)
-    {
-        if (player == null || !World.EntityValid(player)) return 0;
-        return _states.TryGetValue(World.Slot(player), out var state)
-            ? state.SpawnGrantCounts.GetValueOrDefault(grantKey)
-            : 0;
-    }
-
-    /// <summary>True once a spawn grant reached its per-life allowance (default: once).</summary>
-    public bool IsSpawnGrantConsumed(CCSPlayerController player, string grantKey, int maxGrants = 1)
-        => SpawnGrantCount(player, grantKey) >= Math.Max(1, maxGrants);
-
-    /// <summary>Marks one consumption of a once-per-life spawn grant.</summary>
-    public void RecordSpawnGrant(CCSPlayerController player, string grantKey)
-    {
-        if (player == null || !World.EntityValid(player)) return;
-        var counts = GetOrCreate(World.Slot(player)).SpawnGrantCounts;
-        counts[grantKey] = counts.GetValueOrDefault(grantKey) + 1;
     }
 
     internal static void ResetModifiers(TransientPlayerState state, bool alive)
@@ -578,8 +476,6 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.HexIncomingDamageMultiplier = 1.0f;
         state.IsSpiritWalking = false;
         state.SpiritWalkBreakOnAttack = false;
-        // Temp HP and spawn HP/armor deltas were already reverted (same-life
-        // reset) or forgotten (death/spawn) by ResetTransientState.
         state.TempHealthBonuses.Clear();
         state.PassiveAirDash = null;
         state.TimedAirDash = null;
@@ -632,22 +528,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false)
     {
         if (!World.TryLivePawn(player, out var pawn)) return;
-        // Global safety-net cap (see MaxHealthCap); long math so extreme
-        // config values cannot overflow past the clamp.
-        long desired = add ? (long)World.HealthOf(pawn) + value : value;
-        int newHp = (int)Math.Clamp(desired, 1L, MaxHealthCap);
+        int newHp = Math.Max(1, add ? World.HealthOf(pawn) + value : value);
         bool setMax = updateMaxHealth && (newHp > World.MaxHealthOf(pawn)
             || (allowLowerMaxHealth && newHp != World.MaxHealthOf(pawn)));
         World.WriteHealth(pawn, newHp, setMax);
-    }
-
-    /// <summary>Writes max health independently of current health, clamped to [1, MaxHealthCap].</summary>
-    public void SetMaxHealth(CCSPlayerController player, int value)
-    {
-        if (!World.TryLivePawn(player, out var pawn)) return;
-        int clamped = Math.Clamp(value, 1, MaxHealthCap);
-        if (clamped != World.MaxHealthOf(pawn))
-            World.WriteMaxHealth(pawn, clamped);
     }
 
     public void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false)
@@ -1396,15 +1280,19 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
     }
 
+    // Schema FOV bounds (audit low): CS2 FOV outside this range is invalid.
+    internal static uint ClampFov(uint fov) => Math.Clamp(fov, 30u, 160u);
+
     public void SetFov(CCSPlayerController player, uint fov, float duration = 0f)
     {
         if (!World.EntityValid(player)) return;
+        fov = ClampFov(fov);
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "fov_temp");
         state.HasCustomFov = fov != 90;
         World.WriteFov(player, fov);
 
-        if (duration > 0f)
+        if (float.IsFinite(duration) && duration > 0f)
         {
             int slot = World.Slot(player);
             SchedulePlayerTimer(player, duration, () =>
@@ -1636,14 +1524,14 @@ public sealed class PlayerStateManager : IPlayerStateManager
         bool knifeOnly = true,
         string? chickenModel = null)
     {
-        if (!World.TryLivePawn(player, out var pawn) || durationSeconds <= 0f) return;
+        if (!World.TryLivePawn(player, out var pawn) || float.IsNaN(durationSeconds) || durationSeconds <= 0f) return;
 
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "hex_chicken");
 
-        string modelPath = string.IsNullOrWhiteSpace(chickenModel)
-            ? "models/chicken/chicken.vmdl"
-            : chickenModel;
+        string modelPath = WCS2.Services.EffectsService.IsSafeResourcePath(chickenModel, ".vmdl")
+            ? chickenModel!.Trim()
+            : "models/chicken/chicken.vmdl";
         SetPropDisguise(player, modelPath);
 
         state.IsHexed = true;
@@ -1758,18 +1646,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
         CancelPlayerTimers(player, timerTag);
 
         state.TempHealthBonuses.TryGetValue(key, out int previousBonus);
-        // Store only the bonus that actually fits under the global HP cap, so
-        // expiry/cleanup subtracts exactly what was granted.
-        int baseHp = World.HealthOf(pawn) - previousBonus;
-        int effectiveBonus = Math.Clamp(bonusHp, 0, Math.Max(0, MaxHealthCap - baseHp));
-        int delta = effectiveBonus - previousBonus;
-        if (effectiveBonus > 0)
-            state.TempHealthBonuses[key] = effectiveBonus;
-        else
-            state.TempHealthBonuses.Remove(key);
+        int delta = bonusHp - previousBonus;
+        state.TempHealthBonuses[key] = bonusHp;
 
         if (delta != 0)
-            World.WriteHealth(pawn, Math.Clamp(World.HealthOf(pawn) + delta, 1, MaxHealthCap));
+            World.WriteHealth(pawn, Math.Max(1, World.HealthOf(pawn) + delta));
 
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
@@ -1823,6 +1704,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetPropDisguise(CCSPlayerController player, string modelPath)
     {
+        // Unsafe config model: keep the player visible, spawn nothing (M5).
+        if (!WCS2.Services.EffectsService.IsSafeResourcePath(modelPath, ".vmdl")) return;
         if (!World.TryLivePawn(player, out var pawn)) return;
         var state = GetOrCreate(World.Slot(player));
         ClearPropDisguiseInternal(state);
@@ -1878,7 +1761,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
         {
             if (_activeDisguiseCount > 0)
                 _activeDisguiseCount--;
-            World.RemoveEntity(state.DisguiseProp);
+            // Only remove if it is still the tracked prop (index re-check).
+            var (index, _) = World.EntityIdentity(state.DisguiseProp);
+            if (state.DisguisePropIndex == 0 || index == state.DisguisePropIndex)
+                World.RemoveEntity(state.DisguiseProp);
             state.DisguiseProp = null;
         }
     }
@@ -1888,8 +1774,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
     public void TrackSpawnedEntity(CCSPlayerController player, CBaseEntity entity)
     {
         if (!World.EntityValid(player) || !World.EntityValid(entity)) return;
-        GetOrCreate(World.Slot(player)).SpawnedEntities.Add(entity);
+        var state = GetOrCreate(World.Slot(player));
+        // Growth cap (audit low): tracked props are round-scoped; refuse to
+        // track beyond a generous bound instead of growing without limit.
+        if (state.SpawnedEntities.Count >= MaxTrackedEntitiesPerPlayer) return;
+        var (index, handle) = World.EntityIdentity(entity);
+        state.SpawnedEntities.Add((entity, index, handle));
     }
+
+    internal const int MaxTrackedEntitiesPerPlayer = 128;
+    internal const int MaxTimersPerPlayer = 256;
 
     /// <summary>
     /// Identity check for slot-based timers: same bot flag, and for humans the same SteamID.
@@ -1908,7 +1802,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
     // having to re-implement the check.
     public void SchedulePlayerTimer(CCSPlayerController player, float delaySeconds, Action callback, bool repeat = false, string? tag = null)
     {
+        // NaN/Infinity delays never reach the CSS timer (audit low); the
+        // delay is also capped so a config value cannot pin a timer forever.
         if (!World.EntityValid(player) || delaySeconds <= 0f) return;
+        // NaN/+Infinity become the cap so cleanup timers still eventually
+        // run instead of leaving timed state applied forever.
+        delaySeconds = float.IsNaN(delaySeconds) ? 3600f : Math.Min(delaySeconds, 3600f);
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
         bool isBot = World.IsBot(player);
@@ -1929,6 +1828,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
             state.OwnerIsBot = isBot;
         }
         long generation = state.Generation;
+
+        // Growth cap (audit low): at the cap, cancel the oldest one-shot
+        // timer to make room instead of growing state.Timers without bound.
+        if (state.Timers.Count >= MaxTimersPerPlayer)
+        {
+            int evict = state.Timers.FindIndex(t => t.Duration > 0);
+            if (evict < 0) evict = 0;
+            try { World.Cancel(state.Timers[evict].Timer); } catch { }
+            state.Timers.RemoveAt(evict);
+        }
 
         TimerFlags flags = repeat ? (TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE) : TimerFlags.STOP_ON_MAPCHANGE;
 
@@ -1953,7 +1862,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
             {
                 state.Timers.RemoveAll(t => ReferenceEquals(t.Timer, created));
             }
-            callback();
+            // A throwing timer callback must not abort sibling timers or
+            // repeat every interval unguarded (audit M14).
+            try { callback(); }
+            catch { /* contained: player timers are best-effort effects */ }
         }, flags);
 
         state.Timers.Add(new PlayerTimerEntry(tag, created, steamId, isBot, generation, World.Time, repeat ? 0 : delaySeconds));
@@ -2306,7 +2218,12 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
         if (_states.Count == 0) return;
 
-        foreach (var (slot, state) in _states.ToArray())
+        if (_tickSnapshotVersion != _statesVersion)
+        {
+            _tickSnapshot = _states.Select(e => (e.Key, e.Value)).ToArray();
+            _tickSnapshotVersion = _statesVersion;
+        }
+        foreach (var (slot, state) in _tickSnapshot)
         {
             // Skip states removed/replaced mid-tick so a reused slot is never ticked with stale state.
             if (!_states.TryGetValue(slot, out var currentState) || !ReferenceEquals(currentState, state)) continue;

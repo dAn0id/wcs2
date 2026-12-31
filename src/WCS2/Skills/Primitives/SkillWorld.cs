@@ -54,7 +54,9 @@ internal class SkillWorld
     public virtual bool Connected(CCSPlayerController player) => player.Connected == PlayerConnectedState.Connected;
     public virtual bool PawnAlive(CCSPlayerController player) => player.PawnIsAlive;
     public virtual GameTimer Schedule(BasePlugin plugin, float seconds, Action callback, TimerFlags flags)
-        => plugin.AddTimer(seconds, callback, flags);
+        => plugin.AddTimer(
+            WCS2.Services.EffectsService.SafeDuration(seconds, 0.01f, 3600f, 0.01f),
+            callback, flags);
     public virtual void Cancel(GameTimer timer) => timer.Kill();
     public virtual void CommitDeath(CCSPlayerController player) => player.CommitSuicide(false, true);
     public virtual void PrintToChatAll(string message) => Server.PrintToChatAll(message);
@@ -69,14 +71,6 @@ internal class SkillWorld
             Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");
         }
         Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
-    }
-    // Max health is written independently of current health when a same-life
-    // reset removes the previous race's spawn bonus (HP and max move by
-    // different amounts once the player has taken damage).
-    public virtual void WriteMaxHealth(CCSPlayerPawn pawn, int value)
-    {
-        pawn.MaxHealth = value;
-        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iMaxHealth");
     }
     public virtual void WriteArmor(CCSPlayerPawn pawn, int value)
     {
@@ -148,6 +142,26 @@ internal class SkillWorld
                 entity.Remove();
         }
         catch { /* entity may already be freed */ }
+    }
+
+    // Deferred-removal identity (audit low): capture index+handle when an
+    // entity is tracked and re-check before removing it later, so a recycled
+    // entity index never causes a foreign entity to be removed.
+    public virtual (uint Index, uint Handle) EntityIdentity(CBaseEntity entity)
+    {
+        try { return (entity.Index, entity.EntityHandle.Raw); }
+        catch { return (0, 0); }
+    }
+
+    public virtual void RemoveTrackedEntity(CBaseEntity? entity, uint index, uint handle)
+    {
+        if (entity == null) return;
+        if (handle != 0)
+        {
+            var (liveIndex, liveHandle) = EntityIdentity(entity);
+            if (liveIndex != index || liveHandle != handle) return;
+        }
+        RemoveEntity(entity);
     }
     public virtual bool PawnEntityAlive(CCSPlayerPawn? pawn) =>
         pawn != null && pawn.IsValid && pawn.LifeState == (byte)LifeState_t.LIFE_ALIVE;
@@ -309,13 +323,33 @@ internal class SkillWorld
     // so callers never hide the player model without a prop to show instead.
     public virtual CDynamicProp? CreatePropDisguise(CCSPlayerPawn pawn, string modelPath)
     {
-        var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
-        if (prop == null || !prop.IsValid) return null;
-        prop.SetModel(modelPath);
-        prop.Teleport(pawn.AbsOrigin ?? Vector.Zero, pawn.AbsRotation ?? QAngle.Zero, Vector.Zero);
-        prop.DispatchSpawn();
-        prop.AcceptInput("SetParent", pawn, prop, "!activator");
-        return prop;
+        // Unsafe config model paths never reach the engine (audit M5), and
+        // the model is supplied via spawn KeyValues: SetModel before
+        // DispatchSpawn triggers CS2's EF_IN_STAGING_LIST assertion
+        // (audit M4, same path as the PlayerModels probe).
+        if (!WCS2.Services.EffectsService.IsSafeResourcePath(modelPath, ".vmdl"))
+            return null;
+        CDynamicProp? prop = null;
+        try
+        {
+            prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
+            if (prop == null || !prop.IsValid) return null;
+            using var keys = new CEntityKeyValues();
+            keys.SetString("model", modelPath.Trim());
+            prop.DispatchSpawn(keys);
+            if (!prop.IsValid) return null;
+            prop.Teleport(pawn.AbsOrigin ?? Vector.Zero, pawn.AbsRotation ?? QAngle.Zero, Vector.Zero);
+            prop.AcceptInput("SetParent", pawn, prop, "!activator");
+            return prop;
+        }
+        catch
+        {
+            if (prop is { IsValid: true })
+            {
+                try { prop.Remove(); } catch { /* already removed */ }
+            }
+            return null;
+        }
     }
     public virtual uint PropIndex(CDynamicProp prop) => prop.Index;
 

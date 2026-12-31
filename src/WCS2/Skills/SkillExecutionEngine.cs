@@ -40,7 +40,28 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (OnSkillTriggered == null || ctx.OwnerSession.IsBot) return;
         var skill = _services.State.GetCustomData<string>(ctx.Owner, source);
         if (!string.IsNullOrEmpty(skill) && ctx.OwnerSession.GetSkillLevel(skill) > 0)
-            OnSkillTriggered(World.Slot(ctx.Owner), ctx.Race.Key, skill);
+            NotifySkillTriggered(World.Slot(ctx.Owner), ctx.Race.Key, skill);
+    }
+
+    // Weekly/HUD notification hooks run outside the per-skill try/catch; a
+    // throwing hook must not skip the remaining skills or the cooldown
+    // bookkeeping that follows it (audit M14).
+    private void NotifyWeekly(SkillContext ctx)
+    {
+        try { OnWeeklySkill?.Invoke(ctx); }
+        catch (Exception ex)
+        {
+            LogWarning($"[WCS2] Weekly skill hook failed (race='{ctx.Race.Key}'): {ex.Message}");
+        }
+    }
+
+    private void NotifySkillTriggered(int slot, string raceKey, string skillKey)
+    {
+        try { OnSkillTriggered?.Invoke(slot, raceKey, skillKey); }
+        catch (Exception ex)
+        {
+            LogWarning($"[WCS2] Skill-triggered HUD hook failed (race='{raceKey}', skill='{skillKey}'): {ex.Message}");
+        }
     }
 
     private readonly ISkillServices _services;
@@ -181,9 +202,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         _succubusHandler = new SuccubusSkullsHandler(_roundTracker, _services.Sessions) { World = World };
         _destructorHandler = new DefiladedDestructorHandler(_roundTracker, _services.Sessions) { World = World };
 
-        // Lift Off captures the state manager on first Execute for its cleanup
-        // revert; injecting it here would force services.State access at
-        // engine construction time.
         RegisterHandler(new ArchmageLiftOffHandler() { World = World });
         RegisterHandler(_phoenixHandler);
         RegisterHandler(_wardHandler);
@@ -327,20 +345,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 ctx.SkillLevel = level;
                 ctx.Activated = true;
                 ctx.SuppressPulse = false;
-                ctx.SpawnWeaponAttemptConsumed = false;
-
-                // Spawn weapon grants are once per life, and the attempt is
-                // consumed before the chance roll: otherwise cycling races
-                // would re-roll e.g. Archmage Weapon of the Sorcerer until it
-                // procs, then repeat it after dropping the weapons.
-                if (trigger == SkillTrigger.PlayerSpawn
-                    && skill.Actions.Any(a => string.Equals(a.Type, "give_weapon", StringComparison.OrdinalIgnoreCase)))
-                {
-                    string attemptKey = $"attempt:{ctx.Race.Key}:{skill.Key}";
-                    ctx.SpawnWeaponAttemptConsumed = _services.State.IsSpawnGrantConsumed(ctx.Owner, attemptKey);
-                    if (!ctx.SpawnWeaponAttemptConsumed)
-                        _services.State.RecordSpawnGrant(ctx.Owner, attemptKey);
-                }
 
                 // Resolve custom handler (if configured)
                 ISkillHandler? handler = null;
@@ -376,10 +380,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 if (!ctx.OwnerSession.IsBot && ctx.Activated && !ctx.SuppressPulse &&
                     trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim or SkillTrigger.PlayerKill or SkillTrigger.PlayerDeath)
-                    OnWeeklySkill?.Invoke(ctx);
+                    NotifyWeekly(ctx);
 
                 if (!ctx.OwnerSession.IsBot && ShouldPulse(trigger, ctx.Activated, !ctx.SuppressPulse))
-                    OnSkillTriggered?.Invoke(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
+                    NotifySkillTriggered(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
 
                 if (trigger == SkillTrigger.PlayerSpawn && ctx.Activated && ctx.SpawnSummaryEntries != null)
                 {
@@ -949,7 +953,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
 
         if (!session.IsBot && ctx.Activated && !ctx.SuppressPulse)
-            OnWeeklySkill?.Invoke(ctx);
+            NotifyWeekly(ctx);
 
         float cooldown = skill.GetCooldown(level);
         if (ctx.Activated && cooldown > 0f)
@@ -1248,7 +1252,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             var capturedSkill = ctx.Skill;
             var spawnItemKey = ctx.SpawnItemKey;
             bool sameLife = ctx.SameLifeReapply;
-            bool attemptConsumed = ctx.SpawnWeaponAttemptConsumed;
             int capturedLevel = ctx.SkillLevel;
 
             void RunDelayed()
@@ -1295,7 +1298,6 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     Skill = capturedSkill,
                     SpawnItemKey = spawnItemKey,
                     SameLifeReapply = sameLife,
-                    SpawnWeaponAttemptConsumed = attemptConsumed,
                     SkillLevel = capturedLevel,
                     Trigger = capturedTrigger,
                     Attacker = liveAttacker,
@@ -1317,14 +1319,19 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 }
             }
 
+            // Defense in depth: config sanitize already caps delay, but an
+            // unsanitized definition must not schedule Infinity/huge timers.
+            float delay = float.IsFinite(capturedAction.Delay)
+                ? Math.Clamp(capturedAction.Delay, 0.01f, RaceDefinition.MaxActionDelaySeconds)
+                : RaceDefinition.MaxActionDelaySeconds;
             if (capturedTrigger == SkillTrigger.PlayerDeath)
             {
                 // PlayerDeath is followed immediately by ResetTransientState, so use a round-guarded plugin timer
-                _services.AddTimer(capturedAction.Delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
+                _services.AddTimer(delay, RunDelayed, TimerFlags.STOP_ON_MAPCHANGE);
             }
             else
             {
-                _delayed.Schedule(scheduleOwner, capturedAction.Delay, RunDelayed,
+                _delayed.Schedule(scheduleOwner, delay, RunDelayed,
                     tag: $"action_{capturedSkill?.Key ?? "race"}_{capturedAction.Type}");
             }
         }

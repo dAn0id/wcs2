@@ -221,18 +221,35 @@ internal sealed class PlayerModels
     }
 
     internal static bool Verify(string path, string model = FatGuy)
+        => VerifyAll(path).TryGetValue(model, out bool ok) && ok;
+
+    // The workshop package is opened/parsed once for all models instead of
+    // once per model on the precache (main) thread (audit low). A missing
+    // package verifies nothing, quietly; a corrupt one throws for the
+    // caller to log per model as before.
+    internal const long MaxPackageBytes = 2L * 1024 * 1024 * 1024;
+
+    internal static Dictionary<string, bool> VerifyAll(string path)
     {
-        if (!Models.TryGetValue(model, out var assets) || !File.Exists(path)) return false;
+        var results = Models.Keys.ToDictionary(m => m, _ => false);
+        if (!File.Exists(path)) return results;
+        if (new FileInfo(path).Length > MaxPackageBytes)
+            throw new InvalidDataException(
+                $"Workshop package '{path}' exceeds the {MaxPackageBytes}-byte limit.");
         using var package = new Package();
         package.Read(path);
-        return VerifyEntries(assets, name =>
+        foreach (var (model, assets) in Models)
         {
-            var entry = package.FindEntry(name);
-            if (entry == null) return (false, 0L, null);
-            if (entry.TotalLength > 8 * 1024 * 1024) return (true, (long)entry.TotalLength, null);
-            package.ReadEntry(entry, out var data, true);
-            return (true, (long)entry.TotalLength, Convert.ToHexString(SHA256.HashData(data)));
-        });
+            results[model] = VerifyEntries(assets, name =>
+            {
+                var entry = package.FindEntry(name);
+                if (entry == null) return (false, 0L, null);
+                if (entry.TotalLength > 8 * 1024 * 1024) return (true, (long)entry.TotalLength, null);
+                package.ReadEntry(entry, out var data, true);
+                return (true, (long)entry.TotalLength, Convert.ToHexString(SHA256.HashData(data)));
+            });
+        }
+        return results;
     }
 
     // Every manifest asset must be present, within the size cap and hash-exact;
@@ -255,7 +272,7 @@ internal sealed class PlayerModels
     private readonly HashSet<string> _requested = new();
     private readonly HashSet<string> _onDisk = new();
     private readonly Dictionary<string, string> _failures = new();
-    private bool _mountRequested, _checked;
+    private bool _mountRequested, _checked, _verifyInFlight;
     private int _generation;
     private string? _lastWarning;
     internal bool Ready => _ready.Count > 0;
@@ -279,7 +296,7 @@ internal sealed class PlayerModels
         _onDisk.Clear();
         _requested.Clear();
         _failures.Clear();
-        _mountRequested = _checked = false;
+        _mountRequested = _checked = _verifyInFlight = false;
         _lastWarning = null;
     }
 
@@ -318,8 +335,17 @@ internal sealed class PlayerModels
         catch (Exception ex) { log.LogWarning(ex, "Custom model unavailable. Keeping default agents."); }
     }
 
-    internal void RegisterModels(string file, Action<string> add, ILogger log) =>
-        RegisterModels(add, log, model => Verify(file, model));
+    internal void RegisterModels(string file, Action<string> add, ILogger log)
+    {
+        // Parse the VPK once; a parse failure is rethrown per model so the
+        // existing per-model warning/isolation behavior is preserved.
+        Dictionary<string, bool>? results = null;
+        Exception? failure = null;
+        try { results = VerifyAll(file); }
+        catch (Exception ex) { failure = ex; }
+        RegisterModels(add, log, model =>
+            failure != null ? throw failure : results![model]);
+    }
 
     // Only hash-verified models are precached (both team variants) and
     // requested for the engine probe; one model's failure (unreadable
@@ -417,11 +443,14 @@ internal sealed class PlayerModels
 
     // A MultiAddonManager download can finish after the map's precache window.
     // Rechecking the VPK never makes a model eligible on the current map.
-    internal void CheckAfterStart(ILogger log, bool retry, bool report) =>
+    internal void CheckAfterStart(ILogger log, bool retry, bool report)
+    {
+        Dictionary<string, bool>? verified = null;
         CheckAfterStart(log, retry, report, MountedByConfig(), Probe,
-            model => Verify(PackagePath(), model),
+            model => (verified ??= VerifyAll(PackagePath()))[model],
             marshal: action => Server.NextWorldUpdate(action),
             runAsync: action => _ = Task.Run(action));
+    }
 
     // Mount/probe/verify/marshal are injected for tests; production wires the
     // live ConVar, entity probe, VPK verification and world-update marshal.
@@ -445,6 +474,14 @@ internal sealed class PlayerModels
             if (report) Warn(log);
             return;
         }
+        // One background verification at a time (audit low): repeated
+        // map-start checks must not stack VPK parses on the thread pool.
+        if (_verifyInFlight)
+        {
+            if (report) Warn(log);
+            return;
+        }
+        _verifyInFlight = true;
         var generation = _generation;
         var pending = Models.Keys.Except(_onDisk).ToArray();
         runAsync(() =>
@@ -457,6 +494,7 @@ internal sealed class PlayerModels
             }
             marshal(() =>
             {
+                _verifyInFlight = false;
                 if (generation != _generation) return;
                 _onDisk.UnionWith(found);
                 if (report || found.Count > 0) Warn(log);

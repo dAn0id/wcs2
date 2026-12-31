@@ -39,7 +39,8 @@ public sealed partial class EffectsService : IEffectsService
         _plugin = plugin;
         _config = config;
         // Reset beam count on every map change since STOP_ON_MAPCHANGE timers do not invoke decrement callbacks
-        _plugin.RegisterListener<Listeners.OnMapStart>(_ => OnMapStart());
+        _plugin.RegisterListener<Listeners.OnMapStart>(_ =>
+            HandlerGuard.Run("listener OnMapStart (effects)", OnMapStart, Logger));
     }
 
     // Test seam: BasePlugin cannot be constructed outside the game server, so tests
@@ -55,9 +56,17 @@ public sealed partial class EffectsService : IEffectsService
 
     private ILogger Logger => _logger ?? _plugin?.Logger ?? NullLogger.Instance;
 
+    // All effect timers (beam/particle cleanup, trails, animation repeats)
+    // run guarded with a finite delay (audit M14/low): a throwing repeat
+    // callback is contained and log-throttled instead of firing unguarded
+    // every interval.
     private Timer? AddTimer(float delay, Action callback, TimerFlags? flags = null)
-        => _timerFactory != null ? _timerFactory(delay, callback, flags)
-            : _plugin!.AddTimer(delay, callback, flags);
+    {
+        float safeDelay = SafeDuration(delay, 0.001f, 3600f, 0.01f);
+        void Guarded() => HandlerGuard.Run("effects timer", callback, Logger);
+        return _timerFactory != null ? _timerFactory(safeDelay, Guarded, flags)
+            : _plugin!.AddTimer(safeDelay, Guarded, flags);
+    }
 
     internal Func<float>? Clock { get; set; }
     internal SkillWorld World { get; init; } = SkillWorld.Live;
@@ -88,6 +97,95 @@ public sealed partial class EffectsService : IEffectsService
         _lastImpact.Clear();
         _activeBeamCount = 0;
         _activeParticleCount = 0;
+    }
+
+    // Map end frees every visual entity; drop the tracked references and
+    // budgets here too instead of carrying stale entities into the next map
+    // (audit low: _visuals was only cleared on map start).
+    public void OnMapEnd() => OnMapStart();
+
+    // Config-supplied particle/model paths reach the engine, so only plain
+    // relative resource paths with the expected extension are accepted:
+    // no absolute paths, traversal, quotes, whitespace or other extensions
+    // (audit M5). Stock and workshop paths all match this shape.
+    public static bool IsSafeResourcePath(string? path, string extension)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string value = path.Trim();
+        if (value.Length > 260) return false;
+        if (!value.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return false;
+        if (value[0] is '/' or '\\' or '.') return false;
+        foreach (string segment in value.Split('/'))
+            if (segment is "" or "." or "..") return false;
+        foreach (char c in value)
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '/'))
+                return false;
+        return true;
+    }
+
+    // Deferred-removal identity capture that never throws (test sink
+    // entities have no native handle); (0, 0) disables the re-check.
+    internal static (uint Index, uint Handle) EntityIdentity(CBaseEntity entity)
+    {
+        try { return (entity.Index, entity.EntityHandle.Raw); }
+        catch { return (0, 0); }
+    }
+
+    internal static bool IdentityMatches(CBaseEntity entity, uint index, uint handle)
+        => handle == 0 || EntityIdentity(entity) == (index, handle);
+
+    // Math.Clamp propagates NaN; timer durations must always be finite.
+    internal static float SafeDuration(float value, float min, float max, float fallback)
+        => float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+
+    // Every particle/model path referenced by race/item action params, for
+    // precaching at map load (audit M5). Unsafe paths are skipped here and
+    // rejected again at spawn time; the distinct count is capped so a huge
+    // custom config cannot flood the precache manifest.
+    internal const int MaxConfigPrecacheResources = 256;
+
+    internal static IReadOnlyList<string> CollectConfigResources(
+        IEnumerable<RaceDefinition> races, IEnumerable<ItemDefinition> items)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+
+        void Scan(IEnumerable<SkillActionConfig>? actions)
+        {
+            if (actions == null) return;
+            foreach (var action in actions)
+            {
+                if (action?.Params == null) continue;
+                foreach (var (key, el) in action.Params)
+                {
+                    if (result.Count >= MaxConfigPrecacheResources) return;
+                    if (el.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                    string? path = el.GetString();
+                    bool particle = key.Contains("particle", StringComparison.OrdinalIgnoreCase);
+                    bool model = key.Equals("model", StringComparison.OrdinalIgnoreCase)
+                        || key.EndsWith("_model", StringComparison.OrdinalIgnoreCase);
+                    if (!particle && !model) continue;
+                    string extension = particle ? ".vpcf" : ".vmdl";
+                    if (IsSafeResourcePath(path, extension) && seen.Add(path!.Trim()))
+                        result.Add(path.Trim());
+                }
+            }
+        }
+
+        foreach (var race in races)
+        {
+            if (race == null) continue;
+            Scan(race.SpawnActions);
+            Scan(race.DeathActions);
+            Scan(race.RoundStartActions);
+            Scan(race.RoundEndActions);
+            if (race.Skills != null)
+                foreach (var skill in race.Skills)
+                    if (skill != null) Scan(skill.Actions);
+        }
+        foreach (var item in items)
+            if (item != null) Scan(item.Actions);
+        return result;
     }
 
     internal static bool IsParticleBudgetExhausted(int activeParticles) => activeParticles >= MaxConcurrentParticles;
@@ -127,7 +225,7 @@ public sealed partial class EffectsService : IEffectsService
     {
         var beam = create();
         if (beam == null || !isValid(beam)) return null;
-        configure(beam, Math.Clamp(width, 0.5f, 15f));
+        configure(beam, SafeDuration(width, 0.5f, 15f, 2f));
         track(beam);
         return beam;
     }
@@ -138,11 +236,18 @@ public sealed partial class EffectsService : IEffectsService
 
         int spawnedCount = beams.Count;
         _activeBeamCount += spawnedCount;
-        float life = Math.Clamp(duration, 0.1f, 3.5f);
-        var removals = beams.Select<CBeam, Action>(beam => () =>
+        float life = SafeDuration(duration, 0.1f, 3.5f, 1f);
+        // Capture entity identity: if the index was recycled before the
+        // cleanup timer fires, never remove the foreign entity (audit low).
+        var removals = beams.Select<CBeam, Action>(beam =>
         {
-            _visuals.Remove(beam);
-            if (beam.IsValid) beam.Remove();
+            var (index, handle) = EntityIdentity(beam);
+            return () =>
+            {
+                _visuals.Remove(beam);
+                if (beam.IsValid && IdentityMatches(beam, index, handle))
+                    beam.Remove();
+            };
         }).ToList();
         AddTimer(life, () => RunEntityCleanup(spawnedCount, removals),
             TimerFlags.STOP_ON_MAPCHANGE);
@@ -169,13 +274,15 @@ public sealed partial class EffectsService : IEffectsService
         if (beam == null) return;
 
         _activeBeamCount++;
-        float life = Math.Clamp(duration, 0.1f, 3.0f);
+        float life = SafeDuration(duration, 0.1f, 3.0f, 1f);
+        var (index, handle) = EntityIdentity(beam);
         AddTimer(life, () => RunEntityCleanup(1, new Action[]
         {
             () =>
             {
                 _visuals.Remove(beam);
-                if (beam.IsValid) beam.Remove();
+                if (beam.IsValid && IdentityMatches(beam, index, handle))
+                    beam.Remove();
             }
         }), TimerFlags.STOP_ON_MAPCHANGE);
     }
@@ -214,7 +321,7 @@ public sealed partial class EffectsService : IEffectsService
             startVec.Y = nextY;
         }
 
-        ScheduleBeamCleanup(ringBeams, Math.Clamp(duration, 0.1f, 3.0f));
+        ScheduleBeamCleanup(ringBeams, SafeDuration(duration, 0.1f, 3.0f, 1f));
     }
 
     public void DrawHelix(
@@ -591,10 +698,10 @@ public sealed partial class EffectsService : IEffectsService
         ulong steamId = World.SteamId(player);
         bool isBot = World.IsBot(player);
 
-        float clampedDur = Math.Clamp(duration, 0.2f, 10.0f);
-        float clampedInterval = Math.Clamp(interval, 0.05f, 0.5f);
-        float clampedSegLife = Math.Clamp(segmentLife, 0.1f, 3.0f);
-        float clampedWidth = Math.Clamp(width, 0.5f, 15f);
+        float clampedDur = SafeDuration(duration, 0.2f, 10.0f, 1f);
+        float clampedInterval = SafeDuration(interval, 0.05f, 0.5f, 0.1f);
+        float clampedSegLife = SafeDuration(segmentLife, 0.1f, 3.0f, 0.45f);
+        float clampedWidth = SafeDuration(width, 0.5f, 15f, 3f);
         float expiresAt = Now + clampedDur;
 
         float prevX = initOrigin.X;
@@ -762,11 +869,20 @@ public sealed partial class EffectsService : IEffectsService
 
     public void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null)
     {
-        if (string.IsNullOrWhiteSpace(particlePath)) return;
+        // Config particles are validated and verified like TrySpawnBurst:
+        // an unsafe/unresolvable path never reaches the engine unverified,
+        // and a failed spawn is removed instead of leaking (audit M5).
+        if (!IsSafeResourcePath(particlePath, ".vpcf"))
+        {
+            if (!string.IsNullOrWhiteSpace(particlePath))
+                Logger.LogWarning("[WCS2] Refusing unsafe particle path '{Path}'.", particlePath);
+            return;
+        }
+        string path = particlePath.Trim();
         if (IsParticleBudgetExhausted(_activeParticleCount)) return;
         if (ParticleSink != null)
         {
-            if (ParticleSink(origin, particlePath, durationSeconds))
+            if (ParticleSink(origin, path, durationSeconds))
                 ScheduleParticleBudgetCleanup(durationSeconds);
             return;
         }
@@ -775,53 +891,91 @@ public sealed partial class EffectsService : IEffectsService
             isValid: p => p.IsValid,
             spawn: particle =>
             {
-                particle.EffectName = particlePath;
-                particle.StartActive = true;
+                // KeyValues spawn (like TrySpawnBurst) so Source 2 resolves
+                // the networked effect index during spawn.
+                using var keys = new CEntityKeyValues();
+                keys.SetString("effect_name", path);
+                keys.SetVector("origin", origin);
+                keys.SetBool("start_active", false);
+                particle.DispatchSpawn(keys);
                 particle.Teleport(origin, QAngle.Zero, Vector.Zero);
-                particle.DispatchSpawn();
                 if (parent != null && parent.IsValid)
-                {
                     particle.AcceptInput("SetParent", parent, particle, "!activator");
-                }
                 particle.AcceptInput("Start");
             },
-            scheduleCleanup: particle => ScheduleParticleCleanup(particle, durationSeconds));
+            scheduleCleanup: particle => ScheduleParticleCleanup(particle, durationSeconds),
+            readState: particle => (particle.Active, particle.EffectIndex.Value),
+            remove: particle => particle.Remove(),
+            log: ex => Logger.LogWarning(ex, "Particle spawn failed for {Resource}", path));
     }
 
     // A missing/invalid particle entity must not schedule cleanup (and thus
-    // must not consume budget); a spawned one always does.
+    // must not consume budget); a spawned one always does. When readState is
+    // supplied, an inactive/unresolved particle (bad config path) is removed
+    // again, and any spawn exception is contained the same way.
     internal static bool ExecuteSpawnParticle<T>(
-        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> scheduleCleanup)
+        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> scheduleCleanup,
+        Func<T, (bool Active, ulong Index)>? readState = null,
+        Action<T>? remove = null, Action<Exception>? log = null)
         where T : class
     {
-        var particle = create();
-        if (particle == null || !isValid(particle)) return false;
-        spawn(particle);
-        scheduleCleanup(particle);
-        return true;
+        T? particle = null;
+        bool scheduled = false;
+        try
+        {
+            particle = create();
+            if (particle == null || !isValid(particle)) return false;
+            spawn(particle);
+            if (!isValid(particle)) return false;
+            if (readState != null)
+            {
+                var (active, index) = readState(particle);
+                if (!active || index == 0) return false;
+            }
+            scheduleCleanup(particle);
+            scheduled = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke(ex);
+            return false;
+        }
+        finally
+        {
+            if (!scheduled && particle != null && remove != null && isValid(particle))
+            {
+                try { remove(particle); } catch { /* already removed */ }
+            }
+        }
     }
 
     // Budget accounting shared by the particle test sink (no native entity to remove).
     private void ScheduleParticleBudgetCleanup(float durationSeconds)
     {
-        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        AddTimer(SafeDuration(durationSeconds, 0.2f, 10.0f, 1f), () =>
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1),
             TimerFlags.STOP_ON_MAPCHANGE);
         _activeParticleCount++;
     }
 
-    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds) =>
+    private void ScheduleParticleCleanup(CParticleSystem particle, float durationSeconds)
+    {
+        // Identity re-check at fire time (audit low): a recycled index/handle
+        // must not stop/remove a foreign entity.
+        var (index, handle) = EntityIdentity(particle);
         ScheduleParticleCleanup(particle, durationSeconds,
             track: p => _visuals.Add(p),
             untrack: p => _visuals.Remove(p),
             stopAndRemove: p =>
             {
-                if (p.IsValid)
+                if (p.IsValid && IdentityMatches(p, index, handle))
                 {
                     p.AcceptInput("Stop");
                     p.Remove();
                 }
             });
+    }
 
     // A spawned particle is tracked immediately and untracked/stopped by
     // the cleanup timer; budget accounting lives in the core below.
@@ -838,7 +992,7 @@ public sealed partial class EffectsService : IEffectsService
     // when stopping/removing the entity fails (already removed on map end).
     internal void ScheduleParticleCleanupCore(float durationSeconds, Action untrack, Action stopAndRemove)
     {
-        AddTimer(Math.Clamp(durationSeconds, 0.2f, 10.0f), () =>
+        AddTimer(SafeDuration(durationSeconds, 0.2f, 10.0f, 1f), () =>
         {
             _activeParticleCount = Math.Max(0, _activeParticleCount - 1);
             untrack();
@@ -859,7 +1013,8 @@ public sealed partial class EffectsService : IEffectsService
     // UM_Shake payload bounds: amplitude/frequency/duration outside the
     // engine's sane range clamp instead of producing a violent or stuck shake.
     internal static (float Amp, float Freq, float Dur) PlanShake(float amplitude, float frequency, float duration)
-        => (Math.Clamp(amplitude, 1f, 30f), Math.Clamp(frequency, 1f, 250f), Math.Clamp(duration, 0.1f, 5f));
+        => (SafeDuration(amplitude, 1f, 30f, 1f), SafeDuration(frequency, 1f, 250f, 1f),
+            SafeDuration(duration, 0.1f, 5f, 0.1f));
 
     public void SendFade(CCSPlayerController player, Color color, int durationMs, int holdTimeMs, int flags = 0x0001)
     {
@@ -1100,21 +1255,50 @@ public sealed partial class EffectsService : IEffectsService
         CCSPlayerController? owner = null,
         float lifetime = 30f)
     {
-        var (mdl, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        var (planned, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        // Unsafe config model paths fall back to the configured barrel; if
+        // even that is unsafe, spawn nothing (audit M5).
+        string mdl = IsSafeResourcePath(planned, ".vmdl") ? planned.Trim()
+            : IsSafeResourcePath(_config.DefaultBarrelModel, ".vmdl")
+                ? _config.DefaultBarrelModel.Trim() : string.Empty;
+        if (mdl.Length == 0)
+        {
+            Logger.LogWarning("[WCS2] Refusing unsafe prop model '{Model}'.", planned);
+            return null;
+        }
+        float safeDamage = SafeDuration(explosionDamage, 0f, 1_000f, 90f);
+        float safeRadius = SafeDuration(explosionRadius, 0f, 2_000f, 220f);
+        // Positive lifetimes are capped; <= 0 keeps the documented
+        // "until map end" meaning for direct callers (barrel handler clamps
+        // its own config lifetime before calling).
+        float safeLifetime = float.IsNaN(lifetime) ? 30f
+            : lifetime > 300f ? 300f : lifetime;
         if (PropSink != null)
-            return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
-        return ExecuteSpawnProp(mdl, explosive, explosionDamage, explosionRadius,
-            hasOwner: owner != null, lifetime,
+            return PropSink(origin, angles, mdl, explosive, safeDamage, safeRadius, owner, safeLifetime);
+        uint spawnedIndex = 0;
+        uint spawnedHandle = 0;
+        return ExecuteSpawnProp(mdl, explosive, safeDamage, safeRadius,
+            hasOwner: owner != null, safeLifetime,
             create: () => Utilities.CreateEntityByName<CBreakableProp>("prop_physics_override"),
             isValid: prop => prop.IsValid,
-            setModel: (prop, model) => prop.SetModel(model),
             teleport: prop => prop.Teleport(origin, angles, Vector.Zero),
             setExplosion: (prop, damage, radius) =>
             {
                 prop.ExplodeDamage = damage;
                 prop.ExplodeRadius = radius;
             },
-            dispatchSpawn: prop => prop.DispatchSpawn(),
+            // Model via KeyValues at spawn: SetModel before DispatchSpawn
+            // triggers CS2's EF_IN_STAGING_LIST assertion (audit M4, same
+            // path as the PlayerModels probe).
+            dispatchSpawn: prop =>
+            {
+                using var keys = new CEntityKeyValues();
+                keys.SetString("model", mdl);
+                keys.SetVector("origin", origin);
+                keys.SetVector("angles", new Vector(angles.X, angles.Y, angles.Z));
+                prop.DispatchSpawn(keys);
+                (spawnedIndex, spawnedHandle) = EntityIdentity(prop);
+            },
             setHealth: (prop, health) =>
             {
                 prop.Health = health;
@@ -1136,35 +1320,66 @@ public sealed partial class EffectsService : IEffectsService
             scheduleRemoval: (life, remove) => AddTimer(life,
                 () => RunEntityCleanup(0, new Action[] { remove }),
                 TimerFlags.STOP_ON_MAPCHANGE),
-            remove: prop => prop.Remove());
+            // Deferred removal re-checks identity so a recycled index/handle
+            // never removes a foreign entity (audit low).
+            remove: prop =>
+            {
+                if (prop.IsValid && IdentityMatches(prop, spawnedIndex, spawnedHandle))
+                    prop.Remove();
+            },
+            log: ex => Logger.LogWarning(ex, "Prop spawn failed for {Model}", mdl));
     }
 
     // Prop spawn lifecycle: a missing/invalid entity spawns nothing,
-    // explosion fields are set before spawn, explosive health after spawn
-    // (so prop_data defaults do not overwrite it), ownership binds only
-    // with an owner, and only a positive lifetime schedules removal —
-    // which itself re-checks validity at fire time.
+    // explosion fields are set before spawn, the model arrives via the
+    // spawn KeyValues (never SetModel before DispatchSpawn, audit M4),
+    // teleport/health/ownership happen after spawn, and only a positive
+    // lifetime schedules removal — which itself re-checks validity and
+    // entity identity at fire time. Any failure removes the half-spawned
+    // prop instead of leaking it.
     internal static T? ExecuteSpawnProp<T>(string model, bool explosive,
         float explosionDamage, float explosionRadius, bool hasOwner, float lifetime,
-        Func<T?> create, Func<T, bool> isValid, Action<T, string> setModel,
+        Func<T?> create, Func<T, bool> isValid,
         Action<T> teleport, Action<T, float, float> setExplosion, Action<T> dispatchSpawn,
         Action<T, int> setHealth, Action<T> bindOwner,
-        Action<float, Action> scheduleRemoval, Action<T> remove)
+        Action<float, Action> scheduleRemoval, Action<T> remove,
+        Action<Exception>? log = null)
         where T : class
     {
         var (_, propHealth, schedule) = PlanProp(model, model, explosive, lifetime);
-        var prop = create();
-        if (prop == null || !isValid(prop)) return null;
+        T? prop = null;
+        bool completed = false;
+        try
+        {
+            prop = create();
+            if (prop == null || !isValid(prop)) return null;
 
-        setModel(prop, model);
-        teleport(prop);
-        if (explosive) setExplosion(prop, explosionDamage, explosionRadius);
-        dispatchSpawn(prop);
-        if (propHealth is { } health) setHealth(prop, health);
-        if (hasOwner) bindOwner(prop);
-        if (schedule)
-            scheduleRemoval(lifetime, () => { if (isValid(prop)) remove(prop); });
-        return prop;
+            if (explosive) setExplosion(prop, explosionDamage, explosionRadius);
+            dispatchSpawn(prop);
+            if (!isValid(prop)) return null;
+            teleport(prop);
+            if (propHealth is { } health) setHealth(prop, health);
+            if (hasOwner) bindOwner(prop);
+            if (schedule)
+            {
+                var spawned = prop;
+                scheduleRemoval(lifetime, () => { if (isValid(spawned)) remove(spawned); });
+            }
+            completed = true;
+            return prop;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke(ex);
+            return null;
+        }
+        finally
+        {
+            if (!completed && prop != null && isValid(prop))
+            {
+                try { remove(prop); } catch { /* already removed */ }
+            }
+        }
     }
 
     public void PrintChat(CCSPlayerController player, string message)
