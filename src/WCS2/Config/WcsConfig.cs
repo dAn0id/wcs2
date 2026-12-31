@@ -464,12 +464,12 @@ public sealed class WcsConfig
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (string.IsNullOrWhiteSpace(DefaultBarrelModel))
-            DefaultBarrelModel = "models/props/containers/barrels/steel_drum_barrel_01a.vmdl";
-        if (string.IsNullOrWhiteSpace(DefaultTAgentModel))
-            DefaultTAgentModel = "characters/models/tm_phoenix/tm_phoenix.vmdl";
-        if (string.IsNullOrWhiteSpace(DefaultCtAgentModel))
-            DefaultCtAgentModel = "characters/models/ctm_sas/ctm_sas.vmdl";
+        DefaultBarrelModel = SanitizeModelPath(DefaultBarrelModel,
+            "models/props/containers/barrels/steel_drum_barrel_01a.vmdl", "default_barrel_model", logger, onWarning);
+        DefaultTAgentModel = SanitizeModelPath(DefaultTAgentModel,
+            "characters/models/tm_phoenix/tm_phoenix.vmdl", "default_t_agent_model", logger, onWarning);
+        DefaultCtAgentModel = SanitizeModelPath(DefaultCtAgentModel,
+            "characters/models/ctm_sas/ctm_sas.vmdl", "default_ct_agent_model", logger, onWarning);
 
         if (XpInterval < MinXpInterval)
         {
@@ -672,4 +672,16 @@ public sealed class WcsConfig
         }
 
     }
-}
+    // Config model paths reach the engine (SetModel/precache), so only plain
+    // relative .vmdl resource paths are accepted; anything else (absolute
+    // paths, traversal, quotes, wrong extension) falls back to the stock model.
+    private static string SanitizeModelPath(string? value, string fallback, string field,
+        ILogger? logger, Action<string, string>? onWarning)
+    {
+        if (Services.EffectsService.IsSafeResourcePath(value, ".vmdl"))
+            return value!.Trim();
+        logger?.LogWarning("[WCS2] Config {Field} ('{Value}') is not a safe .vmdl path; using '{Fallback}'.",
+            field, value ?? "", fallback);
+        onWarning?.Invoke(field, $"Value '{value ?? ""}' is not a safe .vmdl path; using '{fallback}'.");
+        return fallback;
+    }}

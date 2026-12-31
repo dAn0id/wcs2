@@ -301,6 +301,9 @@ internal class SkillWorld
     // so callers never hide the player model without a prop to show instead.
     public virtual CDynamicProp? CreatePropDisguise(CCSPlayerPawn pawn, string modelPath)
     {
+        // Unsafe config model paths never reach the engine (audit M5).
+        if (!WCS2.Services.EffectsService.IsSafeResourcePath(modelPath, ".vmdl"))
+            return null;
         var prop = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
         if (prop == null || !prop.IsValid) return null;
         prop.SetModel(modelPath);

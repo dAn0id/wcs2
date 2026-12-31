@@ -90,6 +90,75 @@ public sealed partial class EffectsService : IEffectsService
         _activeParticleCount = 0;
     }
 
+    // Config-supplied particle/model paths reach the engine, so only plain
+    // relative resource paths with the expected extension are accepted:
+    // no absolute paths, traversal, quotes, whitespace or other extensions
+    // (audit M5). Stock and workshop paths all match this shape.
+    public static bool IsSafeResourcePath(string? path, string extension)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string value = path.Trim();
+        if (value.Length > 260) return false;
+        if (!value.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return false;
+        if (value[0] is '/' or '\\' or '.') return false;
+        foreach (string segment in value.Split('/'))
+            if (segment is "" or "." or "..") return false;
+        foreach (char c in value)
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '/'))
+                return false;
+        return true;
+    }
+
+    // Every particle/model path referenced by race/item action params, for
+    // precaching at map load (audit M5). Unsafe paths are skipped here and
+    // rejected again at spawn time; the distinct count is capped so a huge
+    // custom config cannot flood the precache manifest.
+    internal const int MaxConfigPrecacheResources = 256;
+
+    internal static IReadOnlyList<string> CollectConfigResources(
+        IEnumerable<RaceDefinition> races, IEnumerable<ItemDefinition> items)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+
+        void Scan(IEnumerable<SkillActionConfig>? actions)
+        {
+            if (actions == null) return;
+            foreach (var action in actions)
+            {
+                if (action?.Params == null) continue;
+                foreach (var (key, el) in action.Params)
+                {
+                    if (result.Count >= MaxConfigPrecacheResources) return;
+                    if (el.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                    string? path = el.GetString();
+                    bool particle = key.Contains("particle", StringComparison.OrdinalIgnoreCase);
+                    bool model = key.Equals("model", StringComparison.OrdinalIgnoreCase)
+                        || key.EndsWith("_model", StringComparison.OrdinalIgnoreCase);
+                    if (!particle && !model) continue;
+                    string extension = particle ? ".vpcf" : ".vmdl";
+                    if (IsSafeResourcePath(path, extension) && seen.Add(path!.Trim()))
+                        result.Add(path.Trim());
+                }
+            }
+        }
+
+        foreach (var race in races)
+        {
+            if (race == null) continue;
+            Scan(race.SpawnActions);
+            Scan(race.DeathActions);
+            Scan(race.RoundStartActions);
+            Scan(race.RoundEndActions);
+            if (race.Skills != null)
+                foreach (var skill in race.Skills)
+                    if (skill != null) Scan(skill.Actions);
+        }
+        foreach (var item in items)
+            if (item != null) Scan(item.Actions);
+        return result;
+    }
+
     internal static bool IsParticleBudgetExhausted(int activeParticles) => activeParticles >= MaxConcurrentParticles;
 
     // --- Beam Rendering (Budget-Capped) ---
@@ -762,11 +831,20 @@ public sealed partial class EffectsService : IEffectsService
 
     public void SpawnParticle(Vector origin, string particlePath, float durationSeconds = 3f, CBaseEntity? parent = null)
     {
-        if (string.IsNullOrWhiteSpace(particlePath)) return;
+        // Config particles are validated and verified like TrySpawnBurst:
+        // an unsafe/unresolvable path never reaches the engine unverified,
+        // and a failed spawn is removed instead of leaking (audit M5).
+        if (!IsSafeResourcePath(particlePath, ".vpcf"))
+        {
+            if (!string.IsNullOrWhiteSpace(particlePath))
+                Logger.LogWarning("[WCS2] Refusing unsafe particle path '{Path}'.", particlePath);
+            return;
+        }
+        string path = particlePath.Trim();
         if (IsParticleBudgetExhausted(_activeParticleCount)) return;
         if (ParticleSink != null)
         {
-            if (ParticleSink(origin, particlePath, durationSeconds))
+            if (ParticleSink(origin, path, durationSeconds))
                 ScheduleParticleBudgetCleanup(durationSeconds);
             return;
         }
@@ -775,30 +853,63 @@ public sealed partial class EffectsService : IEffectsService
             isValid: p => p.IsValid,
             spawn: particle =>
             {
-                particle.EffectName = particlePath;
-                particle.StartActive = true;
+                // KeyValues spawn (like TrySpawnBurst) so Source 2 resolves
+                // the networked effect index during spawn.
+                using var keys = new CEntityKeyValues();
+                keys.SetString("effect_name", path);
+                keys.SetVector("origin", origin);
+                keys.SetBool("start_active", false);
+                particle.DispatchSpawn(keys);
                 particle.Teleport(origin, QAngle.Zero, Vector.Zero);
-                particle.DispatchSpawn();
                 if (parent != null && parent.IsValid)
-                {
                     particle.AcceptInput("SetParent", parent, particle, "!activator");
-                }
                 particle.AcceptInput("Start");
             },
-            scheduleCleanup: particle => ScheduleParticleCleanup(particle, durationSeconds));
+            scheduleCleanup: particle => ScheduleParticleCleanup(particle, durationSeconds),
+            readState: particle => (particle.Active, particle.EffectIndex.Value),
+            remove: particle => particle.Remove(),
+            log: ex => Logger.LogWarning(ex, "Particle spawn failed for {Resource}", path));
     }
 
     // A missing/invalid particle entity must not schedule cleanup (and thus
-    // must not consume budget); a spawned one always does.
+    // must not consume budget); a spawned one always does. When readState is
+    // supplied, an inactive/unresolved particle (bad config path) is removed
+    // again, and any spawn exception is contained the same way.
     internal static bool ExecuteSpawnParticle<T>(
-        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> scheduleCleanup)
+        Func<T?> create, Func<T, bool> isValid, Action<T> spawn, Action<T> scheduleCleanup,
+        Func<T, (bool Active, ulong Index)>? readState = null,
+        Action<T>? remove = null, Action<Exception>? log = null)
         where T : class
     {
-        var particle = create();
-        if (particle == null || !isValid(particle)) return false;
-        spawn(particle);
-        scheduleCleanup(particle);
-        return true;
+        T? particle = null;
+        bool scheduled = false;
+        try
+        {
+            particle = create();
+            if (particle == null || !isValid(particle)) return false;
+            spawn(particle);
+            if (!isValid(particle)) return false;
+            if (readState != null)
+            {
+                var (active, index) = readState(particle);
+                if (!active || index == 0) return false;
+            }
+            scheduleCleanup(particle);
+            scheduled = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke(ex);
+            return false;
+        }
+        finally
+        {
+            if (!scheduled && particle != null && remove != null && isValid(particle))
+            {
+                try { remove(particle); } catch { /* already removed */ }
+            }
+        }
     }
 
     // Budget accounting shared by the particle test sink (no native entity to remove).
@@ -1100,7 +1211,17 @@ public sealed partial class EffectsService : IEffectsService
         CCSPlayerController? owner = null,
         float lifetime = 30f)
     {
-        var (mdl, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        var (planned, _, _) = PlanProp(modelPath, _config.DefaultBarrelModel, explosive, lifetime);
+        // Unsafe config model paths fall back to the configured barrel; if
+        // even that is unsafe, spawn nothing (audit M5).
+        string mdl = IsSafeResourcePath(planned, ".vmdl") ? planned.Trim()
+            : IsSafeResourcePath(_config.DefaultBarrelModel, ".vmdl")
+                ? _config.DefaultBarrelModel.Trim() : string.Empty;
+        if (mdl.Length == 0)
+        {
+            Logger.LogWarning("[WCS2] Refusing unsafe prop model '{Model}'.", planned);
+            return null;
+        }
         if (PropSink != null)
             return PropSink(origin, angles, mdl, explosive, explosionDamage, explosionRadius, owner, lifetime);
         return ExecuteSpawnProp(mdl, explosive, explosionDamage, explosionRadius,
