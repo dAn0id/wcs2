@@ -39,7 +39,8 @@ public sealed partial class EffectsService : IEffectsService
         _plugin = plugin;
         _config = config;
         // Reset beam count on every map change since STOP_ON_MAPCHANGE timers do not invoke decrement callbacks
-        _plugin.RegisterListener<Listeners.OnMapStart>(_ => OnMapStart());
+        _plugin.RegisterListener<Listeners.OnMapStart>(_ =>
+            HandlerGuard.Run("listener OnMapStart (effects)", OnMapStart, Logger));
     }
 
     // Test seam: BasePlugin cannot be constructed outside the game server, so tests
@@ -55,9 +56,21 @@ public sealed partial class EffectsService : IEffectsService
 
     private ILogger Logger => _logger ?? _plugin?.Logger ?? NullLogger.Instance;
 
+    // All effect timers (beam/particle cleanup, trails, animation repeats)
+    // run guarded with a finite delay (audit M14/low): a throwing repeat
+    // callback is contained and log-throttled instead of firing unguarded
+    // every interval.
     private Timer? AddTimer(float delay, Action callback, TimerFlags? flags = null)
-        => _timerFactory != null ? _timerFactory(delay, callback, flags)
-            : _plugin!.AddTimer(delay, callback, flags);
+    {
+        float safeDelay = SafeDuration(delay, 0.001f, 3600f, 0.01f);
+        void Guarded() => HandlerGuard.Run("effects timer", callback, Logger);
+        return _timerFactory != null ? _timerFactory(safeDelay, Guarded, flags)
+            : _plugin!.AddTimer(safeDelay, Guarded, flags);
+    }
+
+    // Math.Clamp propagates NaN; timer durations must always be finite.
+    internal static float SafeDuration(float value, float min, float max, float fallback)
+        => float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
 
     internal Func<float>? Clock { get; set; }
     internal SkillWorld World { get; init; } = SkillWorld.Live;

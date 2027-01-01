@@ -40,7 +40,28 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         if (OnSkillTriggered == null || ctx.OwnerSession.IsBot) return;
         var skill = _services.State.GetCustomData<string>(ctx.Owner, source);
         if (!string.IsNullOrEmpty(skill) && ctx.OwnerSession.GetSkillLevel(skill) > 0)
-            OnSkillTriggered(World.Slot(ctx.Owner), ctx.Race.Key, skill);
+            NotifySkillTriggered(World.Slot(ctx.Owner), ctx.Race.Key, skill);
+    }
+
+    // Weekly/HUD notification hooks run outside the per-skill try/catch; a
+    // throwing hook must not skip the remaining skills or the cooldown
+    // bookkeeping that follows it (audit M14).
+    private void NotifyWeekly(SkillContext ctx)
+    {
+        try { OnWeeklySkill?.Invoke(ctx); }
+        catch (Exception ex)
+        {
+            LogWarning($"[WCS2] Weekly skill hook failed (race='{ctx.Race.Key}'): {ex.Message}");
+        }
+    }
+
+    private void NotifySkillTriggered(int slot, string raceKey, string skillKey)
+    {
+        try { OnSkillTriggered?.Invoke(slot, raceKey, skillKey); }
+        catch (Exception ex)
+        {
+            LogWarning($"[WCS2] Skill-triggered HUD hook failed (race='{raceKey}', skill='{skillKey}'): {ex.Message}");
+        }
     }
 
     private readonly ISkillServices _services;
@@ -373,10 +394,10 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 if (!ctx.OwnerSession.IsBot && ctx.Activated && !ctx.SuppressPulse &&
                     trigger is SkillTrigger.PlayerAttacker or SkillTrigger.PlayerVictim or SkillTrigger.PlayerKill or SkillTrigger.PlayerDeath)
-                    OnWeeklySkill?.Invoke(ctx);
+                    NotifyWeekly(ctx);
 
                 if (!ctx.OwnerSession.IsBot && ShouldPulse(trigger, ctx.Activated, !ctx.SuppressPulse))
-                    OnSkillTriggered?.Invoke(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
+                    NotifySkillTriggered(ctx.OwnerSession.Slot, ctx.Race.Key, skill.Key);
 
                 if (trigger == SkillTrigger.PlayerSpawn && ctx.Activated && ctx.SpawnSummaryEntries != null)
                 {
@@ -946,7 +967,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         }
 
         if (!session.IsBot && ctx.Activated && !ctx.SuppressPulse)
-            OnWeeklySkill?.Invoke(ctx);
+            NotifyWeekly(ctx);
 
         float cooldown = skill.GetCooldown(level);
         if (ctx.Activated && cooldown > 0f)

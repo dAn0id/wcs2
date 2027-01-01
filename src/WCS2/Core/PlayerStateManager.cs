@@ -1857,7 +1857,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
             {
                 state.Timers.RemoveAll(t => ReferenceEquals(t.Timer, created));
             }
-            callback();
+            // A throwing timer callback must not abort sibling timers or
+            // repeat every interval unguarded (audit M14).
+            try { callback(); }
+            catch { /* contained: player timers are best-effort effects */ }
         }, flags);
 
         state.Timers.Add(new PlayerTimerEntry(tag, created, steamId, isBot, generation, World.Time, repeat ? 0 : delaySeconds));
