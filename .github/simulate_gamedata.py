@@ -37,8 +37,13 @@ def main():
         entries = config["linux_signatures"]
         wrong = pr.replace_patterns(original, {"GameTraceManager": entries["trace_filter_vtable"]["pattern"]})
         result = pr.compare(wrong.encode(), build, generate=True)
-        if result["failed"] != ["GameTraceManager"] or "different" not in result["rows"][1]:
-            raise RuntimeError("Unique match to the wrong symbol was not rejected")
+        # A vtable cannot satisfy the manager's segment contract. The resolver
+        # must discard it before address comparison, keeping dynamic resolution intact.
+        manager = next(t for t in result["targets"] if t["name"] == "GameTraceManager")
+        if (result["failed"] != ["GameTraceManager"] or manager["dynamic"] != "ok"
+                or manager["signature"] != "missing" or manager["match"] != "unresolved"
+                or manager["signature_offset"] is not None):
+            raise RuntimeError("Wrong-segment signature was not rejected before comparison")
 
         config["dynamic"]["trace_filter_rtti_name"] = "missing_test_anchor"
         result = pr.compare(json.dumps(config).encode(), build, generate=True)
