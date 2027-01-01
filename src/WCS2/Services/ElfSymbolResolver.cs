@@ -612,6 +612,7 @@ public static class ElfSymbolResolver
         sections.TryGetValue(".data", out var dataSec);
         sections.TryGetValue(".bss", out var bssSec);
         sections.TryGetValue(".eh_frame_hdr", out var ehFrameHdrSec);
+        sections.TryGetValue(".eh_frame", out var ehFrameSec);
         sections.TryGetValue(".rela.dyn", out var relaDynSec);
 
         // Collect all read-only data/string sections (.rodata, .rodata.str1.1, .rodata.str1.8, etc.)
@@ -635,7 +636,7 @@ public static class ElfSymbolResolver
         if (!string.IsNullOrWhiteSpace(traceShapeVprofString) && rodataSections.Count > 0 && textSec.Size > 0)
         {
             traceShapeOff = ResolveFunctionByStringXref(
-                data, traceShapeVprofString, rodataSections, textSec, ehFrameHdrSec, logger);
+                data, traceShapeVprofString, rodataSections, textSec, ehFrameHdrSec, ehFrameSec, logger);
         }
 
         // Symbol C: GameTraceManager via TraceShape caller consensus
@@ -1169,6 +1170,7 @@ public static class ElfSymbolResolver
         IReadOnlyList<ElfSection> rodataSections,
         ElfSection textSec,
         ElfSection ehFrameHdrSec,
+        ElfSection ehFrameSec,
         ILogger logger)
     {
         var strMatches = FindExactStringsInSections(data, rodataSections, vprofString);
@@ -1209,12 +1211,20 @@ public static class ElfSymbolResolver
 
         ulong xrefVaddr = xrefs[0];
 
-        // Primary: exact compiler unwind table lookup via .eh_frame_hdr binary search table
+        // Primary: compiler unwind table lookup via .eh_frame_hdr. The table entry
+        // alone is not trusted: the FDE it points to must agree on the function start
+        // and its address range must actually contain the xref, and the entry bytes
+        // must look like a function prologue (or be 16-byte aligned non-padding).
+        // A stale/corrupt table that lands mid-function is rejected here and the
+        // strict prologue scan below gets its chance instead.
         if (ehFrameHdrSec.Size >= 12 &&
-            TryFindFunctionStartFromEhFrameHdr(data, ehFrameHdrSec, xrefVaddr, out ulong ehFuncStart) &&
+            TryFindFunctionStartFromEhFrameHdr(data, ehFrameHdrSec, xrefVaddr, out ulong ehFuncStart, out ulong fdeVaddr) &&
             textSec.ContainsVaddr(ehFuncStart) &&
             xrefVaddr >= ehFuncStart &&
-            xrefVaddr - ehFuncStart <= 4096)
+            xrefVaddr - ehFuncStart <= 4096 &&
+            IsPlausibleFunctionEntry(data, textSec, ehFuncStart) &&
+            (ehFrameSec.Size == 0
+                || TryValidateFdeRange(data, ehFrameSec, ehFrameHdrSec, fdeVaddr, ehFuncStart, xrefVaddr)))
         {
             return ehFuncStart;
         }
@@ -1258,9 +1268,11 @@ public static class ElfSymbolResolver
         byte[] data,
         ElfSection ehHdr,
         ulong targetVaddr,
-        out ulong funcStart)
+        out ulong funcStart,
+        out ulong fdeVaddr)
     {
         funcStart = 0;
+        fdeVaddr = 0;
         int off = (int)ehHdr.FileOffset;
         int len = (int)ehHdr.Size;
         if (len < 12) return false;
@@ -1303,17 +1315,239 @@ public static class ElfSymbolResolver
         }
 
         if (best < 0) return false;
-        int bestRel = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(tableStart + best * 8, 4));
-        funcStart = unchecked(ehHdr.Vaddr + (ulong)(long)bestRel);
+
+        ulong EntryVaddr(int index)
+        {
+            int rel = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(tableStart + index * 8, 4));
+            return unchecked(ehHdr.Vaddr + (ulong)(long)rel);
+        }
+
+        funcStart = EntryVaddr(best);
+        // The table must be strictly increasing around the hit; duplicates or a
+        // neighbouring entry on the wrong side mean the table cannot be trusted.
+        if (best > 0 && EntryVaddr(best - 1) >= funcStart) return false;
+        if (best + 1 < (int)fdeCount && EntryVaddr(best + 1) <= targetVaddr) return false;
+
+        int fdeRel = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(tableStart + best * 8 + 4, 4));
+        fdeVaddr = unchecked(ehHdr.Vaddr + (ulong)(long)fdeRel);
         return true;
+    }
+
+    /// <summary>
+    /// Entry bytes at a candidate function start must not be padding/zero fill, and an
+    /// unaligned start must begin with a recognizable prologue instruction. Aligned
+    /// starts are accepted with any non-padding bytes because compiler prologues vary.
+    /// </summary>
+    private static bool IsPlausibleFunctionEntry(byte[] data, ElfSection textSec, ulong funcVaddr)
+    {
+        if (!textSec.ContainsRange(funcVaddr, 4)) return false;
+        int off = (int)(textSec.FileOffset + (funcVaddr - textSec.Vaddr));
+        byte b0 = data[off], b1 = data[off + 1], b2 = data[off + 2], b3 = data[off + 3];
+
+        if (b0 is 0x00 or 0xCC or 0x90) return false; // zero fill / int3 / nop padding
+        if (b0 == 0x0F && b1 == 0x1F) return false;   // multi-byte nop padding
+
+        bool plausiblePrologue =
+            b0 is 0x55 or 0x53 or 0x56 or 0x57                       // push rbp/rbx/rsi/rdi
+            || (b0 == 0x41 && b1 is >= 0x54 and <= 0x57)             // push r12-r15
+            || (b0 == 0x40 && b1 is 0x53 or 0x55 or 0x56 or 0x57)   // REX push
+            || (b0 is 0x48 or 0x4C && b1 is 0x89 or 0x8B or 0x8D)    // mov/lea with REX.W
+            || (b0 == 0x48 && b1 == 0x83 && b2 == 0xEC)             // sub rsp, imm8
+            || (b0 == 0x48 && b1 == 0x81 && b2 == 0xEC)             // sub rsp, imm32
+            || (b0 == 0xF3 && b1 == 0x0F && b2 == 0x1E && b3 == 0xFA); // endbr64
+
+        return plausiblePrologue || (funcVaddr & 0xF) == 0;
+    }
+
+    /// <summary>
+    /// Cross-checks an .eh_frame_hdr hit against the FDE it references: the FDE's
+    /// initial_location must equal the table entry and [initial, initial+range) must
+    /// contain the xref. Only the common CIE augmentation shape ("zR" with an FDE
+    /// encoding byte) is decoded; anything else fails closed to the prologue scan.
+    /// </summary>
+    private static bool TryValidateFdeRange(
+        byte[] data,
+        ElfSection ehFrame,
+        ElfSection ehHdr,
+        ulong fdeVaddr,
+        ulong funcStart,
+        ulong xrefVaddr)
+    {
+        if (!ehFrame.ContainsRange(fdeVaddr, 8)) return false;
+        int fdeOff = (int)(ehFrame.FileOffset + (fdeVaddr - ehFrame.Vaddr));
+
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(fdeOff, 4));
+        if (length < 12 || length == 0xFFFFFFFF || !ehFrame.ContainsRange(fdeVaddr, 4UL + length))
+            return false;
+        uint ciePointer = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(fdeOff + 4, 4));
+        if (ciePointer == 0 || ciePointer > fdeVaddr - ehFrame.Vaddr + 4)
+            return false;
+        ulong cieVaddr = fdeVaddr + 4 - ciePointer;
+        if (!ehFrame.ContainsRange(cieVaddr, 8)) return false;
+        int cieOff = (int)(ehFrame.FileOffset + (cieVaddr - ehFrame.Vaddr));
+
+        uint cieLength = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(cieOff, 4));
+        if (cieLength < 8 || cieLength == 0xFFFFFFFF || !ehFrame.ContainsRange(cieVaddr, 4UL + cieLength))
+            return false;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(cieOff + 4, 4)) != 0)
+            return false; // CIE_id must be 0 in .eh_frame
+        byte cieVersion = data[cieOff + 8];
+        if (cieVersion is not (1 or 3)) return false;
+
+        // Augmentation string, then (for "z") code/data alignment + return register,
+        // augmentation length, and per-character augmentation data. We only need the
+        // 'R' FDE encoding byte; 'L' carries one byte, 'P' an encoding + encoded value.
+        int pos = cieOff + 9;
+        int cieEnd = cieOff + 4 + (int)cieLength;
+        var augmentation = new List<byte>();
+        while (pos < cieEnd && data[pos] != 0) augmentation.Add(data[pos++]);
+        if (pos >= cieEnd) return false;
+        pos++; // NUL terminator
+
+        byte fdeEncoding = 0xFF; // DW_EH_PE_omit
+        if (augmentation.Count > 0 && augmentation[0] == (byte)'z')
+        {
+            if (!TrySkipUleb128(data, ref pos, cieEnd)) return false; // code alignment
+            if (!TrySkipUleb128(data, ref pos, cieEnd)) return false; // data alignment (sleb, same framing)
+            if (cieVersion == 3)
+            {
+                if (!TrySkipUleb128(data, ref pos, cieEnd)) return false; // return register
+            }
+            else
+            {
+                if (pos >= cieEnd) return false;
+                pos++; // return register (single byte in CIE v1)
+            }
+            if (!TryReadUleb128(data, ref pos, cieEnd, out ulong augLength)) return false;
+            int augEnd = pos + (int)augLength;
+            if (augLength > 64 || augEnd > cieEnd) return false;
+
+            for (int i = 1; i < augmentation.Count; i++)
+            {
+                switch ((char)augmentation[i])
+                {
+                    case 'R':
+                        if (pos >= augEnd) return false;
+                        fdeEncoding = data[pos++];
+                        break;
+                    case 'L':
+                        if (pos >= augEnd) return false;
+                        pos++;
+                        break;
+                    case 'P':
+                        if (pos >= augEnd) return false;
+                        byte personalityEncoding = data[pos++];
+                        if (!TrySkipEncodedValue(data, ref pos, augEnd, personalityEncoding)) return false;
+                        break;
+                    case 'B':
+                    case 'G':
+                        break;
+                    default:
+                        return false;
+                }
+            }
+        }
+        else if (augmentation.Count != 0)
+        {
+            return false;
+        }
+
+        // Indirect encodings (DW_EH_PE_indirect) would need a relocated pointer
+        // dereference from the disk image; refuse them and use the prologue scan.
+        if ((fdeEncoding & 0x80) != 0) return false;
+
+        int fieldOff = fdeOff + 8;
+        int fdeEnd = fdeOff + 4 + (int)length;
+        if (!TryDecodeEncodedValue(data, ehFrame, ehHdr, ref fieldOff, fdeEnd, fdeEncoding, out ulong initialLocation))
+            return false;
+        if (initialLocation != funcStart)
+            return false;
+
+        // address_range uses the same format with no application base.
+        byte rangeEncoding = (byte)(fdeEncoding & 0x0F);
+        if (!TryDecodeEncodedValue(data, ehFrame, ehHdr, ref fieldOff, fdeEnd, rangeEncoding, out ulong range))
+            return false;
+        return range > 0 && xrefVaddr >= initialLocation && xrefVaddr - initialLocation < range;
+    }
+
+    private static bool TryReadUleb128(byte[] data, ref int pos, int end, out ulong value)
+    {
+        value = 0;
+        int shift = 0;
+        while (pos < end && shift < 64)
+        {
+            byte b = data[pos++];
+            value |= (ulong)(b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return true;
+            shift += 7;
+        }
+        return false;
+    }
+
+    private static bool TrySkipUleb128(byte[] data, ref int pos, int end)
+        => TryReadUleb128(data, ref pos, end, out _);
+
+    private static int EncodedValueSize(byte encoding) => (encoding & 0x0F) switch
+    {
+        0x02 or 0x0A => 2, // udata2 / sdata2
+        0x03 or 0x0B => 4, // udata4 / sdata4
+        0x04 or 0x0C => 8, // udata8 / sdata8
+        _ => -1
+    };
+
+    private static bool TrySkipEncodedValue(byte[] data, ref int pos, int end, byte encoding)
+    {
+        int size = EncodedValueSize(encoding);
+        if (size < 0 || pos + size > end) return false;
+        pos += size;
+        return true;
+    }
+
+    private static bool TryDecodeEncodedValue(
+        byte[] data,
+        ElfSection ehFrame,
+        ElfSection ehHdr,
+        ref int pos,
+        int end,
+        byte encoding,
+        out ulong value)
+    {
+        value = 0;
+        int size = EncodedValueSize(encoding);
+        if (size < 0 || pos + size > end) return false;
+
+        ulong fieldVaddr = ehFrame.Vaddr + (ulong)(pos - (int)ehFrame.FileOffset);
+        long raw = (encoding & 0x0F) switch
+        {
+            0x02 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pos, 2)),
+            0x0A => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(pos, 2)),
+            0x03 => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos, 4)),
+            0x0B => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(pos, 4)),
+            0x04 => unchecked((long)BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(pos, 8))),
+            0x0C => BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(pos, 8)),
+            _ => 0
+        };
+        pos += size;
+
+        value = (encoding & 0x70) switch
+        {
+            0x00 => unchecked((ulong)raw),                                  // absolute
+            0x10 => unchecked(fieldVaddr + (ulong)raw),                     // pcrel
+            0x30 => unchecked(ehHdr.Vaddr + (ulong)raw),                    // datarel (eh_frame_hdr base)
+            _ => ulong.MaxValue                                             // unsupported base
+        };
+        return value != ulong.MaxValue;
     }
 
     // --- GameTraceManager Resolution (Caller Consensus) ---
 
     /// <summary>
     /// Resolves &amp;g_pGameTraceManager by scanning all .text call sites of TraceShape
-    /// and taking strong consensus over RIP-relative .bss/.data globals loaded into rdi (or GP reg)
-    /// within 64 bytes before each call.
+    /// and taking strong consensus over RIP-relative .bss/.data globals loaded directly
+    /// into rdi (the first argument register) within 64 bytes before each call. There is
+    /// deliberately no any-register fallback: a different global that callers happen to
+    /// load frequently would win that vote and then be dereferenced as the trace
+    /// manager, so weak evidence disables the tracer instead.
     /// </summary>
     private static ulong ResolveGlobalFromCallerConsensus(
         byte[] data,
@@ -1327,12 +1561,11 @@ public static class ElfSymbolResolver
         int textLen = (int)textSec.Size;
 
         var rdiCounts = new Dictionary<ulong, int>();
-        var anyRegCounts = new Dictionary<ulong, int>();
         int totalCallers = 0;
         int callersWithRdi = 0;
-        int callersWithAny = 0;
 
-        bool IsGlobalData(ulong addr) => bssSec.ContainsVaddr(addr) || dataSec.ContainsVaddr(addr);
+        bool IsGlobalData(ulong addr)
+            => IsWritableGlobalSlot(dataSec, addr, 8) || IsWritableGlobalSlot(bssSec, addr, 8);
 
         for (int i = 0; i <= textLen - 5; i++)
         {
@@ -1346,37 +1579,28 @@ public static class ElfSymbolResolver
             int winStart = Math.Max(0, i - 64);
             int winEnd = i - 7;
             var seenRdi = new HashSet<ulong>();
-            var seenAny = new HashSet<ulong>();
 
             for (int j = winStart; j <= winEnd; j++)
             {
-                byte b0 = data[textBase + j];
-                if (b0 != 0x48 && b0 != 0x4C) continue;
-                byte b1 = data[textBase + j + 1];
-                if (b1 != 0x8B && b1 != 0x8D) continue; // mov or lea
-                byte b2 = data[textBase + j + 2];
-                if ((b2 & 0xC7) != 0x05) continue; // RIP-relative [rip + disp32]
+                // Only the exact arg0 load counts: `mov rdi, [rip + disp32]` (48 8B 3D).
+                if (data[textBase + j] != 0x48
+                    || data[textBase + j + 1] != 0x8B
+                    || data[textBase + j + 2] != 0x3D)
+                    continue;
 
                 int disp32 = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(textBase + j + 3, 4));
                 ulong target = unchecked(textSec.Vaddr + (ulong)j + 7UL + (ulong)(long)disp32);
                 if (!IsGlobalData(target) || (target & 7) != 0) continue;
 
-                // Direct `mov rdi, [rip + disp32]` (48 8B 3D) loads arg0 directly
-                if (b0 == 0x48 && b1 == 0x8B && b2 == 0x3D)
-                {
-                    if (seenRdi.Add(target))
-                        rdiCounts[target] = rdiCounts.GetValueOrDefault(target) + 1;
-                }
-
-                if (seenAny.Add(target))
-                    anyRegCounts[target] = anyRegCounts.GetValueOrDefault(target) + 1;
+                if (seenRdi.Add(target))
+                    rdiCounts[target] = rdiCounts.GetValueOrDefault(target) + 1;
             }
 
             if (seenRdi.Count > 0) callersWithRdi++;
-            if (seenAny.Count > 0) callersWithAny++;
         }
 
-        // Prefer strict `mov rdi, [rip + disp32]` consensus (>= 5 callers AND > 60% of rdi-loading callers)
+        // Strict `mov rdi, [rip + disp32]` consensus: >= 5 callers, > 60% of the
+        // rdi-loading callers, and at least twice the runner-up (see TryPickConsensus).
         if (TryPickConsensus(rdiCounts, callersWithRdi, minHits: 5, minRatio: 0.60, out ulong bestRdi, out int rdiHits))
         {
             logger.LogInformation(
@@ -1385,18 +1609,9 @@ public static class ElfSymbolResolver
             return bestRdi;
         }
 
-        // Fallback: general mov/lea into .bss/.data consensus (>= 5 callers, > 50% of callers, and >= 2x runner-up)
-        if (TryPickConsensus(anyRegCounts, callersWithAny, minHits: 5, minRatio: 0.50, out ulong bestAny, out int anyHits))
-        {
-            logger.LogInformation(
-                "[WCS2] ElfSymbolResolver: GameTraceManager resolved via caller consensus (+0x{Off:X}, {Hits}/{Total} callers, {AllCallers} total TraceShape calls).",
-                bestAny, anyHits, callersWithAny, totalCallers);
-            return bestAny;
-        }
-
         logger.LogWarning(
-            "[WCS2] ElfSymbolResolver: GameTraceManager caller consensus insufficient (totalCallers={All}, rdiCallers={Rdi}, anyCallers={Any}).",
-            totalCallers, callersWithRdi, callersWithAny);
+            "[WCS2] ElfSymbolResolver: GameTraceManager caller consensus insufficient (totalCallers={All}, rdiCallers={Rdi}).",
+            totalCallers, callersWithRdi);
         return 0;
     }
 
