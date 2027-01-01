@@ -1,0 +1,54 @@
+{
+  // WCS2 Linux tracer | Optional administrator settings
+  //
+  // Leave this file disabled for normal operation. WCS2 creates it when missing
+  // on startup or wcs_reload. Existing files are preserved across updates.
+  // This is JSON with comments. Use true or false without quotation marks.
+  "enabled": false,
+
+  // "fallback" (recommended) with resolution_mode "auto" in gamedata.json
+  //   WCS2 first tries automatic discovery and the primary signatures.
+  //   It tries your complete set only if neither route finds all three targets.
+  //   Conflicting complete results stop tracing. A fallback cannot break a tie.
+  //   The primary "dynamic" mode explicitly skips signature fallbacks.
+  //
+  // "override" (optional) requires enabled=true
+  //   Try your three patterns first. A complete set must pass a diagnostic
+  //   probe before gameplay, even on a known build. If the set is incomplete
+  //   or stale, WCS2 retries the normal routes. Invalid files are ignored.
+  //   Neither mode bypasses use_native_trace=false or module safety checks.
+  "mode": "fallback",
+
+  // Where to look after a CS2 update
+  //   1. Check the latest WCS2 release and its defaults/configs/gamedata.json.
+  //      https://github.com/dAn0id/wcs2/releases/latest
+  //   2. Compare your Linux build with the CS2 Compatibility run summary.
+  //      https://github.com/dAn0id/wcs2/actions/workflows/binary.yml
+  //   3. Look for reviewed Linux gamedata changes for that build.
+  //      https://github.com/dAn0id/wcs2/commits/main/src/WCS2/configs/gamedata.json
+  //      Draft proposals still need review. Avoid values from unrelated builds.
+  //   4. To check your own server library offline, follow the WCS2 checker
+  //      instructions in MANUAL.md under "Finding and checking Linux signatures".
+  //      https://github.com/dAn0id/wcs2/blob/main/MANUAL.md#finding-and-checking-linux-signatures
+  //
+  // How to enable a set
+  //   Copy the entire linux_signatures object from a reviewed gamedata.json
+  //   for your build. Replace the empty object below, including all three
+  //   entries and their original rip_offset and instr_size where supplied.
+  //   The commented examples describe the format only. Never paste numeric
+  //   addresses, module offsets, or the placeholder strings into a live file.
+  "linux_signatures": {
+    // "trace_shape":          { "pattern": "<verified pattern>" },
+    // "game_trace_manager":   { "pattern": "<verified pattern>", "rip_offset": 3, "instr_size": 7 },
+    // "trace_filter_vtable":  { "pattern": "<verified pattern>", "rip_offset": 3, "instr_size": 7 }
+  }
+
+  // Set enabled to true, save, then run these server console commands in order.
+  //   wcs_reload validate   Check the enabled file for configuration errors.
+  //   wcs_reload            Apply changes only after validation succeeds.
+  //   wcs_tracetest         Test with a live player on clear, level ground.
+  // Check the log for the selected source and probe result. A matching pattern
+  // alone cannot prove ABI compatibility. Test new values on a staging server.
+  // While verification is pending or tracing is unavailable, Human Alliance
+  // uses the physics dash. To undo your changes, set enabled=false and reload.
+}

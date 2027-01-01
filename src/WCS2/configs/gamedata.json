@@ -17,14 +17,11 @@
   // verified after a WCS2 update (upgrade path); any other build revalidates.
   // Recorded builds may run gameplay traces before the probe passes.
   //
-  // Manual fallback (always available, normally unnecessary): create
-  // "gamedata.override.json" next to this file with your own "linux_signatures"
-  // (byte patterns + rip_offset/instr_size only, no direct numeric addresses).
-  // In auto mode, WCS2 tries this separate set only if neither dynamic discovery
-  // nor the primary signatures resolve all three targets. It cannot override
-  // conflicting results or failed safety checks. Updates and defaults sync
-  // leave the optional file alone.
-  // See MANUAL.md.
+  // WCS2 creates gamedata.override.json next to this file when missing.
+  // Leave it disabled for normal operation. Its default mode, "fallback",
+  // keeps automatic resolution first. Use "override" with enabled=true
+  // to prefer a complete admin set and require a successful diagnostic probe.
+  // See MANUAL.md for validation, rollback and compatibility checks.
   // "allow_unverified_build": true skips the probe wait on unknown builds, at
   // your own crash risk. It is never enabled by default and not needed for
   // normal CS2 updates.

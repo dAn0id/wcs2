@@ -215,27 +215,48 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 
 #### Manual fallback after a CS2 update
 
-Leave `resolution_mode` in `gamedata.json` set to `auto` for automatic recovery. WCS2 checks dynamic discovery and the primary signatures first. Only if neither yields a complete result does it try the three patterns from **`configs/gamedata.override.json`** as a separate set. A working automatic result takes precedence even if this file is stale or malformed. A conflict between complete primary results, a module identity failure or a failed safety probe cannot be overridden by the fallback.
+WCS2 creates **`configs/gamedata.override.json`** from the commented template on startup or `wcs_reload` if missing. It ships with `"enabled": false` and `"mode": "fallback"`. Updates and `wcs_sync_defaults` leave existing files intact. Set `enabled` to `false` and reload to turn manual settings off. Deleting the file restores the disabled template at the next startup or reload.
 
-Place the optional file next to `gamedata.json`. Its mode applies only to the fallback set. The example shows the format. Verify the values for your build before use.
+| Setting in the admin file | Behavior |
+| --- | --- |
+| `"enabled": false` | Use the primary configuration. Leave this setting in place during normal operation. |
+| `"enabled": true, "mode": "fallback"` | Recommended. With primary `resolution_mode` set to `auto`, try manual patterns only when neither dynamic discovery nor the primary signatures resolve all three targets. Conflicting complete results stop tracing. Primary `dynamic` mode skips signature fallbacks. |
+| `"enabled": true, "mode": "override"` | Try the manual set first. If it resolves, require a successful diagnostic probe even on a known build. If the patterns are stale, retry the normal routes. A failed safety probe does not trigger another attempt with different patterns. |
 
-```json
-{
-  // Optional; defaults to "manual". The override is signatures-only:
-  // "auto"/"dynamic" here are rejected as conflicting modes.
-  "resolution_mode": "manual",
-  "linux_signatures": {
-    "trace_shape":          { "pattern": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 49 89 F7 41 56 48 8D 35 ? ? ? ? 49 89 CE" },
-    "game_trace_manager":   { "pattern": "48 8D 05 ? ? ? ? 4C 89 EA 4C 8B", "rip_offset": 3, "instr_size": 7 },
-    "trace_filter_vtable":  { "pattern": "48 8D 05 ? ? ? ? 48 89 85 D0 FE FF FF 48 B8 41 00 18 00", "rip_offset": 3, "instr_size": 7 }
-  }
-}
+An invalid admin file produces a validation error. WCS2 can still use a working primary configuration. Older files containing just `linux_signatures` continue to work as enabled fallbacks. The optional legacy `resolution_mode` inside the admin file accepts only `manual` or `gamedata`. Use `mode` to select priority. Neither mode re-enables a disabled tracer.
+
+1. Back up the current file. Copy all three entries together from one reviewed `linux_signatures` object into the empty object in the template. Use patterns and their matching `rip_offset` and `instr_size` metadata. Direct numeric addresses are rejected.
+2. Set `enabled` to `true` and select the mode. Run `wcs_reload validate` before applying changes. This checks file structure and pattern rules. It cannot confirm live compatibility.
+3. Run `wcs_reload`, then `wcs_tracetest` with a living T or CT player or bot on clear ground. Look for `dynamic-elf`, `gamedata` or `manual-override` in the initialization log. A successful test of automatic resolution does not test an unused fallback.
+4. If the test fails, keep Human Alliance on its physics dash. Restore your backup or set `enabled` to `false`, reload and recheck. For suspected crashes, disable native tracing before restarting.
+
+### Finding and checking Linux signatures
+
+1. Check the [hourly CS2 Compatibility reports](https://github.com/dAn0id/wcs2/actions/workflows/binary.yml). Compare the public Linux build and manifest with your server. A green report for a different build cannot confirm your installation.
+2. Start with the [latest compatible WCS2 release](https://github.com/dAn0id/wcs2/releases/latest). Look in `defaults/configs/gamedata.json` in the release package. Also check the [gamedata history](https://github.com/dAn0id/wcs2/commits/main/src/WCS2/configs/gamedata.json) and [proposed changes](https://github.com/dAn0id/wcs2/pulls?q=is%3Apr+gamedata). An automated draft needs review. Copy the complete `linux_signatures` object for the matching Linux build, including any RIP metadata. Keep it separate from build approvals.
+3. To investigate locally, use the same offline compatibility checker as the WCS2 workflow. On Linux x64 with the .NET 10 SDK, start from the WCS2 source root. Substitute the absolute path to a copy of your own server library. Run in a temporary directory to keep the report separate from the server.
+
+```bash
+repo="$PWD"
+library="/path/to/game/csgo/bin/linuxsteamrt64/libserver.so"
+work=$(mktemp -d)
+cp "$repo/src/WCS2/configs/gamedata.json" "$work/check.json"
+cd "$work"
+dotnet run --project "$repo/.github/binary-check" -c Release -- "$library" check.json --propose
+cat result.json
 ```
 
-- Use `wcs_reload validate` to check the file format, then `wcs_reload` to apply changes. Use `wcs_tracetest` with a live player to check tracing. Look for `dynamic-elf`, `gamedata` or `manual-override` in the initialization log to identify the selected source.
-- Supply all three patterns together with the required RIP-relative metadata. Direct numeric addresses are rejected. The same strength, uniqueness, segment and bounds checks apply. On a new build the diagnostic probe must pass before gameplay uses the result under the default policy.
-- If primary resolution fails and the fallback is missing, invalid or stale, Human Alliance uses the physics dash. Review the log and correct the file before reloading. Incorrect native interface assumptions can crash the server.
-- Updates, defaults seeding and `wcs_sync_defaults` leave the file alone. You can keep it in place when automatic resolution works again.
+The checker reads the library offline. It writes `result.json` in the working directory. It does not update WCS2 or publish anything. If the checker cannot resolve all targets, it may have no proposals. Never substitute addresses from the report for patterns.
+
+| Report key | Entry in `linux_signatures` |
+| --- | --- |
+| `TraceShape` | `trace_shape` |
+| `GameTraceManager` | `game_trace_manager` |
+| `CTraceFilter` | `trace_filter_vtable` |
+
+If `failed` is empty and all three results agree, keep automatic resolution. Otherwise, check whether `candidates` covers every failed entry. If it does, review the proposed patterns in the temporary copy of the full configuration and run the checker again with the same library. Require three matching results and an empty `failed` list before staging. If results are missing or disagree, stay on dash and [report the issue](https://github.com/dAn0id/wcs2/issues) with the build identity, WCS2 version and redacted diagnostic output.
+
+Matching patterns do not establish that the engine's calling convention and data layouts are compatible. Test with a live player or bot on a staging server before production. If tracing crashes the server, disable `use_native_trace` before restarting and wait for a compatible plugin build.
 
 - **`configs/items.json`**: Shop item pricing, [optional icons shared by the shop and equipped item bar](hud/Menus.md#shop-icons), buy limits (`max_count`, `max_per_round`), duration, and action lists.
 - **`configs/races/*.json`**: One JSON file per race (`//` comments and trailing commas are supported). Set `"enabled": false` on any race JSON to disable a bundled or custom race without deleting the file (preventing `EnsureConfigsSeeded` from restoring it on restart).

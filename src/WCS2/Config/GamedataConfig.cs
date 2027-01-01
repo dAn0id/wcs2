@@ -12,13 +12,17 @@ namespace WCS2.Config;
 public sealed class GamedataConfig
 {
     /// <summary>
-    /// Optional admin fallback. Keep its three signatures separate from the primary
+    /// Optional admin signature set. Keep its three signatures separate from the primary
     /// configuration so even a stale file cannot suppress automatic discovery.
     /// </summary>
     public const string OverrideFileName = "gamedata.override.json";
 
     [JsonIgnore]
     public LinuxSignaturesConfig? ManualFallback { get; set; }
+
+    /// <summary>Only an explicit, enabled override may precede the primary routes.</summary>
+    [JsonIgnore]
+    public bool PreferManualSignatures { get; set; }
 
     /// <summary>True when <see cref="OverrideFileName"/> exists but failed validation.</summary>
     [JsonIgnore]
@@ -132,31 +136,34 @@ public sealed class GamedataConfig
             }
         }
 
-        LoadManualFallback(cfg, configDir, logger);
+        LoadAdminSignatures(cfg, configDir, logger);
         return cfg;
     }
 
-    private static void LoadManualFallback(GamedataConfig cfg, string configDir, ILogger logger)
+    private static void LoadAdminSignatures(GamedataConfig cfg, string configDir, ILogger logger)
     {
         string overridePath = Path.Combine(configDir, OverrideFileName);
         if (!File.Exists(overridePath))
             return;
 
-        if (!TryParseManualOverride(overridePath, out GamedataConfig? manual, out string reason) || manual == null)
+        if (!TryParseManualOverride(overridePath, out GamedataConfig? manual, out string reason))
         {
             cfg.ManualOverrideInvalid = true;
             cfg.ManualOverrideInvalidReason = reason;
             logger.LogWarning(
-                "[WCS2] Ignoring invalid fallback {File} ({Reason}). Primary resolution remains enabled.",
+                "[WCS2] Ignoring invalid admin signature file {File} ({Reason}). Primary resolution remains enabled.",
                 overridePath, reason);
             return;
         }
 
+        if (manual == null) return; // Disabled template.
         cfg.ManualFallback = manual.LinuxSignatures;
+        cfg.PreferManualSignatures = manual.PreferManualSignatures;
     }
 
     /// <summary>
-    /// Parses and validates a manual override file. All three signatures must be present
+    /// A disabled file succeeds with a null result. Legacy files without switches
+    /// retain enabled fallback behavior. All three signatures must be present
     /// explicitly (no silent mixing with shipped patterns), every pattern must parse and
     /// pass the same minimum-strength check as gamedata patterns, and RIP bounds must be
     /// sane. <c>resolution_mode</c> is optional, defaults to "manual", and may only be
@@ -193,6 +200,35 @@ public sealed class GamedataConfig
                 reason = "root element is not a JSON object";
                 return false;
             }
+            // Legacy files contain just linux_signatures. New installations ship
+            // enabled=false so commented examples cannot activate by accident.
+            bool preferManual = false;
+            if (TryGetPropertyIgnoreCase(root, "mode", out var modeProperty))
+            {
+                string? priority = modeProperty.ValueKind == JsonValueKind.String
+                    ? modeProperty.GetString()?.Trim().ToLowerInvariant() : null;
+                if (priority is not ("fallback" or "override"))
+                {
+                    reason = "mode must be fallback or override";
+                    return false;
+                }
+                preferManual = priority == "override";
+            }
+            if (TryGetPropertyIgnoreCase(root, "enabled", out var enabled))
+            {
+                if (enabled.ValueKind == JsonValueKind.False) return true;
+                if (enabled.ValueKind != JsonValueKind.True)
+                {
+                    reason = "enabled must be a boolean";
+                    return false;
+                }
+            }
+            else if (preferManual)
+            {
+                reason = "override mode requires explicit enabled=true";
+                return false;
+            }
+
             if (!TryGetPropertyIgnoreCase(root, "linux_signatures", out JsonElement sigs)
                 || sigs.ValueKind != JsonValueKind.Object)
             {
@@ -243,6 +279,7 @@ public sealed class GamedataConfig
             manual = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
             manual.Normalize();
             manual.ResolutionMode = mode;
+            manual.PreferManualSignatures = preferManual;
 
             foreach ((string name, SignatureEntry entry) in new (string, SignatureEntry)[]
             {

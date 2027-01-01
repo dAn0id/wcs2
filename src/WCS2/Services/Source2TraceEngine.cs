@@ -337,6 +337,7 @@ public unsafe class Source2TraceEngine
             // (or toggling the operator override) must force re-initialization on
             // wcs_reload instead of reusing a blocked/cached state.
             gate?.AllowUnverifiedBuild == true ? "abi-gate:override" : "abi-gate:enforced",
+            gd.PreferManualSignatures ? "priority:override" : "priority:fallback",
             FormatSig(gd.ManualFallback?.TraceShape),
             FormatSig(gd.ManualFallback?.GameTraceManager),
             FormatSig(gd.ManualFallback?.TraceFilterVtable),
@@ -452,8 +453,25 @@ public unsafe class Source2TraceEngine
             IntPtr vtableAddr = IntPtr.Zero;
             bool resolvedComplete = false;
 
+            bool conflictingTargets = false;
+            bool preferManual = _gamedata.PreferManualSignatures && _gamedata.ManualFallback != null;
+            if (preferManual)
+            {
+                TrySignatures(_gamedata.ManualFallback!, "manual-override");
+                if (resolvedComplete)
+                {
+                    // A known module does not vouch for a newly supplied pattern set.
+                    probeRequiredBeforeGameplay = true;
+                    _logger.LogInformation("[WCS2] Selected explicit admin override. Waiting for verification.");
+                }
+                else
+                    _logger.LogWarning("[WCS2] Admin override did not resolve all targets. Trying primary resolution.");
+            }
+
+            bool overrideSelected = resolvedComplete;
+
             // 1. Dynamic ELF64 resolution (all-or-nothing: require all 3 symbols within loaded module bounds)
-            if (allowDynamic)
+            if (allowDynamic && !overrideSelected)
             {
                 var dyn = elfModule.ResolveDynamic(
                     _gamedata.Dynamic.TraceShapeVprofString,
@@ -495,7 +513,6 @@ public unsafe class Source2TraceEngine
             // at least one target identity is uncertain, which disables tracing
             // instead of guessing. Incomplete/stale signatures do not block a
             // complete dynamic rediscovery after an update.
-            bool conflictingTargets = false;
             void TrySignatures(LinuxSignaturesConfig sigs, string source)
             {
                 IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape", TraceSymbolKind.TraceShape);
@@ -540,12 +557,12 @@ public unsafe class Source2TraceEngine
                 }
             }
 
-            if (allowGamedata && (!resolvedComplete || mode == "auto"))
+            if (!overrideSelected && allowGamedata && (!resolvedComplete || mode == "auto"))
                 TrySignatures(_gamedata.LinuxSignatures, "gamedata");
 
             // Only a missing complete result permits a second set of patterns.
             // Conflicting complete results are a safety failure, never a tie to break.
-            if (allowGamedata && !resolvedComplete && !conflictingTargets)
+            if (!preferManual && allowGamedata && !resolvedComplete && !conflictingTargets)
             {
                 if (_gamedata.ManualOverrideInvalid)
                 {
@@ -571,7 +588,7 @@ public unsafe class Source2TraceEngine
                 _compatibilityStatus = "check-failed";
                 _unavailableReason = conflictingTargets
                     ? "dynamic resolution and signatures disagree (uncertain target identity/ABI)"
-                    : allowGamedata && _gamedata.ManualFallback != null
+                    : (allowGamedata || preferManual) && _gamedata.ManualFallback != null
                         ? $"manual override patterns stale/unresolved against build-id={elfModule.BuildId ?? "<none>"}"
                         : "trace targets unresolved or ambiguous";
                 _logger.LogError(

@@ -815,6 +815,50 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
     }
 
     [Fact]
+    public void ExplicitOverride_ReloadChangesPriorityAndRequiresProbeEvenOnKnownBuild()
+    {
+        var config = VerifiedGamedata();
+        config.ManualFallback = new();
+        var module = CompleteModule();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
+        Assert.Equal(1, module.DynamicCalls);
+        Assert.False(engine.ManualOverrideActive);
+        config.PreferManualSignatures = true;
+        engine.Reload(true, config);
+        Assert.Equal(1, module.DynamicCalls);
+        Assert.True(engine.ManualOverrideActive);
+        Assert.False(engine.IsAvailable);
+        Assert.True(engine.CanRunVerificationProbe);
+        ScriptPassingProbe();
+        Assert.Equal(ProbeResult.Passed, engine.VerifyAtOrigin(new Vector3(0, 0, 64), null, out _));
+        Assert.True(engine.IsAvailable);
+        config.PreferManualSignatures = false;
+        engine.Reload(true, config);
+        Assert.Equal(2, module.DynamicCalls);
+        Assert.False(engine.ManualOverrideActive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StaleOverride_RetriesNormalRoutesAndKeepsAgreementCheck(bool conflict)
+    {
+        var config = VerifiedGamedata();
+        config.PreferManualSignatures = true;
+        config.ManualFallback = new();
+        config.ManualFallback.TraceShape.Pattern += " 90";
+        var module = CompleteModule();
+        module.MissingPatterns.Add(config.ManualFallback.TraceShape.Pattern);
+        if (conflict) module.Signatures["trace_filter_vtable"] = (IntPtr)0x888000;
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
+        Assert.Equal(6, module.SignatureCalls.Count);
+        Assert.Equal(1, module.DynamicCalls);
+        Assert.False(engine.ManualOverrideActive);
+        Assert.Equal(!conflict, engine.IsAvailable);
+        Assert.Equal(0, native.Calls);
+    }
+
+    [Fact]
     public void AutoFirst_PrimaryPatternsWinWhenDynamicIncomplete()
     {
         var module = CompleteModule();

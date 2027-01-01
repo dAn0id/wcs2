@@ -142,7 +142,7 @@ Use the [manual server guide](MANUAL.md) if the host blocks helper processes or 
 <details>
 <summary><strong>After a CS2 update (native tracing / manual gamedata)</strong></summary>
 
-After a CS2 update, WCS2 checks the loaded `libserver.so` and tries automatic discovery and the primary signatures first. In `auto` mode, it tries the optional admin patterns in `configs/gamedata.override.json` only if neither primary route resolves all three targets. Conflicting complete results disable tracing. On an unfamiliar build, Human Alliance uses the physics dash until the diagnostic probe succeeds, then normal teleport resumes automatically. The first native probe still carries some risk because matching signatures alone cannot prove ABI compatibility. See [manual fallback and validation](MANUAL.md#manual-fallback-after-a-cs2-update).
+After a CS2 update, WCS2 checks the loaded `libserver.so` and tries automatic discovery and the primary signatures first. WCS2 creates a commented [admin file](src/WCS2/configs/gamedata.override.json) when missing. It starts disabled. With `enabled` set to `true`, the default `fallback` mode keeps automatic resolution first. Optional `override` mode gives manual patterns priority and requires a successful probe before using them. On an unfamiliar build, Human Alliance uses the physics dash until the diagnostic probe succeeds, then normal teleport resumes automatically. The first native probe still carries some risk because matching signatures alone cannot prove ABI compatibility. See [manual fallback and validation](MANUAL.md#manual-fallback-after-a-cs2-update).
 
 </details>
 

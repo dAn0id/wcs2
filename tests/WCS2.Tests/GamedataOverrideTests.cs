@@ -157,14 +157,14 @@ public sealed class GamedataOverrideTests : IDisposable
     }
 
     [Fact]
-    public void Override_SurvivesDefaultsSeedingAndIsNeverSeeded()
+    public void Override_SurvivesDefaultsSeedingAndIsNeverSynced()
     {
         string module = Path.Combine(dir, "module");
         string defaults = Path.Combine(module, "defaults", "configs");
         string configs = Path.Combine(module, "configs");
         Directory.CreateDirectory(defaults);
         Directory.CreateDirectory(configs);
-        // Even a (hypothetical future) bundled override template must not be
+        // The bundled override template must not be
         // seeded over / next to the admin's file.
         File.WriteAllText(Path.Combine(defaults, GamedataConfig.OverrideFileName), "bundled template");
         File.WriteAllText(Path.Combine(defaults, "gamedata.json"), "bundled gamedata");
@@ -182,15 +182,49 @@ public sealed class GamedataOverrideTests : IDisposable
     }
 
     [Fact]
-    public void Override_NotCreatedBySeedingWhenAdminHasNone()
+    public void Override_SeedsDisabledTemplateAndRecreatesMissingFile()
     {
-        string module = Path.Combine(dir, "module2");
-        string defaults = Path.Combine(module, "defaults", "configs");
-        Directory.CreateDirectory(defaults);
-        File.WriteAllText(Path.Combine(defaults, GamedataConfig.OverrideFileName), "bundled template");
+        var registry = new RaceRegistry(NullLogger.Instance);
+        string defaults = Directory.CreateDirectory(Path.Combine(dir, "defaults", "configs")).FullName;
+        string name = GamedataConfig.OverrideFileName;
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "defaults", "configs", name), Path.Combine(defaults, name));
+        string live = Path.Combine(dir, "configs", name);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            registry.EnsureConfigsSeeded(dir);
+            string text = File.ReadAllText(live);
+            Assert.Contains("wcs_reload validate", text);
+            Assert.Contains("wcs_tracetest", text);
+            Assert.Contains("\"mode\": \"fallback\"", text);
+            Assert.True(GamedataConfig.TryParseManualOverride(live, out var manual, out var reason), reason);
+            Assert.Null(manual);
+            File.Delete(live);
+        }
+    }
 
-        new RaceRegistry(NullLogger.Instance).EnsureConfigsSeeded(module);
+    [Theory]
+    [InlineData("fallback", false)]
+    [InlineData("override", true)]
+    public void Override_PriorityIsIndependentOfPrimaryMode(string mode, bool preferred)
+    {
+        Write(GamedataConfig.OverrideFileName, "{\"enabled\":true,\"mode\":\"" + mode + "\"," + ValidOverride[1..]);
+        var config = GamedataConfig.Load(dir, NullLogger.Instance);
+        Assert.NotNull(config.ManualFallback);
+        Assert.Equal(preferred, config.PreferManualSignatures);
+        Assert.Equal("auto", config.ResolutionMode);
+    }
 
-        Assert.False(File.Exists(Path.Combine(module, "configs", GamedataConfig.OverrideFileName)));
+    [Theory]
+    [InlineData("""{ "enabled": "true" }""")]
+    [InlineData("""{ "enabled": true, "mode": "bad" }""")]
+    [InlineData("""{ "mode": "override" }""")]
+    [InlineData("""{ "enabled": true, "mode": "fallback", "linux_signatures": {} }""")]
+    public void Override_InvalidSwitchesOrIncompleteSetDoNotActivate(string input)
+    {
+        Write(GamedataConfig.OverrideFileName, input);
+        var config = GamedataConfig.Load(dir, NullLogger.Instance);
+        Assert.True(config.ManualOverrideInvalid);
+        Assert.Null(config.ManualFallback);
+        Assert.False(config.PreferManualSignatures);
     }
 }

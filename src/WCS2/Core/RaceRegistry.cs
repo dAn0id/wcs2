@@ -65,11 +65,8 @@ public sealed class RaceRegistry
                 try
                 {
                     string relPath = Path.GetRelativePath(defaultsDir, srcPath);
-                    // The manual gamedata override is admin-owned: defaults seeding/sync
-                    // must never create, replace, or delete it, even if a future bundle
-                    // were to ship a file with that name.
-                    if (Path.GetFileName(relPath).Equals(GamedataConfig.OverrideFileName, StringComparison.OrdinalIgnoreCase))
-                        continue;
+                    // The bundled gamedata.override.json is a disabled starter file.
+                    // Like other JSON files it is copied only when missing.
                     string destPath = Path.Combine(targetDir, relPath);
                     bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
                     bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
@@ -761,7 +758,7 @@ public sealed class RaceRegistry
                 ConfigValidationSeverity.Error,
                 GamedataConfig.OverrideFileName,
                 "<file>",
-                $"Invalid manual fallback ({reason}). Primary resolution is unaffected."));
+                $"Invalid manual signature configuration ({reason}). Primary resolution is unaffected."));
         }
     }
 
