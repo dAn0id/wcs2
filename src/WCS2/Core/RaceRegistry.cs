@@ -65,6 +65,8 @@ public sealed class RaceRegistry
                 try
                 {
                     string relPath = Path.GetRelativePath(defaultsDir, srcPath);
+                    // The bundled gamedata.override.json is a disabled starter file.
+                    // Like other JSON files it is copied only when missing.
                     string destPath = Path.Combine(targetDir, relPath);
                     bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
                     bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
@@ -687,6 +689,7 @@ public sealed class RaceRegistry
 
     private static void ValidateGamedataFile(string path, List<ConfigValidationIssue> issues)
     {
+        ValidateManualOverrideFile(path, issues);
         if (!File.Exists(path))
         {
             issues.Add(new ConfigValidationIssue(
@@ -700,7 +703,38 @@ public sealed class RaceRegistry
         try
         {
             string json = File.ReadAllText(path);
-            _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
+            var gamedata = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+            gamedata.Normalize();
+
+            string mode = gamedata.ResolutionMode.Trim().ToLowerInvariant();
+            if (mode is not ("auto" or "dynamic" or "gamedata" or "manual"))
+            {
+                issues.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Error,
+                    "gamedata.json",
+                    "resolution_mode",
+                    $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, gamedata, or manual); native tracing would be disabled."));
+            }
+
+            // Weak fallback patterns are rejected at resolution time; flag them here so
+            // operators see the problem in the dry-run instead of the server log.
+            foreach ((string field, SignatureEntry? entry) in new (string, SignatureEntry?)[]
+            {
+                ("linux_signatures.trace_shape", gamedata.LinuxSignatures?.TraceShape),
+                ("linux_signatures.game_trace_manager", gamedata.LinuxSignatures?.GameTraceManager),
+                ("linux_signatures.trace_filter_vtable", gamedata.LinuxSignatures?.TraceFilterVtable)
+            })
+            {
+                if (!string.IsNullOrWhiteSpace(entry?.Pattern)
+                    && !Services.ElfSymbolResolver.TryValidatePatternStrength(entry.Pattern, out string reason))
+                {
+                    issues.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        "gamedata.json",
+                        field,
+                        $"Weak byte pattern rejected by the tracer: {reason}."));
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -709,6 +743,22 @@ public sealed class RaceRegistry
                 "gamedata.json",
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
+        }
+    }
+
+    private static void ValidateManualOverrideFile(string gamedataPath, List<ConfigValidationIssue> issues)
+    {
+        string? dir = Path.GetDirectoryName(gamedataPath);
+        if (string.IsNullOrEmpty(dir)) return;
+        string overridePath = Path.Combine(dir, GamedataConfig.OverrideFileName);
+        if (!File.Exists(overridePath)) return;
+        if (!GamedataConfig.TryParseManualOverride(overridePath, out _, out string reason))
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Error,
+                GamedataConfig.OverrideFileName,
+                "<file>",
+                $"Invalid manual signature configuration ({reason}). Primary resolution is unaffected."));
         }
     }
 

@@ -14,8 +14,15 @@ def main():
     result = json.loads(Path("result.json").read_text())
     repo = os.environ["GITHUB_REPOSITORY"]
     workflow = f"https://github.com/{repo}/actions/workflows/binary.yml"
+    identity = result.get("build_identity") or {}
+    compatibility = result.get("compatibility") or {}
     body = "\n".join([
         f"CS2 public build **{os.environ['BUILD']}** · Linux manifest **{os.environ['MANIFEST']}**",
+        "",
+        f"Build identity: build-id `{identity.get('build_id') or '<none>'}` · "
+        f"SHA-256 `{identity.get('sha256') or '<unknown>'}`",
+        f"Compatibility: **{compatibility.get('status', 'unknown')}**"
+        + (f" — {compatibility['detail']}" if compatibility.get("detail") else ""),
         "",
         "| Symbol | Dynamic | Static | Same target |",
         "| --- | --- | --- | --- |",

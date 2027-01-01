@@ -227,12 +227,12 @@ public sealed class PluginTrackersTests
     public void TraceProbe_ScheduleGuards()
     {
         var state = new TraceProbeState();
-        Assert.False(state.TrySchedule(unloaded: true, useNativeTrace: true, tracerAvailable: true, out _));
-        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: false, tracerAvailable: true, out _));
-        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: true, tracerAvailable: false, out _));
-        Assert.True(state.TrySchedule(unloaded: false, useNativeTrace: true, tracerAvailable: true, out int gen));
+        Assert.False(state.TrySchedule(unloaded: true, useNativeTrace: true, canRunVerificationProbe: true, out _));
+        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: false, canRunVerificationProbe: true, out _));
+        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: true, canRunVerificationProbe: false, out _));
+        Assert.True(state.TrySchedule(unloaded: false, useNativeTrace: true, canRunVerificationProbe: true, out int gen));
         // One series at a time.
-        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: true, tracerAvailable: true, out _));
+        Assert.False(state.TrySchedule(unloaded: false, useNativeTrace: true, canRunVerificationProbe: true, out _));
         Assert.Equal(state.Generation, gen);
     }
 
@@ -246,9 +246,9 @@ public sealed class PluginTrackersTests
         Assert.NotEqual(oldGen, newGen);
 
         // The old timer firing must not clear the newer series' scheduled flag.
-        Assert.Equal(TraceProbeTimerAction.Ignore, state.OnTimerFired(oldGen, unloaded: false, tracerAvailable: true));
+        Assert.Equal(TraceProbeTimerAction.Ignore, state.OnTimerFired(oldGen, unloaded: false, canRunVerificationProbe: true));
         Assert.True(state.VerifyScheduled);
-        Assert.Equal(TraceProbeTimerAction.Probe, state.OnTimerFired(newGen, unloaded: false, tracerAvailable: true));
+        Assert.Equal(TraceProbeTimerAction.Probe, state.OnTimerFired(newGen, unloaded: false, canRunVerificationProbe: true));
         Assert.False(state.VerifyScheduled);
     }
 
@@ -258,9 +258,9 @@ public sealed class PluginTrackersTests
         var state = new TraceProbeState();
         Assert.True(state.TrySchedule(false, true, true, out int gen));
         // Tracer died before the timer fired: no probe, but rescheduling is possible.
-        Assert.Equal(TraceProbeTimerAction.Ignore, state.OnTimerFired(gen, unloaded: false, tracerAvailable: false));
+        Assert.Equal(TraceProbeTimerAction.Ignore, state.OnTimerFired(gen, unloaded: false, canRunVerificationProbe: false));
         Assert.True(state.TrySchedule(false, true, true, out gen));
-        Assert.Equal(TraceProbeTimerAction.Probe, state.OnTimerFired(gen, unloaded: false, tracerAvailable: true));
+        Assert.Equal(TraceProbeTimerAction.Probe, state.OnTimerFired(gen, unloaded: false, canRunVerificationProbe: true));
         state.MarkVerified();
         Assert.False(state.TrySchedule(false, true, true, out _)); // verified this map
 

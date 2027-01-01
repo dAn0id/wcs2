@@ -147,6 +147,36 @@ public sealed class TeleportServiceTests
         Assert.False(teleport.HasLineOfSight(world.Stranger, target));
     }
 
+    // Human Alliance teleport in every tracer state (engine tests pin which
+    // states map to IsAvailable): verified/revalidated -> normal teleport;
+    // revalidation-pending, probe-failed, unresolved, disabled -> dash.
+    [Theory]
+    [InlineData(true)]   // verified build / unknown build after probe passed
+    [InlineData(false)]  // pending probe / failed probe / unresolved / disabled
+    public void HumanAllianceTeleport_NormalWhenAvailable_DashWhenDegraded(bool available)
+    {
+        tracer.Available = available;
+        tracer.LineHandler = (start, end) => tracer.LineCalls.Count == 1
+            ? (true, Hit(new Vector3(400, 0, 0), fraction: 0.4f, normal: Vector3.UnitZ))
+            : (true, Hit(end, fraction: 1f));
+        tracer.HullHandler = (start, end, _, _) => end.Z < start.Z - 50f
+            ? (true, Hit(new Vector3(start.X, start.Y, 0), fraction: 0.1f, normal: Vector3.UnitZ))
+            : (true, Hit(end, fraction: 1f));
+
+        Assert.True(teleport.TeleportToCrosshair(world.Owner, maxDistance: 1200f));
+        var move = Assert.Single(world.Moves);
+        if (available)
+        {
+            Assert.Equal(400f, move.Dest!.X, 3); // normal point-to-point teleport
+            Assert.Equal(0f, move.Vel.X, 3);
+        }
+        else
+        {
+            Assert.Null(move.Dest); // automatic physics dash, no race JSON edit
+            Assert.Equal(1020f, move.Vel.X, 3);
+        }
+    }
+
     [Fact]
     public void TeleportToCrosshair_FloorHitSnapsToGround()
     {
@@ -417,6 +447,46 @@ public sealed class TeleportServiceTests
             Assert.Contains(pick!.X, new[] { 10f, 20f, 30f });
             Assert.Equal(10f, pick.Z, 3);
         }
+    }
+
+    [Fact]
+    public void TeleportToCrosshair_TracerDiesMidAttempt_DashesInsteadOfRejecting()
+    {
+        // Available at entry, unavailable by the time the initial trace returns
+        // failure: broken tracer, not an invalid destination -> physics dash.
+        tracer.Available = true;
+        tracer.LineHandler = (_, _) =>
+        {
+            tracer.Available = false;
+            return (false, default);
+        };
+        Assert.True(teleport.TeleportToCrosshair(world.Owner, maxDistance: 1200f));
+        var move = Assert.Single(world.Moves);
+        Assert.Null(move.Dest);
+        Assert.Equal(1020f, move.Vel.X, 3); // dash force, as in degraded mode
+    }
+
+    [Fact]
+    public void TeleportToCrosshair_LegitWallHit_NeverDashes()
+    {
+        // Point-blank wall hit is a legitimately blocked target: reject, no dash,
+        // even though the dash fallback exists for unavailable tracers.
+        tracer.Available = true;
+        tracer.LineHandler = (_, _) => (true, Hit(new Vector3(20, 0, 64), fraction: 0.02f,
+            normal: new Vector3(-1, 0, 0)));
+        Assert.False(teleport.TeleportToCrosshair(world.Owner));
+        Assert.Empty(world.Moves);
+
+        // Start-in-solid likewise rejects without dashing.
+        tracer.LineHandler = (_, _) => (true, Hit(Vector3.Zero, fraction: 0f, solid: true));
+        Assert.False(teleport.TeleportToCrosshair(world.Owner));
+        Assert.Empty(world.Moves);
+
+        // Trace failure while the tracer stays available is an ordinary
+        // invalid-destination rejection, not a dash.
+        tracer.LineHandler = (_, _) => (false, default);
+        Assert.False(teleport.TeleportToCrosshair(world.Owner));
+        Assert.Empty(world.Moves);
     }
 
     [Fact]

@@ -1,10 +1,42 @@
 {
+  // Verified-build record for the native trace ABI. A new libserver.so build-id
+  // or SHA-256 alone never forces degraded mode and needs no admin approval: an
+  // unknown build triggers revalidation -- resolution (dynamic rediscovery and/or
+  // the signatures below, all-or-nothing, bounds/segment/pattern/consensus
+  // checks, dynamic-vs-signature agreement in auto mode) plus a diagnostic probe
+  // at known geometry must pass before gameplay traces run. Until the probe
+  // passes, teleport uses the physics dash automatically; then normal teleport
+  // resumes without admin intervention. Finding the expected addresses alone
+  // cannot establish ABI compatibility -- see MANUAL.md ("Native trace
+  // revalidation after a CS2 update") for which checks establish which
+  // confidence and the residual risk.
+  //
+  // Shipped verified build: Steam build 27459479, manifest 1437290436937770657
+  // (2026-12-15). The same identifiers are the built-in defaults, so an older
+  // gamedata.json without an "abi_gate" section treats exactly this build as
+  // verified after a WCS2 update (upgrade path); any other build revalidates.
+  // Recorded builds may run gameplay traces before the probe passes.
+  //
+  // WCS2 creates gamedata.override.json next to this file when missing.
+  // Leave it disabled for normal operation. Its default mode, "fallback",
+  // keeps automatic resolution first. Use "override" with enabled=true
+  // to prefer a complete admin set and require a successful diagnostic probe.
+  // See MANUAL.md for validation, rollback and compatibility checks.
+  // "allow_unverified_build": true skips the probe wait on unknown builds, at
+  // your own crash risk. It is never enabled by default and not needed for
+  // normal CS2 updates.
+  "abi_gate": {
+    "allow_unverified_build": false,
+    "verified_build_ids": ["2717dd30c603c052982756cd4e957368a78afe02"],
+    "verified_sha256": ["dd8056de261ea692f7b7b9fff26a0591ee13db3cd126fc851321dfd86ad29942"]
+  },
   // Symbol resolution mode for Source2TraceEngine (Linux x64 libserver.so):
   //   "auto"     (default) - Dynamically resolves symbols via ELF64 (RTTI, VProf string xref,
-  //                          caller consensus), falling back per-symbol to linux_signatures if needed.
+  //                          caller consensus), falling back to linux_signatures if needed.
   //   "dynamic"            - Uses dynamic ELF64 auto-resolution only (disables linux_signatures fallback).
-  //   "gamedata"           - Uses linux_signatures from this file only (manual override without
-  //                          recompiling; apply edits live with `wcs_reload`).
+  //   "gamedata"/"manual"  - Uses linux_signatures from this file only (manual values without
+  //                          recompiling; apply edits live with `wcs_reload`). Revalidation
+  //                          (incl. the diagnostic probe on unknown builds) still applies.
   "resolution_mode": "auto",
   "dynamic": {
     "trace_shape_vprof_string": "Physics/TraceShape (Server)",
