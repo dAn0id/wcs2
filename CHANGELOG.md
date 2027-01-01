@@ -6,7 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.4] - 2027-01-01
+
+### Added
+- WCS2 revalidates native tracing after a CS2 update. Human Alliance uses a physics dash while verification is pending or tracing is unavailable. Normal teleport resumes after successful verification.
+- WCS2 creates a commented `configs/gamedata.override.json` when missing. Manual patterns start disabled. Choose `fallback` for automatic discovery first or `override` to try a reviewed manual set first. See the [CS2 update recovery guide](https://github.com/dAn0id/wcs2/wiki/Troubleshooting-Native-Tracing).
+
+### Changed
+- Added schema checks for existing SQLite databases, shutdown diagnostics for pending saves, and rate limits on expensive statistics queries.
+- Added backups before default sync overwrites, checks for symlinks in update destinations, and tighter configuration and admin ID validation.
+
 ### Fixed
+- Validate and precache configured models and particles, apply prop models during spawn, and isolate failures in event handlers, commands and timers.
 - Spawn weapon/grenade grants are now once per life (Orc HE, Archmage Weapon of the Sorcerer, Pyromancer/Witch Doctor restocks), so switching race or resetting/refunding skills while alive can no longer duplicate them; the Archmage chance attempt is consumed before the roll, so it cannot be re-rolled by cycling races.
 
 ## [4.0.3] - 2026-12-30
