@@ -1,7 +1,24 @@
 {
+  // ABI build gate (crash safety): the native trace struct layouts in WCS2 are verified
+  // against specific CS2 builds only (CS2 1.42.0.1). Symbol resolution adapts addresses
+  // to CS2 updates, but it cannot verify that the ABI layouts still match. The tracer
+  // therefore only runs on libserver.so builds recorded below; on any other build it
+  // stays DISABLED in degraded mode (line-of-sight checks fail open, dash-teleport
+  // fallback) instead of making an unverified native call that could crash the server.
+  //
+  // After a CS2 update: check the server log for the blocked build's build-id/sha256.
+  // Once the trace ABI is verified against the new build (e.g. by a WCS2 update),
+  // add the build-id to "verified_build_ids" and run `wcs_reload`.
+  // "allow_unverified_build": true overrides the gate for any build, at your own
+  // crash risk. It is never enabled by default.
+  "abi_gate": {
+    "allow_unverified_build": false,
+    "verified_build_ids": [],
+    "verified_sha256": []
+  },
   // Symbol resolution mode for Source2TraceEngine (Linux x64 libserver.so):
   //   "auto"     (default) - Dynamically resolves symbols via ELF64 (RTTI, VProf string xref,
-  //                          caller consensus), falling back per-symbol to linux_signatures if needed.
+  //                          caller consensus), falling back to linux_signatures if needed.
   //   "dynamic"            - Uses dynamic ELF64 auto-resolution only (disables linux_signatures fallback).
   //   "gamedata"           - Uses linux_signatures from this file only (manual override without
   //                          recompiling; apply edits live with `wcs_reload`).

@@ -701,6 +701,17 @@ public sealed class RaceRegistry
         {
             string json = File.ReadAllText(path);
             var gamedata = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+            gamedata.Normalize();
+
+            string mode = gamedata.ResolutionMode.Trim().ToLowerInvariant();
+            if (mode is not ("auto" or "dynamic" or "gamedata"))
+            {
+                issues.Add(new ConfigValidationIssue(
+                    ConfigValidationSeverity.Error,
+                    "gamedata.json",
+                    "resolution_mode",
+                    $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, or gamedata); native tracing would be disabled."));
+            }
 
             // Weak fallback patterns are rejected at resolution time; flag them here so
             // operators see the problem in the dry-run instead of the server log.

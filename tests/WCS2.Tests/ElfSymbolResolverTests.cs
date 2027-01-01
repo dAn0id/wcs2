@@ -1865,6 +1865,10 @@ public sealed class ElfSymbolResolverTests : IDisposable
         Assert.NotNull(module);
         Assert.NotEqual(IntPtr.Zero, module!.RuntimeBase);
         Assert.True(module.Bounds.HasBounds);
+        // Build identification for the ABI gate: SHA-256 always, build-id when present.
+        Assert.NotNull(module.Sha256);
+        Assert.Equal(64, module.Sha256!.Length);
+        Assert.All(module.Sha256, c => Assert.True(Uri.IsHexDigit(c)));
         Assert.All(module.Bounds.LoadRanges, r => Assert.True(r.End > r.Start));
         Assert.Equal(module.RuntimeBase, module.Bounds.RuntimeBase);
 
@@ -2080,6 +2084,29 @@ public sealed class ElfSymbolResolverTests : IDisposable
         Place(text, FuncOff + 1, 0x37, 0x37, 0x37, 0x37); // not a prologue, not aligned
         WriteEhFrameHdr(elf, (FuncVaddr + 1, 0x2000UL));
         Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void BuildIdNote_ParsesGnuBuildIdAndSkipsOtherNotes()
+    {
+        var note = new byte[0x60];
+        // ABI-tag note first (type 1), then the build-id note (type 3).
+        W32(note, 0, 4); W32(note, 4, 16); W32(note, 8, 1);
+        PlaceString(note, 12, "GNU");
+        int second = 12 + 4 + 16;
+        W32(note, second, 4); W32(note, second + 4, 20); W32(note, second + 8, 3);
+        PlaceString(note, second + 12, "GNU");
+        for (int i = 0; i < 20; i++) note[second + 16 + i] = (byte)i;
+
+        string? buildId = ElfSymbolResolver.TryReadBuildIdNote(note, 0, (ulong)note.Length);
+        Assert.Equal("000102030405060708090a0b0c0d0e0f10111213", buildId);
+
+        // Malformed sizes fail closed to null.
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(note, 0, 8));
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(note, 0x1000, 0x60));
+        var corrupt = (byte[])note.Clone();
+        W32(corrupt, second + 4, 0xFFFF); // desc size past the note end
+        Assert.Null(ElfSymbolResolver.TryReadBuildIdNote(corrupt, 0, (ulong)corrupt.Length));
     }
 
 }
