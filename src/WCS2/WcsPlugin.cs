@@ -86,6 +86,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     private void DrawSkillHud()
     {
+        using var timing = _profiler.Game("HUD.Draw");
         if (_unloaded || _hudFailed) return;
         try
         {
@@ -158,6 +159,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
+    private readonly PerformanceProfiler _profiler = new(() => Server.TickCount);
     private WcsConfig _config = new();
     private MultikillTracker? _multikills;
 
@@ -251,15 +253,25 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     private void GuardedRegisterEventHandler<T>(
         Func<T, GameEventInfo, HookResult> handler, HookMode mode = HookMode.Post)
         where T : CounterStrikeSharp.API.Modules.Events.GameEvent
-        => RegisterEventHandler<T>((ev, info) =>
-            HandlerGuard.Run($"event {typeof(T).Name}", () => handler(ev, info), Logger, HookResult.Continue),
-            mode);
+    {
+        string name = typeof(T).Name;
+        string guardName = $"event {name}";
+        RegisterEventHandler<T>((ev, info) =>
+        {
+            using var timing = _profiler.Game("Event", name);
+            return HandlerGuard.Run(guardName, () => handler(ev, info), Logger, HookResult.Continue);
+        }, mode);
+    }
 
     private CounterStrikeSharp.API.Modules.Timers.Timer GuardedAddTimer(
         string name, float delaySeconds, Action callback, TimerFlags? flags = null)
         => AddTimer(
             EffectsService.SafeDuration(delaySeconds, 0.01f, 86_400f, 0.01f),
-            () => HandlerGuard.Run(name, callback, Logger), flags);
+            () =>
+            {
+                using var timing = _profiler.Game("Timer", name);
+                HandlerGuard.Run(name, callback, Logger);
+            }, flags);
 
     void ISkillServices.NotifyTeammateRevived(CCSPlayerController reviver, CCSPlayerController revived)
         => _progression.RecordReviveContract(reviver, revived);
@@ -280,6 +292,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _registry.PatchConfigOnVersionChange(ModuleDirectory, ModuleVersion);
         _config = _registry.LoadConfig(configDir);
         _log.SetMinimumLevel(_config.LogLevel);
+        _profiler.Configure(_config, _log);
         _registry.LoadAll(configDir);
 
         string dbPath = Path.Combine(ModuleDirectory, "data", _config.DatabaseFile);
@@ -289,6 +302,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 _registry.DisabledRaces.FirstOrDefault(r =>
                     string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)))
         {
+            Profiler = _profiler,
             BackupKeep = _config.DatabaseBackupKeep,
             ApplyPendingRestore = !hotReload
         };
@@ -317,14 +331,15 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             if (_config.DamageNumbersEnabled) _damageNumbers.Healing(p, amount, _config.DamageNumbersSize, Logger);
         };
         var gamedata = GamedataConfig.LoadForModule(ModuleDirectory, _log);
-        _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
+        _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata) { Profiler = _profiler };
         _teleport = new TeleportService(_weapons, _tracer, _rng)
         {
+            Profiler = _profiler,
             NotifyPlayer = _effects.PrintChat,
             LogRecovery = message => Logger.LogInformation("[WCS2] Teleport recovery map={Map} {Details}", Server.MapName, message)
         };
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
-        _bots = new BotRaceService(_config, _registry, _progression, _rng);
+        _bots = new BotRaceService(_config, _registry, _progression, _rng) { Profiler = _profiler };
         _raceStats = new RaceStatsService(_repo);
         _updater = new UpdateService(this, _config, _log) { BeforeInstallAsync = BackupBeforeUpdateAsync };
         _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
@@ -372,6 +387,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         GuardedAddTimer("panorama tick timer", 0.25f, _panorama.Tick, TimerFlags.REPEAT);
         _engine = new SkillExecutionEngine(this)
         {
+            Profiler = _profiler,
             HasSkillHud = HasSkillHud,
             OnSkillTriggered = _skillHud.OnSkillTriggered,
             OnWeeklySkill = WeeklySkill
@@ -565,6 +581,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     {
         // Flip unload guards first so pending NextFrame/timer callbacks exit before services are torn down
         _unloaded = true;
+        _profiler.Stop();
         _panorama?.Dispose();
         _damageNumbers.Clear();
         _skillHud.Dispose();
@@ -716,11 +733,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         RegisterListener<Listeners.OnTick>(() =>
             HandlerGuard.Run("listener OnTick", () =>
             {
-                _state.OnTick();
+                using var timing = _profiler.Game("OnTick");
+                using (_profiler.Game("PlayerState")) _state.OnTick();
                 _teleport.CheckLandings();
                 CheckInspectUltimate();
-                _damageNumbers.Tick(_config.DamageNumbersEnabled);
-                CheckSpectatorInfo();
+                using (_profiler.Game("HUD.DamageNumbers")) _damageNumbers.Tick(_config.DamageNumbersEnabled);
+                using (_profiler.Game("HUD.Spectator")) CheckSpectatorInfo();
             }, Logger));
 
         RegisterListener<Listeners.OnPlayerTakeDamagePre>((victim, info) =>
@@ -924,6 +942,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             // Defer 1 frame so pawn, health, and spawn weapons are fully initialized by CS2
             Server.NextFrame(() =>
             {
+                using var timing = _profiler.Game("Spawn.Deferred");
                 if (_unloaded) return;
                 var p = Utilities.GetPlayerFromSlot(slot);
                 if (!PlayerStateManager.TryGetAlivePawn(p, out var _)) return;
@@ -1872,6 +1891,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     // Pre-damage pipeline: re-entrancy guard -> immunities -> PvP resolution -> victim passives -> attacker skills -> post-armor lethal-save
     private HookResult OnPlayerTakeDamagePre(CCSPlayerPawn victimPawn, CTakeDamageInfo info)
     {
+        using var timing = _profiler.Game("Damage.Pre");
         if (victimPawn == null || !victimPawn.IsValid) return HookResult.Continue;
         // Skip recursive re-entry when WCS2 itself deals synthetic skill damage
         if (_combat.IsApplyingSkillDamage) return HookResult.Continue;
@@ -2175,6 +2195,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     // Hot-path per-tick transmit filter: hides alpha==0 invisible players from enemies and hides disguise props from their wearer
     private void OnCheckTransmit(CCheckTransmitInfoList infoList)
     {
+        using var timing = _profiler.Game("CheckTransmit");
         _damageNumbers.Filter(infoList);
         _effects.FilterVisuals(infoList);
         if (!_state.HasAnyCheckTransmitFilters()) return;
@@ -3956,6 +3977,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _config = _registry.LoadConfig(configDir, fallback: _config);
         if (_config.MultikillXp == 0) _multikills = null;
         _log.SetMinimumLevel(_config.LogLevel);
+        _profiler.Configure(_config, _log);
         _updater.UpdateConfig(_config);
         _telemetry.UpdateConfig(_config);
         _progression.UpdateConfig(_config);

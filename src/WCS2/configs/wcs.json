@@ -5,6 +5,9 @@
   "database_backup_interval_hours": 6, // Automatic snapshots every 1-168 hours. 0 disables scheduled backups only.
   "chat_prefix": "[WCS]", // Prefix for WCS chat messages.
   "log_level": "info", // Minimum log level: debug, info, warn or error.
+  "performance_profiler_enabled": false, // Log slow WCS2 ticks and SQLite operations locally at warning level.
+  "performance_profiler_threshold_ms": 5, // Minimum measured WCS2 time per tick or per SQLite operation in ms (0.1-60000).
+  "performance_profiler_cooldown_seconds": 10, // Minimum seconds between game reports and per SQLite operation type (1-3600).
   "server_tag": "wcs2", // Tag added to sv_tags. Leave empty to disable.
   "xp_interval": 80, // XP required per current race level for the next level. Minimum 10.
   "min_players_for_xp": 0, // Minimum connected humans for match XP. Zero disables the check.

@@ -84,6 +84,7 @@ public sealed partial class SqliteWcsRepository
 
     private async Task<DbBackupResult> CreateBackupCoreAsync(int keep, TimeSpan flushTimeout)
     {
+        using var timing = Profiler?.Database("Backup");
         if (IsDegraded)
             throw new InvalidOperationException($"Database backup unavailable in degraded mode: {DegradedReason}");
 
@@ -211,10 +212,15 @@ public sealed partial class SqliteWcsRepository
             throw new InvalidDataException("SQLite integrity or foreign key check failed.");
     }
 
-    internal Task CheckDatabaseAsync() => VerifyDatabaseAsync(_databasePath, standalone: false);
+    internal async Task CheckDatabaseAsync()
+    {
+        using var timing = Profiler?.Database("CheckDatabase");
+        await VerifyDatabaseAsync(_databasePath, standalone: false);
+    }
 
     internal async Task VerifyBackupAsync(string name, bool stageRestore = false)
     {
+        using var timing = Profiler?.Database(stageRestore ? "StageRestore" : "VerifyBackup");
         await _backupGate.WaitAsync();
         try
         {
@@ -257,6 +263,7 @@ public sealed partial class SqliteWcsRepository
 
     private async Task ApplyRestoreAsync(string path)
     {
+        using var timing = Profiler?.Database("ApplyRestore");
         await VerifyDatabaseAsync(PendingPath, standalone: true);
         if ((await ProbeDatabaseAsync(PendingPath)).MigrationNeeded)
             throw new InvalidDataException("Staged restore needs migration. Cancel and stage it again with this version.");

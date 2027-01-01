@@ -3,6 +3,8 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
+using WCS2.Config;
+using WCS2.Core;
 using WCS2.Services;
 using WCS2.Skills;
 using Xunit;
@@ -547,6 +549,32 @@ public sealed class TeleportServiceTests
         Assert.True(teleport.TeleportToCrosshair(world.Owner, range));
         var ray = tracer.LineCalls[0];
         Assert.Equal(expected, Vector3.Distance(ray.Start, ray.End), 3);
+    }
+
+    [Fact]
+    public void ProfilerMeasuresActualRecoveryWithoutChangingCorrection()
+    {
+        var clock = new PerformanceProfilerTests.Clock();
+        var log = new CapturingHttpLogger();
+        var profiler = new PerformanceProfiler(() => world.TickCountValue, clock);
+        profiler.Configure(new WcsConfig { PerformanceProfilerEnabled = true }, log);
+        var service = new TeleportService(weapons, tracer, new Random(1)) { World = world, Profiler = profiler };
+        tracer.Available = true;
+        Assert.True(service.TeleportSafe(world.Owner, new Vector(100, 0, 0)));
+        world.OriginValue = world.Moves[^1].Dest!;
+        tracer.HullHandler = (start, end, _, _) =>
+        {
+            clock.Advance(3);
+            return start.X == 100 ? (true, Hit(start, solid: true)) : (true, Hit(end, 1f));
+        };
+        world.TickCountValue += 6;
+        service.CheckLandings();
+        world.TickCountValue++;
+        profiler.Game("OnTick").Dispose();
+        Assert.Equal(2, world.Moves.Count);
+        var report = Assert.Single(log.Entries).Message;
+        Assert.Contains("Teleport.CheckLandings=", report);
+        Assert.Contains("Teleport.Recovery=", report);
     }
 
     private void Land()

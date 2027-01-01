@@ -430,6 +430,26 @@ bind c ability
 
 ---
 
+## Diagnosing slow server ticks
+
+The local performance profiler is **off by default**. To investigate a CS2 `UNEXPECTED LONG FRAME DETECTED` report, set these fields in `configs/wcs.json` and run `wcs_reload`. Set `performance_profiler_enabled` back to `false` and reload when finished.
+
+```json
+{
+  "performance_profiler_enabled": true,
+  "performance_profiler_threshold_ms": 5,
+  "performance_profiler_cooldown_seconds": 10
+}
+```
+
+Search the WCS2 log for `[Perf]`. These are warning-level messages, so use `log_level` of `info`, `warn` or `debug`. The threshold accepts 0.1–60000 ms. The cooldown accepts 1–3600 seconds. A new configuration clears accumulated measurements and resets the cooldown.
+
+- **Game reports** show the engine tick and elapsed time spent in instrumented WCS2 callbacks. Compare the tick with the CS2 spike report. WCS2 writes the report at the first measured callback of the next observed tick. The eight most expensive sections show cumulative time, call count and the slowest individual call. For example, `Trace.Hull=3.00ms/12x/max=0.60ms` means twelve hull traces took three milliseconds in total. Sections include their children. Never add nested times together. The `measured` total counts the outer calls only.
+- **SQLite reports** measure individual operations, including waits. Database work can run concurrently with gameplay. A slow backup alone does not establish that it delayed a tick.
+- **Suppression** applies separately to game reports and each SQLite operation type. `suppressed` counts skipped reports since the last message of that type. Reduce the cooldown for short reproductions.
+
+The profiler measures WCS2 events, timers, spawn processing, combat, bot abilities, HUD updates, skills, line and hull traces, teleports and landing corrections. It does not measure the whole CS2 frame or attribute time to other plugins. Profiling itself adds some overhead.
+
 ## SQLite backups and recovery
 
 Root admins can use `!wcsadmin` → **Maintenance** → **SQLite Backup** or **Database Management**. The classic menu lists **Backup SQLite Database** and **Database Management** directly. The commands below also work from the server console or RCON.

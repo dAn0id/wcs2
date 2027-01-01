@@ -25,6 +25,8 @@ namespace WCS2.Services;
 /// </summary>
 public sealed class TeleportService : ITeleportService
 {
+    internal PerformanceProfiler? Profiler { get; init; }
+
     private const float PlayerHalfWidth = 16.0f;
     private const float StandingHeight = 72.0f;
     private const float CrouchedHeight = 54.0f;
@@ -120,6 +122,7 @@ public sealed class TeleportService : ITeleportService
 
     public bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f)
     {
+        using var timing = Profiler?.Game("Teleport.Crosshair");
         if (!World.TryLivePawn(player, out var pawn)
             || !IsFiniteVec(World.Origin(pawn)) || !IsFiniteAngles(World.Angles(pawn)))
             return false;
@@ -232,6 +235,7 @@ public sealed class TeleportService : ITeleportService
 
     public bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null)
     {
+        using var timing = Profiler?.Game("Teleport.Safe");
         if (!World.TryLivePawn(player, out var pawn)) return false;
         if (!IsFiniteVec(destination)) return false;
 
@@ -459,6 +463,7 @@ public sealed class TeleportService : ITeleportService
     internal void CheckLandings()
     {
         if (_landings.Count == 0) return;
+        using var timing = Profiler?.Game("Teleport.CheckLandings");
         if (_unloaded || !_tracer.IsAvailable)
         {
             ClearLandings();
@@ -517,6 +522,7 @@ public sealed class TeleportService : ITeleportService
 
             if (!hit.StartInSolid && (!stalled || !AllExitsBlocked(pawn, here, mins, maxs))) continue;
 
+            using var recoveryTiming = Profiler?.Game("Teleport.Recovery");
             void Report(string outcome, Vector3 destination) => LogRecovery?.Invoke(
                 $"slot={slot} tick=+{age} startSolid={hit.StartInSolid} stalled={stalled} " +
                 $"from={here} action={outcome} to={destination}");

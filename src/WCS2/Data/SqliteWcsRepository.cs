@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using WCS2.Core;
 
 namespace WCS2.Data;
 
@@ -15,6 +16,8 @@ namespace WCS2.Data;
 /// </summary>
 public sealed partial class SqliteWcsRepository : IWcsRepository
 {
+    internal PerformanceProfiler? Profiler { get; init; }
+
     private const int MaxDisconnectedRecoveryAttempts = 2;
     // Hard bounds for the write queue: far above any server's player/race count, so hitting
     // them means the writer is stalled; new-player saves are then rejected (caller keeps the
@@ -272,6 +275,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public async Task InitializeAsync()
     {
+        using var timing = Profiler?.Database("Initialize");
         if (IsDegraded)
         {
             _logger.LogError("[WCS2] Skipping database initialization: {Reason}", DegradedReason);
@@ -733,6 +737,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     public async Task<LoadedPlayerData> LoadPlayerAsync(ulong steamId)
     {
+        using var timing = Profiler?.Database("LoadPlayer");
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
         if (IsDegraded)
@@ -924,6 +929,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     private async Task ExecutePlayerSaveAsync(PendingPlayerSave save)
     {
+        using var timing = Profiler?.Database("ExecutePlayerSave");
         var pCopy = save.Player;
         var rCopy = save.Races;
         var sCopy = save.Skills;
@@ -1172,6 +1178,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<TopPlayerEntry>> GetTopPlayersAsync(int limit = 10)
     {
+        using var timing = Profiler?.Database("GetTopPlayers");
         if (IsDisposed || IsDegraded)
             return new List<TopPlayerEntry>();
 
@@ -1205,6 +1212,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
     /// </summary>
     public async Task<List<RaceTopPlayerEntry>> GetTopPlayersByRaceAsync(string raceKey, int limit = 10)
     {
+        using var timing = Profiler?.Database("GetTopPlayersByRace");
         if (IsDisposed || IsDegraded || string.IsNullOrWhiteSpace(raceKey))
             return new List<RaceTopPlayerEntry>();
 
@@ -1231,6 +1239,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     public async Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId)
     {
+        using var timing = Profiler?.Database("GetPlayerRank");
         if (IsDisposed || IsDegraded)
             return (1, 1, 0);
 
@@ -1369,6 +1378,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     private async Task ExecuteForgetPlayerAsync(ulong steamId, TaskCompletionSource<PlayerDataRowCounts> tcs)
     {
+        using var timing = Profiler?.Database("ExecuteForgetPlayer");
         try
         {
             long id = unchecked((long)steamId);
@@ -1409,6 +1419,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     private async Task ExecuteResetRaceStatsAsync()
     {
+        using var timing = Profiler?.Database("ExecuteResetRaceStats");
         try
         {
             using var conn = OpenConnection();
@@ -1422,6 +1433,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     private async Task ExecuteRaceStatsAsync(List<RaceStatsRecord> copy)
     {
+        using var timing = Profiler?.Database("ExecuteRaceStats");
         try
         {
             using var conn = OpenConnection();
@@ -1451,6 +1463,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<RaceStatsRecord>> GetRaceStatsAsync()
     {
+        using var timing = Profiler?.Database("GetRaceStats");
         if (IsDisposed || IsDegraded)
             return new List<RaceStatsRecord>();
 
@@ -1501,6 +1514,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     private async Task ExecuteAdminLogAsync(AdminLogRecord entry)
     {
+        using var timing = Profiler?.Database("ExecuteAdminLog");
         try
         {
             using var conn = OpenConnection();
@@ -1528,6 +1542,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
 
     public async Task<List<AdminLogRecord>> GetRecentAdminLogsAsync(int limit = 20, string? actionFilter = null)
     {
+        using var timing = Profiler?.Database("GetRecentAdminLogs");
         if (IsDisposed || IsDegraded)
             return new List<AdminLogRecord>();
 
@@ -1726,6 +1741,7 @@ public sealed partial class SqliteWcsRepository : IWcsRepository
     // waiting out the production 5s flush timeout.
     internal async Task<bool> FlushAsync(TimeSpan timeout, ulong? player = null)
     {
+        using var timing = Profiler?.Database("Flush");
         // Queue completion alone does not mean that a failed save has been recovered.
         bool Confirmed() => !_writerFailed && (player.HasValue
             ? !_failedSaves.ContainsKey(player.Value) : _failedSaves.Count == 0);

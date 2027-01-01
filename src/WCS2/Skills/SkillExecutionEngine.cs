@@ -4,6 +4,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using WCS2.Config;
+using WCS2.Core;
 using WCS2.Skills.CustomHandlers;
 using WCS2.Skills.Primitives;
 
@@ -21,6 +22,8 @@ public readonly record struct UltimateReadyDecision(bool SendInfobox, bool SendC
 /// </summary>
 public sealed class SkillExecutionEngine : ISkillExecutionEngine
 {
+    internal PerformanceProfiler? Profiler { get; init; }
+
     /// <summary>
     /// Sound event played when an active ultimate or ability transitions from cooldown to ready.
     /// Must pass <see cref="WCS2.Services.EffectsService.IsValidSoundEvent"/>.
@@ -232,6 +235,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     public void TriggerEvent(SkillTrigger trigger, SkillContext ctx)
     {
+        using var timing = Profiler?.Game("Skill.Trigger");
         if (!World.IsValidPlayer(ctx.Owner))
             return;
 
@@ -377,6 +381,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                 {
                     try
                     {
+                        using var actionTiming = Profiler?.Game("Handler", handler.Key);
                         handler.Execute(ctx);
                     }
                     catch (Exception ex)
@@ -464,6 +469,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     /// </summary>
     public void TriggerRaceLifecycleActions(SkillTrigger trigger, CCSPlayerController player, IPlayerSession session, RaceDefinition race)
     {
+        using var timing = Profiler?.Game("Skill.Lifecycle");
         if (!World.IsValidPlayer(player))
             return;
 
@@ -542,6 +548,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             try
             {
+                using var actionTiming = Profiler?.Game("Handler", raceHandler.Key);
                 raceHandler.Execute(ctx);
             }
             catch (Exception ex)
@@ -877,6 +884,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
     internal bool Activate(CCSPlayerController player, IPlayerSession session, SkillTrigger trigger, string label,
         Action<string> notify, Action<SkillDefinition, float> scheduleReady)
     {
+        using var timing = Profiler?.Game("Skill.Active");
         if (session.SkillsDisabled)
         {
             notify("Your skills are currently disabled.");
@@ -952,6 +960,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             try
             {
+                using var actionTiming = Profiler?.Game("Handler", handler.Key);
                 handler.Execute(ctx);
             }
             catch (Exception ex)
@@ -1211,6 +1220,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             {
                 try
                 {
+                    using var actionTiming = Profiler?.Game("Primitive", action.Type);
                     primitive.Execute(ctx, action);
                 }
                 catch (Exception ex)
@@ -1327,6 +1337,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
 
                 try
                 {
+                    using var actionTiming = Profiler?.Game("Primitive", capturedAction.Type);
                     capturedPrimitive.Execute(delayedCtx, capturedAction);
                 }
                 catch (Exception ex)

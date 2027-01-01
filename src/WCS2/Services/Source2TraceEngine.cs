@@ -84,6 +84,8 @@ public readonly struct TraceHitResult
 /// </summary>
 public unsafe class Source2TraceEngine
 {
+    internal PerformanceProfiler? Profiler { get; init; }
+
     // --- Native Source 2 Trace ABI Structs ---
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -963,6 +965,7 @@ public unsafe class Source2TraceEngine
         out TraceHitResult result,
         bool ignoreSelfTestFailure = false)
     {
+        using var timing = Profiler?.Game(ray.Type == 0 ? "Trace.Line" : "Trace.Hull");
         result = default;
         bool ready = ignoreSelfTestFailure ? CanRunVerificationProbe : IsAvailable;
         if (!ready || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)

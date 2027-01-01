@@ -33,6 +33,15 @@ public sealed class WcsConfig
     [JsonPropertyName("log_level")]
     public string LogLevel { get; set; } = FilteringLogger.DefaultLevelName;
 
+    [JsonPropertyName("performance_profiler_enabled")]
+    public bool PerformanceProfilerEnabled { get; set; } = false;
+
+    [JsonPropertyName("performance_profiler_threshold_ms")]
+    public double PerformanceProfilerThresholdMs { get; set; } = 5;
+
+    [JsonPropertyName("performance_profiler_cooldown_seconds")]
+    public int PerformanceProfilerCooldownSeconds { get; set; } = 10;
+
     // Server browser tag appended to sv_tags for external server indexers (leave empty to disable)
     [JsonPropertyName("server_tag")]
     public string ServerTag { get; set; } = "wcs2";
@@ -398,6 +407,21 @@ public sealed class WcsConfig
             logger?.LogWarning("[WCS2] Invalid damage_numbers_size {Size}. Using 100.", DamageNumbersSize);
             onWarning?.Invoke("damage_numbers_size", "Expected a size from 1 to 250. Using 100.");
             DamageNumbersSize = DefaultDamageNumbersSize;
+        }
+
+        if (!double.IsFinite(PerformanceProfilerThresholdMs) || PerformanceProfilerThresholdMs is < 0.1 or > 60000)
+        {
+            const string warning = "Expected 0.1 to 60000 milliseconds. Using 5.";
+            logger?.LogWarning("[WCS2] performance_profiler_threshold_ms: {Warning}", warning);
+            onWarning?.Invoke("performance_profiler_threshold_ms", warning);
+            PerformanceProfilerThresholdMs = 5;
+        }
+        if (PerformanceProfilerCooldownSeconds is < 1 or > 3600)
+        {
+            const string warning = "Expected 1 to 3600 seconds. Using 10.";
+            logger?.LogWarning("[WCS2] performance_profiler_cooldown_seconds: {Warning}", warning);
+            onWarning?.Invoke("performance_profiler_cooldown_seconds", warning);
+            PerformanceProfilerCooldownSeconds = 10;
         }
 
         if (DatabaseBackupIntervalHours is < 0 or > 168)

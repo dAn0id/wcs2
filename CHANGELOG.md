@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Added an opt-in local performance profiler for slow WCS2 ticks and SQLite operations. Configure thresholds and logging cooldown in `wcs.json` and apply with `wcs_reload`.
+
 ## [4.0.8] - 2027-01-01
 
 - Updated the offline HTML Race Builder with the 600–2,000 unit teleport preset and per-level warnings for fixed runtime limits. Export preserves custom values.

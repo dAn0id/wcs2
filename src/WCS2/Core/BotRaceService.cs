@@ -8,6 +8,8 @@ namespace WCS2.Core;
 // Manages bot race assignment, starter level/skill allocation on spawn, and periodic ability activation.
 public sealed class BotRaceService
 {
+    internal PerformanceProfiler? Profiler { get; init; }
+
     private WcsConfig _config;
     private readonly RaceRegistry _registry;
     private readonly ProgressionService _progression;
@@ -51,6 +53,7 @@ public sealed class BotRaceService
 
     public void SetupBotOnSpawn(CCSPlayerController bot, PlayerSession session)
     {
+        using var timing = Profiler?.Game("Bot.Spawn");
         if (!World.EntityValid(bot) || !World.IsBot(bot) || World.IsHltv(bot)) return;
 
 
@@ -136,6 +139,7 @@ public sealed class BotRaceService
     // Periodically rolls alive bots to trigger their ultimate (70%) or secondary ability (30%)
     public void TryTriggerBotAbilities()
     {
+        using var timing = Profiler?.Game("Bot.Abilities");
         float chance = float.IsFinite(_config.BotAbilityChance) ? Math.Clamp(_config.BotAbilityChance, 0f, 1f) : 0f;
         if (_engine == null || chance <= 0f) return;
 
