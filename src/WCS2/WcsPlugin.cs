@@ -159,7 +159,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         }
     }
 
-    private readonly PerformanceProfiler _profiler = new(() => Server.TickCount);
+    private readonly PerformanceProfiler _profiler = new(() => Server.TickCount, mapSource: () => Server.MapName);
     private WcsConfig _config = new();
     private MultikillTracker? _multikills;
 
@@ -346,6 +346,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
+        _menus.Profiler = _profiler;
         _menus.PrepareBackup = PrepareBackup;
         _menus.Numbers = _damageNumbers;
         _panorama = new(_skillHud, _progression, _registry, _menus, Logger, () =>

@@ -91,7 +91,7 @@ internal sealed partial class PanoramaMenus
         PanoramaList? previous = valid && _views.TryGetValue(player.Slot, out var current)
             ? current.List : null;
         var (route, preservedPage) = PlanOpenList(valid, isBot, list, previous,
-            eligible && list.Admin && menus.IsWcsAdmin(player),
+            eligible && list.Admin && menus.CanViewAdminList(player, list),
             eligible && menus.UsesPanorama(player));
         ExecuteOpenList(route, list, preservedPage, new OpenListHandlers(
             Classic: () => menus.ShowClassicList(player, list),
@@ -222,7 +222,7 @@ internal sealed partial class PanoramaMenus
     }
 
     private void ListClick(CCSPlayerController p, PanoramaList list, string id)
-        => ListClickCore(p, p.Slot, list, id, list.Admin && menus.IsWcsAdmin(p),
+        => ListClickCore(p, p.Slot, list, id, list.Admin && menus.CanViewAdminList(p, list),
             render: () => RenderList(p, list), close: () => Close(p),
             home: () => Home(p), openList: parent => OpenList(p, parent),
             hasActiveMenu: () => MenuManager.GetActiveMenu(p) != null);

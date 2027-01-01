@@ -281,7 +281,7 @@ internal sealed partial class PanoramaMenus(SkillHud hud, ProgressionService pro
 
     private bool Current(CCSPlayerController p, View view)
         => IsViewCurrent(view.List?.Admin == true,
-            view.List?.Admin == true && menus.IsWcsAdmin(p), Server.CurrentTime,
+            view.List?.Admin == true && menus.CanViewAdminList(p, view.List), Server.CurrentTime,
             view.Deadline, view.Session.IsLoaded,
             ReferenceEquals(progression.GetTypedSession(p), view.Session),
             ReferenceEquals(registry.GetRace(view.Session.CurrentRaceKey), view.Race),

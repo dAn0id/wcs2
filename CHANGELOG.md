@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- Added an opt-in local performance profiler for slow WCS2 ticks and SQLite operations. Configure thresholds and logging cooldown in `wcs.json` and apply with `wcs_reload`.
+- Added an opt-in local performance profiler for slow WCS2 ticks and SQLite operations. Root admins can toggle it, save settings, inspect the latest 100 spikes and compare timing statistics from `!wcsadmin` in Panorama or classic menus. No Workshop update is required.
 
 ## [4.0.8] - 2027-01-01
 

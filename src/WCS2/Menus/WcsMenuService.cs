@@ -160,9 +160,12 @@ public sealed partial class WcsMenuService
     internal Func<int, bool> PanoramaAvailable { get; set; } = _ => false;
     internal bool UsesPanorama(CCSPlayerController player) => PanoramaAvailable(World.Slot(player));
 
+    internal bool CanViewAdminList(CCSPlayerController player, PanoramaList list)
+        => list.RootOnly ? Runtime.IsRoot(_updater, player) : IsWcsAdmin(player);
+
     internal void ShowClassicList(CCSPlayerController p, PanoramaList list)
     {
-        if (list.Admin && !IsWcsAdmin(p)) return;
+        if (list.Admin && !CanViewAdminList(p, list)) return;
         if (list.Definition != null) { OpenConfigured(p, list.Definition.Id, list.PrevMenu, classic: true); return; }
         if (list.Settings) { OpenSettingsMenu(p); return; }
         var menu = CreateMenu(p, list.Title, list.PrevMenu, classic: true);
@@ -2506,6 +2509,7 @@ public sealed partial class WcsMenuService
                 : "XP Multiplier Event (1x)";
             menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
 
+            menu.AddItem("Performance Profiler", (a, _) => OpenProfiler(a, menu));
             menu.AddItem("Database Management", (a, _) => OpenDatabaseMenu(a, menu));
             var backupOpt = menu.AddItem("Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
             backupOpt.PostSelectAction = PostSelectAction.Nothing;

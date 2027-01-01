@@ -5,19 +5,44 @@ using WCS2.Config;
 namespace WCS2.Core;
 
 /// <summary>Local wall-time diagnostics. Only game-thread scopes access the engine tick.</summary>
-internal sealed class PerformanceProfiler(Func<int> tickSource, TimeProvider? clock = null)
+internal sealed partial class PerformanceProfiler(Func<int> tickSource, TimeProvider? clock = null, Func<string>? mapSource = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private volatile Session? _active;
 
+    private ILogger _logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
     public void Configure(WcsConfig config, ILogger logger)
     {
-        _active = config.PerformanceProfilerEnabled
-            ? new Session(this, logger, config.PerformanceProfilerThresholdMs, config.PerformanceProfilerCooldownSeconds)
-            : null;
+        _logger = logger;
+        ApplySettings(config);
     }
 
-    public void Stop() => _active = null;
+    public void ApplySettings(WcsConfig config)
+    {
+        Stop();
+        if (!config.PerformanceProfilerEnabled) return;
+        _history.Started = _clock.GetTimestamp();
+        _active = new Session(this, _logger, config.PerformanceProfilerThresholdMs, config.PerformanceProfilerCooldownSeconds);
+    }
+
+    public void Stop()
+    {
+        var active = _active;
+        if (active == null) return;
+        _active = null;
+        _history.Duration += _clock.GetElapsedTime(_history.Started);
+        active.FinishTick(report: false);
+    }
+
+    private string CurrentMap
+    {
+        get
+        {
+            try { return mapSource?.Invoke() ?? "unknown"; }
+            catch (Exception) { return "unknown"; }
+        }
+    }
 
     // The disabled path reads one reference and returns an empty value type.
     public Scope Game(string operation, string? detail = null) =>
@@ -36,7 +61,7 @@ internal sealed class PerformanceProfiler(Func<int> tickSource, TimeProvider? cl
 
     private int CurrentTick => tickSource();
 
-    internal sealed class Session(PerformanceProfiler owner, ILogger logger, double threshold, int cooldown)
+    internal sealed partial class Session(PerformanceProfiler owner, ILogger logger, double threshold, int cooldown)
     {
         private struct Sample
         {
@@ -68,7 +93,7 @@ internal sealed class PerformanceProfiler(Func<int> tickSource, TimeProvider? cl
                 catch (Exception) { return default; } // Engine may be unavailable during teardown.
                 if (_tick != tick)
                 {
-                    if (_total >= threshold) ReportTick();
+                    FinishTick();
                     _samples.Clear();
                     _total = 0;
                     _tick = tick;
@@ -87,6 +112,7 @@ internal sealed class PerformanceProfiler(Func<int> tickSource, TimeProvider? cl
             double ms = owner._clock.GetElapsedTime(started).TotalMilliseconds;
             if (database)
             {
+                RecordDatabase(operation, ms);
                 if (ms >= threshold) ReportDatabase(operation, ms);
                 return;
             }
@@ -115,15 +141,11 @@ internal sealed class PerformanceProfiler(Func<int> tickSource, TimeProvider? cl
             return true;
         }
 
-        private void ReportTick()
+        private void ReportTick(Section[] samples)
         {
             if (!ShouldReport(_gameGate, out int suppressed)) return;
-            var sections = _samples.OrderByDescending(x => x.Value.Total).Take(8).Select(x =>
-            {
-                var name = x.Key.Detail == null ? x.Key.Operation : $"{x.Key.Operation}.{x.Key.Detail}";
-                return string.Create(CultureInfo.InvariantCulture,
-                    $"{name}={x.Value.Total:F2}ms/{x.Value.Calls}x/max={x.Value.Max:F2}ms");
-            });
+            var sections = samples.Select(x => string.Create(CultureInfo.InvariantCulture,
+                $"{x.Name}={x.Total:F2}ms/{x.Calls}x/max={x.Max:F2}ms"));
             try
             {
                 logger.LogWarning("[WCS2] [Perf] game tick={Tick} measured={Total:F2}ms suppressed={Suppressed} inclusive=[{Sections}]",

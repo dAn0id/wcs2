@@ -432,7 +432,18 @@ bind c ability
 
 ## Diagnosing slow server ticks
 
-The local performance profiler is **off by default**. To investigate a CS2 `UNEXPECTED LONG FRAME DETECTED` report, set these fields in `configs/wcs.json` and run `wcs_reload`. Set `performance_profiler_enabled` back to `false` and reload when finished.
+The local performance profiler is **off by default**. Root admins can open **`!wcsadmin` → Maintenance → Performance Profiler**. The classic menu lists **Performance Profiler** directly under `!wcsadmin`. Both use existing menu layouts and require no Workshop update.
+
+1. Select **Profiler [OFF]** to start measuring. **Warning Threshold** and **Warning Cooldown** offer presets. Changes take effect immediately and persist in `configs/wcs.json`. If saving fails, the previous settings remain active.
+2. Reproduce the slowdown. Use **Refresh** to update the current results. Select **Profiler [ON]** to pause recording while reviewing results.
+3. Open **Performance Overview** for active time, measured ticks, average, peak and P95. Slow ticks meet the configured threshold at the time of measurement. Critical ticks reach the full 64-tick budget of 15.625 ms in measured WCS2 work alone. These counts can overlap.
+4. **Recent Spikes** keeps the last 100 slow ticks, including ones suppressed in the log. Select one for server-local time, map, tick number and the eight costliest sections. Compare the tick number with CS2's `UNEXPECTED LONG FRAME DETECTED` report.
+5. **Most Expensive Operations** ranks game sections by peak cumulative time in a single tick. Select a row for call count and timings per tick in which that section ran. **Database Performance** ranks SQLite operations by peak elapsed time per call.
+6. **Reset Statistics** asks for confirmation and clears all results for the server without changing the enabled state. Statistics stay in memory while paused and survive `wcs_reload`. A plugin or server restart clears them. Only settings are saved. The standard admin audit log records setting changes.
+
+Averages and peaks cover the current recording history. P95 uses the latest 1,024 samples in each series and means that at least 95% of those measurements were at or below the displayed time. Reset before comparing runs with different settings.
+
+For custom values, edit these fields in `configs/wcs.json` and run `wcs_reload`.
 
 ```json
 {
@@ -442,7 +453,7 @@ The local performance profiler is **off by default**. To investigate a CS2 `UNEX
 }
 ```
 
-Search the WCS2 log for `[Perf]`. These are warning-level messages, so use `log_level` of `info`, `warn` or `debug`. The threshold accepts 0.1–60000 ms. The cooldown accepts 1–3600 seconds. A new configuration clears accumulated measurements and resets the cooldown.
+Search the WCS2 log for `[Perf]`. These are warning-level messages, so use `log_level` of `info`, `warn` or `debug`. The threshold accepts 0.1–60000 ms. The cooldown accepts 1–3600 seconds. Changing profiler settings resets the log cooldown and keeps recorded results.
 
 - **Game reports** show the engine tick and elapsed time spent in instrumented WCS2 callbacks. Compare the tick with the CS2 spike report. WCS2 writes the report at the first measured callback of the next observed tick. The eight most expensive sections show cumulative time, call count and the slowest individual call. For example, `Trace.Hull=3.00ms/12x/max=0.60ms` means twelve hull traces took three milliseconds in total. Sections include their children. Never add nested times together. The `measured` total counts the outer calls only.
 - **SQLite reports** measure individual operations, including waits. Database work can run concurrently with gameplay. A slow backup alone does not establish that it delayed a tick.

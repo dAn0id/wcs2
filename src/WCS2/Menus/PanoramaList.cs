@@ -53,6 +53,7 @@ internal sealed class PanoramaList(string title, BasePlugin plugin,
     internal StatsView? Stats;
     internal int Page;
     internal bool Admin;
+    internal bool RootOnly;
     internal bool Settings;
     internal MenuPage? Definition;
     internal List<MenuButton>? Buttons;
