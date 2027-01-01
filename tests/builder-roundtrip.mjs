@@ -36,12 +36,12 @@ for (const key of ["fat_guy","human_alliance","field_medic","pyromancer","undead
 assert.equal(roundTrip({key:"custom"}).enabled ?? true, true);
 
 // Exercise the same presets and non-blocking warnings as the offline editor.
-const { limitWarnings, buildRecommendedSkill, RECOMMENDED, validateAction } = new Function(
+const { limitWarnings, buildRecommendedSkill, applyRecommendedPresetToSkill, RECOMMENDED, validateAction } = new Function(
   section("const CATALOG =", "const RACE_ICONS =") +
   section("function deepClone(", "function interpolateLevels(") +
-  section("function interpolateScaled(", "function applyRecommendedPresetToSkill(") +
+  section("function interpolateScaled(", "// Random Race Generator") +
   section("const ACTION_LIMITS =", "function validateRace(") +
-  "return { limitWarnings, buildRecommendedSkill, RECOMMENDED, validateAction };"
+  "return { limitWarnings, buildRecommendedSkill, applyRecommendedPresetToSkill, RECOMMENDED, validateAction };"
 )();
 for (const name of Object.keys(RECOMMENDED)) {
   for (const ranks of [1, 8, 16]) {
@@ -49,6 +49,22 @@ for (const name of Object.keys(RECOMMENDED)) {
     assert.deepEqual(limitWarnings(skill.actions[0]), [], name);
   }
 }
+// Two actions can use the same primitive with independent custom parameters.
+const duplicate = buildRecommendedSkill("teleport");
+duplicate.trigger = "PlayerSpawn";
+duplicate.actions = [111, 222].map(range => ({type:"teleport", params:{range}}));
+const original = structuredClone(duplicate);
+for (const idx of [undefined, -1, 0.5, "1", 2]) {
+  assert.equal(applyRecommendedPresetToSkill(duplicate, "teleport", idx), false);
+}
+assert.equal(applyRecommendedPresetToSkill(duplicate, "health", 1), false);
+assert.deepEqual(duplicate, original);
+assert.equal(applyRecommendedPresetToSkill(duplicate, "teleport", 1), true);
+assert.equal(duplicate.trigger, "PlayerUltimate");
+assert.equal(duplicate.actions.length, 2);
+assert.deepEqual(duplicate.actions[0], original.actions[0]);
+assert.deepEqual(duplicate.actions[1], buildRecommendedSkill("teleport").actions[0]);
+
 const blink = buildRecommendedSkill("teleport").actions[0];
 assert.deepEqual(blink.level_values.range, [600,800,1000,1200,1400,1600,1800,2000]);
 blink.level_values.range = [63,64,2500,2501,3000,3001];

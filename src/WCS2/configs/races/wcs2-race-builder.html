@@ -1786,9 +1786,12 @@
     };
   }
 
-  function applyRecommendedPresetToSkill(skill, primKey) {
+  function applyRecommendedPresetToSkill(skill, primKey, idx) {
+    if (!Array.isArray(skill?.actions) || !Number.isInteger(idx) || idx < 0 ||
+        idx >= skill.actions.length || skill.actions[idx]?.type !== primKey ||
+        !Object.hasOwn(RECOMMENDED, primKey)) return false;
+
     const bp = RECOMMENDED[primKey];
-    if (!bp) return;
     const ml = Math.max(1, Math.min(16, parseInt(skill.max_level, 10) || 8));
     skill.trigger = bp.trigger;
     skill.required_level = bp.trigger === "PlayerUltimate" ? Math.max(skill.required_level || 0, 8) : 0;
@@ -1808,13 +1811,8 @@
       skill.description = bp.description;
     }
 
-    const presetAction = createActionForPrimitive(primKey, ml);
-    if (!skill.actions.length) {
-      skill.actions.push(presetAction);
-    } else {
-      const idx = skill.actions.findIndex(a => a.type === primKey);
-      skill.actions[idx >= 0 ? idx : 0] = presetAction;
-    }
+    skill.actions[idx] = createActionForPrimitive(primKey, ml);
+    return true;
   }
 
   // Random Race Generator (100% schema-valid, 4 distinct non-conflicting skills)
@@ -3533,11 +3531,20 @@
     `;
   }
 
-  function bindActionList(container, actionsArray, maxLevel, pathPrefix, onRerender) {
+  function bindActionList(container, actionsArray, maxLevel, pathPrefix, onRerender, skill = null) {
     actionsArray.forEach((action, idx) => {
       const box = container.querySelector(`[data-action-box="${pathPrefix}_${idx}"]`);
       if (!box) return;
       const spec = PRIM_MAP[action.type];
+
+      if (skill) {
+        box.querySelector("[data-apply-preset]")?.addEventListener("click", e => {
+          const pk = e.currentTarget.dataset.applyPreset;
+          if (skill.actions[idx] !== action || !applyRecommendedPresetToSkill(skill, pk, idx)) return;
+          onRerender();
+          showToast(`Applied recommended skill preset for "${pk}" to Action #${idx + 1}!`);
+        });
+      }
 
       box.querySelector("[data-change-prim]")?.addEventListener("click", () => {
         openPrimitivePicker(newKey => {
@@ -4138,19 +4145,10 @@
             updatePreview();
           });
         });
-        card.querySelectorAll("[data-apply-preset]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const pk = btn.dataset.applyPreset;
-            applyRecommendedPresetToSkill(s, pk);
-            renderSkillsTab();
-            updatePreview();
-            showToast(`Applied recommended skill preset for "${pk}"!`);
-          });
-        });
         bindActionList(card, s.actions, s.max_level, `sk_${si}`, () => {
           renderSkillsTab();
           updatePreview();
-        });
+        }, s);
       }
     });
   }
