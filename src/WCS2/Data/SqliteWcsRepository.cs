@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -14,7 +13,7 @@ namespace WCS2.Data;
 /// race/skill subsets) and is bounded, so a stalled writer cannot grow memory without limit
 /// or replay a backlog of stale snapshots.
 /// </summary>
-public sealed class SqliteWcsRepository : IWcsRepository
+public sealed partial class SqliteWcsRepository : IWcsRepository
 {
     private const int MaxDisconnectedRecoveryAttempts = 2;
     // Hard bounds for the write queue: far above any server's player/race count, so hitting
@@ -66,6 +65,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly SemaphoreSlim _writeSignal = new(0);
     // Serializes online backups so menu and console triggers can never race
     // the same-second file-name suffix check or the rotation prune.
+    internal int BackupKeep { get; init; } = 28;
+    internal bool ApplyPendingRestore { get; init; } = true;
+    private readonly Dictionary<ulong, HashSet<string>> _failedSaves = new();
+    private bool _writerFailed;
     private readonly SemaphoreSlim _backupGate = new(1, 1);
     private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
     private long _nextSeq;
@@ -294,8 +297,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
         string dir = Path.GetDirectoryName(fullPath) ?? ".";
         Directory.CreateDirectory(dir);
 
+        if (ApplyPendingRestore && RestorePending)
+            await ApplyRestoreAsync(fullPath);
+
         bool exists = File.Exists(fullPath);
         long length = exists ? new FileInfo(fullPath).Length : 0;
+        if (length == 0 && ListBackups().Count > 0)
+            throw new InvalidDataException("Missing or empty database with existing backups. Inspect files before recovery.");
         if (exists && length > 0)
         {
             var probe = await ProbeDatabaseAsync(fullPath);
@@ -342,15 +350,18 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     ", which migrations cannot recreate. Refusing to modify it; restore a backup.");
                 return;
             }
+            if (probe.HasWcsTables && probe.MigrationNeeded)
+                await CreateBackupAsync(BackupKeep);
         }
 
         await ApplySchemaAndMigrationsAsync();
     }
 
-    private async Task ApplySchemaAndMigrationsAsync()
+    private async Task ApplySchemaAndMigrationsAsync(string? stagingPath = null)
     {
-        using var conn = OpenConnection();
+        using var conn = stagingPath == null ? OpenConnection() : OpenExisting(stagingPath);
         await conn.ExecuteAsync("PRAGMA journal_mode=WAL;");
+        using var tx = conn.BeginTransaction();
         const string schema = """
             CREATE TABLE IF NOT EXISTS players (
                 steamid INTEGER PRIMARY KEY,
@@ -434,102 +445,102 @@ public sealed class SqliteWcsRepository : IWcsRepository
             CREATE INDEX IF NOT EXISTS idx_admin_log_ts ON admin_log(timestamp_utc DESC, id DESC);
             """;
 
-        await conn.ExecuteAsync(schema);
+        await conn.ExecuteAsync(schema, transaction: tx);
 
         // Idempotent schema migrations for existing databases
-        var existingCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('players');"))
+        var existingCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('players');", transaction: tx))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!existingCols.Contains("ultimate_notifications"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_notifications TEXT NOT NULL DEFAULT '';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_notifications TEXT NOT NULL DEFAULT '';", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added ultimate_notifications column.");
         }
         if (!existingCols.Contains("skill_sounds"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sounds INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sounds INTEGER NOT NULL DEFAULT 1;", transaction: tx);
         if (!existingCols.Contains("effect_quality"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effect_quality INTEGER NOT NULL DEFAULT 3;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effect_quality INTEGER NOT NULL DEFAULT 3;", transaction: tx);
         if (!existingCols.Contains("skill_sound_volume"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sound_volume INTEGER NULL;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_sound_volume INTEGER NULL;", transaction: tx);
         if (!existingCols.Contains("ultimate_sounds"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_sounds INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN ultimate_sounds INTEGER NOT NULL DEFAULT 1;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added ultimate_sounds column.");
         }
         if (!existingCols.Contains("menu_select_key"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN menu_select_key TEXT NOT NULL DEFAULT 'F';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN menu_select_key TEXT NOT NULL DEFAULT 'F';", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added menu_select_key column.");
         }
         if (!existingCols.Contains("kill_recap_seconds"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_seconds INTEGER NOT NULL DEFAULT 7;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_seconds INTEGER NOT NULL DEFAULT 7;", transaction: tx);
         if (!existingCols.Contains("kill_recap_enabled"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN kill_recap_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added kill_recap_enabled column.");
         }
         if (!existingCols.Contains("shop_auto_buy"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN shop_auto_buy INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN shop_auto_buy INTEGER NOT NULL DEFAULT 0;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added shop_auto_buy column.");
         }
         if (!existingCols.Contains("weekly_hud_enabled"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_hud_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_hud_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
         if (!existingCols.Contains("hud_preference"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN hud_preference TEXT;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN hud_preference TEXT;", transaction: tx);
         if (!existingCols.Contains("effects_hud_enabled"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effects_hud_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN effects_hud_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
         if (!existingCols.Contains("weekly_hud_position"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_hud_position INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_hud_position INTEGER NOT NULL DEFAULT 0;", transaction: tx);
         if (!existingCols.Contains("skill_hud_position"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_hud_position INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN skill_hud_position INTEGER NOT NULL DEFAULT 0;", transaction: tx);
         if (!existingCols.Contains("item_hud_enabled"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN item_hud_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN item_hud_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
 
         if (!existingCols.Contains("spawn_text_enabled"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN spawn_text_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN spawn_text_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added spawn_text_enabled column.");
         }
         if (!existingCols.Contains("spectator_info_enabled"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN spectator_info_enabled INTEGER NOT NULL DEFAULT 1;");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN spectator_info_enabled INTEGER NOT NULL DEFAULT 1;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added spectator_info_enabled column.");
         }
         if (!existingCols.Contains("favorite_races"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN favorite_races TEXT NOT NULL DEFAULT '';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN favorite_races TEXT NOT NULL DEFAULT '';", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added favorite_races column.");
         }
         if (!existingCols.Contains("quest_date"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_date TEXT NOT NULL DEFAULT '';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_date TEXT NOT NULL DEFAULT '';", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added quest_date column.");
         }
         if (!existingCols.Contains("weekly_progress"))
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_progress TEXT NOT NULL DEFAULT '';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN weekly_progress TEXT NOT NULL DEFAULT '';", transaction: tx);
         if (!existingCols.Contains("quest_progress"))
         {
-            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_progress TEXT NOT NULL DEFAULT '';");
+            await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN quest_progress TEXT NOT NULL DEFAULT '';", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite players table: added quest_progress column.");
         }
 
-        var existingRaceCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('races');"))
+        var existingRaceCols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('races');", transaction: tx))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!existingRaceCols.Contains("prestige"))
         {
-            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added prestige column.");
         }
         if (!existingRaceCols.Contains("prestige_granted"))
-            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige_granted INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN prestige_granted INTEGER NOT NULL DEFAULT 0;", transaction: tx);
         if (!existingRaceCols.Contains("mastery_kills"))
         {
-            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_kills INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_kills INTEGER NOT NULL DEFAULT 0;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added mastery_kills column.");
         }
         if (!existingRaceCols.Contains("mastery_tier"))
         {
-            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_tier INTEGER NOT NULL DEFAULT 0;");
+            await conn.ExecuteAsync("ALTER TABLE races ADD COLUMN mastery_tier INTEGER NOT NULL DEFAULT 0;", transaction: tx);
             _logger.LogInformation("[WCS2] Migrated SQLite races table: added mastery_tier column.");
         }
 
@@ -537,7 +548,6 @@ public sealed class SqliteWcsRepository : IWcsRepository
         bool addTotal = !existingCols.Contains("total_level");
         if (migrateLevels || addTotal)
         {
-            using var tx = conn.BeginTransaction();
             if (addTotal)
                 await conn.ExecuteAsync("ALTER TABLE players ADD COLUMN total_level INTEGER NOT NULL DEFAULT 0;", transaction: tx);
             if (migrateLevels)
@@ -557,7 +567,6 @@ public sealed class SqliteWcsRepository : IWcsRepository
                     (SELECT SUM(r.level + r.prestige_levels) FROM races r WHERE r.steamid = players.steamid), 0))
                 WHERE total_level = 0 OR EXISTS (SELECT 1 FROM races r WHERE r.steamid = players.steamid AND r.prestige > 0)
                 """, transaction: tx);
-            tx.Commit();
         }
 
         // Stamp the schema version only after schema + migrations succeeded. The
@@ -565,31 +574,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
         // so this can never stamp a newer database down.
         await conn.ExecuteAsync(
             "INSERT INTO settings (setting, value) VALUES ('schema_version', @version) ON CONFLICT(setting) DO UPDATE SET value = @version;",
-            new { version = CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture) });
+            new { version = CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture) }, tx);
 
-        // A failed integrity check must not hard-block startup: reads may still be
-        // partially possible, and the admin needs the log line plus a restore hint.
-        try
-        {
-            string checkResult = await CheckIntegrityAsync(conn);
-            if (string.Equals(checkResult, "ok", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogInformation("[WCS2] SQLite database initialized cleanly (quick_check: ok).");
-            }
-            else
-            {
-                _logger.LogError(
-                    "[WCS2] SQLite quick_check reported: {Result}. The database file may be damaged; " +
-                    "consider restoring the newest wcs_db_backup snapshot before players lose progress.",
-                    checkResult);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "[WCS2] SQLite quick_check failed to run; the database file may be damaged. " +
-                "Consider restoring the newest wcs_db_backup snapshot before players lose progress.");
-        }
+        var check = await conn.QueryAsync<string>("PRAGMA quick_check;", transaction: tx);
+        if (!check.SequenceEqual(new[] { "ok" }))
+            throw new InvalidDataException("SQLite quick_check failed during initialization.");
+        tx.Commit();
+        _logger.LogInformation("[WCS2] SQLite database initialized cleanly (quick_check: ok).");
     }
 
     /// <summary>
@@ -695,7 +686,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             }
 
             var missingCore = new List<string>();
-            bool migrationNeeded = schemaVersion == null || schemaVersion < CurrentSchemaVersion;
+            bool migrationNeeded = schemaVersion == null || schemaVersion < CurrentSchemaVersion ||
+                !tables.IsSupersetOf(new[] { "players", "races", "skills", "race_stats", "admin_log", "settings" });
             foreach (var (table, coreColumns) in CoreSchema)
             {
                 if (!tables.Contains(table)) continue;
@@ -747,7 +739,8 @@ public sealed class SqliteWcsRepository : IWcsRepository
             throw new InvalidOperationException($"Database degraded mode: {DegradedReason}");
 
         // Drain any queued background writes first so fast reconnects (e.g. `retry`) never read stale pre-disconnect data
-        await FlushAsync();
+        if (!await FlushAsync(TimeSpan.FromSeconds(5), steamId))
+            throw new InvalidOperationException("Previous player writes are unconfirmed. Retry loading later.");
 
         if (IsDisposed)
             throw new ObjectDisposedException(nameof(SqliteWcsRepository));
@@ -938,6 +931,14 @@ public sealed class SqliteWcsRepository : IWcsRepository
         try
         {
             await SavePlayerWithRetryAsync(pCopy, rCopy, sCopy);
+            lock (_queueGate)
+            {
+                if (_failedSaves.TryGetValue(pCopy.SteamId, out var missing))
+                {
+                    missing.ExceptWith(rCopy.Select(r => r.RaceKey));
+                    if (missing.Count == 0) _failedSaves.Remove(pCopy.SteamId);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -948,6 +949,13 @@ public sealed class SqliteWcsRepository : IWcsRepository
             var failedRaces = rCopy.Count > 0
                 ? rCopy.Select(r => r.RaceKey).ToList()
                 : (IReadOnlyList<string>)Array.Empty<string>();
+
+            lock (_queueGate)
+            {
+                if (!_failedSaves.TryGetValue(pCopy.SteamId, out var missing))
+                    _failedSaves[pCopy.SteamId] = missing = new(StringComparer.OrdinalIgnoreCase);
+                missing.UnionWith(failedRaces);
+            }
 
             int recoveryScheduled = 0;
             void ScheduleDisconnectedRecovery()
@@ -1370,6 +1378,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
             int races = await conn.ExecuteAsync("DELETE FROM races WHERE steamid = @Id;", new { Id = id }, tx);
             int players = await conn.ExecuteAsync("DELETE FROM players WHERE steamid = @Id;", new { Id = id }, tx);
             tx.Commit();
+            lock (_queueGate) _failedSaves.Remove(steamId);
             tcs.TrySetResult(new PlayerDataRowCounts(players, races, skills));
         }
         catch (Exception ex)
@@ -1655,6 +1664,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 }
                 catch (Exception ex)
                 {
+                    lock (_queueGate) _writerFailed = true;
                     _logger.LogError(ex, "[WCS2] SQLite background write failed.");
                 }
 
@@ -1714,13 +1724,16 @@ public sealed class SqliteWcsRepository : IWcsRepository
 
     // Internal timeout seam so tests can exercise the blocked-writer path without
     // waiting out the production 5s flush timeout.
-    internal async Task<bool> FlushAsync(TimeSpan timeout)
+    internal async Task<bool> FlushAsync(TimeSpan timeout, ulong? player = null)
     {
+        // Queue completion alone does not mean that a failed save has been recovered.
+        bool Confirmed() => !_writerFailed && (player.HasValue
+            ? !_failedSaves.ContainsKey(player.Value) : _failedSaves.Count == 0);
         TaskCompletionSource tcs;
         lock (_queueGate)
         {
             if (IsDisposed || IsDegraded || !_accepting) return false;
-            if (_completedSeq >= _nextSeq) return true;
+            if (_completedSeq >= _nextSeq) return Confirmed();
             tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _flushWaiters.Add((_nextSeq, tcs));
         }
@@ -1728,7 +1741,7 @@ public sealed class SqliteWcsRepository : IWcsRepository
         try
         {
             await tcs.Task.WaitAsync(timeout);
-            return true;
+            lock (_queueGate) return Confirmed();
         }
         catch (TimeoutException)
         {
@@ -1739,131 +1752,6 @@ public sealed class SqliteWcsRepository : IWcsRepository
                 timeout.TotalSeconds);
             return false;
         }
-    }
-
-    // --- Online Backup (wcs_db_backup) ---
-
-    /// <summary>
-    /// Snapshot file name for a database file at a point in time, e.g.
-    /// <c>wcs2.backup-20261218-223700Z.sqlite</c>. The UTC timestamp sorts
-    /// lexicographically, which the rotation below relies on.
-    /// </summary>
-    internal static string BuildBackupFileName(string databaseFileName, DateTimeOffset utcNow)
-    {
-        string name = Path.GetFileNameWithoutExtension(databaseFileName);
-        string ext = Path.GetExtension(databaseFileName);
-        return $"{name}.backup-{utcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}Z{ext}";
-    }
-
-    /// <summary>
-    /// Picks the snapshots to delete so only the newest <paramref name="keep"/>
-    /// remain. Only files matching this database's exact backup naming pattern
-    /// are considered; anything else in the directory is never touched.
-    /// </summary>
-    internal static List<string> SelectBackupsToPrune(
-        IEnumerable<string> fileNames, string databaseFileName, int keep)
-    {
-        string name = Regex.Escape(Path.GetFileNameWithoutExtension(databaseFileName));
-        string ext = Regex.Escape(Path.GetExtension(databaseFileName));
-        var pattern = new Regex(
-            $"^{name}\\.backup-\\d{{8}}-\\d{{6}}Z(-\\d+)?{ext}$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        var backups = fileNames
-            .Where(f => pattern.IsMatch(Path.GetFileName(f)))
-            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        int excess = backups.Count - Math.Max(1, keep);
-        return excess <= 0 ? new List<string>() : backups.Take(excess).ToList();
-    }
-
-    public Task<DbBackupResult> CreateBackupAsync(int keep)
-        => CreateBackupAsync(keep, TimeSpan.FromSeconds(5));
-
-    // Internal flush-timeout seam for the blocked-writer test (see FlushAsync).
-    internal async Task<DbBackupResult> CreateBackupAsync(int keep, TimeSpan flushTimeout)
-    {
-        await _backupGate.WaitAsync();
-        try
-        {
-            return await CreateBackupCoreAsync(keep, flushTimeout);
-        }
-        finally
-        {
-            _backupGate.Release();
-        }
-    }
-
-    private async Task<DbBackupResult> CreateBackupCoreAsync(int keep, TimeSpan flushTimeout)
-    {
-        if (IsDegraded)
-            throw new InvalidOperationException($"Database backup unavailable in degraded mode: {DegradedReason}");
-
-        // Drain queued saves first so the snapshot includes everything accepted so far.
-        // WCS-114: an unconfirmed flush (timeout / disposed) must fail the backup
-        // explicitly - no snapshot and no rotation, so older complete backups are
-        // never pruned by an incomplete one and success is never reported falsely.
-        if (!await FlushAsync(flushTimeout))
-        {
-            _logger.LogWarning(
-                "[WCS2] Database backup aborted: queued writes could not be flushed within {TimeoutSeconds}s, snapshot would be incomplete. Existing backups were left untouched.",
-                flushTimeout.TotalSeconds);
-            throw new InvalidOperationException(
-                $"Database backup aborted: queued writes could not be flushed within {flushTimeout.TotalSeconds:0.#}s, " +
-                "so the snapshot would be incomplete. No snapshot was written and existing backups were not rotated; retry when write load settles.");
-        }
-
-        string fullDbPath = Path.GetFullPath(_databasePath);
-        string dir = Path.GetDirectoryName(fullDbPath) ?? ".";
-        string dbFileName = Path.GetFileName(fullDbPath);
-        Directory.CreateDirectory(dir);
-
-        string backupPath = Path.Combine(dir, BuildBackupFileName(dbFileName, DateTimeOffset.UtcNow));
-        // VACUUM INTO refuses an existing target; same-second repeats get a suffix.
-        for (int suffix = 2; File.Exists(backupPath); suffix++)
-        {
-            string ext = Path.GetExtension(backupPath);
-            backupPath = backupPath[..^ext.Length] + $"-{suffix}{ext}";
-        }
-
-        try
-        {
-            // Own connection: in WAL mode the read snapshot does not block the
-            // single writer, and VACUUM INTO produces a consistent standalone
-            // copy (unlike copying the file while the WAL is active).
-            using var conn = OpenConnection();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "VACUUM INTO $path;";
-            cmd.Parameters.AddWithValue("$path", backupPath);
-            await cmd.ExecuteNonQueryAsync();
-        }
-        catch
-        {
-            try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { /* best-effort cleanup */ }
-            throw;
-        }
-
-        long size = new FileInfo(backupPath).Length;
-
-        int pruned = 0;
-        foreach (string stale in SelectBackupsToPrune(Directory.EnumerateFiles(dir), dbFileName, keep))
-        {
-            try
-            {
-                File.Delete(stale);
-                pruned++;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[WCS2] Failed to prune old database backup '{Path}'.", stale);
-            }
-        }
-
-        _logger.LogInformation(
-            "[WCS2] Database backup written to '{Path}' ({Size} bytes, {Pruned} old backup(s) pruned).",
-            backupPath, size, pruned);
-        return new DbBackupResult(backupPath, size, pruned);
     }
 
     public void Dispose()

@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "4.0.7";
+    public override string ModuleVersion => "4.0.8";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -287,7 +287,11 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             PluginEventDecisions.MaxSkillPointsForRace(
                 _registry.GetRace(key)?.Skills?.Sum(s => s?.MaxLevel ?? 0),
                 _registry.DisabledRaces.FirstOrDefault(r =>
-                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)));
+                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)))
+        {
+            BackupKeep = _config.DatabaseBackupKeep,
+            ApplyPendingRestore = !hotReload
+        };
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
@@ -322,11 +326,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
-        _updater = new UpdateService(this, _config, _log);
+        _updater = new UpdateService(this, _config, _log) { BeforeInstallAsync = BackupBeforeUpdateAsync };
         _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
         _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
 
+        _menus.PrepareBackup = PrepareBackup;
         _menus.Numbers = _damageNumbers;
         _panorama = new(_skillHud, _progression, _registry, _menus, Logger, () =>
         {
@@ -2814,6 +2819,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             });
         });
 
+        RegisterDatabaseCommands();
+
         // Online SQLite backup with rotation (console/root-admin only, like wcs_race_stats)
         GuardedAddCommand("wcs_db_backup", "Create a timestamped online backup of the WCS2 database (console/root-admin only)", (p, info) =>
         {
@@ -2829,6 +2836,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             AuditAdminAction(p, "db_backup", 0UL, PluginReplyLogic.AuditDbBackup(keep));
 
             void Reply(string message) => ScheduleCallerReply(slot, steamId, message);
+
+            if (!PrepareBackup())
+            {
+                Reply("Database backup aborted because player or stats writes were rejected.");
+                return;
+            }
 
             // VACUUM INTO off the game thread; reply marshalled back via
             // Server.NextWorldUpdate so console/RCON also answers on a
@@ -4103,7 +4116,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         // Periodic background flush of dirty player sessions
         try { _saveTimer?.Kill(); } catch { }
-        _saveTimer = GuardedAddTimer("save timer", 60f, () => { _progression.SaveAllDirty(); _raceStats.Flush(); }, TimerFlags.REPEAT);
+        _saveTimer = GuardedAddTimer("save timer", 60f, SaveAndCheckBackupTimer, TimerFlags.REPEAT);
 
         // Periodic bot ability / ultimate triggers
         try { _botAbilityTimer?.Kill(); } catch { }

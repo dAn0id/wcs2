@@ -35,6 +35,7 @@ public sealed partial class WcsMenuService
     // Tracks the last upgraded skill per (player, race) so reopening !spendskills restores the WASD cursor
     private readonly Dictionary<(ulong SteamId, string RaceKey), string> _lastSpendSkillByPlayer = new();
     // 1 while a menu-triggered database backup is running (double-click guard)
+    internal Func<bool>? PrepareBackup { get; set; }
     private int _dbBackupInFlight;
     // Per-player rate limit + in-flight dedup for leaderboard/rank queries (M16)
     internal readonly QueryRateLimiter QueryLimiter = new();
@@ -2505,6 +2506,7 @@ public sealed partial class WcsMenuService
                 : "XP Multiplier Event (1x)";
             menu.AddItem(xpEventLabel, (a, _) => OpenXpMultiplierMenu(a, menu));
 
+            menu.AddItem("Database Management", (a, _) => OpenDatabaseMenu(a, menu));
             var backupOpt = menu.AddItem("Backup SQLite Database", (a, opt) => StartAdminDbBackup(a, opt));
             backupOpt.PostSelectAction = PostSelectAction.Nothing;
             SetOptionDescription(menu, backupOpt, "Online snapshot next to the database (same as wcs_db_backup).");
@@ -2584,6 +2586,12 @@ public sealed partial class WcsMenuService
         {
             opt.PostSelectAction = PostSelectAction.Close;
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can back up the database.");
+            return;
+        }
+
+        if (PrepareBackup?.Invoke() == false)
+        {
+            _effects.PrintChat(admin, "Backup aborted. Player or stats writes were rejected.");
             return;
         }
 

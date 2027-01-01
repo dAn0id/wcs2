@@ -57,6 +57,8 @@ public sealed class RaceStatsService
     }
 
     /// <summary>Drains the in-memory buffer into the repository's background writer queue.</summary>
+    internal bool HasPendingStats { get { lock (_gate) return _pending.Count != 0; } }
+
     public void Flush()
     {
         List<RaceStatsRecord> deltas;

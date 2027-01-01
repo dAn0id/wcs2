@@ -70,6 +70,8 @@ public sealed partial class WcsMenuService
         backup = Card(list, "SQLite Backup", "bank", root ? a => StartAdminDbBackup(a, backup!) : null,
             root ? "Create a database copy" : "Root only", "blue");
         backup.PostSelectAction = PostSelectAction.Nothing;
+        Card(list, "Database Management", "bank", root ? a => OpenDatabaseMenu(a, list) : null,
+            root ? "Check, verify or restore" : "Root only");
         Card(list, "Validate Configs", "report", a => { if (IsWcsAdmin(a)) _validateConfigs(a); }, "Dry run");
         Card(list, "Workshop", "map", a => OpenWorkshopDownloads(a, list), "Download settings");
         Card(list, "Reload WCS Mod", "refresh", a => Confirm(a, list, "Reload WCS Mod?", "WCS2", "Reload server configuration", q =>

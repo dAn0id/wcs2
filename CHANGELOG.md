@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.8] - 2027-01-01
+
+- Updated the offline HTML Race Builder with the 600–2,000 unit teleport preset and per-level warnings for fixed runtime limits. Export preserves custom values.
+- Added scheduled, verified SQLite snapshots with a six-hour default interval and 28 shared retention slots. Existing retention settings still apply.
+- Require a backup before built-in updates, database migrations and confirmed restores. Root admins can verify and stage snapshots for restart through the admin menu or `wcs_db_*` commands.
+- Fixed same-second backup rotation and blocked stale player loads and backups after unconfirmed saves. Schema migrations now run in a transaction.
+
 ## [4.0.7] - 2027-01-01
 
 ### Fixed

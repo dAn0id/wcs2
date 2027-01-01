@@ -961,6 +961,25 @@ public sealed class UpdateInstallHttpTests
     }
 
     [Fact]
+    public async Task Install_BackupFailurePreventsReplacement()
+    {
+        using var h = new UpdateHarness();
+        SeedModule(h);
+        h.RouteRelease(h.NewerTag);
+        RouteDownloads(h, ReleaseZip(h));
+        bool invoked = false;
+        h.Svc.BeforeInstallAsync = () =>
+        {
+            invoked = true;
+            throw new IOException("Backup failed");
+        };
+        await h.Svc.InstallLatestUpdateAsync(null);
+        Assert.True(invoked);
+        Assert.Equal("old dll", File.ReadAllText(Path.Combine(h.ModuleDir, "WCS2.dll")));
+        Assert.False(Directory.Exists(Path.Combine(h.ModuleDir, ".update_tmp")));
+    }
+
+    [Fact]
     public async Task Install_NotAZip_Aborts()
     {
         using var h = new UpdateHarness();

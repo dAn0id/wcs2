@@ -168,7 +168,7 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 | Tier | How to Grant | Permissions |
 | --- | --- | --- |
 | **WCS Admin** | `@wcs/admin` flag in `admins.json` | Player management in `!wcsadmin` (give/take XP, levels, bank levels, force race change, reset skills, Admin Settings, Validate Configs Dry-Run), `wcs_reload [validate]`, `wcs_playerinfo`, `wcs_list_races`, `wcs_export_race`, `wcs_dump_player`, `wcs_top [limit|race] [limit]`, `wcs_give_xp`, `wcs_give_bank`, `wcs_set_race`, `wcs_reset_skills`, `wcs_set_level`, `wcs_set_bank` |
-| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`Compare Default Configs`** (`wcs_sync_defaults`), **`Backup SQLite Database`** (`wcs_db_backup`), **`XP Multiplier Event`** (`wcs_xp_multiplier`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, `wcs_forget_player`, `wcs_export_player`, and `wcs_tracetest` |
+| **Root Admin** | `@css/root` flag in `admins.json` **or** SteamID64 in `configs/wcs.json` (`admin_steam_ids`) | All WCS Admin permissions **plus** exclusive access to **WCS2 In-Game Updates** (`WCS2 Updates` in `!wcsadmin`, once-per-map update chat alert on team join, `wcs_update_check`, `wcs_update` / `wcs_update_install`, download/verify/install releases), **`Compare Default Configs`** (`wcs_sync_defaults`), **[SQLite backups and recovery](#sqlite-backups-and-recovery)** (`wcs_db_*`), **`XP Multiplier Event`** (`wcs_xp_multiplier`), `wcs_race_stats [csv|reset]`, `wcs_admin_log`, `wcs_status`, `wcs_forget_player`, `wcs_export_player`, and `wcs_tracetest` |
 
 > Only **Root Admins** (`@css/root` or `admin_steam_ids`) can check for and install `WCS2` updates in-game; `@wcs/admin` alone cannot trigger updates.
 
@@ -301,7 +301,7 @@ Matching patterns do not establish that the engine's calling convention and data
   - `wcs_reload [validate]` — Reloads `wcs.json`, `defaults/configs/gamedata.json`, `configs/gamedata.override.json`, `items.json`, and all `races/*.json` live without restarting the server. Pass `validate` for a dry-run into a disposable registry that reports skipped files, unknown primitives/handlers, and clamped values with file/field without changing live state.
   - `wcs_status` — Prints a compact support/diagnostic summary (plugin version, loaded races/categories/items, `default_race` check, database file & size, native tracer status, and loaded/total sessions; excludes secrets and SteamIDs) (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace from a living T or CT player or bot and logs symbol resolution sources and hit results (`@css/root` / `admin_steam_ids` / server console / RCON; respects the `use_native_trace` kill-switch).
-  - `wcs_db_backup` — Creates a consistent timestamped online snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`, via `VACUUM INTO` after flushing pending saves; no server stop) and prunes older snapshots beyond `database_backup_keep` in `wcs.json` (default 5) (`@css/root` / `admin_steam_ids` / server console / RCON; also available in `!wcsadmin` -> **`Backup SQLite Database`**).
+  - `wcs_db_backup` — Creates a consistent timestamped online snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`, via `VACUUM INTO` after flushing pending saves; no server stop) and prunes older snapshots beyond `database_backup_keep` in `wcs.json` (default 28) (`@css/root` / `admin_steam_ids` / server console / RCON; also available in `!wcsadmin` -> **`Backup SQLite Database`**).
   - `wcs_race_stats [csv|reset]` — Prints per-race balance statistics (picks = human spawns with the race active, kills, deaths, K/D; human-vs-human only, bots/suicides/world deaths excluded) from the local SQLite `race_stats` table, exports as CSV (`csv`), or clears counters (`reset`) (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Queries, sets, or resets a temporary runtime XP multiplier event with optional UTC auto-expiry (`@css/root` / `admin_steam_ids` / server console / RCON; presets also available in `!wcsadmin` -> **`XP Multiplier Event`**).
   - `wcs_playerinfo <name|steamid64>` — Inspects an online or offline player's active race, level, prestige, total level, bank, and race breakdown (WCS Admin / Root Admin / server console / RCON).
@@ -334,7 +334,7 @@ Matching patterns do not establish that the engine's calling convention and data
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.7)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.8)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -407,7 +407,7 @@ bind c ability
 - `wcs_update` / `wcs_update_install` — Check GitHub (when needed), download, SHA256-verify, atomically install the latest `WCS2` release, and trigger hot-reload (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_sync_defaults [list|patch|all|<file>]` — List pending default configs (`list` / no args), patch missing top-level `wcs.json` keys from the bundled default (`patch`, keeps existing values/comments, writes `wcs.json.bak` first), install all (`all`), or install a single default race / `items.json` from `defaults/configs/` (the replaced file is backed up to `<file>.bak` first) and live-reload `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_status` — Print compact diagnostic status (version, content counts, `default_race`, DB size, tracer state, sessions; `@css/root` / `admin_steam_ids` / server console / RCON).
-- `wcs_db_backup` — Create a timestamped online backup of the SQLite database with rotation (`database_backup_keep`, default 5) (`@css/root` / `admin_steam_ids` / server console / RCON).
+- `wcs_db_backup` — Create a timestamped online backup of the SQLite database with rotation (`database_backup_keep`, default 28) (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_tracetest` — Run a live Source 2 Line + Player-BBox Hull trace self-test from a living T or CT player or bot (`@css/root` / `admin_steam_ids` / server console / RCON; respects `use_native_trace`).
 - `wcs_race_stats [csv|reset]` — Print, export (`csv`), or reset (`reset`) per-race picks/kills/deaths/K-D balance statistics from local SQLite (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_xp_multiplier [<0.1..10.0> [minutes]|reset]` — Get, set, or reset the runtime XP multiplier event (`@css/root` / `admin_steam_ids` / server console / RCON).
@@ -429,6 +429,37 @@ bind c ability
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
+
+## SQLite backups and recovery
+
+Root admins can use `!wcsadmin` → **Maintenance** → **SQLite Backup** or **Database Management**. The classic menu lists **Backup SQLite Database** and **Database Management** directly. The commands below also work from the server console or RCON.
+
+| Command | Purpose |
+| --- | --- |
+| `wcs_db_status` | Show database health mode, backup count, retention, interval and pending restore status. |
+| `wcs_db_check` | Run full SQLite integrity, foreign key and WCS2 compatibility checks. |
+| `wcs_db_backup` | Save pending player progress and create a verified online snapshot. |
+| `wcs_db_backups` | List exact snapshot filenames, newest first. |
+| `wcs_db_verify <filename>` | Check a local snapshot without scheduling a restore. |
+| `wcs_db_restore <filename> confirm` | Stage a verified copy for the next cold plugin load. Restart the server to apply it. |
+| `wcs_db_cancel_restore` | Remove the pending copy before restarting. |
+
+The shipped `configs/wcs.json` includes these settings.
+
+```json
+{
+  "database_backup_keep": 28,
+  "database_backup_interval_hours": 6
+}
+```
+
+All snapshots share one limit (minimum 1). Existing configurations retain their values, including the previous default of 5. At four scheduled backups per day, 28 slots cover about a week. Extra snapshots shorten that history. Set the interval to 1–168 hours or use 0 to disable only the schedule. The save timer checks the newest snapshot on disk every minute while running. If none exists or the interval has elapsed, it starts a backup. A hibernating server may defer the check until it wakes up.
+
+The built-in updater requires a successful backup before installing files. This protection starts with updates **initiated by a build containing this feature**. Back up manually before installing this build or replacing files externally. WCS2 also backs up existing WCS2 data before schema migrations. Failed migrations roll back. Snapshots are stored next to the database under `data/`. Plan for temporary copies and keep separate off-host copies to protect against disk loss.
+
+**Restoring replaces all progress, including changes made after confirmation.** Schedule downtime, verify the selected filename, confirm, then restart promptly. Hot reload skips the restore. WCS2 rechecks the staged copy and creates a safety snapshot of the latest database before the switch. With one slot this may replace the original selected snapshot. The staged copy is independent. A pending restore blocks the built-in updater.
+
+If startup reports degraded mode, inspect the log, disk space, permissions and other processes first. A failed restore can be cancelled before another restart. For offline recovery, stop every process using the database. Preserve the entire data directory, including any `-wal`, `-shm`, `-journal` and `.restore-pending` files. Move the original database and all its sidecars and pending copy aside together. Copy a verified standalone backup to the configured `database_file` name with the correct ownership and permissions. Start WCS2, run `wcs_db_check` and check player progress before reopening the server.
 
 ## Change Race sidebar
 

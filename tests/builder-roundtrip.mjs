@@ -34,3 +34,41 @@ for (const key of ["fat_guy","human_alliance","field_medic","pyromancer","undead
   }
 }
 assert.equal(roundTrip({key:"custom"}).enabled ?? true, true);
+
+// Exercise the same presets and non-blocking warnings as the offline editor.
+const { limitWarnings, buildRecommendedSkill, RECOMMENDED, validateAction } = new Function(
+  section("const CATALOG =", "const RACE_ICONS =") +
+  section("function deepClone(", "function interpolateLevels(") +
+  section("function interpolateScaled(", "function applyRecommendedPresetToSkill(") +
+  section("const ACTION_LIMITS =", "function validateRace(") +
+  "return { limitWarnings, buildRecommendedSkill, RECOMMENDED, validateAction };"
+)();
+for (const name of Object.keys(RECOMMENDED)) {
+  for (const ranks of [1, 8, 16]) {
+    const skill = buildRecommendedSkill(name, ranks);
+    assert.deepEqual(limitWarnings(skill.actions[0]), [], name);
+  }
+}
+const blink = buildRecommendedSkill("teleport").actions[0];
+assert.deepEqual(blink.level_values.range, [600,800,1000,1200,1400,1600,1800,2000]);
+blink.level_values.range = [63,64,2500,2501,3000,3001];
+const errors = [], warnings = [];
+validateAction(blink, "Blink", errors, warnings);
+assert.deepEqual(errors, []);
+assert.equal(warnings.length, 1);
+assert.match(warnings[0], /L1 63 → 64.*L4 2501 → 2500.*L6 3001 → 2500/);
+assert.deepEqual(roundTrip({...race,spawn_actions:[blink]}).spawn_actions[0].level_values.range,
+  [63,64,2500,2501,3000,3001]);
+blink.params.mode = "push";
+assert.deepEqual(limitWarnings(blink)[0].ranks, [5]);
+const jump = {type:"longjump", params:{multiplier:5}, level_values:{multiplier:[0.1,1,2.5,2.7,3,3.1]}};
+assert.deepEqual(limitWarnings(jump)[0].ranks, [3,4,5]);
+jump.params.mode = "set";
+assert.deepEqual(limitWarnings(jump)[0].ranks, [0,5]);
+jump.level_values.multiplier = [];
+assert.match(limitWarnings(jump)[0].message, /5 → 3/);
+assert.deepEqual(limitWarnings({type:"teleport_dash", params:{force:2500}}), []);
+assert.match(limitWarnings({type:"air_dash", params:{grace_period:3}})[0].message, /3 → 2/);
+assert.deepEqual(limitWarnings({type:"gravity", params:{mode:"subtract", value:0}}), []);
+assert.deepEqual(limitWarnings({type:"beam", params:{segments:20}}), []);
+assert.equal(limitWarnings({type:"beam", params:{style:"lightning",segments:20}}).length, 1);

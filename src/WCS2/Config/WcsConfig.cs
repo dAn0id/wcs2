@@ -20,7 +20,10 @@ public sealed class WcsConfig
 
     // Number of wcs_db_backup snapshots kept next to the database (oldest pruned first)
     [JsonPropertyName("database_backup_keep")]
-    public int DatabaseBackupKeep { get; set; } = 5;
+    public int DatabaseBackupKeep { get; set; } = 28;
+
+    [JsonPropertyName("database_backup_interval_hours")]
+    public int DatabaseBackupIntervalHours { get; set; } = 6;
 
     [JsonPropertyName("chat_prefix")]
     public string ChatPrefix { get; set; } = "[WCS]";
@@ -397,6 +400,13 @@ public sealed class WcsConfig
             DamageNumbersSize = DefaultDamageNumbersSize;
         }
 
+        if (DatabaseBackupIntervalHours is < 0 or > 168)
+        {
+            const string warning = "Backup interval must be between 0 and 168 hours. Clamping to this range.";
+            logger?.LogWarning("[WCS2] database_backup_interval_hours: {Warning}", warning);
+            onWarning?.Invoke("database_backup_interval_hours", warning);
+            DatabaseBackupIntervalHours = Math.Clamp(DatabaseBackupIntervalHours, 0, 168);
+        }
         if (DatabaseBackupKeep < 1)
         {
             logger?.LogWarning("[WCS2] Config database_backup_keep ({Value}) must be >= 1; clamping to 1.", DatabaseBackupKeep);

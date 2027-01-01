@@ -154,7 +154,7 @@ public interface IWcsRepository : IDisposable
     Task<(int Rank, int TotalPlayers, int TotalLevel)> GetPlayerRankAsync(ulong steamId);
     /// <summary>
     /// Waits until every write enqueued before this call has finished.
-    /// Returns <c>false</c> when the flush could not be confirmed (timeout, or the
+    /// Returns <c>false</c> when the flush could not be confirmed (timeout, unresolved player save failure, or the
     /// repository is already disposed / no longer accepting writes), so callers that
     /// need a complete snapshot (e.g. backups) can fail instead of assuming success.
     /// </summary>

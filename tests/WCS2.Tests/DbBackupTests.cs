@@ -73,7 +73,11 @@ public sealed class DbBackupTests : IDisposable
     public void WcsConfig_DatabaseBackupKeepDefaultsAndSanitizes()
     {
         var config = new WcsConfig();
-        Assert.Equal(5, config.DatabaseBackupKeep);
+        Assert.Equal(28, config.DatabaseBackupKeep);
+        Assert.Equal(6, config.DatabaseBackupIntervalHours);
+        config.DatabaseBackupIntervalHours = 200;
+        config.ValidateAndSanitize();
+        Assert.Equal(168, config.DatabaseBackupIntervalHours);
 
         config.DatabaseBackupKeep = 0;
         config.ValidateAndSanitize();
@@ -90,11 +94,11 @@ public sealed class DbBackupTests : IDisposable
         // Two pre-existing snapshots; with keep=2 the oldest must be pruned.
         string old1 = Path.Combine(_root, "wcs2.backup-20200101-000000Z.sqlite");
         string old2 = Path.Combine(_root, "wcs2.backup-20200102-000000Z.sqlite");
+        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
+        await repo.InitializeAsync();
         await File.WriteAllTextAsync(old1, "old");
         await File.WriteAllTextAsync(old2, "old");
 
-        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
-        await repo.InitializeAsync();
         const ulong sid = 76561198000000001UL;
         Assert.True(repo.EnqueueSavePlayer(
             new PlayerRecord { SteamId = sid, Name = "BackupTester", CurrentRace = "undead_scourge", BankLevel = 7, TotalLevel = 12 },
@@ -226,11 +230,11 @@ public sealed class DbBackupTests : IDisposable
         string dbPath = Path.Combine(_root, "wcs2.sqlite");
         string old1 = Path.Combine(_root, "wcs2.backup-20200101-000000Z.sqlite");
         string old2 = Path.Combine(_root, "wcs2.backup-20200102-000000Z.sqlite");
+        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
+        await repo.InitializeAsync();
         await File.WriteAllTextAsync(old1, "old");
         await File.WriteAllTextAsync(old2, "old");
 
-        using var repo = new SqliteWcsRepository(dbPath, NullLogger.Instance);
-        await repo.InitializeAsync();
         Assert.True(await repo.FlushAsync());
 
         // Hold an exclusive lock so the background writer cannot persist the
@@ -267,5 +271,185 @@ public sealed class DbBackupTests : IDisposable
         var result = await repo.CreateBackupAsync(keep: 5);
         Assert.True(File.Exists(result.Path));
         Assert.True(result.SizeBytes > 0);
+    }
+
+    private string Database => Path.Combine(_root, "wcs2.sqlite");
+    private SqliteWcsRepository Open(bool cold = true) => new(Database, NullLogger.Instance)
+        { BackupKeep = 1, ApplyPendingRestore = cold };
+
+    private static void Save(SqliteWcsRepository repo, int level)
+        => Assert.True(repo.EnqueueSavePlayer(new PlayerRecord
+            { SteamId = 101, Name = "test", CurrentRace = "human_alliance", BankLevel = level }, [], []));
+
+    private static void Execute(string path, string sql)
+    {
+        using var conn = new SqliteConnection($"Data Source={path};Pooling=False");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public async Task KeepOneAlwaysRetainsPublishedFileAndPrunesLegacySuffixes()
+    {
+        using var db = Open();
+        await db.InitializeAsync();
+        string[] names = ["-2-3", "-10", "", "-2"];
+        var files = names.Select(n => $"wcs2.backup-20200101-000000Z{n}.sqlite").ToArray();
+        Assert.Equal(new[] { files[2], files[3], files[0] },
+            SqliteWcsRepository.SelectBackupsToPrune(files, "wcs2.sqlite", 1));
+        foreach (var file in files) File.WriteAllText(Path.Combine(_root, file), "old");
+        for (int i = 0; i < 12; i++)
+        {
+            var result = await db.CreateBackupAsync(1);
+            Assert.Equal(Path.GetFileName(result.Path), Assert.Single(db.ListBackups()));
+        }
+    }
+
+    [Fact]
+    public async Task AbortedWriteBlocksBackupAndReconnectUntilPersisted()
+    {
+        using var db = Open();
+        await db.InitializeAsync();
+        Save(db, 10);
+        var original = await db.CreateBackupAsync(1);
+        Execute(Database, "CREATE TRIGGER deny_update BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'test'); END;");
+        db.OnSaveFailed += (_, _, _) => { };
+        Save(db, 11);
+        Assert.False(await db.FlushAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.CreateBackupAsync(1));
+        Assert.True(File.Exists(original.Path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.LoadPlayerAsync(101));
+        await db.LoadPlayerAsync(102);
+        Execute(Database, "DROP TRIGGER deny_update;");
+        Save(db, 11);
+        Assert.True(await db.FlushAsync());
+        await db.CreateBackupAsync(1);
+        Assert.Equal(11, (await db.LoadPlayerAsync(101)).Player!.BankLevel);
+    }
+
+    [Fact]
+    public async Task RestoreWithKeepOneSurvivesRotationAndHotReloadAndPreservesLatestProgress()
+    {
+        using (var db = Open())
+        {
+            await db.InitializeAsync();
+            Save(db, 12);
+            var original = await db.CreateBackupAsync(1);
+            await db.VerifyBackupAsync(Path.GetFileName(original.Path), true);
+            Save(db, 13);
+            await db.CreateBackupAsync(1);
+            Assert.False(File.Exists(original.Path));
+        }
+        using (var hot = Open(false))
+        {
+            await hot.InitializeAsync();
+            Assert.True(hot.RestorePending);
+            Assert.Equal(13, (await hot.LoadPlayerAsync(101)).Player!.BankLevel);
+            Save(hot, 14);
+            Assert.True(await hot.FlushAsync());
+        }
+        using var restored = Open();
+        await restored.InitializeAsync();
+        Assert.False(restored.IsDegraded, restored.DegradedReason);
+        Assert.False(restored.RestorePending);
+        Assert.Equal(12, (await restored.LoadPlayerAsync(101)).Player!.BankLevel);
+        using var safety = new SqliteWcsRepository(Path.Combine(_root, Assert.Single(restored.ListBackups())), NullLogger.Instance);
+        await safety.InitializeAsync();
+        Assert.Equal(14, (await safety.LoadPlayerAsync(101)).Player!.BankLevel);
+    }
+
+    [Fact]
+    public async Task InvalidRestoreDoesNotOverwriteLiveDatabase()
+    {
+        using (var db = Open())
+        {
+            await db.InitializeAsync();
+            Save(db, 42);
+            string file = Path.GetFileName((await db.CreateBackupAsync(1)).Path);
+            await Assert.ThrowsAsync<InvalidDataException>(() => db.VerifyBackupAsync("../" + file, true));
+            await db.VerifyBackupAsync(file, true);
+            File.WriteAllText(Database + ".restore-pending", "corrupt");
+        }
+        using (var broken = Open())
+        {
+            await broken.InitializeAsync();
+            Assert.True(broken.IsDegraded);
+            await broken.CancelRestoreAsync();
+        }
+        using var reopened = Open();
+        await reopened.InitializeAsync();
+        Assert.Equal(42, (await reopened.LoadPlayerAsync(101)).Player!.BankLevel);
+    }
+
+    [Fact]
+    public async Task MigrationPreservesUnmodifiedSchemaAndRefusesFutureBackup()
+    {
+        using (var db = Open()) await db.InitializeAsync();
+        Execute(Database, "UPDATE settings SET value='1' WHERE setting='schema_version';");
+        using var migrated = Open();
+        await migrated.InitializeAsync();
+        Assert.False(migrated.IsDegraded, migrated.DegradedReason);
+        var name = Assert.Single(migrated.ListBackups());
+        string file = Path.Combine(_root, name);
+        Execute(file, "UPDATE settings SET value='999' WHERE setting='schema_version' AND value='1';");
+        await Assert.ThrowsAsync<InvalidDataException>(() => migrated.VerifyBackupAsync(name, true));
+        Assert.False(migrated.RestorePending);
+    }
+
+    [Fact]
+    public async Task MissingDatabaseWithSnapshotsDoesNotSilentlyStartFresh()
+    {
+        using (var db = Open())
+        {
+            await db.InitializeAsync();
+            await db.CreateBackupAsync(1);
+        }
+        File.Delete(Database);
+        using var reopened = Open();
+        await reopened.InitializeAsync();
+        Assert.True(reopened.IsDegraded);
+        Assert.False(File.Exists(Database));
+    }
+
+    [Fact]
+    public async Task ScheduleHonorsDisabledIntervalAndSurvivesRestart()
+    {
+        using (var first = Open())
+        {
+            await first.InitializeAsync();
+            await first.BackupIfDueAsync(28, 0, DateTime.UtcNow);
+            Assert.Empty(first.ListBackups());
+            await first.BackupIfDueAsync(28, 6, DateTime.UtcNow);
+            Assert.Single(first.ListBackups());
+        }
+        using var db = Open();
+        await db.InitializeAsync();
+        var last = File.GetLastWriteTimeUtc(Path.Combine(_root, Assert.Single(db.ListBackups())));
+        await db.BackupIfDueAsync(28, 6, last.AddHours(5));
+        Assert.Single(db.ListBackups());
+        await db.BackupIfDueAsync(28, 6, last.AddHours(6));
+        Assert.Equal(2, db.ListBackups().Count);
+    }
+
+    [Fact]
+    public async Task FailedSchemaMigrationRollsBackAllChanges()
+    {
+        using (var initial = Open()) await initial.InitializeAsync();
+        Execute(Database, """
+            UPDATE settings SET value='1' WHERE setting='schema_version';
+            ALTER TABLE players DROP COLUMN hud_preference;
+            CREATE TRIGGER reject_version BEFORE UPDATE ON settings BEGIN SELECT RAISE(ABORT,'test'); END;
+            """);
+        using var db = Open();
+        await db.InitializeAsync();
+        Assert.True(db.IsDegraded);
+        Assert.Single(db.ListBackups());
+        using var conn = new SqliteConnection($"Data Source={Database};Pooling=False");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('players') WHERE name='hud_preference';";
+        Assert.Equal(0L, cmd.ExecuteScalar());
     }
 }

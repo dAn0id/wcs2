@@ -40,6 +40,8 @@ public sealed record UpdateCheckResult(
 /// </summary>
 public sealed class UpdateService : IDisposable
 {
+    internal Func<Task>? BeforeInstallAsync { get; set; }
+
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(60);
@@ -638,6 +640,9 @@ public sealed class UpdateService : IDisposable
                     isError: true);
                 return;
             }
+
+            if (BeforeInstallAsync != null)
+                await BeforeInstallAsync();
 
             // Atomically replace files in ModuleDirectory via POSIX rename() (never truncates live WCS2.dll!)
             // All non-WCS2.dll files are installed first, then WCS2.pdb, then WCS2.dll LAST.

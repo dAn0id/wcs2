@@ -1,7 +1,8 @@
 {
   "default_race": "undead_scourge", // Race key assigned to new players.
   "database_file": "wcs2.sqlite", // SQLite filename in the plugin data folder.
-  "database_backup_keep": 5, // Number of database backups to keep.
+  "database_backup_keep": 28, // Newest verified snapshots to keep across all backup types (minimum 1).
+  "database_backup_interval_hours": 6, // Automatic snapshots every 1-168 hours. 0 disables scheduled backups only.
   "chat_prefix": "[WCS]", // Prefix for WCS chat messages.
   "log_level": "info", // Minimum log level: debug, info, warn or error.
   "server_tag": "wcs2", // Tag added to sv_tags. Leave empty to disable.

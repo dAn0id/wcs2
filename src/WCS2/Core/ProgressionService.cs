@@ -756,6 +756,8 @@ public sealed class ProgressionService : ISessionProvider
         }
     }
 
+    internal bool HasUnsavedPlayers => _sessionsBySlot.Values.Any(s => s.IsLoaded && !s.IsBot && s.IsDirty);
+
     public void SaveAllDirty()
     {
         foreach (var session in _sessionsBySlot.Values)
