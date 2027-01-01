@@ -211,11 +211,13 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
     - **Residual risk, honestly:** no combination of the above *proves* ABI compatibility. A layout change in fields the probe does not exercise (e.g. rarely-read filter bytes, hit-entity offsets) or a calling-convention change that happens to produce sane probe output could still corrupt state on some later trace. The checks make that unlikely — addresses, identity, segment kinds, consensus, and end-to-end behaviour must all line up — and any failure degrades to dash-teleport instead of guessing, but the first native call on a new build is the probe itself, and it carries the same theoretical risk as any unverified native call. That is the accepted trade-off for updates not breaking teleport until an admin acts; `use_native_trace: false` remains the zero-risk kill-switch.
   - `"resolution_mode": "auto"` *(default)* — Dynamic ELF64 resolution first, `linux_signatures` fallback, plus the agreement cross-check described above.
   - `"resolution_mode": "dynamic"` — Dynamic ELF64 resolution only.
-  - `"resolution_mode": "gamedata"` / `"manual"` — Uses only `linux_signatures` from `gamedata.json` (admin values without recompiling). Revalidation applies the same way.
+  - `"resolution_mode": "gamedata"` / `"manual"` — Skips dynamic discovery. Tries the primary signature set first and the optional admin set only if the primary set is incomplete.
 
-#### After a CS2 update: going manual with `gamedata.override.json`
+#### Manual fallback after a CS2 update
 
-Normally unnecessary — revalidation above handles updates automatically. Admins can still take over manually at any time, no WCS2 update required. Create **`configs/gamedata.override.json`** next to `gamedata.json` with your own signatures:
+Leave `resolution_mode` in `gamedata.json` set to `auto` for automatic recovery. WCS2 checks dynamic discovery and the primary signatures first. Only if neither yields a complete result does it try the three patterns from **`configs/gamedata.override.json`** as a separate set. A working automatic result takes precedence even if this file is stale or malformed. A conflict between complete primary results, a module identity failure or a failed safety probe cannot be overridden by the fallback.
+
+Place the optional file next to `gamedata.json`. Its mode applies only to the fallback set. The example shows the format. Verify the values for your build before use.
 
 ```json
 {
@@ -230,11 +232,11 @@ Normally unnecessary — revalidation above handles updates automatically. Admin
 }
 ```
 
-- A valid override **wins over everything** and is the **only** resolution route: dynamic/auto resolution never bypasses your patterns. Bounds, segment-contract, pattern-strength, and uniqueness checks still apply, and on an unknown build the diagnostic probe must still pass before gameplay traces. You take responsibility for the values, including the ABI assumptions. Apply with `wcs_reload` (check first with `wcs_reload validate`).
-- The format accepts **byte patterns plus RIP-relative metadata** (`rip_offset`/`instr_size`) only — **no direct numeric addresses** (`address`/`offset` keys or `0x…` patterns are rejected), so an override cannot pin a raw address from another build.
-- Patterns are **kept across updates but revalidated against every changed module** — there is no permanent trust for future builds. If a later CS2 update makes them stale (no unique match), tracing disables early, the log names the stale override and the new build-id, and teleport falls back to the dash until you update the patterns or delete the file.
-- All three signatures must be present and pass the minimum-strength check. An **invalid** override (bad JSON, missing/weak patterns, conflicting `resolution_mode`, numeric addresses) keeps native tracing degraded with an actionable warning in the log — it never silently falls back to the values you meant to replace, and no native call is made. Fix or delete the file and run `wcs_reload`.
-- The override file is **update-safe**: WCS2 updates, defaults seeding, and `wcs_sync_defaults` never create, overwrite, or delete it. Delete it yourself to return to automatic resolution.
+- Use `wcs_reload validate` to check the file format, then `wcs_reload` to apply changes. Use `wcs_tracetest` with a live player to check tracing. Look for `dynamic-elf`, `gamedata` or `manual-override` in the initialization log to identify the selected source.
+- Supply all three patterns together with the required RIP-relative metadata. Direct numeric addresses are rejected. The same strength, uniqueness, segment and bounds checks apply. On a new build the diagnostic probe must pass before gameplay uses the result under the default policy.
+- If primary resolution fails and the fallback is missing, invalid or stale, Human Alliance uses the physics dash. Review the log and correct the file before reloading. Incorrect native interface assumptions can crash the server.
+- Updates, defaults seeding and `wcs_sync_defaults` leave the file alone. You can keep it in place when automatic resolution works again.
+
 - **`configs/items.json`**: Shop item pricing, [optional icons shared by the shop and equipped item bar](hud/Menus.md#shop-icons), buy limits (`max_count`, `max_per_round`), duration, and action lists.
 - **`configs/races/*.json`**: One JSON file per race (`//` comments and trailing commas are supported). Set `"enabled": false` on any race JSON to disable a bundled or custom race without deleting the file (preventing `EnsureConfigsSeeded` from restoring it on restart).
 - **Optional Dash-Style Teleport (`teleport_dash`):** Races with the `teleport` skill (such as `configs/races/human_alliance.json`) include a commented-out `"type": "teleport_dash"` alternative right next to `"teleport"` that launches the player forward with velocity + electric/distort particles instead of instant point-to-point teleport. To switch, comment out `"teleport"`, uncomment `"teleport_dash"`, and run `wcs_reload`.

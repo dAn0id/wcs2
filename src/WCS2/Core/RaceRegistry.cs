@@ -761,7 +761,7 @@ public sealed class RaceRegistry
                 ConfigValidationSeverity.Error,
                 GamedataConfig.OverrideFileName,
                 "<file>",
-                $"Invalid manual override ({reason}); native tracing would stay degraded until it is fixed or removed."));
+                $"Invalid manual fallback ({reason}). Primary resolution is unaffected."));
         }
     }
 

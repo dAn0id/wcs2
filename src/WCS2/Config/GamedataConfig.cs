@@ -12,27 +12,13 @@ namespace WCS2.Config;
 public sealed class GamedataConfig
 {
     /// <summary>
-    /// Admin-owned manual override file next to <c>gamedata.json</c> in the config
-    /// directory. When present and valid, its <c>linux_signatures</c> win over
-    /// everything else and are the only resolution route (signatures-only; an
-    /// <c>auto</c>/<c>dynamic</c> resolution_mode in the override is a conflicting
-    /// mode and is rejected in validation and loading): going manual is always
-    /// possible, the admin takes responsibility for the values. The patterns are
-    /// kept across updates but revalidated against every changed module — no
-    /// permanent trust for future builds, and stale patterns degrade safely with
-    /// the reason logged. The format accepts byte patterns plus RIP-relative
-    /// metadata (<c>rip_offset</c>/<c>instr_size</c>) only, never direct numeric
-    /// addresses, so an override cannot pin a raw address from another build.
-    /// The file is never seeded, synced, or overwritten by WCS2 updates/defaults sync.
-    /// When present but invalid, native tracing stays degraded (no native call) until
-    /// the admin fixes or removes it — it never silently falls back to auto values the
-    /// admin explicitly meant to replace.
+    /// Optional admin fallback. Keep its three signatures separate from the primary
+    /// configuration so even a stale file cannot suppress automatic discovery.
     /// </summary>
     public const string OverrideFileName = "gamedata.override.json";
 
-    /// <summary>True when a valid <see cref="OverrideFileName"/> supplied the signatures.</summary>
     [JsonIgnore]
-    public bool ManualOverrideActive { get; set; }
+    public LinuxSignaturesConfig? ManualFallback { get; set; }
 
     /// <summary>True when <see cref="OverrideFileName"/> exists but failed validation.</summary>
     [JsonIgnore]
@@ -115,7 +101,7 @@ public sealed class GamedataConfig
 
     /// <summary>
     /// Loads `gamedata.json` from the plugin config directory, falling back to built-in defaults
-    /// when the file is absent or malformed, then applies `gamedata.override.json` when present.
+    /// when the file is absent or malformed, then reads `gamedata.override.json` when present.
     /// Upgrade path: a `gamedata.json` without an `abi_gate` section deserializes with the
     /// built-in verified-build list (see <see cref="AbiGateConfig"/>), so the shipped verified
     /// libserver.so build is treated as verified after updating WCS2, while any other build
@@ -146,11 +132,11 @@ public sealed class GamedataConfig
             }
         }
 
-        ApplyManualOverride(cfg, configDir, logger);
+        LoadManualFallback(cfg, configDir, logger);
         return cfg;
     }
 
-    private static void ApplyManualOverride(GamedataConfig cfg, string configDir, ILogger logger)
+    private static void LoadManualFallback(GamedataConfig cfg, string configDir, ILogger logger)
     {
         string overridePath = Path.Combine(configDir, OverrideFileName);
         if (!File.Exists(overridePath))
@@ -161,21 +147,12 @@ public sealed class GamedataConfig
             cfg.ManualOverrideInvalid = true;
             cfg.ManualOverrideInvalidReason = reason;
             logger.LogWarning(
-                "[WCS2] {File} is present but invalid ({Reason}); native tracing stays DISABLED in degraded mode " +
-                "(line-of-sight checks fail open) and no native call will be made. Fix or delete {Path} and run wcs_reload.",
-                OverrideFileName, reason, overridePath);
+                "[WCS2] Ignoring invalid fallback {File} ({Reason}). Primary resolution remains enabled.",
+                overridePath, reason);
             return;
         }
 
-        cfg.LinuxSignatures = manual.LinuxSignatures;
-        cfg.ResolutionMode = manual.ResolutionMode;
-        cfg.ManualOverrideActive = true;
-        logger.LogWarning(
-            "[WCS2] Manual gamedata override active ({Path}, resolution_mode={Mode}, signatures-only): " +
-            "admin-supplied patterns override gamedata.json and are revalidated against the loaded module " +
-            "on every start/reload (no permanent trust for future builds). The admin takes responsibility " +
-            "for these values; wrong signatures/ABI assumptions can crash the server.",
-            overridePath, cfg.ResolutionMode);
+        cfg.ManualFallback = manual.LinuxSignatures;
     }
 
     /// <summary>

@@ -6,7 +6,7 @@ using Xunit;
 namespace WCS2.Tests;
 
 // Manual gamedata override (gamedata.override.json): admin-owned, signatures-only
-// values that always win over gamedata.json, degrade safely when invalid
+// values that stay separate from gamedata.json, report invalid settings
 // (including conflicting auto/dynamic modes and numeric addresses), and survive
 // WCS2 updates / defaults seeding untouched while being revalidated per module.
 public sealed class GamedataOverrideTests : IDisposable
@@ -20,7 +20,7 @@ public sealed class GamedataOverrideTests : IDisposable
         try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ }
     }
 
-    private const string ValidOverride = """
+    internal const string ValidOverride = """
         {
           "linux_signatures": {
             "trace_shape": { "pattern": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 49 89 F7 41 56" },
@@ -33,30 +33,31 @@ public sealed class GamedataOverrideTests : IDisposable
     private void Write(string name, string content) => File.WriteAllText(Path.Combine(dir, name), content);
 
     [Fact]
-    public void Load_ValidOverride_WinsOverGamedataAndDefaultsToManualMode()
+    public void Load_ValidOverride_PreservesPrimaryModeAndPatterns()
     {
         Write("gamedata.json", """{ "resolution_mode": "dynamic" }""");
         Write(GamedataConfig.OverrideFileName, ValidOverride);
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
-        Assert.True(loaded.ManualOverrideActive);
+        Assert.NotNull(loaded.ManualFallback);
         Assert.False(loaded.ManualOverrideInvalid);
-        Assert.Equal("manual", loaded.ResolutionMode);
-        Assert.StartsWith("55 48 8D 05", loaded.LinuxSignatures.TraceShape.Pattern);
-        Assert.EndsWith("41 56", loaded.LinuxSignatures.TraceShape.Pattern);
+        Assert.Equal("dynamic", loaded.ResolutionMode);
+        Assert.Equal(new GamedataConfig().LinuxSignatures.TraceShape.Pattern, loaded.LinuxSignatures.TraceShape.Pattern);
+        Assert.StartsWith("55 48 8D 05", loaded.ManualFallback.TraceShape.Pattern);
+        Assert.EndsWith("41 56", loaded.ManualFallback.TraceShape.Pattern);
     }
 
     [Fact]
-    public void Load_OverrideWithExplicitManualMode_KeepsThatMode()
+    public void Load_OverrideWithExplicitManualMode_LeavesAutoEnabled()
     {
         Write(GamedataConfig.OverrideFileName,
             ValidOverride.Replace("{", """{ "resolution_mode": "gamedata",""", StringComparison.Ordinal));
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
-        Assert.True(loaded.ManualOverrideActive);
-        Assert.Equal("gamedata", loaded.ResolutionMode);
+        Assert.NotNull(loaded.ManualFallback);
+        Assert.Equal("auto", loaded.ResolutionMode);
     }
 
     [Theory]
@@ -71,7 +72,7 @@ public sealed class GamedataOverrideTests : IDisposable
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
-        Assert.False(loaded.ManualOverrideActive);
+        Assert.Null(loaded.ManualFallback);
         Assert.True(loaded.ManualOverrideInvalid);
         Assert.Contains("conflicting resolution_mode", loaded.ManualOverrideInvalidReason);
         Assert.Contains("signatures-only", loaded.ManualOverrideInvalidReason);
@@ -88,7 +89,7 @@ public sealed class GamedataOverrideTests : IDisposable
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
-        Assert.False(loaded.ManualOverrideActive);
+        Assert.Null(loaded.ManualFallback);
         Assert.True(loaded.ManualOverrideInvalid);
         Assert.Contains("direct numeric addresses", loaded.ManualOverrideInvalidReason);
     }
@@ -104,7 +105,7 @@ public sealed class GamedataOverrideTests : IDisposable
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
-        Assert.False(loaded.ManualOverrideActive);
+        Assert.Null(loaded.ManualFallback);
         Assert.True(loaded.ManualOverrideInvalid);
         Assert.False(string.IsNullOrWhiteSpace(loaded.ManualOverrideInvalidReason));
     }
@@ -126,7 +127,7 @@ public sealed class GamedataOverrideTests : IDisposable
     {
         Write("gamedata.json", """{ "resolution_mode": "auto" }""");
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
-        Assert.False(loaded.ManualOverrideActive);
+        Assert.Null(loaded.ManualFallback);
         Assert.False(loaded.ManualOverrideInvalid);
     }
 

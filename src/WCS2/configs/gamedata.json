@@ -20,10 +20,10 @@
   // Manual fallback (always available, normally unnecessary): create
   // "gamedata.override.json" next to this file with your own "linux_signatures"
   // (byte patterns + rip_offset/instr_size only, no direct numeric addresses).
-  // It wins over this file, is signatures-only, is revalidated against every
-  // changed module (no permanent trust), and is never overwritten by WCS2
-  // updates or defaults sync -- you take responsibility for the values. An
-  // invalid override keeps tracing degraded instead of silently falling back.
+  // In auto mode, WCS2 tries this separate set only if neither dynamic discovery
+  // nor the primary signatures resolve all three targets. It cannot override
+  // conflicting results or failed safety checks. Updates and defaults sync
+  // leave the optional file alone.
   // See MANUAL.md.
   // "allow_unverified_build": true skips the probe wait on unknown builds, at
   // your own crash risk. It is never enabled by default and not needed for

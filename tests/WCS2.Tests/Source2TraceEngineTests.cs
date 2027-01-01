@@ -26,6 +26,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         public Func<ElfResolvedSymbols> DynamicHandler = () => new ElfResolvedSymbols();
         public readonly Dictionary<string, IntPtr> Signatures = new();
         public int DynamicCalls;
+        public readonly HashSet<string> MissingPatterns = [];
         public readonly List<string> SignatureCalls = [];
 
         public FakeModule(ElfModuleBounds? bounds = null, IntPtr runtimeBase = default,
@@ -55,6 +56,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
             string symbolName, TraceSymbolKind kind, ILogger logger)
         {
             SignatureCalls.Add(symbolName);
+            if (MissingPatterns.Contains(pattern)) return IntPtr.Zero;
             return Signatures.GetValueOrDefault(symbolName);
         }
     }
@@ -607,8 +609,11 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
         // so neither result is trusted even on a verified build.
         var module = CompleteModule();
         module.Signatures["trace_filter_vtable"] = (IntPtr)0x888000;
-        var engine = Engine(module, mode: "auto");
+        var config = VerifiedGamedata();
+        config.ManualFallback = new();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
 
+        Assert.Equal(3, module.SignatureCalls.Count);
         Assert.False(engine.IsAvailable);
         Assert.False(engine.CanRunVerificationProbe);
         Assert.Contains("disagree", engine.UnavailableReason);
@@ -780,74 +785,98 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
     // Manual override + shipped verified build (consolidated libserver check)
     // ------------------------------------------------------------------
 
-    [Fact]
-    public void ManualOverride_SignaturesOnlyAndProbeRevalidatesOnUnknownBuild()
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("valid")]
+    [InlineData("invalid")]
+    [InlineData("stale")]
+    public void AutoFirst_UnknownBuild_AdminFileCannotSuppressRediscovery(string scenario)
     {
-        // Unknown build + admin went manual: exactly the three manual lookups
-        // run (no dynamic bypass), gameplay waits for the probe, then enables.
-        var module = CompleteModule();
-        var gamedata = new GamedataConfig { ResolutionMode = "manual", ManualOverrideActive = true };
-        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => module);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            if (scenario != "missing")
+                File.WriteAllText(Path.Combine(dir.FullName, GamedataConfig.OverrideFileName),
+                    scenario == "invalid" ? "{broken" : GamedataOverrideTests.ValidOverride);
+            var config = GamedataConfig.Load(dir.FullName, NullLogger.Instance);
+            var module = CompleteModule();
+            if (scenario == "stale") module.Signatures.Clear();
+            var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
 
-        Assert.False(engine.IsAvailable);
-        Assert.True(engine.RevalidationPending);
-        Assert.True(engine.ManualOverrideActive);
-        Assert.Equal(0, module.DynamicCalls); // manual = signatures only
+            Assert.Equal(1, module.DynamicCalls);
+            Assert.Equal(3, module.SignatureCalls.Count); // primary cross-check only
+            Assert.False(engine.ManualOverrideActive);
+            Assert.True(engine.RevalidationPending);
+            ScriptPassingProbe();
+            Assert.Equal(ProbeResult.Passed, engine.VerifyAtOrigin(new Vector3(0, 0, 64), null, out _));
+            Assert.True(engine.IsAvailable);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void AutoFirst_PrimaryPatternsWinWhenDynamicIncomplete()
+    {
+        var module = CompleteModule();
+        module.DynamicHandler = () => new ElfResolvedSymbols();
+        var config = VerifiedGamedata();
+        config.ManualFallback = new();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
+        Assert.Equal(1, module.DynamicCalls);
         Assert.Equal(3, module.SignatureCalls.Count);
-        ScriptPassingProbe();
-        Assert.Equal(ProbeResult.Passed,
-            engine.VerifyAtOrigin(new Vector3(0, 0, 64), null, out _));
+        Assert.False(engine.ManualOverrideActive);
         Assert.True(engine.IsAvailable);
     }
 
     [Fact]
-    public void ManualOverride_ConflictingAutoMode_StillSignaturesOnlyInEngine()
+    public void AutoFirst_ManualFallbackRevalidatesAndReloadRestoresAutomaticResolution()
     {
-        // Defense in depth: even if a conflicting mode reached the engine
-        // (validation/loading reject it), dynamic resolution must not bypass
-        // the admin patterns and report success with zero manual lookups.
         var module = CompleteModule();
-        var gamedata = new GamedataConfig { ResolutionMode = "auto", ManualOverrideActive = true };
-        gamedata.AbiGate.VerifiedBuildIds.Add(FakeBuildId);
-        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => module);
+        module.DynamicHandler = () => new ElfResolvedSymbols();
+        var config = new GamedataConfig { ManualFallback = new() };
+        module.MissingPatterns.Add(config.LinuxSignatures.TraceShape.Pattern);
+        config.ManualFallback.TraceShape.Pattern += " 90";
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
+        Assert.Equal(1, module.DynamicCalls);
+        Assert.Equal(6, module.SignatureCalls.Count);
+        Assert.True(engine.ManualOverrideActive);
+        Assert.True(engine.RevalidationPending);
+        ScriptPassingProbe();
+        Assert.Equal(ProbeResult.Passed, engine.VerifyAtOrigin(new Vector3(0, 0, 64), null, out _));
+        Assert.True(engine.IsAvailable);
 
-        Assert.True(engine.IsAvailable); // verified build: no probe wait
-        Assert.Equal(0, module.DynamicCalls);
-        Assert.Equal(3, module.SignatureCalls.Count);
+        module.DynamicHandler = () => CompleteSymbols();
+        config.ManualFallback.TraceShape.Pattern += " 90";
+        engine.Reload(true, config);
+        Assert.Equal(2, module.DynamicCalls);
+        Assert.False(engine.ManualOverrideActive);
+        Assert.True(engine.RevalidationPending);
     }
 
     [Fact]
-    public void ManualOverride_StaleAfterAnotherUpdate_DegradesWithReasonThenRecovers()
+    public void AutoFirst_NoMixingPartialResultsAcrossPatternSets()
     {
-        // Patterns kept across updates earn no permanent trust: against a module
-        // they no longer match, tracing degrades early with a stale reason.
-        var stale = CompleteModule();
-        stale.Signatures.Remove("trace_shape");
-        var gamedata = new GamedataConfig { ResolutionMode = "manual", ManualOverrideActive = true };
-        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => stale);
-
+        var module = CompleteModule();
+        module.DynamicHandler = () => new ElfResolvedSymbols();
+        var config = new GamedataConfig { ManualFallback = new() };
+        config.ManualFallback.TraceShape.Pattern += " 90";
+        config.ManualFallback.GameTraceManager.Pattern += " 90";
+        module.MissingPatterns.Add(config.LinuxSignatures.TraceShape.Pattern);
+        module.MissingPatterns.Add(config.ManualFallback.GameTraceManager.Pattern);
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, config, (_, _) => module);
+        Assert.Equal(6, module.SignatureCalls.Count);
         Assert.False(engine.IsAvailable);
         Assert.False(engine.CanRunVerificationProbe);
         Assert.Contains("stale", engine.UnavailableReason);
         Assert.Equal(0, native.Calls);
-
-        // Admin updates the patterns (fingerprint change) against a module they
-        // match again: revalidation probe passes, gameplay resumes.
-        var fresh = CompleteModule();
-        var updated = new GamedataConfig { ResolutionMode = "manual", ManualOverrideActive = true };
-        updated.LinuxSignatures.TraceShape.Pattern += " 90";
-        var engine2 = new Source2TraceEngine(NullLogger.Instance, true, updated, (_, _) => fresh);
-        Assert.True(engine2.RevalidationPending);
-        ScriptPassingProbe();
-        Assert.Equal(ProbeResult.Passed,
-            engine2.VerifyAtOrigin(new Vector3(0, 0, 64), null, out _));
-        Assert.True(engine2.IsAvailable);
     }
 
     [Fact]
-    public void ManualOverride_Invalid_DegradesWithoutNativeCallOrResolution()
+    public void ManualOverride_Invalid_DegradesOnlyAfterPrimaryResolutionFails()
     {
         var module = CompleteModule();
+        module.DynamicHandler = () => new ElfResolvedSymbols();
+        module.Signatures.Clear();
         var gamedata = new GamedataConfig
         {
             ResolutionMode = "auto",
@@ -858,8 +887,8 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
 
         Assert.False(engine.IsAvailable);
         Assert.True(engine.ManualOverrideInvalid);
-        Assert.Equal(0, module.DynamicCalls);
-        Assert.Empty(module.SignatureCalls);
+        Assert.Equal(1, module.DynamicCalls);
+        Assert.Equal(3, module.SignatureCalls.Count);
         Assert.False(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
         Assert.Equal(ProbeResult.Failed, engine.VerifyAtOrigin(Vector3.Zero, null, out string summary));
         Assert.Contains("manual-override", summary);
@@ -916,7 +945,7 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
     public void Fingerprint_ChangesWithManualOverride()
     {
         var a = new GamedataConfig();
-        var b = new GamedataConfig { ManualOverrideActive = true };
+        var b = new GamedataConfig { ManualFallback = new() };
         var c = new GamedataConfig { ManualOverrideInvalid = true, ManualOverrideInvalidReason = "x" };
         Assert.NotEqual(Source2TraceEngine.ComputeGamedataFingerprint(a),
             Source2TraceEngine.ComputeGamedataFingerprint(b));

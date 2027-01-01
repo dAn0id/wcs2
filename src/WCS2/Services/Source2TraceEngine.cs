@@ -233,7 +233,7 @@ public unsafe class Source2TraceEngine
     internal bool SelfTestFailed => _selfTestFailed;
     internal string CompatibilityStatus => _compatibilityStatus;
     internal string? UnavailableReason => _unavailableReason;
-    internal bool ManualOverrideActive => _gamedata.ManualOverrideActive;
+    internal bool ManualOverrideActive => _initialized && _traceShapeSource == "manual-override";
     internal bool ManualOverrideInvalid => _manualOverrideInvalid;
     internal string? ModuleBuildId => _moduleBuildId;
     internal string? ModuleSha256 => _moduleSha256;
@@ -337,7 +337,10 @@ public unsafe class Source2TraceEngine
             // (or toggling the operator override) must force re-initialization on
             // wcs_reload instead of reusing a blocked/cached state.
             gate?.AllowUnverifiedBuild == true ? "abi-gate:override" : "abi-gate:enforced",
-            gd.ManualOverrideActive ? "manual-override:active"
+            FormatSig(gd.ManualFallback?.TraceShape),
+            FormatSig(gd.ManualFallback?.GameTraceManager),
+            FormatSig(gd.ManualFallback?.TraceFilterVtable),
+            gd.ManualFallback != null ? "manual-override:configured"
                 : gd.ManualOverrideInvalid ? $"manual-override:invalid:{gd.ManualOverrideInvalidReason}"
                 : "manual-override:none",
             string.Join(',', gate?.VerifiedBuildIds ?? Enumerable.Empty<string>()),
@@ -384,34 +387,6 @@ public unsafe class Source2TraceEngine
                 _unavailableReason = $"invalid resolution_mode '{mode}'";
                 _logger.LogError("[WCS2] Source2TraceEngine: invalid resolution_mode '{Mode}' (expected auto, dynamic, gamedata, or manual). Native tracing disabled safely.", mode);
                 return false;
-            }
-
-            // A present-but-invalid manual override means the admin explicitly wanted
-            // manual values; degrading is safer than silently using auto/gamedata
-            // values they meant to replace. No native call happens in this state.
-            if (_gamedata.ManualOverrideInvalid)
-            {
-                _manualOverrideInvalid = true;
-                _compatibilityStatus = "check-failed";
-                _unavailableReason = $"invalid {GamedataConfig.OverrideFileName}: {_gamedata.ManualOverrideInvalidReason ?? "unknown"}";
-                _logger.LogWarning(
-                    "[WCS2] Source2TraceEngine: {File} is invalid ({Reason}); native tracing stays DISABLED " +
-                    "in degraded mode (line-of-sight checks fail open, dash-teleport fallback). " +
-                    "Fix or delete configs/{File} and run wcs_reload.",
-                    GamedataConfig.OverrideFileName, _gamedata.ManualOverrideInvalidReason ?? "unknown",
-                    GamedataConfig.OverrideFileName);
-                return false;
-            }
-
-            // A valid manual override is signatures-only, enforced here as well as
-            // in override validation/loading: dynamic/auto resolution must never
-            // silently bypass the admin's patterns (that made the override report
-            // success while doing zero manual lookups).
-            if (_gamedata.ManualOverrideActive)
-            {
-                allowDynamic = false;
-                allowGamedata = true;
-                mode = "manual";
             }
 
             ElfLoadedModule? elfModule = _moduleLoader != null
@@ -465,13 +440,10 @@ public unsafe class Source2TraceEngine
                 default:
                     _logger.LogWarning(
                         "[WCS2] Source2TraceEngine: unknown libserver.so build (build-id={BuildId}, sha256={Sha256}); " +
-                        "revalidating instead of degrading: resolving trace targets{Source} and requiring the " +
+                        "revalidating instead of degrading: resolving trace targets and requiring the " +
                         "diagnostic probe to pass before gameplay traces. Until then Human Alliance teleport " +
                         "uses the physics dash automatically (no race JSON edit needed).",
-                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>",
-                        _gamedata.ManualOverrideActive
-                            ? " from the manual override patterns (revalidated against this module; no permanent trust)"
-                            : " dynamically and/or via signatures");
+                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
                     break;
             }
 
@@ -524,9 +496,8 @@ public unsafe class Source2TraceEngine
             // instead of guessing. Incomplete/stale signatures do not block a
             // complete dynamic rediscovery after an update.
             bool conflictingTargets = false;
-            if (allowGamedata && (!resolvedComplete || mode == "auto"))
+            void TrySignatures(LinuxSignaturesConfig sigs, string source)
             {
-                var sigs = _gamedata.LinuxSignatures;
                 IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape", TraceSymbolKind.TraceShape);
                 IntPtr gdGtm = ResolveSignatureEntry(elfModule, sigs?.GameTraceManager, "game_trace_manager", TraceSymbolKind.GameTraceManager);
                 IntPtr gdVtable = ResolveSignatureEntry(elfModule, sigs?.TraceFilterVtable, "trace_filter_vtable", TraceSymbolKind.TraceFilterVtable);
@@ -564,24 +535,33 @@ public unsafe class Source2TraceEngine
                     traceShapeAddr = gdTraceShape;
                     gtmPtrAddr = gdGtm;
                     vtableAddr = gdVtable;
-                    string sigSource = _gamedata.ManualOverrideActive ? "manual-override" : "gamedata";
-                    _traceShapeSource = sigSource;
-                    _gtmSource = sigSource;
-                    _vtableSource = sigSource;
+                    _traceShapeSource = _gtmSource = _vtableSource = source;
                     resolvedComplete = true;
                 }
-                else if (_gamedata.ManualOverrideActive)
+            }
+
+            if (allowGamedata && (!resolvedComplete || mode == "auto"))
+                TrySignatures(_gamedata.LinuxSignatures, "gamedata");
+
+            // Only a missing complete result permits a second set of patterns.
+            // Conflicting complete results are a safety failure, never a tie to break.
+            if (allowGamedata && !resolvedComplete && !conflictingTargets)
+            {
+                if (_gamedata.ManualOverrideInvalid)
                 {
-                    // Stale override after another update: say so explicitly; the
-                    // patterns are kept (never overwritten) but earn no trust
-                    // against a module they no longer match uniquely.
-                    _logger.LogError(
-                        "[WCS2] Source2TraceEngine: manual override patterns in configs/{File} do not resolve " +
-                        "uniquely against this libserver.so build (build-id={BuildId}, sha256={Sha256}); " +
-                        "the override is stale for this module. Native tracing disabled safely, dash-teleport " +
-                        "fallback active. Update the patterns or delete the file and run wcs_reload.",
-                        GamedataConfig.OverrideFileName,
-                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
+                    _manualOverrideInvalid = true;
+                    _compatibilityStatus = "check-failed";
+                    _unavailableReason = $"invalid {GamedataConfig.OverrideFileName}: {_gamedata.ManualOverrideInvalidReason}";
+                    _logger.LogWarning("[WCS2] Primary resolution failed and the fallback is invalid ({Reason}). " +
+                        "Using dash until the configuration is fixed and reloaded.", _unavailableReason);
+                    return false;
+                }
+
+                if (_gamedata.ManualFallback is { } fallback)
+                {
+                    _logger.LogInformation("[WCS2] Primary resolution incomplete. Trying {File}.",
+                        GamedataConfig.OverrideFileName);
+                    TrySignatures(fallback, "manual-override");
                 }
             }
 
@@ -591,7 +571,7 @@ public unsafe class Source2TraceEngine
                 _compatibilityStatus = "check-failed";
                 _unavailableReason = conflictingTargets
                     ? "dynamic resolution and signatures disagree (uncertain target identity/ABI)"
-                    : _gamedata.ManualOverrideActive
+                    : allowGamedata && _gamedata.ManualFallback != null
                         ? $"manual override patterns stale/unresolved against build-id={elfModule.BuildId ?? "<none>"}"
                         : "trace targets unresolved or ambiguous";
                 _logger.LogError(
