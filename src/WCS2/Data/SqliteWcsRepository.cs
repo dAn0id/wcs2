@@ -70,6 +70,10 @@ public sealed class SqliteWcsRepository : IWcsRepository
     private readonly List<(long Seq, TaskCompletionSource Tcs)> _flushWaiters = new();
     private long _nextSeq;
     private long _completedSeq;
+    // Shutdown drain caps; internal seams so tests can exercise the dropped-work
+    // path without waiting out the production timeouts.
+    internal TimeSpan WriterDrainTimeout = TimeSpan.FromSeconds(10);
+    internal TimeSpan WriterCancelTimeout = TimeSpan.FromSeconds(2);
     private bool _accepting = true;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
@@ -1664,12 +1668,22 @@ public sealed class SqliteWcsRepository : IWcsRepository
         }
         catch (OperationCanceledException)
         {
-            // Normal shutdown
+            // Shutdown with work still queued: the finally block reports the loss.
         }
         finally
         {
             lock (_queueGate)
             {
+                long unfinished = _nextSeq - _completedSeq;
+                if (unfinished > 0 || _writeQueue.Count > 0 || _pendingPlayers.Count > 0)
+                {
+                    // M8: never silently drop queued work on shutdown.
+                    _logger.LogError(
+                        "[WCS2] SQLite writer stopped with unfinished work: {Jobs} queued job(s), " +
+                        "{Players} pending player save(s), {AdminLogs} pending admin log(s), " +
+                        "{RaceStats} pending race-stat key(s). That data was NOT persisted.",
+                        _writeQueue.Count, _pendingPlayers.Count, _pendingAdminLogCount, _pendingRaceStats.Count);
+                }
                 _completedSeq = Math.Max(_completedSeq, _nextSeq);
                 ReleaseFlushWaitersLocked();
             }
@@ -1865,14 +1879,38 @@ public sealed class SqliteWcsRepository : IWcsRepository
         bool writerFinished = false;
         try
         {
-            writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(10));
+            writerFinished = _writerTask.Wait(WriterDrainTimeout);
             if (!writerFinished)
             {
+                int queuedJobs, pendingPlayers, pendingAdminLogs, pendingRaceStats;
+                lock (_queueGate)
+                {
+                    queuedJobs = _writeQueue.Count;
+                    pendingPlayers = _pendingPlayers.Count;
+                    pendingAdminLogs = _pendingAdminLogCount;
+                    pendingRaceStats = _pendingRaceStats.Count;
+                }
+                // M8: the drain cap must never drop work silently.
+                _logger.LogError(
+                    "[WCS2] SQLite writer did not drain within {DrainSeconds}s on shutdown; cancelling with " +
+                    "{Jobs} queued job(s), {Players} pending player save(s), {AdminLogs} pending admin " +
+                    "log(s), {RaceStats} pending race-stat key(s). " +
+                    "Unfinished data will NOT be persisted.",
+                    WriterDrainTimeout.TotalSeconds, queuedJobs, pendingPlayers, pendingAdminLogs, pendingRaceStats);
                 _cts.Cancel();
-                writerFinished = _writerTask.Wait(TimeSpan.FromSeconds(2));
+                writerFinished = _writerTask.Wait(WriterCancelTimeout);
             }
         }
         catch { /* ignore on shutdown */ }
+
+        if (!writerFinished && !_writerTask.IsCompleted)
+        {
+            // Do not checkpoint in parallel with a still-running writer.
+            _logger.LogError(
+                "[WCS2] SQLite writer still running after shutdown cancellation; skipping WAL " +
+                "checkpoint. The -wal file next to the database must be kept for recovery.");
+            return;
+        }
 
         // Checkpoint and truncate the WAL file so the main database file is self-contained on exit
         try
