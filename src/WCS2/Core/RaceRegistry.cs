@@ -700,7 +700,27 @@ public sealed class RaceRegistry
         try
         {
             string json = File.ReadAllText(path);
-            _ = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts);
+            var gamedata = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+
+            // Weak fallback patterns are rejected at resolution time; flag them here so
+            // operators see the problem in the dry-run instead of the server log.
+            foreach ((string field, SignatureEntry? entry) in new (string, SignatureEntry?)[]
+            {
+                ("linux_signatures.trace_shape", gamedata.LinuxSignatures?.TraceShape),
+                ("linux_signatures.game_trace_manager", gamedata.LinuxSignatures?.GameTraceManager),
+                ("linux_signatures.trace_filter_vtable", gamedata.LinuxSignatures?.TraceFilterVtable)
+            })
+            {
+                if (!string.IsNullOrWhiteSpace(entry?.Pattern)
+                    && !Services.ElfSymbolResolver.TryValidatePatternStrength(entry.Pattern, out string reason))
+                {
+                    issues.Add(new ConfigValidationIssue(
+                        ConfigValidationSeverity.Warning,
+                        "gamedata.json",
+                        field,
+                        $"Weak byte pattern rejected by the tracer: {reason}."));
+                }
+            }
         }
         catch (Exception ex)
         {
