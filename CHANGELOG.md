@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.5] - 2027-01-01
+
 ### Changed
 - Tracing now reads `defaults/configs/gamedata.json` directly so WCS2 updates refresh the primary signatures. Legacy `configs/gamedata.json` files remain on disk but are ignored. Review any custom patterns and use `configs/gamedata.override.json` for administrator settings.
 
