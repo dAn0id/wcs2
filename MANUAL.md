@@ -334,7 +334,7 @@ Matching patterns do not establish that the engine's calling convention and data
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.8)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.9)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
@@ -355,7 +355,7 @@ Set `shop_max_items` to the number of copies each player can equip (default 8, r
 
 ### Workshop model diagnostics
 
-Run `wcs_hud_status` in the server console after the map has been running for at least 10 seconds. WCS2 checks both team variants with temporary server entities. Only models that pass both checks can replace an agent. The status shows `ready=True` when all six models pass. This checks server-side resolution only. A client may still have an older Workshop package.
+Run `wcs_hud_status` in the server console after the map has been running for at least 10 seconds. WCS2 checks both team variants with temporary server entities. Only models that pass both checks can replace an agent. The status shows `ready=True` when all seven models pass. This checks server-side resolution only. A client may still have an older Workshop package.
 
 - **unverified** — Check MultiAddonManager and Workshop item `3861001356` in `mm_extra_addons`. WCS2 rechecks missing files for up to 90 seconds after map start.
 - **next-map** — The package passed verification after precache. Change the map when convenient, then check again.
@@ -429,6 +429,12 @@ bind c ability
 - `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
+
+## Cryomancer team models
+
+The bundled `cryomancer` race uses the red T and blue CT models from Workshop item `3861001356`. WCS2 verifies both variants and their materials before use. The HTML Race Builder restricts this model to the `cryomancer` key.
+
+On existing servers, an empty `player_model` preserves the stock agent. To opt in without replacing custom skill settings, change only that field in `configs/races/cryomancer.json` to `"models/wcs2/cryomancer/cryomancer.vmdl"`. This is a logical identifier. WCS2 precaches and applies only `cryomancer_t.vmdl` and `cryomancer_ct.vmdl` in that folder. Keep `custom_player_models_enabled` enabled, update the mounted Workshop item, restart the server or change maps for precaching, and check `wcs_hud_status` for `cryomancer=OK`.
 
 ## Diagnosing slow server ticks
 

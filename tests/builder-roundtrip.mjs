@@ -24,7 +24,7 @@ const fields = [...read("Config/RaceDefinition.cs").split("public int GetEffecti
   .matchAll(/JsonPropertyName\("([^"]+)"\)/g)].map(m => m[1]);
 assert.deepEqual(Object.keys(race).sort(), fields.sort());
 assert.deepEqual(roundTrip(race), race);
-for (const key of ["fat_guy","human_alliance","field_medic","pyromancer","undead_scourge","barbarian","archon_sorcerer"]) {
+for (const key of ["fat_guy","human_alliance","field_medic","pyromancer","undead_scourge","barbarian","archon_sorcerer","cryomancer"]) {
   const model = ["human_alliance","field_medic"].includes(key) ? "metro_cop" : key;
   assert.equal(roundTrip({key}).player_model, "models/wcs2/" + model + "/" + model + ".vmdl");
   for (const player_model of ["", "other.vmdl"]) {
@@ -72,3 +72,11 @@ assert.match(limitWarnings({type:"air_dash", params:{grace_period:3}})[0].messag
 assert.deepEqual(limitWarnings({type:"gravity", params:{mode:"subtract", value:0}}), []);
 assert.deepEqual(limitWarnings({type:"beam", params:{segments:20}}), []);
 assert.equal(limitWarnings({type:"beam", params:{style:"lightning",segments:20}}).length, 1);
+
+const allowed = new Function(section("const builtInModels =", "function normalizeRace(") + "return playerModelAllowed;")();
+const cryo = "models/wcs2/cryomancer/cryomancer.vmdl";
+assert.equal(allowed("cryomancer", cryo), true);
+assert.equal(allowed("custom", cryo), false);
+assert.equal(allowed("field_medic", cryo), false);
+assert.equal(allowed("cryomancer", cryo.replace(".vmdl", "_ct.vmdl")), false);
+assert.equal(allowed("custom", "models/wcs2/metro_cop/metro_cop.vmdl"), true);

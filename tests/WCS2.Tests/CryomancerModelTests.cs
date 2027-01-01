@@ -13,18 +13,42 @@ public sealed class CryomancerModelTests
     private const string Ct = "models/wcs2/cryomancer/cryomancer_ct.vmdl";
 
     [Fact]
-    public void PendingModelCannotBeSelectedOrPrecached()
+    public void OnlyCryomancerCanUseTheLogicalKeyAndOnlyTeamFilesArePrecached()
     {
-        Assert.False(PlayerModels.Models.ContainsKey(PlayerModels.Cryomancer));
         var paths = new List<string>();
-        new PlayerModels().RegisterModels(paths.Add, NullLogger.Instance, _ => true);
-        Assert.DoesNotContain(paths, p => p.Contains("cryomancer"));
-        foreach (var key in new[] { "cryomancer", "custom", "human_alliance", "field_medic" })
+        new PlayerModels().RegisterModels(paths.Add, NullLogger.Instance, m => m == PlayerModels.Cryomancer);
+        Assert.Equal(new[] { T, Ct }, paths);
+        var race = new RaceDefinition { Key = "cryomancer", PlayerModel = PlayerModels.Cryomancer };
+        Assert.Equal(PlayerModels.Cryomancer, PlayerModels.Select(race, true, true));
+        foreach (var key in new[] { "custom", "human_alliance", "field_medic", "barbarian" })
         {
-            var race = new RaceDefinition { Key = key, PlayerModel = PlayerModels.Cryomancer };
+            race.Key = key;
             Assert.Null(PlayerModels.Select(race, true, true));
         }
-        Assert.Null(PlayerModels.Select(new RaceDefinition { Key = "cryomancer" }, true, true));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void BothTeamProbesRequiredEvenIfOtherModelsAreReady(bool verified, bool both)
+    {
+        var models = new PlayerModels();
+        var log = NullLogger.Instance;
+        models.RegisterModels(_ => { }, log, m => verified || m != PlayerModels.Cryomancer);
+        models.CheckEngine(path => both || path != Ct, log);
+        Assert.True(models.Ready);
+        var race = new RaceDefinition { Key = "cryomancer", PlayerModel = PlayerModels.Cryomancer };
+        var changes = new List<string>();
+        void Spawn(uint pawn, CsTeam team, float time)
+        {
+            models.BeginSpawn(1, pawn, team, time);
+            models.ApplyResolved(1, pawn, team, race, true, "characters/models/t.vmdl", "characters/models/ct.vmdl",
+                time + 2, () => "characters/models/agent.vmdl", changes.Add, log);
+        }
+        Spawn(1, CsTeam.Terrorist, 0);
+        Spawn(2, CsTeam.CounterTerrorist, 5);
+        Assert.Equal(verified && both ? new[] { T, Ct } : Array.Empty<string>(), changes);
     }
 
     [Fact]

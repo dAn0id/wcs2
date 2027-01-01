@@ -22,7 +22,6 @@ internal sealed class PlayerModels
     // Logical race key only. No neutral Cryomancer model is shipped.
     internal const string Cryomancer = "models/wcs2/cryomancer/cryomancer.vmdl";
 
-    // Keep out of the active Models registry until both public Workshop VPKs are confirmed.
     internal static readonly Dictionary<string, string> CryomancerAssets = new()
     {
         ["models/wcs2/cryomancer/blue_png_56a221da.vtex_c"] = "890357CAE855E94D3F6FCF408F578DA7170243788291F4B21B892C396B1EFFBF",
@@ -40,6 +39,7 @@ internal sealed class PlayerModels
     // Race files keep their original paths. Verify both teams and their material dependencies together.
     internal static readonly Dictionary<string, Dictionary<string, string>> Models = new()
     {
+        [Cryomancer] = CryomancerAssets,
         [Barbarian] = new()
         {
             ["models/wcs2/barbarian/back.vmat_c"] = "1DFF23AE7BC885424D9805299B952C5F89B20E7609155D496AC752D87404A2F9",
@@ -211,7 +211,7 @@ internal sealed class PlayerModels
 
     internal static string? TeamModel(string? model, CsTeam team)
     {
-        if (model == null || (model != Cryomancer && !Models.ContainsKey(model))) return null;
+        if (model == null || !Models.ContainsKey(model)) return null;
         var name = Path.GetFileNameWithoutExtension(model);
         var folder = model is Barbarian or ArchonSorcerer or Cryomancer ? name : "teams";
         return team switch

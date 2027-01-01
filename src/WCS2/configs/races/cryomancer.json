@@ -5,7 +5,7 @@
   "icon": "race_cryomancer",  // Race portrait for !changerace and !raceinfo (UI 2). Use race_custom for the default hood.
   "author": "dAn!EL",  // Credit for the race creator.
   "description": "Master of frost — immune to freeze effects, chilling bullets, frost armor, permafrost slow aura, and Frost Nova",  // Short description shown to players.
-  "player_model": "",  // Workshop base model path. An empty string uses the default CS2 agent.
+  "player_model": "models/wcs2/cryomancer/cryomancer.vmdl",  // Workshop base model path. An empty string uses the default CS2 agent.
   "required_level": 60,  // Minimum total level across races to select this race. 0 unlocks it immediately.
   "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
   "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.

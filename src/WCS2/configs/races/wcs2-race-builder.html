@@ -2298,10 +2298,19 @@
     ["human_alliance", "models/wcs2/metro_cop/metro_cop.vmdl"],
     ["pyromancer", "models/wcs2/pyromancer/pyromancer.vmdl"],
     ["barbarian", "models/wcs2/barbarian/barbarian.vmdl"],
+    ["cryomancer", "models/wcs2/cryomancer/cryomancer.vmdl"],
     ["archon_sorcerer", "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl"],
     ["undead_scourge", "models/wcs2/undead_scourge/undead_scourge.vmdl"],
     ["field_medic", "models/wcs2/metro_cop/metro_cop.vmdl"],
   ]);
+
+  const knownPlayerModels = new Set(builtInModels.values());
+
+  function playerModelAllowed(key, model) {
+    if (!model) return true;
+    if (model === builtInModels.get("cryomancer")) return key === "cryomancer";
+    return knownPlayerModels.has(model);
+  }
 
   function normalizeRace(raw) {
     const cleanCategories = sanitizeStringArray(raw?.categories);
@@ -2626,7 +2635,7 @@
 
   function validateRace(race) {
     const errors = [];
-    if (race.player_model && !["models/wcs2/archon_sorcerer/archon_sorcerer.vmdl", "models/wcs2/barbarian/barbarian.vmdl", "models/wcs2/fat_guy/fat_guy.vmdl", "models/wcs2/metro_cop/metro_cop.vmdl", "models/wcs2/pyromancer/pyromancer.vmdl", "models/wcs2/undead_scourge/undead_scourge.vmdl"].includes(race.player_model))
+    if (!playerModelAllowed(race.key, race.player_model))
       errors.push("Choose an available Workshop player model or the default CS2 agent.");
     const warnings = [];
     if (race.icon && !Object.hasOwn(RACE_ICONS, race.icon)) warnings.push("Unknown race icon. The menu will show race_custom.");
@@ -2986,7 +2995,8 @@
               <option value="models/wcs2/undead_scourge/undead_scourge.vmdl" ${r.player_model === "models/wcs2/undead_scourge/undead_scourge.vmdl" ? "selected" : ""}>Undead Scourge (WCS2 Workshop)</option>
               <option value="models/wcs2/archon_sorcerer/archon_sorcerer.vmdl" ${r.player_model === "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl" ? "selected" : ""}>Archon Sorcerer (WCS2 Workshop)</option>
               <option value="models/wcs2/barbarian/barbarian.vmdl" ${r.player_model === "models/wcs2/barbarian/barbarian.vmdl" ? "selected" : ""}>Barbarian (WCS2 Workshop)</option>
-              ${r.player_model && !["models/wcs2/archon_sorcerer/archon_sorcerer.vmdl", "models/wcs2/barbarian/barbarian.vmdl", "models/wcs2/fat_guy/fat_guy.vmdl", "models/wcs2/metro_cop/metro_cop.vmdl", "models/wcs2/pyromancer/pyromancer.vmdl", "models/wcs2/undead_scourge/undead_scourge.vmdl"].includes(r.player_model) ? '<option selected disabled>Unknown model</option>' : ""}
+              <option value="${builtInModels.get("cryomancer")}" ${r.key === "cryomancer" ? "" : "disabled"} ${r.player_model === builtInModels.get("cryomancer") ? "selected" : ""}>Cryomancer (cryomancer only)</option>
+              ${r.player_model && !knownPlayerModels.has(r.player_model) ? '<option selected disabled>Unknown model</option>' : ""}
             </select>
           </div>
 
@@ -3091,6 +3101,10 @@
     const portraitPreview = container.querySelector("#meta-portrait-preview");
     portraitPicker(portrait, portraitPreview, r);
     portrait.addEventListener("change", () => { r.icon = portrait.value; updatePreview(); });
+    const syncTeamModel = () => {
+      const option = container.querySelector('#meta-model option[value="' + builtInModels.get("cryomancer") + '"]');
+      option.disabled = r.key !== "cryomancer";
+    };
     // Bind metadata events
     container.querySelector("#meta-name").addEventListener("input", e => {
       r.name = e.target.value;
@@ -3098,6 +3112,7 @@
         r.key = slugify(r.name);
         const keyInput = container.querySelector("#meta-key");
         keyInput.value = r.key;
+        syncTeamModel();
         showPortrait(portraitPreview, r.icon, r.key);
         keyInput.classList.toggle("invalid", !/^[a-z0-9_]+$/.test(r.key));
       }
@@ -3106,6 +3121,7 @@
     container.querySelector("#meta-key").addEventListener("input", e => {
       state.customRaceKey = true;
       r.key = e.target.value.trim();
+      syncTeamModel();
       showPortrait(portraitPreview, r.icon, r.key);
       e.target.classList.toggle("invalid", !/^[a-z0-9_]+$/.test(r.key));
       updatePreview();

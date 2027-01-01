@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- Added an opt-in local performance profiler for slow WCS2 ticks and SQLite operations. Root admins can toggle it, save settings, inspect the latest 100 spikes and compare timing statistics from `!wcsadmin` in Panorama or classic menus. No Workshop update is required.
+## [4.0.9] - 2027-01-01
+
+- Added the Workshop Cryomancer model for `cryomancer` only. Terrorists use the red variant and Counter-Terrorists use the blue variant. The stock agent remains available when the files or engine checks fail. Existing race configs with an empty `player_model` retain that choice. The HTML Race Builder limits this model to Cryomancer.
+- Added an opt-in local performance profiler for slow WCS2 ticks and SQLite operations. Root admins can toggle it, save settings, inspect the latest 100 spikes and compare timing statistics from `!wcsadmin` in Panorama or classic menus. The profiler uses the existing Workshop UI.
 
 ## [4.0.8] - 2027-01-01
 

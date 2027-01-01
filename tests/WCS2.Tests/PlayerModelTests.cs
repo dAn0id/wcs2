@@ -76,6 +76,7 @@ public class PlayerModelTests
     [Theory]
     [InlineData("barbarian", PlayerModels.Barbarian)]
     [InlineData("archon_sorcerer", PlayerModels.ArchonSorcerer)]
+    [InlineData("cryomancer", PlayerModels.Cryomancer)]
     public void NewModelsRespectOverridesAndTeam(string key, string model)
     {
         var race = new RaceDefinition { Key = key };
@@ -126,19 +127,21 @@ public class PlayerModelTests
         if (Environment.GetEnvironmentVariable("WCS2_TEAMS_VPK") is not string file) return;
         models.Reset();
         models.RegisterModels(file, paths.Add, log);
-        Assert.Equal(12, paths.Distinct().Count());
+        bool hasCryomancer = PlayerModels.Verify(file, PlayerModels.Cryomancer);
+        int expected = hasCryomancer ? 7 : 6;
+        Assert.Equal(2 * expected, paths.Distinct().Count());
         Assert.False(models.Ready);
         var probed = new List<string>();
         models.CheckEngine(path => { probed.Add(path); return false; }, log);
         Assert.Equal(paths.Order(), probed.Order());
         Assert.False(models.Ready);
-        Assert.Contains("Restart", models.Advice);
+        Assert.Contains(hasCryomancer ? "Restart" : "download", models.Advice);
         models.CheckEngine(p => !p.EndsWith("archon_sorcerer_ct.vmdl"), log);
-        Assert.Contains("ready=False models=5/6", models.Status);
+        Assert.Contains($"ready=False models={expected - 1}/7", models.Status);
         Assert.Contains("archon_sorcerer=failed:CT", models.Detail);
         models.CheckEngine(_ => true, log);
-        Assert.Contains("ready=True models=6/6", models.Status);
-        Assert.Contains("passed", models.Advice);
+        Assert.Contains($"ready={hasCryomancer} models={expected}/7", models.Status);
+        Assert.Contains(hasCryomancer ? "passed" : "download", models.Advice);
         models.Reset();
         Assert.False(models.Ready);
         Assert.Contains("Waiting", models.Advice);

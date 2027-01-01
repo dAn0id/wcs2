@@ -906,7 +906,7 @@ public sealed class PlayerModelsCoverageTests
         }, log);
         Assert.Equal(4, probed.Count);
         Assert.True(models.Ready); // FatGuy passed both teams
-        Assert.Contains("models=1/6", models.Status);
+        Assert.Contains($"models=1/{PlayerModels.Models.Count}", models.Status);
         Assert.Contains("fat_guy=OK", models.Detail);
         Assert.Contains("metro_cop=failed:CT", models.Detail);
         Assert.Contains("missing or outdated", models.Advice); // missing assets outrank probe failures
