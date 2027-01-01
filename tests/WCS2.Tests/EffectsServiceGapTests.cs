@@ -202,7 +202,6 @@ public sealed class EffectsServiceGapTests
                 explosionDamage: 90f, explosionRadius: 220f, hasOwner, lifetime,
                 create: () => Created,
                 isValid: e => e.Valid,
-                setModel: (_, model) => Events.Add($"model:{model}"),
                 teleport: _ => Events.Add("teleport"),
                 setExplosion: (_, dmg, radius) => Events.Add($"explode:{dmg}/{radius}"),
                 dispatchSpawn: _ => Events.Add("spawn"),
@@ -218,8 +217,10 @@ public sealed class EffectsServiceGapTests
         var h = new PropHarness();
         var prop = h.Run();
         Assert.Same(h.Created, prop);
+        // Model arrives via spawn KeyValues (audit M4): no SetModel step,
+        // teleport/health/owner all happen after DispatchSpawn.
         Assert.Equal(
-            ["model:models/barrel.vmdl", "teleport", "explode:90/220", "spawn",
+            ["explode:90/220", "spawn", "teleport",
              $"health:{EffectsService.ExplosivePropHealth}", "owner"],
             h.Events);
         Assert.Equal(30f, h.Scheduled!.Value.Lifetime);
@@ -243,7 +244,7 @@ public sealed class EffectsServiceGapTests
     {
         var h = new PropHarness();
         Assert.NotNull(h.Run(explosive: false, hasOwner: false, lifetime: 0f));
-        Assert.Equal(["model:models/barrel.vmdl", "teleport", "spawn"], h.Events);
+        Assert.Equal(["spawn", "teleport"], h.Events);
         Assert.Null(h.Scheduled); // stays until map end
 
         var negative = new PropHarness();
