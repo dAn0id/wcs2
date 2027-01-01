@@ -157,6 +157,80 @@ public sealed class GamedataOverrideTests : IDisposable
     }
 
     [Fact]
+    public void Module_ReleaseUpdateReplacesPrimaryWithoutTouchingLocalFiles()
+    {
+        string defaults = Directory.CreateDirectory(Path.Combine(dir, "defaults", "configs")).FullName;
+        string live = Directory.CreateDirectory(Path.Combine(dir, "configs")).FullName;
+        string primary = Path.Combine(defaults, "gamedata.json");
+        string legacy = Path.Combine(live, "gamedata.json");
+        string admin = Path.Combine(live, GamedataConfig.OverrideFileName);
+        var registry = new RaceRegistry(NullLogger.Instance);
+        File.WriteAllText(primary, """{"resolution_mode":"auto"}""");
+        File.WriteAllText(Path.Combine(defaults, GamedataConfig.OverrideFileName), """{"enabled":false}""");
+        registry.EnsureConfigsSeeded(dir);
+        Assert.False(File.Exists(legacy));
+        Assert.True(File.Exists(admin));
+
+        const string old = """{"resolution_mode":"dynamic","abi_gate":{"allow_unverified_build":true}}""";
+        File.WriteAllText(legacy, old);
+        File.WriteAllText(admin, ValidOverride);
+        var before = GamedataConfig.LoadForModule(dir, NullLogger.Instance);
+        Assert.Equal("auto", before.ResolutionMode);
+        Assert.False(before.AbiGate.AllowUnverifiedBuild);
+        Assert.NotNull(before.ManualFallback);
+
+        File.WriteAllText(primary, ValidOverride);
+        registry.EnsureConfigsSeeded(dir);
+        var after = GamedataConfig.LoadForModule(dir, NullLogger.Instance);
+        Assert.NotEqual(before.LinuxSignatures.TraceShape.Pattern, after.LinuxSignatures.TraceShape.Pattern);
+        Assert.Equal(before.ManualFallback.TraceShape.Pattern, after.LinuxSignatures.TraceShape.Pattern);
+        Assert.NotNull(after.ManualFallback);
+        Assert.Equal(old, File.ReadAllText(legacy));
+        Assert.Equal(ValidOverride, File.ReadAllText(admin));
+        Assert.DoesNotContain(DefaultConfigSync.EnumerateSyncable(dir),
+            c => c.RelativePath.StartsWith("gamedata", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Module_MissingOrBrokenBundleUsesBuiltInsAndKeepsAdminSet(bool broken)
+    {
+        string live = Directory.CreateDirectory(Path.Combine(dir, "configs")).FullName;
+        File.WriteAllText(Path.Combine(live, "gamedata.json"), """{"resolution_mode":"dynamic"}""");
+        File.WriteAllText(Path.Combine(live, GamedataConfig.OverrideFileName), ValidOverride);
+        if (broken)
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "defaults", "configs"));
+            File.WriteAllText(Path.Combine(dir, GamedataConfig.BundledPath), "{broken");
+        }
+        var config = GamedataConfig.LoadForModule(dir, NullLogger.Instance);
+        Assert.Equal("auto", config.ResolutionMode);
+        Assert.NotNull(config.ManualFallback);
+        Assert.Equal(new GamedataConfig().LinuxSignatures.TraceShape.Pattern, config.LinuxSignatures.TraceShape.Pattern);
+    }
+
+    [Fact]
+    public void Module_ValidationChecksOnlyBundledPrimaryAndLiveOverride()
+    {
+        string live = Directory.CreateDirectory(Path.Combine(dir, "configs")).FullName;
+        Directory.CreateDirectory(Path.Combine(live, "races"));
+        Directory.CreateDirectory(Path.Combine(dir, "defaults", "configs"));
+        File.WriteAllText(Path.Combine(live, "gamedata.json"), "{bad legacy");
+        File.WriteAllText(Path.Combine(dir, "defaults", "configs", GamedataConfig.OverrideFileName), "{bad template");
+        File.WriteAllText(Path.Combine(dir, GamedataConfig.BundledPath), "{}");
+        var report = RaceRegistry.ValidateModule(dir, [], []);
+        Assert.DoesNotContain(report.Issues, i => i.File.Contains("gamedata"));
+        Assert.False(File.Exists(Path.Combine(live, GamedataConfig.OverrideFileName)));
+
+        File.WriteAllText(Path.Combine(dir, GamedataConfig.BundledPath), "{bad primary");
+        File.WriteAllText(Path.Combine(live, GamedataConfig.OverrideFileName), "{bad override");
+        report = RaceRegistry.ValidateModule(dir, [], []);
+        Assert.Contains(report.Issues, i => i.File == GamedataConfig.BundledPath);
+        Assert.Contains(report.Issues, i => i.File == GamedataConfig.OverrideFileName);
+    }
+
+    [Fact]
     public void Override_SurvivesDefaultsSeedingAndIsNeverSynced()
     {
         string module = Path.Combine(dir, "module");

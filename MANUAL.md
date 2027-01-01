@@ -82,14 +82,15 @@ Back up the plugin and SQLite before updating. See the [upgrade and rollback ins
            ├── defaults/
            │   └── configs/               # Shipped defaults (never overwrites configs/ on update)
            │       ├── wcs.json
-           │       ├── gamedata.json
+           │       ├── gamedata.json           # Release-managed primary
+           │       ├── gamedata.override.json  # Disabled starter template
            │       ├── items.json
            │       └── races/
            │           ├── *.json
            │           └── wcs2-race-builder.html
            ├── configs/                   # Auto-seeded from defaults/configs/ on first boot
            │   ├── wcs.json
-           │   ├── gamedata.json
+           │   ├── gamedata.override.json
            │   ├── items.json
            │   └── races/
            │       ├── archmage_proudmoore.json
@@ -132,7 +133,7 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 > **Compare Default Configs** lists differences without installing files. Selecting a file opens a confirmation before installation or replacement. Root permissions are still required.
 
-> **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins (and server console / RCON) can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`Compare Default Configs`** or `wcs_sync_defaults [list|patch|all|<file>]`.
+> **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` skips the release-managed `gamedata.json` and copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.override.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins (and server console / RCON) can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`Compare Default Configs`** or `wcs_sync_defaults [list|patch|all|<file>]`.
 
 ### Race balance in 4.0.1
 
@@ -200,8 +201,8 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
 - **[Audio controls](hud/Skill-Effects.md)** in `!wcsadmin` and `!settings` cover the ultimate ready chime, skill sounds and per-listener volume.
 - **Multikills**: Set `multikill_xp` (0 disables, maximum 200) per extra kill in a rolling `multikill_window_seconds` (default 4, range 1–15). Bonus caps at 5x. Set `multikill_count_bots` to include bot victims. An Ace requires killing all opposing humans (at least five distinct opponents) in one life during a round with a stable roster. Ace announcements grant no separate bonus. FFA messages are private.
 - **`configs/wcs.json`**: XP rates (`xp_interval`, `min_players_for_xp`, `kill_xp`, `headshot_xp`, `knife_xp`, `round_win_xp`, `comeback_xp`, `comeback_after_losses`, `mvp_xp` (opt-in round MVP XP, default `0`), `nemesis_kills`, `nemesis_bonus_xp`, etc.), `database_backup_keep`, Rested XP intervals & pool cap (`rested_xp_pool_cap`), Level Bank new-player bonus, Prestige settings (`prestige_bank_bonus`, `prestige_max` defaults to 60 earned ranks per race, 0 for unlimited), race mastery tiers (`mastery_kill_thresholds`, `mastery_bank_rewards`; empty threshold list disables), Kill Recap toggle (`kill_recap_enabled`), `ultimate_notifications` (`infobox`, `chat`, `off`), bot race behavior (`bot_random_race`, `bot_excluded_races`, `bot_ability_chance`, `bot_ignore_level_requirement`), classic fallback menu style (`wasd`, `html`, `chat`, `console`), `allow_inspect_ultimate_bind`, `server_tag` (automatically ensures both `wcs` and `wcs2` in `sv_tags` while preserving existing tags; leave empty to disable), `use_native_trace` (kill-switch for Source 2 native physics tracing; falls back to safe managed teleport when `false`), GitHub auto-updater settings (`update_check_enabled`, `github_repo`, and optional `github_token` — leave empty for public repos; only needed for private repos), and stock CS2 model paths.
-- **`configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable) and which `libserver.so` builds it may call into:
-  - `"abi_gate"` — Record of `libserver.so` builds whose native trace ABI was verified (shipped verified: Steam build 27459479, manifest 1437290436937770657, 2026-12-15, build-id `2717dd30c603c052982756cd4e957368a78afe02`). **A new build-id/SHA-256 alone does not force degraded mode and needs no admin approval:** an unknown build triggers revalidation (next bullet), and normal Human Alliance teleport keeps working without admin intervention when the existing signatures still resolve or dynamic discovery finds the targets again and the compatibility checks pass. Recorded builds may run gameplay traces before the probe; unknown builds wait for the probe (dash fallback meanwhile). `abi_gate.allow_unverified_build: true` skips that wait at your own crash risk and is never the default or needed for normal updates. *Upgrade path:* an older `gamedata.json` without an `abi_gate` section automatically uses the shipped verified-build list; an explicit `abi_gate` section replaces that default.
+- **`defaults/configs/gamedata.json`**: Controls how `Source2TraceEngine` resolves CS2 Linux x64 physics symbols (`TraceShape`, `GameTraceManager`, `CTraceFilter` vtable) and which `libserver.so` builds it may call into:
+  - `"abi_gate"` — Record of `libserver.so` builds whose native trace ABI was verified (shipped verified: Steam build 27459479, manifest 1437290436937770657, 2026-12-15, build-id `2717dd30c603c052982756cd4e957368a78afe02`). **A new build-id/SHA-256 alone does not force degraded mode and needs no admin approval:** an unknown build triggers revalidation (next bullet), and normal Human Alliance teleport keeps working without admin intervention when the existing signatures still resolve or dynamic discovery finds the targets again and the compatibility checks pass. Recorded builds may run gameplay traces before the probe; unknown builds wait for the probe (dash fallback meanwhile). `abi_gate.allow_unverified_build: true` skips that wait at your own crash risk and is never the default or needed for normal updates.
   - **Native trace revalidation after a CS2 update** — Before the first gameplay trace on an unknown build (or after failed probes + `wcs_reload`; reload alone never re-enables gameplay), all of these must pass, in order. Gameplay stays on the automatic physics dash (no race JSON edit) until the last one passes; only the controlled diagnostic probe may make native calls before that.
     1. **Module identity** — the file on disk must be the module actually mapped into the server process (exact path + inode via `/proc/self/maps` and `statx`), with PT_LOAD bounds. If that cannot be verified (restricted `/proc`, ambiguous/deleted mapping, `libserver.so` replaced while the server keeps running), tracing disables early with the reason logged; restart the server to recover. *Confidence: the addresses below belong to the code that will actually run. Says nothing about ABI.*
     2. **Resolution, all-or-nothing** — dynamic discovery (Itanium RTTI for `12CTraceFilter`, VProf string xref + FDE-verified `.eh_frame_hdr`/prologue for `"Physics/TraceShape (Server)"`, strict caller consensus for `GameTraceManager`) and/or `linux_signatures`; never mixed, never partial. Patterns must pass a minimum-strength check and match **uniquely** (ambiguous = unresolved); RIP-relative metadata must be in bounds. In `auto` mode both routes are resolved and must **agree** when both are complete — disagreement means uncertain target identity and disables tracing; stale signatures do not block a complete dynamic rediscovery. *Confidence: each address is the intended symbol with high probability. Finding the expected addresses alone cannot establish ABI compatibility.*
@@ -213,7 +214,42 @@ The [SSH wizard](https://github.com/dAn0id/wcs2/wiki/SSH-Setup) can grant these 
   - `"resolution_mode": "dynamic"` — Dynamic ELF64 resolution only.
   - `"resolution_mode": "gamedata"` / `"manual"` — Skips dynamic discovery. Tries the primary signature set first and the optional admin set only if the primary set is incomplete.
 
+### Tracer resolution flow
+
+The diagram assumes the standard `auto` policy. Each route must provide a complete set of three targets. WCS2 never combines partial results. The dash stays available while a required diagnostic probe is pending.
+
+```mermaid
+flowchart TD
+    Start([Startup or reload]) --> Safe{Tracing enabled and module identity valid?}
+    Safe -- No --> Dash([Physics dash])
+    Safe -- Yes --> Prefer{Enabled override mode?}
+    Prefer -- Yes --> First{Admin set resolves?}
+    First -- Yes --> Probe
+    Prefer -- No --> Auto
+    First -- No --> Auto
+    Auto["Dynamic discovery + primary signatures"] --> Result{Primary results}
+    Result -- "Complete and consistent" --> Check
+    Result -- "Complete but conflicting" --> Dash
+    Result -- "Neither complete" --> Reserve{Enabled fallback set resolves?}
+    Reserve -- No --> Dash
+    Reserve -- Yes --> Check
+    Check{Probe required?} -- No --> Normal([Normal teleport])
+    Check -- Yes --> Probe{Diagnostic probe passes?}
+    Probe -- Yes --> Normal
+    Probe -- No --> Dash
+    classDef good fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef degraded fill:#fef3c7,stroke:#b45309,color:#78350f
+    class Normal good
+    class Dash degraded
+```
+
+A new engine build normally requires a successful probe. An explicit override that resolves also requires one, even for a known build. If the override is stale, WCS2 tries the primary routes. A failed safety check leaves tracing disabled. A blocked landing spot alone does not trigger a dash.
+
 #### Manual fallback after a CS2 update
+
+The plugin reads **`defaults/configs/gamedata.json`** directly at startup and on `wcs_reload`. Updating WCS2 replaces this file with the version in the release. A CS2 update alone does not download patterns. Keep the release file unchanged. If it is missing or unreadable, WCS2 logs the problem and uses built-in defaults.
+
+**Upgrading from 4.0.4 or earlier** — An existing `configs/gamedata.json` stays on disk for rollback. WCS2 ignores it and no longer creates it. If you used only stock settings, no migration is needed. If you maintained custom signatures, back up both local files and review the complete `linux_signatures` set against the current Linux build. Transfer only the reviewed set to `configs/gamedata.override.json` if needed. Keep existing working admin settings. Legacy search modes, dynamic anchors and build approvals are not imported. Run `wcs_reload validate`, then `wcs_reload` and `wcs_tracetest` with a live player or bot. No `wcs_sync_defaults` step is required.
 
 WCS2 creates **`configs/gamedata.override.json`** from the commented template on startup or `wcs_reload` if missing. It ships with `"enabled": false` and `"mode": "fallback"`. Updates and `wcs_sync_defaults` leave existing files intact. Set `enabled` to `false` and reload to turn manual settings off. Deleting the file restores the disabled template at the next startup or reload.
 
@@ -262,7 +298,7 @@ Matching patterns do not establish that the engine's calling convention and data
 - **`configs/races/*.json`**: One JSON file per race (`//` comments and trailing commas are supported). Set `"enabled": false` on any race JSON to disable a bundled or custom race without deleting the file (preventing `EnsureConfigsSeeded` from restoring it on restart).
 - **Optional Dash-Style Teleport (`teleport_dash`):** Races with the `teleport` skill (such as `configs/races/human_alliance.json`) include a commented-out `"type": "teleport_dash"` alternative right next to `"teleport"` that launches the player forward with velocity + electric/distort particles instead of instant point-to-point teleport. To switch, comment out `"teleport"`, uncomment `"teleport_dash"`, and run `wcs_reload`.
 - **Hot-Reload, Diagnostics & In-Game Updater:**
-  - `wcs_reload [validate]` — Reloads `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` live without restarting the server. Pass `validate` for a dry-run into a disposable registry that reports skipped files, unknown primitives/handlers, and clamped values with file/field without changing live state.
+  - `wcs_reload [validate]` — Reloads `wcs.json`, `defaults/configs/gamedata.json`, `configs/gamedata.override.json`, `items.json`, and all `races/*.json` live without restarting the server. Pass `validate` for a dry-run into a disposable registry that reports skipped files, unknown primitives/handlers, and clamped values with file/field without changing live state.
   - `wcs_status` — Prints a compact support/diagnostic summary (plugin version, loaded races/categories/items, `default_race` check, database file & size, native tracer status, and loaded/total sessions; excludes secrets and SteamIDs) (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_tracetest` — Runs a live Source 2 Line + Player-BBox Hull diagnostic trace from a living T or CT player or bot and logs symbol resolution sources and hit results (`@css/root` / `admin_steam_ids` / server console / RCON; respects the `use_native_trace` kill-switch).
   - `wcs_db_backup` — Creates a consistent timestamped online snapshot of the SQLite database next to it (`wcs2.backup-<UTC>.sqlite`, via `VACUUM INTO` after flushing pending saves; no server stop) and prunes older snapshots beyond `database_backup_keep` in `wcs.json` (default 5) (`@css/root` / `admin_steam_ids` / server console / RCON; also available in `!wcsadmin` -> **`Backup SQLite Database`**).
@@ -366,7 +402,7 @@ bind c ability
 ```
 - `ultimate` / `css_ultimate` — Activate your race's Ultimate skill. When `allow_inspect_ultimate_bind` is `true` in `wcs.json`, players can also opt in to triggering their Ultimate with the weapon inspect key (default `F`).
 - `ability` / `css_ability` — Activate your race's Ability skill (e.g. Shadow Hunter Serpent Ward).
-- `wcs_reload [validate]` — Reload `wcs.json`, `gamedata.json`, `items.json`, and all `races/*.json` configs (admin / server console / RCON); pass `validate` for a dry-run without changing live state.
+- `wcs_reload [validate]` — Reload `wcs.json`, `defaults/configs/gamedata.json`, `configs/gamedata.override.json`, `items.json`, and all `races/*.json` configs (admin / server console / RCON); pass `validate` for a dry-run without changing live state.
 - `wcs_update_check` — Trigger an immediate async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_update` / `wcs_update_install` — Check GitHub (when needed), download, SHA256-verify, atomically install the latest `WCS2` release, and trigger hot-reload (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_sync_defaults [list|patch|all|<file>]` — List pending default configs (`list` / no args), patch missing top-level `wcs.json` keys from the bundled default (`patch`, keeps existing values/comments, writes `wcs.json.bak` first), install all (`all`), or install a single default race / `items.json` from `defaults/configs/` (the replaced file is backed up to `<file>.bak` first) and live-reload `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).

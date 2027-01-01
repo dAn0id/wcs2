@@ -64,7 +64,7 @@ public readonly struct TraceHitResult
 /// <summary>
 /// Self-contained, crash-safe Source 2 physics raycast &amp; AABB hull tracer for Linux x64 CS2.
 /// Supports dynamic ELF64 auto-resolution (RTTI + VProf xref + caller consensus) with
-/// configurable fallback/override via configs/gamedata.json and 32-byte aligned native buffers.
+/// release-managed defaults/configs/gamedata.json and 32-byte aligned native buffers.
 ///
 /// The native ABI layouts below were verified against one specific libserver.so
 /// build (see <see cref="Config.AbiGateConfig"/>). A new build-id/SHA-256 alone
@@ -502,7 +502,7 @@ public unsafe class Source2TraceEngine
                 {
                     // Discard any partial dynamic matches to prevent mixing dynamic ELF and gamedata.json symbols.
                     _logger.LogWarning(
-                        "[WCS2] Source2TraceEngine: dynamic ELF64 resolution incomplete (TraceShape=0x{T:X}, GTM*=0x{G:X}, FilterVtable=0x{V:X}); discarding partial dynamic results and falling back to gamedata.json.",
+                        "[WCS2] Source2TraceEngine: dynamic ELF64 resolution incomplete (TraceShape=0x{T:X}, GTM*=0x{G:X}, FilterVtable=0x{V:X}); discarding partial dynamic results and falling back to defaults/configs/gamedata.json.",
                         dyn.TraceShapeAddress.ToInt64(), dyn.GameTraceManagerAddress.ToInt64(), dyn.TraceFilterVtableAddress.ToInt64());
                 }
             }

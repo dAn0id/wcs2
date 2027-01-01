@@ -6,7 +6,7 @@
   // This is JSON with comments. Use true or false without quotation marks.
   "enabled": false,
 
-  // "fallback" (recommended) with resolution_mode "auto" in gamedata.json
+  // "fallback" (recommended) with the shipped defaults/configs/gamedata.json
   //   WCS2 first tries automatic discovery and the primary signatures.
   //   It tries your complete set only if neither route finds all three targets.
   //   Conflicting complete results stop tracing. A fallback cannot break a tie.

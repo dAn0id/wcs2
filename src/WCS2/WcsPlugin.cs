@@ -310,7 +310,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         {
             if (_config.DamageNumbersEnabled) _damageNumbers.Healing(p, amount, _config.DamageNumbersSize, Logger);
         };
-        var gamedata = GamedataConfig.Load(configDir, _log);
+        var gamedata = GamedataConfig.LoadForModule(ModuleDirectory, _log);
         _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
         _teleport = new TeleportService(_weapons, _tracer, _rng);
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
@@ -3943,7 +3943,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _weekly?.Reload();
         _progression.ValidateSessionRacesAfterReload();
         _engine.OnConfigReloaded();
-        var gamedata = GamedataConfig.Load(configDir, _log);
+        var gamedata = GamedataConfig.LoadForModule(ModuleDirectory, _log);
         bool wasNative = _tracer.IsAvailable;
         _tracer.Reload(_config.UseNativeTrace, gamedata);
         if (PluginEventDecisions.ShouldAnnounceDashTeleport(wasNative, _tracer.IsAvailable))
@@ -3984,9 +3984,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     internal void ValidateWcsConfig(CCSPlayerController? caller = null)
     {
         if (caller != null && !_menus.IsWcsAdmin(caller)) return;
-        string configDir = Path.Combine(ModuleDirectory, "configs");
-        ConfigValidationReport report = RaceRegistry.ValidateConfigDirectory(
-            configDir,
+        ConfigValidationReport report = RaceRegistry.ValidateModule(
+            ModuleDirectory,
             _engine.RegisteredPrimitives,
             _engine.RegisteredHandlers);
 

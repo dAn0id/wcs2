@@ -65,8 +65,9 @@ public sealed class RaceRegistry
                 try
                 {
                     string relPath = Path.GetRelativePath(defaultsDir, srcPath);
-                    // The bundled gamedata.override.json is a disabled starter file.
-                    // Like other JSON files it is copied only when missing.
+                    // Only the admin template is seeded. The primary file tracks the release.
+                    if (relPath.Equals("gamedata.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
                     string destPath = Path.Combine(targetDir, relPath);
                     bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
                     bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
@@ -607,6 +608,14 @@ public sealed class RaceRegistry
     }
 
     /// <summary>
+    /// Validate the same release and admin files as GamedataConfig.LoadForModule.
+    /// </summary>
+    public static ConfigValidationReport ValidateModule(
+        string moduleDirectory, IReadOnlyCollection<string> knownPrimitives, IReadOnlyCollection<string> knownHandlers)
+        => ValidateConfigDirectory(Path.Combine(moduleDirectory, "configs"), knownPrimitives, knownHandlers,
+            moduleDirectory);
+
+    /// <summary>
     /// Performs a side-effect-free dry-run validation of <c>wcs.json</c>, <c>gamedata.json</c>,
     /// <c>races/*.json</c>, and <c>items.json</c> using a disposable registry and checks all
     /// loaded definitions against the engine's registered primitives and custom handlers.
@@ -616,13 +625,20 @@ public sealed class RaceRegistry
         string configDir,
         IReadOnlyCollection<string> knownPrimitives,
         IReadOnlyCollection<string> knownHandlers)
+        => ValidateConfigDirectory(configDir, knownPrimitives, knownHandlers, null);
+
+    private static ConfigValidationReport ValidateConfigDirectory(
+        string configDir, IReadOnlyCollection<string> knownPrimitives,
+        IReadOnlyCollection<string> knownHandlers, string? moduleDirectory)
     {
         var issues = new List<ConfigValidationIssue>();
         issues.AddRange(Menus.MenuCatalog.Load(configDir).Issues);
         var scratch = new RaceRegistry(NullLogger.Instance);
 
         WcsConfig cfg = scratch.LoadConfigInternal(configDir, fallback: null, issues);
-        ValidateGamedataFile(Path.Combine(configDir, "gamedata.json"), issues);
+        ValidateManualOverrideFile(configDir, issues);
+        string primary = moduleDirectory == null ? "gamedata.json" : GamedataConfig.BundledPath;
+        ValidateGamedataFile(Path.Combine(moduleDirectory ?? configDir, primary), primary, issues);
         var (skippedRaces, disabledRaces) = scratch.LoadRaces(Path.Combine(configDir, "races"), issues);
         try
         {
@@ -687,14 +703,13 @@ public sealed class RaceRegistry
             disabledRaces);
     }
 
-    private static void ValidateGamedataFile(string path, List<ConfigValidationIssue> issues)
+    private static void ValidateGamedataFile(string path, string displayPath, List<ConfigValidationIssue> issues)
     {
-        ValidateManualOverrideFile(path, issues);
         if (!File.Exists(path))
         {
             issues.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Warning,
-                "gamedata.json",
+                displayPath,
                 "<file>",
                 "File not found; built-in defaults would be used."));
             return;
@@ -711,7 +726,7 @@ public sealed class RaceRegistry
             {
                 issues.Add(new ConfigValidationIssue(
                     ConfigValidationSeverity.Error,
-                    "gamedata.json",
+                    displayPath,
                     "resolution_mode",
                     $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, gamedata, or manual); native tracing would be disabled."));
             }
@@ -730,7 +745,7 @@ public sealed class RaceRegistry
                 {
                     issues.Add(new ConfigValidationIssue(
                         ConfigValidationSeverity.Warning,
-                        "gamedata.json",
+                        displayPath,
                         field,
                         $"Weak byte pattern rejected by the tracer: {reason}."));
                 }
@@ -740,16 +755,14 @@ public sealed class RaceRegistry
         {
             issues.Add(new ConfigValidationIssue(
                 ConfigValidationSeverity.Error,
-                "gamedata.json",
+                displayPath,
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
         }
     }
 
-    private static void ValidateManualOverrideFile(string gamedataPath, List<ConfigValidationIssue> issues)
+    private static void ValidateManualOverrideFile(string dir, List<ConfigValidationIssue> issues)
     {
-        string? dir = Path.GetDirectoryName(gamedataPath);
-        if (string.IsNullOrEmpty(dir)) return;
         string overridePath = Path.Combine(dir, GamedataConfig.OverrideFileName);
         if (!File.Exists(overridePath)) return;
         if (!GamedataConfig.TryParseManualOverride(overridePath, out _, out string reason))
