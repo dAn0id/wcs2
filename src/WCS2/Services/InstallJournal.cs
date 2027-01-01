@@ -25,10 +25,13 @@ namespace WCS2.Services;
 /// rollback) are restored over their destination as well; orphaned stage
 /// files are deleted.
 ///
-/// Note the inherent limit: if the interrupted install removed WCS2.dll
-/// itself and never replaced it, the plugin cannot load and this recovery
-/// cannot run. That case needs an external repair (setup.py recovery or a
-/// manual restore from the .bak file).
+/// The destination is never moved aside: the backup is a copy taken while
+/// the original stays in place, and the staged file then replaces it with a
+/// single atomic rename. A crash at any point therefore leaves either the
+/// old or the new WCS2.dll under its final name, so the plugin can always
+/// load far enough for this recovery to run. (Journals/backups left by
+/// older versions that did move the destination aside are still recovered
+/// below, including a destination that is missing entirely.)
 /// </summary>
 internal static class InstallJournal
 {
@@ -45,13 +48,18 @@ internal static class InstallJournal
 
     internal sealed record Entry(string DestPath, string? BackupPath, string StagePath);
 
-    // ProcessId identifies the process running the install: recovery in the
-    // same process (hot reload while an update is still applying files)
-    // must not roll back an install that is legitimately in progress, while
-    // a journal from a dead process means the install was interrupted.
+    // ProcessId + ProcessStartUtcTicks identify the process running the
+    // install: recovery in the same process (hot reload while an update is
+    // still applying files) must not roll back an install that is
+    // legitimately in progress, while a journal from a dead process means
+    // the install was interrupted. The start time distinguishes that dead
+    // process from a later process that merely reused its PID: same PID
+    // but a different start time is a reused PID, and recovery proceeds.
+    // Journals written before the start time was recorded deserialize it
+    // as 0; those keep the old PID-only behaviour.
     internal sealed record Journal(
         int Version, string Id, string State, DateTimeOffset StartedUtc, int ProcessId,
-        List<Entry> Entries);
+        List<Entry> Entries, long ProcessStartUtcTicks = 0);
 
     internal sealed record RecoveryResult(
         int Restored, int RemovedNewFiles, int CleanedLeftovers, IReadOnlyList<string> Errors)
@@ -67,6 +75,88 @@ internal static class InstallJournal
     internal static string StagePathFor(string destPath, string installId) =>
         $"{destPath}.wcs2upd_{installId}.tmp";
 
+    internal static long OwnProcessStartUtcTicks()
+    {
+        try
+        {
+            return System.Diagnostics.Process.GetCurrentProcess().StartTime
+                .ToUniversalTime().Ticks;
+        }
+        catch
+        {
+            return 0; // unknown: recovery falls back to the PID-only check
+        }
+    }
+
+    /// <summary>
+    /// Refuses a destination whose directory chain below the module root
+    /// contains a symlink (or other reparse point). A linked file itself is
+    /// safe because installs and rollbacks rename over it instead of
+    /// writing through it, but a linked directory would redirect the staged
+    /// file, the backup and the final rename outside the module directory.
+    /// Components above the module root are the operator's own layout and
+    /// stay untouched. Shared by the install path and every rollback /
+    /// recovery path, which re-check right before writing so a directory
+    /// swapped for a link after validation still cannot redirect them.
+    /// </summary>
+    internal static void EnsureNoLinkedDirectoryComponents(
+        string fullModuleRoot, string destPath, string relPath)
+    {
+        string? dir = Path.GetDirectoryName(destPath);
+        while (dir != null && dir.Length >= fullModuleRoot.Length)
+        {
+            if (new DirectoryInfo(dir).LinkTarget != null)
+                throw new InvalidOperationException(
+                    $"Refused write through linked directory '{Path.GetRelativePath(fullModuleRoot, dir)}' " +
+                    $"inside module directory: '{relPath}'. Remove the link or replace it with a real directory, then retry the update.");
+            if (dir.Length == fullModuleRoot.Length || dir.Length == fullModuleRoot.Length - 1)
+                break;
+            dir = Path.GetDirectoryName(dir);
+        }
+    }
+
+    /// <summary>
+    /// Destination checks for one journal entry before recovery writes
+    /// through it. The backup/stage paths must be exactly the siblings the
+    /// journal id implies, so a tampered or torn journal cannot redirect a
+    /// restore (or a delete) to an arbitrary path. Destinations inside the
+    /// module get the full linked-directory check; the few destinations
+    /// outside it (staged config migrations, which carry their own link
+    /// checks at install time) must at least not sit directly in a linked
+    /// directory. Throws <see cref="InvalidOperationException"/> on refusal;
+    /// the caller records it and keeps the journal for the next start.
+    /// </summary>
+    internal static void EnsureRecoverableDestination(string moduleDir, Journal journal, Entry entry)
+    {
+        string destPath = Path.GetFullPath(entry.DestPath);
+        if (entry.StagePath != StagePathFor(destPath, journal.Id) ||
+            (entry.BackupPath != null && entry.BackupPath != BackupPathFor(destPath, journal.Id)))
+        {
+            throw new InvalidOperationException(
+                $"Refused recovery of '{entry.DestPath}': its backup/stage paths do not " +
+                "match the install journal, so the journal may be corrupt or tampered with.");
+        }
+
+        string fullModuleRoot = Path.GetFullPath(moduleDir);
+        if (!fullModuleRoot.EndsWith(Path.DirectorySeparatorChar))
+            fullModuleRoot += Path.DirectorySeparatorChar;
+        if (destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
+        {
+            EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath,
+                Path.GetRelativePath(fullModuleRoot, destPath));
+        }
+        else
+        {
+            string? dir = Path.GetDirectoryName(destPath);
+            if (dir != null && new DirectoryInfo(dir).LinkTarget != null)
+            {
+                throw new InvalidOperationException(
+                    $"Refused recovery through linked directory '{dir}' for '{destPath}'. " +
+                    "Remove the link or replace it with a real directory, then restart.");
+            }
+        }
+    }
+
     /// <summary>
     /// Writes the install plan journal (state <c>installing</c>) and fsyncs it
     /// plus its directory. Must complete before any destination is renamed.
@@ -74,7 +164,7 @@ internal static class InstallJournal
     /// starting a second install on top of a partial one would mix versions.
     /// </summary>
     internal static Journal Begin(string journalPath, IReadOnlyList<(string DestPath, bool Existed)> plan,
-        int? processId = null)
+        int? processId = null, long? processStartUtcTicks = null)
     {
         if (File.Exists(journalPath))
         {
@@ -98,7 +188,8 @@ internal static class InstallJournal
             })
             .ToList();
         var journal = new Journal(JournalVersion, id, StateInstalling, DateTimeOffset.UtcNow,
-            processId ?? Environment.ProcessId, entries);
+            processId ?? Environment.ProcessId, entries,
+            processStartUtcTicks ?? OwnProcessStartUtcTicks());
         Write(journalPath, journal);
         return journal;
     }
@@ -168,13 +259,20 @@ internal static class InstallJournal
     /// </summary>
     /// <param name="processId">
     /// Test seam simulating a restart: recovery treats an installing journal
-    /// written by this process id as an install still in progress and leaves
-    /// it (and its stage/backup files) alone. Production passes null, which
-    /// uses the current process id.
+    /// written by this process id (and start time) as an install still in
+    /// progress and leaves it (and its stage/backup files) alone. Production
+    /// passes null, which uses the current process id and start time.
     /// </param>
-    internal static RecoveryResult Recover(string moduleDir, ILogger? logger, int? processId = null)
+    /// <param name="processStartUtcTicks">
+    /// Test seam paired with <paramref name="processId"/>: a journal whose
+    /// recorded start time differs from this one was written by a dead
+    /// process whose PID was reused, so recovery proceeds.
+    /// </param>
+    internal static RecoveryResult Recover(string moduleDir, ILogger? logger, int? processId = null,
+        long? processStartUtcTicks = null)
     {
         int ownProcessId = processId ?? Environment.ProcessId;
+        long ownStartTicks = processStartUtcTicks ?? OwnProcessStartUtcTicks();
         int restored = 0, removed = 0, cleaned = 0;
         var errors = new List<string>();
         var journalBackups = new HashSet<string>(StringComparer.Ordinal);
@@ -201,13 +299,18 @@ internal static class InstallJournal
             }
 
             if (journal != null && journal.State == StateInstalling &&
-                journal.ProcessId == ownProcessId)
+                journal.ProcessId == ownProcessId &&
+                (journal.ProcessStartUtcTicks == 0 || ownStartTicks == 0 ||
+                 journal.ProcessStartUtcTicks == ownStartTicks))
             {
                 // Hot reload while this process is still applying the update:
                 // the journal, backups and stage files belong to the running
-                // install and must not be touched. (PID reuse after a crash
-                // would defer recovery to the next start; the journal check
-                // in Begin still prevents stacking a second install on it.)
+                // install and must not be touched. Same PID but a different
+                // recorded start time means the installing process died and
+                // its PID was reused by this one, so recovery proceeds below
+                // instead of deferring forever. Start time 0 (journal from
+                // before it was recorded, or unreadable own start time)
+                // keeps the old PID-only behaviour.
                 logger?.LogInformation(
                     "[WCS2] Update install in progress in this process; skipping install recovery.");
                 return new RecoveryResult(0, 0, 0, errors);
@@ -225,6 +328,12 @@ internal static class InstallJournal
                 {
                     foreach (var entry in journal.Entries)
                     {
+                        try { EnsureRecoverableDestination(moduleDir, journal, entry); }
+                        catch (Exception ex)
+                        {
+                            errors.Add($"Cleanup of '{entry.DestPath}' refused: {ex.Message}");
+                            continue;
+                        }
                         cleaned += DeleteLeftover(entry.BackupPath, errors);
                         cleaned += DeleteLeftover(entry.StagePath, errors);
                     }
@@ -242,6 +351,7 @@ internal static class InstallJournal
                         var entry = journal.Entries[i];
                         try
                         {
+                            EnsureRecoverableDestination(moduleDir, journal, entry);
                             if (entry.BackupPath != null)
                             {
                                 if (File.Exists(entry.BackupPath))
@@ -293,6 +403,11 @@ internal static class InstallJournal
                     continue; // handled (or reported) via the journal above
                 try
                 {
+                    string fullModuleRoot = Path.GetFullPath(moduleDir);
+                    if (!fullModuleRoot.EndsWith(Path.DirectorySeparatorChar))
+                        fullModuleRoot += Path.DirectorySeparatorChar;
+                    EnsureNoLinkedDirectoryComponents(fullModuleRoot, orphan,
+                        Path.GetRelativePath(fullModuleRoot, orphan));
                     if (orphan.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
                     {
                         string destPath = orphan[..orphan.LastIndexOf(".wcs2upd_", StringComparison.Ordinal)];
@@ -388,6 +503,12 @@ internal static class InstallJournal
 
             foreach (string subDir in subDirs)
             {
+                // Never descend through a linked directory: its .bak files
+                // live outside the module, and restoring them would write
+                // through the link (the install path refuses such
+                // destinations, so no legitimate backup sits behind one).
+                if (new DirectoryInfo(subDir).LinkTarget != null)
+                    continue;
                 string name = Path.GetFileName(subDir);
                 bool isTopLevel = string.Equals(
                     Path.GetDirectoryName(subDir), moduleDir, StringComparison.Ordinal);

@@ -204,6 +204,136 @@ public sealed class InstallJournalTests : IDisposable
     }
 
     [Fact]
+    public void CrashBetweenBackupCopyAndAtomicReplace_DestinationNeverMissing()
+    {
+        // The exact boundary Daniel flagged: backup created, staged file not
+        // yet renamed in. The backup is a copy and the replace is one atomic
+        // rename, so WCS2.dll must still be the original -- the plugin can
+        // load and journal recovery can run.
+        string main = Dest("WCS2.dll", "old-main");
+
+        var crash = Assert.Throws<InvalidOperationException>(() =>
+            UpdateService.ApplyFilesWithRollback(new[]
+            {
+                (Src("WCS2.dll", "new-main"), main),
+            },
+            journalPath: JournalPath,
+            simulateCrashBeforeReplace: file =>
+            {
+                Assert.Equal(1, file);
+                // At the boundary itself the destination is present and old,
+                // and the durable backup copy already exists next to it.
+                Assert.Equal("old-main", File.ReadAllText(main));
+                var journal = InstallJournal.TryRead(JournalPath)!;
+                Assert.Equal("old-main", File.ReadAllText(journal.Entries[0].BackupPath!));
+                throw new InvalidOperationException("simulated kill");
+            }));
+        Assert.Equal("simulated kill", crash.Message);
+        Assert.Equal("old-main", File.ReadAllText(main));
+        Assert.True(File.Exists(JournalPath));
+
+        var result = InstallJournal.Recover(_moduleDir, logger: null, processId: -1);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Restored);
+        Assert.Equal("old-main", File.ReadAllText(main));
+        AssertNoLeftovers();
+    }
+
+    [Fact]
+    public void Recover_ReusedPidWithDifferentStartTime_StillRecovers()
+    {
+        // The installing process died and this process reused its PID: same
+        // PID, different start time. Recovery must not mistake the journal
+        // for an install still running in this process.
+        string main = Dest("WCS2.dll", "new-main");
+        long ownStart = InstallJournal.OwnProcessStartUtcTicks();
+        var journal = InstallJournal.Begin(JournalPath, new[] { (main, true) },
+            processId: Environment.ProcessId,
+            processStartUtcTicks: ownStart - TimeSpan.TicksPerHour);
+        File.WriteAllText(journal.Entries[0].BackupPath!, "old-main");
+
+        var result = InstallJournal.Recover(_moduleDir, logger: null);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Restored);
+        Assert.Equal("old-main", File.ReadAllText(main));
+        AssertNoLeftovers();
+    }
+
+    [Fact]
+    public void Recover_RefusesRestoreThroughSymlinkedSubdirectory()
+    {
+        // Destination check from #144 on the recovery path: the subdirectory
+        // was swapped for a link after the crash, so restoring would write
+        // outside the module. Refuse, keep the journal, touch nothing.
+        string sub = Path.Combine(_moduleDir, "sub");
+        Directory.CreateDirectory(sub);
+        string dest = Path.Combine(sub, "dep.dll");
+        File.WriteAllText(dest, "new-dep");
+        var journal = InstallJournal.Begin(JournalPath, new[] { (dest, true) });
+        File.WriteAllText(journal.Entries[0].BackupPath!, "old-dep");
+
+        string outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "dep.dll"), "outside-dep");
+        File.WriteAllText(Path.Combine(outside, Path.GetFileName(journal.Entries[0].BackupPath!)), "outside-bak");
+        string orphanBak = Path.Combine(outside, "other.dll.wcs2upd_0123456789abcdef.bak");
+        File.WriteAllText(orphanBak, "outside-orphan");
+        Directory.Delete(sub, recursive: true);
+        Directory.CreateSymbolicLink(sub, outside);
+
+        var result = InstallJournal.Recover(_moduleDir, logger: null, processId: -1);
+
+        Assert.NotEmpty(result.Errors);
+        Assert.Equal(0, result.Restored);
+        Assert.Equal("outside-dep", File.ReadAllText(Path.Combine(outside, "dep.dll")));
+        Assert.True(File.Exists(orphanBak)); // orphan scan must not descend through the link
+        Assert.True(File.Exists(JournalPath)); // kept for the next start / manual repair
+    }
+
+    [Fact]
+    public void Rollback_RefusesRestoreThroughSymlinkedSubdirectory()
+    {
+        // Same check on the in-process rollback: the first file landed in
+        // sub/, then sub/ is swapped for a link and the second file fails.
+        // Rolling the first file back through the link would write outside
+        // the module, so it must refuse and keep backup + journal.
+        string sub = Path.Combine(_moduleDir, "sub");
+        Directory.CreateDirectory(sub);
+        string dest = Path.Combine(sub, "dep.dll");
+        File.WriteAllText(dest, "old-dep");
+        string outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "dep.dll"), "outside-dep");
+        string moduleRoot = _moduleDir + Path.DirectorySeparatorChar;
+
+        var ex = Assert.Throws<AggregateException>(() =>
+            UpdateService.ApplyFilesWithRollback(new[]
+            {
+                (Src("dep.dll", "new-dep"), dest),
+                (Path.Combine(_srcDir, "missing.dll"), Dest("WCS2.dll", "old-main")),
+            },
+            fullModuleRoot: moduleRoot,
+            journalPath: JournalPath,
+            simulateCrashAfterFile: applied =>
+            {
+                if (applied != 1)
+                    return;
+                // Swap the real directory (with the landed file and its
+                // backup) aside and put a link in its place. No throw: the
+                // install continues and fails on the missing second source.
+                Directory.Move(sub, sub + "-real");
+                Directory.CreateSymbolicLink(sub, outside);
+            }));
+
+        Assert.Contains(ex.InnerExceptions, e => e.Message.Contains("Rollback of"));
+        Assert.Equal("outside-dep", File.ReadAllText(Path.Combine(outside, "dep.dll")));
+        Assert.True(File.Exists(JournalPath));
+        Assert.True(Directory.EnumerateFiles(sub + "-real", "*.bak").Any());
+    }
+
+    [Fact]
     public void CommittedJournal_RecoveryCleansBackupsAndKeepsNewFiles()
     {
         string main = Dest("WCS2.dll", "new-main");

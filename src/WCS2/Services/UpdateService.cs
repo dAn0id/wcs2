@@ -1047,30 +1047,18 @@ public sealed class UpdateService : IDisposable
 
     /// <summary>
     /// Refuses a destination whose directory chain below the module root
-    /// contains a symlink (or other reparse point). A linked file itself is
-    /// safe because the install renames over it instead of writing through
-    /// it, but a linked directory would redirect the staged file, the backup
-    /// and the final rename outside the module directory. Components above
-    /// the module root are the operator's own layout and stay untouched.
+    /// contains a symlink (or other reparse point); see
+    /// <see cref="InstallJournal.EnsureNoLinkedDirectoryComponents"/>, which
+    /// the rollback and startup-recovery paths share.
     /// </summary>
-    internal static void EnsureNoLinkedDirectoryComponents(string fullModuleRoot, string destPath, string relPath)
-    {
-        string? dir = Path.GetDirectoryName(destPath);
-        while (dir != null && dir.Length >= fullModuleRoot.Length)
-        {
-            if (new DirectoryInfo(dir).LinkTarget != null)
-                throw new InvalidOperationException(
-                    $"Refused write through linked directory '{Path.GetRelativePath(fullModuleRoot, dir)}' " +
-                    $"inside module directory: '{relPath}'. Remove the link or replace it with a real directory, then retry the update.");
-            if (dir.Length == fullModuleRoot.Length || dir.Length == fullModuleRoot.Length - 1)
-                break;
-            dir = Path.GetDirectoryName(dir);
-        }
-    }
+    internal static void EnsureNoLinkedDirectoryComponents(string fullModuleRoot, string destPath, string relPath) =>
+        InstallJournal.EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath, relPath);
 
     /// <summary>
     /// Replaces each destination with its staged source file. Existing destinations
-    /// are first renamed to a sibling <c>.bak</c> file; if any step fails, every
+    /// are first copied to a sibling <c>.bak</c> file while the original stays in
+    /// place, then replaced by a single atomic rename of the staged file, so the
+    /// destination name (above all WCS2.dll) exists at every instant; if any step fails, every
     /// already-replaced file is rolled back from its backup (files that did not
     /// exist before are removed again) so an aborted install never leaves a mix
     /// of old and new versions. Backups are deleted after a successful install.
@@ -1093,10 +1081,17 @@ public sealed class UpdateService : IDisposable
     /// rollback or cleanup, exactly like a process kill at that point.
     /// Production passes null.
     /// </param>
+    /// <param name="simulateCrashBeforeReplace">
+    /// Test seam: invoked with the 1-based number of the file about to be
+    /// replaced, after its backup copy is durable but before the atomic
+    /// rename. If it throws, it propagates like a process kill at exactly
+    /// that boundary. Production passes null.
+    /// </param>
     internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs,
         WorkshopMigration.Change? workshop = null, WorkshopMigration.Change? legacyConfig = null,
         string? fullModuleRoot = null,
-        string? journalPath = null, Action<int>? simulateCrashAfterFile = null)
+        string? journalPath = null, Action<int>? simulateCrashAfterFile = null,
+        Action<int>? simulateCrashBeforeReplace = null)
     {
         if (installs.Count == 0)
             return 0;
@@ -1137,6 +1132,7 @@ public sealed class UpdateService : IDisposable
 
                 // Stage in same directory and atomically rename() so the live
                 // loaded WCS2.dll inode is never truncated.
+                bool replaced = false;
                 try
                 {
                     File.Copy(srcFile, stagePath, overwrite: true);
@@ -1165,26 +1161,68 @@ public sealed class UpdateService : IDisposable
                     }
                     if (backupPath != null)
                     {
-                        File.Move(destPath, backupPath);
+                        // Copy, never move: the original stays under its
+                        // final name until the atomic rename below, so a
+                        // crash here cannot leave the module without
+                        // WCS2.dll (which would also prevent the plugin
+                        // from loading far enough to run journal recovery).
+                        File.Copy(destPath, backupPath, overwrite: false);
+                        if (OperatingSystem.IsLinux())
+                            File.SetUnixFileMode(backupPath, File.GetUnixFileMode(destPath));
+                        InstallJournal.FsyncFile(backupPath);
                         InstallJournal.FsyncDirectory(destDir);
                     }
 
-                    File.Move(stagePath, destPath);
+                    if (simulateCrashBeforeReplace != null)
+                    {
+                        try { simulateCrashBeforeReplace(index + 1); }
+                        catch { crashed = true; throw; }
+                    }
+
+                    // Single atomic rename over the destination: at every
+                    // instant the name points at either the old or the new
+                    // file, never at nothing.
+                    File.Move(stagePath, destPath, overwrite: true);
+                    replaced = true;
                     InstallJournal.FsyncDirectory(destDir);
                 }
                 catch
                 {
+                    if (crashed)
+                        throw; // simulated process death: leave journal, backup and stage as-is
                     try { if (File.Exists(stagePath)) File.Delete(stagePath); } catch { /* best-effort cleanup */ }
-                    // The destination was already moved aside but its replacement
-                    // never landed: put the original back before rolling back
-                    // the files applied before it.
-                    if (backupPath != null && File.Exists(backupPath) && !File.Exists(destPath))
+                    if (replaced)
                     {
+                        // The new file landed but a later step failed: hand
+                        // it to the rollback below like an applied file.
+                        applied.Add((destPath, backupPath));
+                    }
+                    else if (backupPath != null && File.Exists(backupPath) && !File.Exists(destPath))
+                    {
+                        // The destination vanished externally between backup
+                        // and replace: put the original back (after the same
+                        // linked-directory check as the install) before
+                        // rolling back the files applied before it.
                         try
                         {
+                            if (fullModuleRoot != null && destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
+                                EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath,
+                                    Path.GetRelativePath(fullModuleRoot, destPath));
                             File.Move(backupPath, destPath);
                             InstallJournal.FsyncDirectory(destDir);
                         }
+                        catch { applied.Add((destPath, backupPath)); }
+                    }
+                    else if (backupPath != null && File.Exists(backupPath))
+                    {
+                        // Replace never landed, so the destination is still
+                        // the original and the backup copy is redundant.
+                        // If it cannot be removed, hand it to the rollback,
+                        // which restores the original from it and keeps the
+                        // journal if even that fails -- an orphaned .bak
+                        // must never survive without a journal, or startup
+                        // recovery would restore it over a later install.
+                        try { File.Delete(backupPath); InstallJournal.FsyncDirectory(destDir); }
                         catch { applied.Add((destPath, backupPath)); }
                     }
                     throw;
@@ -1215,6 +1253,13 @@ public sealed class UpdateService : IDisposable
                 var (destPath, backupPath) = applied[i];
                 try
                 {
+                    // Same destination check as the install: a directory
+                    // swapped for a link mid-install must not redirect the
+                    // rollback outside the module. Refusal keeps the backup
+                    // and journal for startup recovery / manual repair.
+                    if (fullModuleRoot != null && destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
+                        EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath,
+                            Path.GetRelativePath(fullModuleRoot, destPath));
                     if (backupPath != null)
                     {
                         if (File.Exists(backupPath))
@@ -1260,6 +1305,9 @@ public sealed class UpdateService : IDisposable
             // restoring it over the new file.
             try
             {
+                if (fullModuleRoot != null && destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
+                    EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath,
+                        Path.GetRelativePath(fullModuleRoot, destPath));
                 if (File.Exists(backupPath))
                     File.Delete(backupPath);
                 InstallJournal.FsyncDirectory(Path.GetDirectoryName(destPath));
