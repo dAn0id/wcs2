@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.6] - 2027-01-01
+
+### Fixed
+- Succubus Hunter's Tackle now boosts horizontal speed once at takeoff, even when the server misses the jump event. Jump height stays unchanged.
+
 ## [4.0.5] - 2027-01-01
 
 ### Changed
