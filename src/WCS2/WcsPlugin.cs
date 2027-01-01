@@ -258,9 +258,9 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         string dbPath = Path.Combine(ModuleDirectory, "data", _config.DatabaseFile);
         _repo = new SqliteWcsRepository(dbPath, _log, key =>
             PluginEventDecisions.MaxSkillPointsForRace(
-                _registry.GetRace(key)?.Skills.Sum(s => s.MaxLevel),
+                _registry.GetRace(key)?.Skills?.Sum(s => s?.MaxLevel ?? 0),
                 _registry.DisabledRaces.FirstOrDefault(r =>
-                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills.Sum(s => s.MaxLevel)));
+                    string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Skills?.Sum(s => s?.MaxLevel ?? 0)));
         _repo.InitializeAsync().GetAwaiter().GetResult();
 
         // Construct core service graph and bind the skill execution engine back to shop/bot services
