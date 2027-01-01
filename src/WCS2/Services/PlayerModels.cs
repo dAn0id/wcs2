@@ -19,6 +19,24 @@ internal sealed class PlayerModels
 
     internal const string Barbarian = "models/wcs2/barbarian/barbarian.vmdl";
     internal const string ArchonSorcerer = "models/wcs2/archon_sorcerer/archon_sorcerer.vmdl";
+    // Logical race key only. No neutral Cryomancer model is shipped.
+    internal const string Cryomancer = "models/wcs2/cryomancer/cryomancer.vmdl";
+
+    // Keep out of the active Models registry until both public Workshop VPKs are confirmed.
+    internal static readonly Dictionary<string, string> CryomancerAssets = new()
+    {
+        ["models/wcs2/cryomancer/blue_png_56a221da.vtex_c"] = "890357CAE855E94D3F6FCF408F578DA7170243788291F4B21B892C396B1EFFBF",
+        ["models/wcs2/cryomancer/color_png_6e695e85.vtex_c"] = "E64037EDDE87F541A18D0516106742E1A666D12DEAF3E9710836785A605E9253",
+        ["models/wcs2/cryomancer/cryomancer_ct_vmat_g_tambientocclusion_97237f2a.vtex_c"] = "806FC0C775E67257AFAB5159DD222821E5AEC6ACF7C79FF058505AA729CB0036",
+        ["models/wcs2/cryomancer/cryomancer_ct.vmat_c"] = "3EB2F4D5DA604D0164C3AEF4EC45B7B22B778413A2FCB4EDDC6FD189799413DA",
+        ["models/wcs2/cryomancer/cryomancer_ct.vmdl_c"] = "1837C494CFB2F4765BC5E5DAB32EBC6E4782C9344BDCF6A8A62B2044E2155264",
+        ["models/wcs2/cryomancer/cryomancer_t_vmat_g_tambientocclusion_97237f2a.vtex_c"] = "806FC0C775E67257AFAB5159DD222821E5AEC6ACF7C79FF058505AA729CB0036",
+        ["models/wcs2/cryomancer/cryomancer_t.vmat_c"] = "852047D4B9015253B7342209D46984F6F32A4DC5C1F60689126AD992352B3D2E",
+        ["models/wcs2/cryomancer/cryomancer_t.vmdl_c"] = "FEA451D7025082CE37B5949D75E1168F7B3157BB96A2349BC1C2FD83BE2F3E03",
+        ["models/wcs2/cryomancer/metal_png_86ffb532.vtex_c"] = "393F29FEF40D8B64C862CC7AC89FA95F3A0727D95AF00D9BE5FAF498BCA07F25",
+        ["models/wcs2/cryomancer/normal_png_bab18df2.vtex_c"] = "04F26A8E8B6FFE01BA27FF5B61CB2B7FF0C68DAB340064E433016170C73F254C",
+    };
+
     // Race files keep their original paths. Verify both teams and their material dependencies together.
     internal static readonly Dictionary<string, Dictionary<string, string>> Models = new()
     {
@@ -193,9 +211,9 @@ internal sealed class PlayerModels
 
     internal static string? TeamModel(string? model, CsTeam team)
     {
-        if (model == null || !Models.ContainsKey(model)) return null;
+        if (model == null || (model != Cryomancer && !Models.ContainsKey(model))) return null;
         var name = Path.GetFileNameWithoutExtension(model);
-        var folder = model is Barbarian or ArchonSorcerer ? name : "teams";
+        var folder = model is Barbarian or ArchonSorcerer or Cryomancer ? name : "teams";
         return team switch
         {
             CsTeam.Terrorist => $"models/wcs2/{folder}/{name}_t.vmdl",
@@ -209,6 +227,7 @@ internal sealed class PlayerModels
         if (!enabled || !ready || race == null) return null;
         var model = race.PlayerModel ?? (race.Key switch
         {
+            "cryomancer" => Cryomancer,
             "barbarian" => Barbarian,
             "archon_sorcerer" => ArchonSorcerer,
             "fat_guy" => FatGuy,
@@ -217,12 +236,18 @@ internal sealed class PlayerModels
             "human_alliance" or "field_medic" => MetroCop,
             _ => null
         });
+        if (model == Cryomancer && race.Key != "cryomancer") return null;
         return model != null && Models.ContainsKey(model) ? model : null;
     }
 
     internal static bool Verify(string path, string model = FatGuy)
     {
-        if (!Models.TryGetValue(model, out var assets) || !File.Exists(path)) return false;
+        return Models.TryGetValue(model, out var assets) && VerifyPackage(path, assets);
+    }
+
+    internal static bool VerifyPackage(string path, IReadOnlyDictionary<string, string> assets)
+    {
+        if (!File.Exists(path)) return false;
         using var package = new Package();
         package.Read(path);
         return VerifyEntries(assets, name =>
