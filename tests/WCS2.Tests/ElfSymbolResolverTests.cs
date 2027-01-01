@@ -250,7 +250,7 @@ public sealed class ElfSymbolResolverTests : IDisposable
         WI32(text, off + 1, (int)((long)target - (long)(TextVaddr + (ulong)off + 5)));
     }
 
-    private enum CallerKind { RdiMov, RsiLea, RcxMov, None }
+    private enum CallerKind { RdiMov, RsiLea, RcxMov, RaxLeaDeref, RaxLeaOnly, None }
 
     private static void AddCaller(byte[] text, int callOff, ulong global, CallerKind kind = CallerKind.RdiMov,
         int instrBack = 16, ulong? callTarget = null)
@@ -261,6 +261,11 @@ public sealed class ElfSymbolResolverTests : IDisposable
             case CallerKind.RdiMov: MovRip(text, instrOff, 0x3D, global); break; // mov rdi, [rip+disp]
             case CallerKind.RsiLea: LeaRip(text, instrOff, 0x35, global); break; // lea rsi, [rip+disp]
             case CallerKind.RcxMov: MovRip(text, instrOff, 0x0D, global); break; // mov rcx, [rip+disp]
+            case CallerKind.RaxLeaDeref: // lea rax, [rip+disp]; mov rdi, [rax]
+                LeaRip(text, instrOff, 0x05, global);
+                Place(text, instrOff + 7, 0x48, 0x8B, 0x38);
+                break;
+            case CallerKind.RaxLeaOnly: LeaRip(text, instrOff, 0x05, global); break; // lea rax, [rip+disp]
             case CallerKind.None: break;
         }
         CallRel(text, callOff, callTarget ?? FuncVaddr);
@@ -905,6 +910,35 @@ public sealed class ElfSymbolResolverTests : IDisposable
     }
 
     [Fact]
+    public void EhFrame_MissingUnwindSections_FallsBackToPrologueScan()
+    {
+        // No .eh_frame_hdr/.eh_frame at all (stripped unwind metadata): the
+        // documented fallback is the prologue scan, not a guessed start.
+        SyntheticElf elf = CreateStandard(eh: false);
+        Assert.Equal(FuncVaddr, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void EhFrame_MissingUnwindSectionsAndBrokenPrologue_ResolvesNothing()
+    {
+        SyntheticElf elf = CreateStandard(eh: false);
+        elf.Find(".text").Data[FuncOff - 1] = 0x41; // remove int3 padding
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
+    public void EhFrame_IncompleteFrameSection_FdeVerificationFailsClosed()
+    {
+        // .eh_frame_hdr table present but .eh_frame zeroed (incomplete unwind
+        // metadata): FDE verification cannot succeed, so with the prologue
+        // fallback also unavailable nothing resolves instead of trusting the
+        // unverified table entry.
+        SyntheticElf elf = StandardWithBrokenPrologue();
+        Array.Clear(elf.Find(".eh_frame").Data);
+        Assert.Equal(0UL, Resolve(elf).TraceShapeOffset);
+    }
+
+    [Fact]
     public void EhFrame_ValidTable_ResolvesDespiteBrokenPrologue()
     {
         ElfResolvedSymbols result = Resolve(StandardWithBrokenPrologue());
@@ -1157,6 +1191,36 @@ public sealed class ElfSymbolResolverTests : IDisposable
         ElfResolvedSymbols result = Resolve(elf, logger: logger);
         Assert.Equal(0UL, result.GameTraceManagerOffset);
         Assert.True(logger.Has(LogLevel.Warning, "caller consensus insufficient"));
+    }
+
+    [Fact]
+    public void Consensus_LeaRaxDerefCallers_Resolve()
+    {
+        // The shipped verified libserver.so never loads arg0 with a direct
+        // mov rdi,[rip+...] at TraceShape call sites; it uses
+        // lea rax,&g_pGameTraceManager ... mov rdi,[rax]. That exact idiom
+        // must resolve under the same strict consensus thresholds.
+        SyntheticElf elf = CreateStandard(callers: 0);
+        AddCallers(elf.Find(".text").Data, 6, GlobalVaddr, CallerKind.RaxLeaDeref, instrBack: 32);
+        Assert.Equal(GlobalVaddr, Resolve(elf).GameTraceManagerOffset);
+    }
+
+    [Fact]
+    public void Consensus_LeaRaxWithoutDerefIntoRdi_DoesNotResolve()
+    {
+        SyntheticElf elf = CreateStandard(callers: 0);
+        AddCallers(elf.Find(".text").Data, 6, GlobalVaddr, CallerKind.RaxLeaOnly, instrBack: 32);
+        Assert.Equal(0UL, Resolve(elf).GameTraceManagerOffset);
+    }
+
+    [Fact]
+    public void Consensus_LeaRaxDerefSplit_FailsConsensus()
+    {
+        SyntheticElf elf = CreateStandard(callers: 0);
+        byte[] text = elf.Find(".text").Data;
+        AddCallers(text, 6, GlobalVaddr, CallerKind.RaxLeaDeref, instrBack: 32);
+        AddCallers(text, 4, BssVaddr + 0x20, CallerKind.RaxLeaDeref, startCallOff: 0x2600, instrBack: 32);
+        Assert.Equal(0UL, Resolve(elf).GameTraceManagerOffset);
     }
 
     [Fact]

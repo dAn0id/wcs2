@@ -1610,8 +1610,12 @@ public static class ElfSymbolResolver
 
     /// <summary>
     /// Resolves &amp;g_pGameTraceManager by scanning all .text call sites of TraceShape
-    /// and taking strong consensus over RIP-relative .bss/.data globals loaded directly
-    /// into rdi (the first argument register) within 64 bytes before each call. There is
+    /// and taking strong consensus over RIP-relative .bss/.data globals loaded into rdi
+    /// (the first argument register) within 64 bytes before each call. Two exact arg0
+    /// forms count: <c>mov rdi, [rip + disp32]</c>, and the compiler idiom
+    /// <c>lea rax, [rip + disp32]</c> followed by <c>mov rdi, [rax]</c> before the call
+    /// (the only form present in the shipped verified libserver.so build, where the
+    /// direct mov-rdi form never occurs at TraceShape call sites). There is
     /// deliberately no any-register fallback: a different global that callers happen to
     /// load frequently would win that vote and then be dereferenced as the trace
     /// manager, so weak evidence disables the tracer instead.
@@ -1628,8 +1632,10 @@ public static class ElfSymbolResolver
         int textLen = (int)textSec.Size;
 
         var rdiCounts = new Dictionary<ulong, int>();
+        var leaRaxCounts = new Dictionary<ulong, int>();
         int totalCallers = 0;
         int callersWithRdi = 0;
+        int callersWithLeaRax = 0;
 
         bool IsGlobalData(ulong addr)
             => IsWritableGlobalSlot(dataSec, addr, 8) || IsWritableGlobalSlot(bssSec, addr, 8);
@@ -1646,24 +1652,39 @@ public static class ElfSymbolResolver
             int winStart = Math.Max(0, i - 64);
             int winEnd = i - 7;
             var seenRdi = new HashSet<ulong>();
+            var seenLeaRax = new HashSet<ulong>();
 
             for (int j = winStart; j <= winEnd; j++)
             {
-                // Only the exact arg0 load counts: `mov rdi, [rip + disp32]` (48 8B 3D).
-                if (data[textBase + j] != 0x48
-                    || data[textBase + j + 1] != 0x8B
-                    || data[textBase + j + 2] != 0x3D)
+                if (data[textBase + j] != 0x48)
+                    continue;
+                bool isMovRdi = data[textBase + j + 1] == 0x8B && data[textBase + j + 2] == 0x3D;
+                bool isLeaRax = data[textBase + j + 1] == 0x8D && data[textBase + j + 2] == 0x05;
+                if (!isMovRdi && !isLeaRax)
                     continue;
 
                 int disp32 = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(textBase + j + 3, 4));
                 ulong target = unchecked(textSec.Vaddr + (ulong)j + 7UL + (ulong)(long)disp32);
                 if (!IsGlobalData(target) || (target & 7) != 0) continue;
 
-                if (seenRdi.Add(target))
-                    rdiCounts[target] = rdiCounts.GetValueOrDefault(target) + 1;
+                if (isMovRdi)
+                {
+                    // Exact arg0 load: `mov rdi, [rip + disp32]` (48 8B 3D).
+                    if (seenRdi.Add(target))
+                        rdiCounts[target] = rdiCounts.GetValueOrDefault(target) + 1;
+                }
+                else if (HasMovRdiFromRax(data, textBase, j + 7, i))
+                {
+                    // `lea rax, [rip + disp32]` (48 8D 05) whose result is dereferenced
+                    // into rdi (`mov rdi, [rax]`, 48 8B 38) before the call: the same
+                    // arg0 load, split by the compiler's instruction scheduling.
+                    if (seenLeaRax.Add(target))
+                        leaRaxCounts[target] = leaRaxCounts.GetValueOrDefault(target) + 1;
+                }
             }
 
             if (seenRdi.Count > 0) callersWithRdi++;
+            if (seenLeaRax.Count > 0) callersWithLeaRax++;
         }
 
         // Strict `mov rdi, [rip + disp32]` consensus: >= 5 callers, > 60% of the
@@ -1676,10 +1697,29 @@ public static class ElfSymbolResolver
             return bestRdi;
         }
 
+        // Second strict tier, same thresholds: lea-rax + mov-rdi,[rax] consensus.
+        if (TryPickConsensus(leaRaxCounts, callersWithLeaRax, minHits: 5, minRatio: 0.60, out ulong bestLea, out int leaHits))
+        {
+            logger.LogInformation(
+                "[WCS2] ElfSymbolResolver: GameTraceManager resolved via lea-rax/mov-rdi caller consensus (+0x{Off:X}, {Hits}/{Total} lea-rax callers, {AllCallers} total TraceShape calls).",
+                bestLea, leaHits, callersWithLeaRax, totalCallers);
+            return bestLea;
+        }
+
         logger.LogWarning(
-            "[WCS2] ElfSymbolResolver: GameTraceManager caller consensus insufficient (totalCallers={All}, rdiCallers={Rdi}).",
-            totalCallers, callersWithRdi);
+            "[WCS2] ElfSymbolResolver: GameTraceManager caller consensus insufficient (totalCallers={All}, rdiCallers={Rdi}, leaRaxCallers={Lea}).",
+            totalCallers, callersWithRdi, callersWithLeaRax);
         return 0;
+    }
+
+    private static bool HasMovRdiFromRax(byte[] data, int textBase, int fromOffset, int callOffset)
+    {
+        for (int k = fromOffset; k + 3 <= callOffset; k++)
+        {
+            if (data[textBase + k] == 0x48 && data[textBase + k + 1] == 0x8B && data[textBase + k + 2] == 0x38)
+                return true;
+        }
+        return false;
     }
 
     private static bool TryPickConsensus(
