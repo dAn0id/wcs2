@@ -97,6 +97,10 @@ public sealed class SkillContext
     internal Primitives.SkillWorld World { get; init; } = Primitives.SkillWorld.Live;
     internal string? SpawnItemKey { get; init; }
     internal bool SameLifeReapply { get; init; }
+    // Set by the dispatcher when this PlayerSpawn skill's once-per-life weapon
+    // grant attempt was already consumed earlier in the same life (including a
+    // failed chance roll), so give_weapon must not re-roll or re-grant.
+    internal bool SpawnWeaponAttemptConsumed { get; set; }
     public required ISkillServices Services { get; init; }
     public required CCSPlayerController Owner { get; init; }
     public required IPlayerSession OwnerSession { get; init; }
@@ -327,7 +331,10 @@ public readonly record struct RewindSnapshot(
 public interface IPlayerStateManager
 {
     // Core stats, movement & rendering
-    void ResetTransientState(CCSPlayerController player, bool isDisconnect = false);
+    void ResetTransientState(CCSPlayerController player, bool isDisconnect = false, bool sameLife = false);
+    int SpawnGrantCount(CCSPlayerController player, string grantKey);
+    bool IsSpawnGrantConsumed(CCSPlayerController player, string grantKey, int maxGrants = 1);
+    void RecordSpawnGrant(CCSPlayerController player, string grantKey);
     void SetHealth(CCSPlayerController player, int value, bool add = false, bool updateMaxHealth = true, bool allowLowerMaxHealth = false);
     void SetArmor(CCSPlayerController player, int value, bool add = false, bool giveHelmet = false);
     void SetSpeed(CCSPlayerController player, float value, bool additive = false, float duration = 0f, string? source = null);

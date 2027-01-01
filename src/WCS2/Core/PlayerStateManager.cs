@@ -148,6 +148,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public bool IsSpiritWalking { get; set; }
         public bool SpiritWalkBreakOnAttack { get; set; }
         public Dictionary<string, int> TempHealthBonuses { get; } = new(StringComparer.OrdinalIgnoreCase);
+        // Once-per-life spawn grants already consumed (weapon grants, chance
+        // attempts for spawn weapon skills, immediate restocks). Preserved
+        // across same-life resets so race cycling cannot re-grant them;
+        // cleared on death/spawn/disconnect with the rest of the life state.
+        public Dictionary<string, int> SpawnGrantCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
         public AirDashConfig? PassiveAirDash { get; set; }
         public AirDashConfig? TimedAirDash { get; set; }
         public ulong AirDashPrevButtons { get; set; }
@@ -323,7 +328,13 @@ public sealed class PlayerStateManager : IPlayerStateManager
     internal static bool MatchesOldRender((uint Pawn, int Argb)? pending, uint pawn, Color current) =>
         pending is { } old && old.Pawn == pawn && current.A < 255 && old.Argb == current.ToArgb();
 
-    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false)
+    /// <summary>
+    /// Clears transient modifiers. With <paramref name="sameLife"/> (race switch,
+    /// skill reset/refund, prestige while alive) consumed once-per-life spawn
+    /// grants stay consumed, so re-applying the loadout cannot duplicate spawn
+    /// weapons/grenades. On death/spawn they are forgotten with the old life.
+    /// </summary>
+    public void ResetTransientState(CCSPlayerController player, bool isDisconnect = false, bool sameLife = false)
     {
         if (player == null || !World.EntityValid(player)) return;
         int slot = World.Slot(player);
@@ -403,8 +414,34 @@ public sealed class PlayerStateManager : IPlayerStateManager
         }
         else
         {
-            ResetModifiers(state, World.TryLivePawn(player, out _));
+            bool alive = World.TryLivePawn(player, out _);
+            if (!(sameLife && alive))
+                state.SpawnGrantCounts.Clear();
+            // SpawnGrantCounts deliberately survive a same-life reset: consumed
+            // once-per-life weapon/restock grants stay consumed across the switch.
+            ResetModifiers(state, alive);
         }
+    }
+
+    /// <summary>How many times a once-per-life spawn grant was consumed this life.</summary>
+    public int SpawnGrantCount(CCSPlayerController player, string grantKey)
+    {
+        if (player == null || !World.EntityValid(player)) return 0;
+        return _states.TryGetValue(World.Slot(player), out var state)
+            ? state.SpawnGrantCounts.GetValueOrDefault(grantKey)
+            : 0;
+    }
+
+    /// <summary>True once a spawn grant reached its per-life allowance (default: once).</summary>
+    public bool IsSpawnGrantConsumed(CCSPlayerController player, string grantKey, int maxGrants = 1)
+        => SpawnGrantCount(player, grantKey) >= Math.Max(1, maxGrants);
+
+    /// <summary>Marks one consumption of a once-per-life spawn grant.</summary>
+    public void RecordSpawnGrant(CCSPlayerController player, string grantKey)
+    {
+        if (player == null || !World.EntityValid(player)) return;
+        var counts = GetOrCreate(World.Slot(player)).SpawnGrantCounts;
+        counts[grantKey] = counts.GetValueOrDefault(grantKey) + 1;
     }
 
     internal static void ResetModifiers(TransientPlayerState state, bool alive)
