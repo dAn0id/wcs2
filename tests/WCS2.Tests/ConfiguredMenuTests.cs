@@ -113,11 +113,13 @@ public partial class MenuWorkflowTests
         Assert.Empty((await Loaded("stats_top")).Lines);
         saves.Overall.Add(new() { Name = "Leader", TotalLevel = 100 });
         saves.Overall.Add(new() { Name = "Tester", SteamId = session.SteamId, TotalLevel = 50 });
+        menus.QueryLimiter.Reset(); // simulate the M16 cooldown having elapsed
         menus.ShowTopPlayers(Player);
         var overall = await Loaded("stats_top");
         Assert.True(overall.Lines[1].Self);
         Assert.Equal(50, overall.Lines[1].Percent);
         saves.ByRace.Add(new() { Name = "Tester", SteamId = session.SteamId, Level = 0, Prestige = 2 });
+        menus.QueryLimiter.Reset(); // simulate the M16 cooldown having elapsed
         menus.ShowTopPlayersByRace(Player,session.CurrentRaceKey);
         Assert.Equal(0, Assert.Single((await Loaded("stats_top")).Lines).Percent);
         menus.ShowMyRank(Player);
