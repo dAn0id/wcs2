@@ -661,4 +661,97 @@ public sealed unsafe class Source2TraceEngineTests : IDisposable
             Source2TraceEngine.ComputeGamedataFingerprint(b));
     }
 
+    // ------------------------------------------------------------------
+    // Manual override + shipped verified build (consolidated libserver check)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void ManualOverride_WinsOverAbiGateOnUnknownBuild()
+    {
+        // Unknown build (gate would block), but the admin went manual: their
+        // signatures are used and the gate is bypassed.
+        var module = CompleteModule();
+        var gamedata = new GamedataConfig { ResolutionMode = "manual", ManualOverrideActive = true };
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => module);
+
+        Assert.True(engine.IsAvailable);
+        Assert.True(engine.ManualOverrideActive);
+        Assert.False(engine.AbiGateBlocked);
+        Assert.Equal(0, module.DynamicCalls); // manual = signatures only
+        Assert.Equal(3, module.SignatureCalls.Count);
+    }
+
+    [Fact]
+    public void ManualOverride_Invalid_DegradesWithoutNativeCallOrResolution()
+    {
+        var module = CompleteModule();
+        var gamedata = new GamedataConfig
+        {
+            ResolutionMode = "auto",
+            ManualOverrideInvalid = true,
+            ManualOverrideInvalidReason = "invalid JSON: test"
+        };
+        var engine = new Source2TraceEngine(NullLogger.Instance, true, gamedata, (_, _) => module);
+
+        Assert.False(engine.IsAvailable);
+        Assert.True(engine.ManualOverrideInvalid);
+        Assert.Equal(0, module.DynamicCalls);
+        Assert.Empty(module.SignatureCalls);
+        Assert.False(engine.TryTraceLine(Vector3.Zero, Vector3.UnitX, null, out _));
+        Assert.Equal(ProbeResult.Failed, engine.VerifyAtOrigin(Vector3.Zero, null, out string summary));
+        Assert.Contains("manual-override", summary);
+        Assert.Contains("gamedata.override.json", engine.RunDiagnosticSelfTest(Vector3.Zero));
+        Assert.Equal(0, native.Calls);
+    }
+
+    [Fact]
+    public void ResolutionMode_ManualAlias_UsesSignaturesOnly()
+    {
+        var module = CompleteModule();
+        var engine = new Source2TraceEngine(NullLogger.Instance, true,
+            VerifiedGamedata("manual"), (_, _) => module);
+        Assert.True(engine.IsAvailable);
+        Assert.Equal(0, module.DynamicCalls);
+        Assert.Equal(3, module.SignatureCalls.Count);
+    }
+
+    [Fact]
+    public void AbiGate_ShippedVerifiedBuild_PassesWithDefaultGamedata()
+    {
+        // Known build: the shipped verified build-id passes even with a
+        // default/old gamedata (no explicit abi_gate entries by the admin).
+        var module = new FakeModule(buildId: AbiGateConfig.ShippedVerifiedBuildId,
+            sha256: AbiGateConfig.ShippedVerifiedSha256)
+        { DynamicHandler = () => CompleteSymbols() };
+        var engine = new Source2TraceEngine(NullLogger.Instance, true,
+            new GamedataConfig { ResolutionMode = "dynamic" }, (_, _) => module);
+        Assert.True(engine.IsAvailable);
+        Assert.False(engine.AbiGateBlocked);
+    }
+
+    [Fact]
+    public void AbiGate_UnknownBuild_DegradesWithDefaultGamedata()
+    {
+        // Unknown build, tested separately from the known one: same default
+        // gamedata, different build-id -> degraded, no resolution, no native call.
+        var module = CompleteModule(); // FakeBuildId is not the shipped build
+        var engine = new Source2TraceEngine(NullLogger.Instance, true,
+            new GamedataConfig { ResolutionMode = "dynamic" }, (_, _) => module);
+        Assert.False(engine.IsAvailable);
+        Assert.True(engine.AbiGateBlocked);
+        Assert.Equal(0, module.DynamicCalls);
+        Assert.Equal(0, native.Calls);
+    }
+
+    [Fact]
+    public void Fingerprint_ChangesWithManualOverride()
+    {
+        var a = new GamedataConfig();
+        var b = new GamedataConfig { ManualOverrideActive = true };
+        var c = new GamedataConfig { ManualOverrideInvalid = true, ManualOverrideInvalidReason = "x" };
+        Assert.NotEqual(Source2TraceEngine.ComputeGamedataFingerprint(a),
+            Source2TraceEngine.ComputeGamedataFingerprint(b));
+        Assert.NotEqual(Source2TraceEngine.ComputeGamedataFingerprint(b),
+            Source2TraceEngine.ComputeGamedataFingerprint(c));
+    }
 }

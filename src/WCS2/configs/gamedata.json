@@ -1,27 +1,40 @@
 {
   // ABI build gate (crash safety): the native trace struct layouts in WCS2 are verified
-  // against specific CS2 builds only (CS2 1.42.0.1). Symbol resolution adapts addresses
-  // to CS2 updates, but it cannot verify that the ABI layouts still match. The tracer
-  // therefore only runs on libserver.so builds recorded below; on any other build it
-  // stays DISABLED in degraded mode (line-of-sight checks fail open, dash-teleport
-  // fallback) instead of making an unverified native call that could crash the server.
+  // against specific libserver.so builds only. Symbol resolution adapts addresses to CS2
+  // updates, but it cannot verify that the ABI layouts still match -- a signature match
+  // alone never establishes ABI compatibility. The tracer therefore only runs on builds
+  // recorded below; on any other build it stays DISABLED in degraded mode (line-of-sight
+  // checks fail open, dash-teleport fallback) instead of making an unverified native
+  // call that could crash the server. No native call is made before this check passes.
+  //
+  // Shipped verified build: Steam build 27459479, manifest 1437290436937770657
+  // (2026-12-15). The same identifiers are the built-in defaults, so an older
+  // gamedata.json without an "abi_gate" section keeps working on exactly this build
+  // after a WCS2 update (upgrade path); any other build stays gated.
   //
   // After a CS2 update: check the server log for the blocked build's build-id/sha256.
   // Once the trace ABI is verified against the new build (e.g. by a WCS2 update),
   // add the build-id to "verified_build_ids" and run `wcs_reload`.
+  //
+  // Manual fallback (always available): create "gamedata.override.json" next to this
+  // file with your own "linux_signatures" (and optionally "resolution_mode"). It wins
+  // over this file, bypasses the ABI gate, and is never overwritten by WCS2 updates or
+  // defaults sync -- you take responsibility for the values. An invalid override file
+  // keeps tracing degraded instead of silently falling back. See MANUAL.md.
   // "allow_unverified_build": true overrides the gate for any build, at your own
   // crash risk. It is never enabled by default.
   "abi_gate": {
     "allow_unverified_build": false,
-    "verified_build_ids": [],
-    "verified_sha256": []
+    "verified_build_ids": ["2717dd30c603c052982756cd4e957368a78afe02"],
+    "verified_sha256": ["dd8056de261ea692f7b7b9fff26a0591ee13db3cd126fc851321dfd86ad29942"]
   },
   // Symbol resolution mode for Source2TraceEngine (Linux x64 libserver.so):
   //   "auto"     (default) - Dynamically resolves symbols via ELF64 (RTTI, VProf string xref,
   //                          caller consensus), falling back to linux_signatures if needed.
   //   "dynamic"            - Uses dynamic ELF64 auto-resolution only (disables linux_signatures fallback).
-  //   "gamedata"           - Uses linux_signatures from this file only (manual override without
-  //                          recompiling; apply edits live with `wcs_reload`).
+  //   "gamedata"/"manual"  - Uses linux_signatures from this file only (manual values without
+  //                          recompiling; apply edits live with `wcs_reload`). The ABI gate
+  //                          still applies; use gamedata.override.json to bypass it manually.
   "resolution_mode": "auto",
   "dynamic": {
     "trace_shape_vprof_string": "Physics/TraceShape (Server)",

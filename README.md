@@ -140,6 +140,13 @@ Use the [manual server guide](MANUAL.md) if the host blocks helper processes or 
 </details>
 
 <details>
+<summary><strong>After a CS2 update (native tracing / manual gamedata)</strong></summary>
+
+WCS2 checks the loaded `libserver.so` build-id before any native trace call and only runs the tracer on verified builds (shipped verified: Steam build 27459479, build-id `2717dd30c603c052982756cd4e957368a78afe02`). On an unverified build — typically right after a CS2 update — tracing stays in safe degraded mode (line-of-sight fails open) and the server log prints the new build-id/SHA-256. Admins can always go manual without waiting for a WCS2 update: create `configs/gamedata.override.json` with your own `linux_signatures`; it overrides `gamedata.json`, bypasses the ABI gate at your own responsibility, and is never overwritten by updates or defaults sync. An invalid override keeps tracing degraded instead of falling back silently. Full procedure, example file, and upgrade path: [MANUAL.md](MANUAL.md#after-a-cs2-update-going-manual-with-gamedataoverridejson).
+
+</details>
+
+<details>
 <summary><strong>Updating an existing server</strong></summary>
 
 Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before upgrading from 2.x.

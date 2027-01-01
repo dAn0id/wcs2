@@ -65,6 +65,11 @@ public sealed class RaceRegistry
                 try
                 {
                     string relPath = Path.GetRelativePath(defaultsDir, srcPath);
+                    // The manual gamedata override is admin-owned: defaults seeding/sync
+                    // must never create, replace, or delete it, even if a future bundle
+                    // were to ship a file with that name.
+                    if (Path.GetFileName(relPath).Equals(GamedataConfig.OverrideFileName, StringComparison.OrdinalIgnoreCase))
+                        continue;
                     string destPath = Path.Combine(targetDir, relPath);
                     bool isPythonScript = destPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
                     bool isHtmlTool = destPath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
@@ -687,6 +692,7 @@ public sealed class RaceRegistry
 
     private static void ValidateGamedataFile(string path, List<ConfigValidationIssue> issues)
     {
+        ValidateManualOverrideFile(path, issues);
         if (!File.Exists(path))
         {
             issues.Add(new ConfigValidationIssue(
@@ -704,13 +710,13 @@ public sealed class RaceRegistry
             gamedata.Normalize();
 
             string mode = gamedata.ResolutionMode.Trim().ToLowerInvariant();
-            if (mode is not ("auto" or "dynamic" or "gamedata"))
+            if (mode is not ("auto" or "dynamic" or "gamedata" or "manual"))
             {
                 issues.Add(new ConfigValidationIssue(
                     ConfigValidationSeverity.Error,
                     "gamedata.json",
                     "resolution_mode",
-                    $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, or gamedata); native tracing would be disabled."));
+                    $"Invalid resolution_mode '{gamedata.ResolutionMode}' (expected auto, dynamic, gamedata, or manual); native tracing would be disabled."));
             }
 
             // Weak fallback patterns are rejected at resolution time; flag them here so
@@ -740,6 +746,22 @@ public sealed class RaceRegistry
                 "gamedata.json",
                 "<json>",
                 $"Failed to parse: {ex.Message}"));
+        }
+    }
+
+    private static void ValidateManualOverrideFile(string gamedataPath, List<ConfigValidationIssue> issues)
+    {
+        string? dir = Path.GetDirectoryName(gamedataPath);
+        if (string.IsNullOrEmpty(dir)) return;
+        string overridePath = Path.Combine(dir, GamedataConfig.OverrideFileName);
+        if (!File.Exists(overridePath)) return;
+        if (!GamedataConfig.TryParseManualOverride(overridePath, out _, out string reason))
+        {
+            issues.Add(new ConfigValidationIssue(
+                ConfigValidationSeverity.Error,
+                GamedataConfig.OverrideFileName,
+                "<file>",
+                $"Invalid manual override ({reason}); native tracing would stay degraded until it is fixed or removed."));
         }
     }
 

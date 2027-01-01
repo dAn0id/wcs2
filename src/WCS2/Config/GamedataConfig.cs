@@ -11,6 +11,30 @@ namespace WCS2.Config;
 /// </summary>
 public sealed class GamedataConfig
 {
+    /// <summary>
+    /// Admin-owned manual override file next to <c>gamedata.json</c> in the config
+    /// directory. When present and valid, its <c>linux_signatures</c> (and optional
+    /// <c>resolution_mode</c>) win over everything else and bypass the ABI build gate:
+    /// going manual is always possible, the admin takes responsibility for the values.
+    /// The file is never seeded, synced, or overwritten by WCS2 updates/defaults sync.
+    /// When present but invalid, native tracing stays degraded (no native call) until
+    /// the admin fixes or removes it — it never silently falls back to auto values the
+    /// admin explicitly meant to replace.
+    /// </summary>
+    public const string OverrideFileName = "gamedata.override.json";
+
+    /// <summary>True when a valid <see cref="OverrideFileName"/> supplied the signatures.</summary>
+    [JsonIgnore]
+    public bool ManualOverrideActive { get; set; }
+
+    /// <summary>True when <see cref="OverrideFileName"/> exists but failed validation.</summary>
+    [JsonIgnore]
+    public bool ManualOverrideInvalid { get; set; }
+
+    /// <summary>Why the manual override was rejected, when <see cref="ManualOverrideInvalid"/>.</summary>
+    [JsonIgnore]
+    public string? ManualOverrideInvalidReason { get; set; }
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -22,7 +46,7 @@ public sealed class GamedataConfig
     /// Resolution mode:
     /// - "auto": try dynamic ELF64 resolution first, fall back to linux_signatures.
     /// - "dynamic": dynamic ELF64 resolution only.
-    /// - "gamedata": linux_signatures from gamedata.json only (admin override).
+    /// - "gamedata" / "manual": linux_signatures only (admin-supplied values).
     /// </summary>
     [JsonPropertyName("resolution_mode")]
     public string ResolutionMode { get; set; } = "auto";
@@ -84,32 +108,185 @@ public sealed class GamedataConfig
 
     /// <summary>
     /// Loads `gamedata.json` from the plugin config directory, falling back to built-in defaults
-    /// when the file is absent or malformed. Note the built-in defaults keep the ABI gate
-    /// closed (no verified builds recorded), so a missing/malformed file leaves the native
-    /// tracer disabled in degraded mode rather than calling into an unverified build.
+    /// when the file is absent or malformed, then applies `gamedata.override.json` when present.
+    /// Upgrade path: a pre-gate `gamedata.json` without an `abi_gate` section deserializes with
+    /// the built-in verified-build list (see <see cref="AbiGateConfig"/>), so the shipped verified
+    /// libserver.so build keeps working after updating WCS2, while any other build stays gated
+    /// until it is verified or the admin goes manual via the override file.
     /// </summary>
     public static GamedataConfig Load(string configDir, ILogger logger)
     {
         string path = Path.Combine(configDir, "gamedata.json");
+        GamedataConfig cfg;
         if (!File.Exists(path))
         {
-            logger.LogWarning("[WCS2] gamedata.json not found at {Path}; using built-in defaults (resolution_mode=auto, ABI gate closed).", path);
-            return new GamedataConfig();
+            logger.LogWarning("[WCS2] gamedata.json not found at {Path}; using built-in defaults (resolution_mode=auto, ABI gate with shipped verified builds).", path);
+            cfg = new GamedataConfig();
+        }
+        else
+        {
+            try
+            {
+                string json = File.ReadAllText(path);
+                cfg = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+                cfg.Normalize();
+                logger.LogInformation("[WCS2] Loaded gamedata.json (resolution_mode={Mode}).", cfg.ResolutionMode);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to built-in defaults (ABI gate with shipped verified builds).", path);
+                cfg = new GamedataConfig();
+            }
+        }
+
+        ApplyManualOverride(cfg, configDir, logger);
+        return cfg;
+    }
+
+    private static void ApplyManualOverride(GamedataConfig cfg, string configDir, ILogger logger)
+    {
+        string overridePath = Path.Combine(configDir, OverrideFileName);
+        if (!File.Exists(overridePath))
+            return;
+
+        if (!TryParseManualOverride(overridePath, out GamedataConfig? manual, out string reason) || manual == null)
+        {
+            cfg.ManualOverrideInvalid = true;
+            cfg.ManualOverrideInvalidReason = reason;
+            logger.LogWarning(
+                "[WCS2] {File} is present but invalid ({Reason}); native tracing stays DISABLED in degraded mode " +
+                "(line-of-sight checks fail open) and no native call will be made. Fix or delete {Path} and run wcs_reload.",
+                OverrideFileName, reason, overridePath);
+            return;
+        }
+
+        cfg.LinuxSignatures = manual.LinuxSignatures;
+        cfg.ResolutionMode = manual.ResolutionMode;
+        cfg.ManualOverrideActive = true;
+        logger.LogWarning(
+            "[WCS2] Manual gamedata override active ({Path}, resolution_mode={Mode}): admin-supplied signatures " +
+            "override gamedata.json and bypass the ABI build gate. The admin takes responsibility for these " +
+            "values; wrong signatures/ABI assumptions can crash the server.",
+            overridePath, cfg.ResolutionMode);
+    }
+
+    /// <summary>
+    /// Parses and validates a manual override file. All three signatures must be present
+    /// explicitly (no silent mixing with shipped patterns), every pattern must parse and
+    /// pass the same minimum-strength check as gamedata patterns, and RIP bounds must be
+    /// sane. <c>resolution_mode</c> is optional and defaults to "manual".
+    /// </summary>
+    internal static bool TryParseManualOverride(string overridePath, out GamedataConfig? manual, out string reason)
+    {
+        manual = null;
+        reason = string.Empty;
+        string json;
+        try
+        {
+            json = File.ReadAllText(overridePath);
+        }
+        catch (Exception ex)
+        {
+            reason = $"cannot read file: {ex.Message}";
+            return false;
         }
 
         try
         {
-            string json = File.ReadAllText(path);
-            var cfg = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
-            cfg.Normalize();
-            logger.LogInformation("[WCS2] Loaded gamedata.json (resolution_mode={Mode}).", cfg.ResolutionMode);
-            return cfg;
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                reason = "root element is not a JSON object";
+                return false;
+            }
+            if (!TryGetPropertyIgnoreCase(root, "linux_signatures", out JsonElement sigs)
+                || sigs.ValueKind != JsonValueKind.Object)
+            {
+                reason = "missing linux_signatures object";
+                return false;
+            }
+            foreach (string name in new[] { "trace_shape", "game_trace_manager", "trace_filter_vtable" })
+            {
+                if (!TryGetPropertyIgnoreCase(sigs, name, out JsonElement entry)
+                    || entry.ValueKind != JsonValueKind.Object
+                    || !TryGetPropertyIgnoreCase(entry, "pattern", out JsonElement pattern)
+                    || pattern.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(pattern.GetString()))
+                {
+                    reason = $"linux_signatures.{name}.pattern is missing or empty";
+                    return false;
+                }
+            }
+
+            string mode = "manual";
+            if (TryGetPropertyIgnoreCase(root, "resolution_mode", out JsonElement modeElement)
+                && modeElement.ValueKind != JsonValueKind.Null)
+            {
+                mode = (modeElement.ValueKind == JsonValueKind.String ? modeElement.GetString() : null)
+                       ?.Trim().ToLowerInvariant() ?? string.Empty;
+                if (mode is not ("auto" or "dynamic" or "gamedata" or "manual"))
+                {
+                    reason = $"invalid resolution_mode '{mode}' (expected auto, dynamic, gamedata, or manual)";
+                    return false;
+                }
+            }
+
+            manual = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
+            manual.Normalize();
+            manual.ResolutionMode = mode;
+
+            foreach ((string name, SignatureEntry entry) in new (string, SignatureEntry)[]
+            {
+                ("trace_shape", manual.LinuxSignatures.TraceShape),
+                ("game_trace_manager", manual.LinuxSignatures.GameTraceManager),
+                ("trace_filter_vtable", manual.LinuxSignatures.TraceFilterVtable)
+            })
+            {
+                if (!Services.ElfSymbolResolver.TryValidatePatternStrength(entry.Pattern, out string patternReason))
+                {
+                    reason = $"linux_signatures.{name}: {patternReason}";
+                    manual = null;
+                    return false;
+                }
+                bool ripRelative = entry.RipOffset != 0 || entry.InstrSize != 0;
+                if (ripRelative && !Services.ElfSymbolResolver.IsValidRipBounds(entry.RipOffset, entry.InstrSize))
+                {
+                    reason = $"linux_signatures.{name}: invalid rip_offset/instr_size ({entry.RipOffset}/{entry.InstrSize})";
+                    manual = null;
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            reason = $"invalid JSON: {ex.Message}";
+            return false;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to built-in defaults (ABI gate closed).", path);
-            return new GamedataConfig();
+            reason = ex.Message;
+            return false;
         }
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+    {
+        foreach (JsonProperty prop in obj.EnumerateObject())
+        {
+            if (prop.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
     }
 }
 
@@ -125,6 +302,18 @@ public sealed class GamedataConfig
 public sealed class AbiGateConfig
 {
     /// <summary>
+    /// GNU build-id of the libserver.so build shipped as verified for the native trace
+    /// ABI: Steam build 27459479, manifest 1437290436937770657 (2026-12-15), validated
+    /// by resolving all trace targets (dynamic + signatures) against that exact binary.
+    /// A signature match alone never establishes ABI compatibility — only builds whose
+    /// trace ABI was actually verified belong on this list.
+    /// </summary>
+    public const string ShippedVerifiedBuildId = "2717dd30c603c052982756cd4e957368a78afe02";
+
+    /// <summary>SHA-256 of the same shipped-verified libserver.so file.</summary>
+    public const string ShippedVerifiedSha256 = "dd8056de261ea692f7b7b9fff26a0591ee13db3cd126fc851321dfd86ad29942";
+
+    /// <summary>
     /// Operator override: run the native tracer on any libserver.so build, verified or
     /// not. This restores the pre-gate behaviour and accepts the crash risk of an ABI
     /// drift after a CS2 update; it is never the default.
@@ -132,13 +321,18 @@ public sealed class AbiGateConfig
     [JsonPropertyName("allow_unverified_build")]
     public bool AllowUnverifiedBuild { get; set; }
 
-    /// <summary>ELF GNU build-ids (hex, as printed in the server log) verified for the trace ABI.</summary>
+    /// <summary>
+    /// ELF GNU build-ids (hex, as printed in the server log) verified for the trace ABI.
+    /// Defaults to the shipped verified build, so a gamedata.json that predates the gate
+    /// (no abi_gate section) still allows exactly that build and no other. An explicit
+    /// list in gamedata.json replaces this default.
+    /// </summary>
     [JsonPropertyName("verified_build_ids")]
-    public List<string> VerifiedBuildIds { get; set; } = new();
+    public List<string> VerifiedBuildIds { get; set; } = new() { ShippedVerifiedBuildId };
 
     /// <summary>SHA-256 hashes (hex) of libserver.so files verified for the trace ABI.</summary>
     [JsonPropertyName("verified_sha256")]
-    public List<string> VerifiedSha256 { get; set; } = new();
+    public List<string> VerifiedSha256 { get; set; } = new() { ShippedVerifiedSha256 };
 
     public void Normalize()
     {

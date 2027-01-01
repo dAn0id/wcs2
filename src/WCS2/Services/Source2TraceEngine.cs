@@ -195,6 +195,7 @@ public unsafe class Source2TraceEngine
     private bool _initialized;
     private bool _selfTestFailed;
     private bool _abiGateBlocked;
+    private bool _manualOverrideInvalid;
     private string? _moduleBuildId;
     private string? _moduleSha256;
     private bool _lastEnabled;
@@ -205,6 +206,8 @@ public unsafe class Source2TraceEngine
 
     // Diagnostics for tests/status: identity of the last seen libserver.so build.
     internal bool AbiGateBlocked => _abiGateBlocked;
+    internal bool ManualOverrideActive => _gamedata.ManualOverrideActive;
+    internal bool ManualOverrideInvalid => _manualOverrideInvalid;
     internal string? ModuleBuildId => _moduleBuildId;
     internal string? ModuleSha256 => _moduleSha256;
 
@@ -299,6 +302,9 @@ public unsafe class Source2TraceEngine
             // (or toggling the operator override) must force re-initialization on
             // wcs_reload instead of reusing a blocked/cached state.
             gate?.AllowUnverifiedBuild == true ? "abi-gate:override" : "abi-gate:enforced",
+            gd.ManualOverrideActive ? "manual-override:active"
+                : gd.ManualOverrideInvalid ? $"manual-override:invalid:{gd.ManualOverrideInvalidReason}"
+                : "manual-override:none",
             string.Join(',', gate?.VerifiedBuildIds ?? Enumerable.Empty<string>()),
             string.Join(',', gate?.VerifiedSha256 ?? Enumerable.Empty<string>()));
     }
@@ -311,6 +317,7 @@ public unsafe class Source2TraceEngine
 
         _initialized = false;
         _abiGateBlocked = false;
+        _manualOverrideInvalid = false;
         _traceShape = null;
         _traceShapeAddr = IntPtr.Zero;
         _gameTraceManagerPtrAddr = IntPtr.Zero;
@@ -331,10 +338,25 @@ public unsafe class Source2TraceEngine
             string serverPath = _moduleLoader != null ? "libserver.so" : Addresses.ServerPath;
             string mode = (_gamedata.ResolutionMode ?? "auto").Trim().ToLowerInvariant();
             bool allowDynamic = mode is "auto" or "dynamic";
-            bool allowGamedata = mode is "auto" or "gamedata";
+            bool allowGamedata = mode is "auto" or "gamedata" or "manual";
             if (!allowDynamic && !allowGamedata)
             {
-                _logger.LogError("[WCS2] Source2TraceEngine: invalid resolution_mode '{Mode}' (expected auto, dynamic, or gamedata). Native tracing disabled safely.", mode);
+                _logger.LogError("[WCS2] Source2TraceEngine: invalid resolution_mode '{Mode}' (expected auto, dynamic, gamedata, or manual). Native tracing disabled safely.", mode);
+                return false;
+            }
+
+            // A present-but-invalid manual override means the admin explicitly wanted
+            // manual values; degrading is safer than silently using auto/gamedata
+            // values they meant to replace. No native call happens in this state.
+            if (_gamedata.ManualOverrideInvalid)
+            {
+                _manualOverrideInvalid = true;
+                _logger.LogWarning(
+                    "[WCS2] Source2TraceEngine: {File} is invalid ({Reason}); native tracing stays DISABLED " +
+                    "in degraded mode (line-of-sight checks fail open, dash-teleport fallback). " +
+                    "Fix or delete configs/{File} and run wcs_reload.",
+                    GamedataConfig.OverrideFileName, _gamedata.ManualOverrideInvalidReason ?? "unknown",
+                    GamedataConfig.OverrideFileName);
                 return false;
             }
 
@@ -364,7 +386,13 @@ public unsafe class Source2TraceEngine
             // libserver.so builds only. On an unknown build the tracer stays disabled
             // (degraded mode) and not even the self-test probe may make the first
             // native call, because that call itself is what an ABI drift would break.
-            AbiGateDecision gateDecision = EvaluateAbiGate(elfModule.BuildId, elfModule.Sha256, _gamedata.AbiGate);
+            // Manual override: the admin supplied their own signatures and takes
+            // responsibility, so the ABI gate/auto check is bypassed. Bounds, segment
+            // contracts, and pattern-strength checks below still apply — they only
+            // reject addresses that cannot be the claimed symbol at all.
+            AbiGateDecision gateDecision = _gamedata.ManualOverrideActive
+                ? AbiGateDecision.AllowedByOverride
+                : EvaluateAbiGate(elfModule.BuildId, elfModule.Sha256, _gamedata.AbiGate);
             if (gateDecision == AbiGateDecision.Blocked)
             {
                 _abiGateBlocked = true;
@@ -373,17 +401,25 @@ public unsafe class Source2TraceEngine
                     "(build-id={BuildId}, sha256={Sha256}); native tracing stays DISABLED in degraded mode " +
                     "(line-of-sight checks fail open, dash-teleport fallback). After verifying the trace ABI " +
                     "against this CS2 build, record it in configs/gamedata.json under abi_gate.verified_build_ids " +
-                    "(or abi_gate.verified_sha256) and run wcs_reload. Setting abi_gate.allow_unverified_build=true " +
-                    "overrides the gate at your own crash risk.",
+                    "(or abi_gate.verified_sha256) and run wcs_reload. To go manual instead, create " +
+                    "configs/gamedata.override.json with your own linux_signatures (see MANUAL.md, " +
+                    "'After a CS2 update'); it bypasses this gate at your own crash risk and is never " +
+                    "overwritten by updates. Setting abi_gate.allow_unverified_build=true also overrides " +
+                    "the gate at your own crash risk. Note: signatures matching again does not by itself " +
+                    "prove the trace ABI is unchanged.",
                     elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
                 return false;
             }
             if (gateDecision == AbiGateDecision.AllowedByOverride)
             {
                 _logger.LogWarning(
-                    "[WCS2] Source2TraceEngine: abi_gate.allow_unverified_build=true overrides the ABI build gate " +
-                    "for unverified libserver.so build (build-id={BuildId}, sha256={Sha256}); a CS2 update that " +
-                    "changes the trace ABI can crash the server on the first native trace.",
+                    _gamedata.ManualOverrideActive
+                        ? "[WCS2] Source2TraceEngine: manual override (configs/gamedata.override.json) bypasses the ABI " +
+                          "build gate for libserver.so build (build-id={BuildId}, sha256={Sha256}); the admin takes " +
+                          "responsibility for the supplied signatures and ABI assumptions."
+                        : "[WCS2] Source2TraceEngine: abi_gate.allow_unverified_build=true overrides the ABI build gate " +
+                          "for unverified libserver.so build (build-id={BuildId}, sha256={Sha256}); a CS2 update that " +
+                          "changes the trace ABI can crash the server on the first native trace.",
                     elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
             }
             else
@@ -455,9 +491,10 @@ public unsafe class Source2TraceEngine
                     traceShapeAddr = gdTraceShape;
                     gtmPtrAddr = gdGtm;
                     vtableAddr = gdVtable;
-                    _traceShapeSource = "gamedata";
-                    _gtmSource = "gamedata";
-                    _vtableSource = "gamedata";
+                    string sigSource = _gamedata.ManualOverrideActive ? "manual-override" : "gamedata";
+                    _traceShapeSource = sigSource;
+                    _gtmSource = sigSource;
+                    _vtableSource = sigSource;
                     resolvedComplete = true;
                 }
             }
@@ -633,7 +670,8 @@ public unsafe class Source2TraceEngine
         if (!EnsureInitialized(forceReinitialize: false))
         {
             // The probe must never be the first native call into an unverified build.
-            summary = _abiGateBlocked ? "abi-gate: unverified libserver.so build" : "uninitialized";
+            summary = _manualOverrideInvalid ? "manual-override: invalid gamedata.override.json"
+                : _abiGateBlocked ? "abi-gate: unverified libserver.so build" : "uninitialized";
             return ProbeResult.Failed;
         }
 
@@ -689,10 +727,15 @@ public unsafe class Source2TraceEngine
 
         if (!EnsureInitialized(forceReinitialize: false))
         {
+            if (_manualOverrideInvalid)
+                return $"FAIL: configs/{GamedataConfig.OverrideFileName} is invalid " +
+                       $"({_gamedata.ManualOverrideInvalidReason ?? "unknown"}); native tracing is degraded " +
+                       "and no native call was made. Fix or delete the file and run wcs_reload.";
             return _abiGateBlocked
                 ? $"FAIL: ABI build gate blocked native tracing for unverified libserver.so build " +
                   $"(build-id={_moduleBuildId ?? "<none>"}, sha256={_moduleSha256 ?? "<unknown>"}); " +
                   "record the build in gamedata.json abi_gate.verified_build_ids after verifying the trace ABI, " +
+                  "create configs/gamedata.override.json with manual linux_signatures, " +
                   "or set abi_gate.allow_unverified_build=true at your own risk."
                 : "FAIL: Source2TraceEngine failed to initialize symbols.";
         }
