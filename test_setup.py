@@ -551,13 +551,34 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((outside / "file").exists())
 
     def test_wizard_pin(self):
+        # The bootstrap must run the reviewed wizard, not an old release:
+        # pin an immutable commit (full SHA, never a branch) and verify the
+        # digest. The digest must equal this repository's setup.py, which
+        # is byte-identical to setup.py at the pinned commit, so any
+        # setup.py change fails here until the pin is refreshed -- the
+        # pinned payload can never silently lag behind the protections
+        # below again (as the v4.0.3 pin did).
+        import hashlib
         import re
         script = Path("setup.sh").read_text()
-        self.assertRegex(script, r"WIZARD_REF=v[0-9]+[.][0-9]+[.][0-9]+")
-        self.assertRegex(script, r"WIZARD_SHA256=[0-9a-f]{64}")
+        self.assertRegex(script, r"WIZARD_REF=[0-9a-f]{40}\b")
+        digest = re.search(r"WIZARD_SHA256=([0-9a-f]{64})", script)
+        self.assertIsNotNone(digest)
+        wizard = Path("setup.py").read_bytes()
+        self.assertEqual(hashlib.sha256(wizard).hexdigest(), digest.group(1),
+                         "refresh WIZARD_REF/WIZARD_SHA256 in setup.sh for the new setup.py")
         self.assertIn("$WIZARD_REF/setup.py", script)
         self.assertNotIn("/main/setup.py", script)
         self.assertIn("--max-filesize", script)
+        # The pinned payload (== setup.py above, by digest) must contain
+        # the protections this pin exists to deliver to bootstrap users:
+        # install journal + recovery (H6), download/extraction limits,
+        # backup rotation and the no-follow backup copy (M12).
+        for marker in (b"JOURNAL_NAME", b"write_journal", b"recover_interrupted",
+                       b"MAX_DOWNLOAD_BYTES", b"MAX_ARCHIVE_ENTRIES",
+                       b"MAX_ENTRY_BYTES", b"MAX_EXTRACTED_BYTES",
+                       b"rotate_backups", b"O_NOFOLLOW"):
+            self.assertIn(marker, wizard)
 
 
 class DiscoveryTests(unittest.TestCase):

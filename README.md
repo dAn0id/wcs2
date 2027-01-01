@@ -109,7 +109,7 @@ Stop CS2 and automatic restarts. Back up the server. Run the command from any di
 (setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.sh) && sh -c "$setup")
 ```
 
-The SSH wizard fetches the latest stable WCS2 Linux archive and its SHA-256 digest from GitHub. It verifies the download before extraction. Dependencies stay on tested versions. The launcher downloads the wizard itself from a pinned release tag and verifies its SHA-256 before running it, so unreleased changes on `main` never reach installers. For existing WCS2 installations, use `wcs_update stable`.
+The SSH wizard fetches the latest stable WCS2 Linux archive and its SHA-256 digest from GitHub. It verifies the download before extraction. Dependencies stay on tested versions. The launcher downloads the wizard itself from a pinned, immutable commit and verifies its SHA-256 before running it, so unreleased changes on `main` never reach installers. For existing WCS2 installations, use `wcs_update stable`.
 
 Use an interactive terminal such as PuTTY with `curl` and CA certificates installed. The [shell launcher](setup.sh) checks for Python 3.9+ and offers to install it on supported systems. When launched as root, the [wizard](setup.py) asks before switching to the owner of `game/csgo` for all server changes.
 

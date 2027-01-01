@@ -45,12 +45,17 @@ if ! find_python; then
     find_python || fail "Python is still unavailable or too old. Install Python 3.9+ and retry."
 fi
 printf '  Using %s as %s\n' "$("$py" -I --version)" "$(id -un)"
-# The wizard is pinned to a released tag and verified by SHA-256 before it
-# runs, so a change on main never reaches installers unreviewed. Bump both
-# values together when a release ships a new setup.py: the hash is the
-# SHA-256 of setup.py at WIZARD_REF.
-WIZARD_REF=v4.0.3
-WIZARD_SHA256=c9d7c56c4b1e13c206fb34929ffcaeacc05e2cfcfa2356cc3daebaadc1adecdf
+# The wizard is pinned to an immutable commit and verified by SHA-256
+# before it runs, so a change on main never reaches installers unreviewed.
+# The pinned commit is the reviewed state that contains the current
+# setup.py (install journal, download/extraction limits, backup rotation);
+# pinning the previous release tag instead would keep bootstrap users on
+# the old wizard without those protections. Bump both values together
+# whenever setup.py changes -- test_wizard_pin fails until the digest
+# matches setup.py again -- and move the pin to the release tag when the
+# next release ships this setup.py.
+WIZARD_REF=5e2a64591c111f08bbc3706fd375f850b6b0f936
+WIZARD_SHA256=aa6c74aef976a7a370918024c8469d4a108a78bdd5aa75a80f3563ac9e58dca2
 wizard_file=$(mktemp "${TMPDIR:-/tmp}/wcs2-wizard.XXXXXX") || fail "Cannot create a temporary file."
 trap 'rm -f "$wizard_file"' EXIT HUP INT TERM
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 \
