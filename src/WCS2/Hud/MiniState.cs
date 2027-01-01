@@ -1,4 +1,5 @@
 using CounterStrikeSharp.API.Core;
+using WCS2.Skills.Primitives;
 namespace WCS2.Hud;
 
 internal enum HudDesign { Classic, Arcane, Eclipse, Totem }
@@ -86,23 +87,40 @@ internal sealed record MiniState(int Hp, int MaxHp, int Armor, int Cash, string 
     internal static int Arc(float remaining,float total) => remaining <= 0 ? 0 :
         total <= 0 ? 100 : Math.Clamp((int)Math.Ceiling(100f * remaining / total),1,100);
 
-    internal static MiniState Capture(CCSPlayerController p,CCSPlayerPawn pawn,string? icon)
+    // HUD only. A dead human can control a live bot without regaining their own pawn.
+    // Never use an observer target or change the player's gameplay eligibility.
+    internal static CCSPlayerPawn? ResolveHudPawn(SkillWorld world, CCSPlayerController viewer)
+    {
+        if (!world.ControllingBot(viewer))
+            return world.TryLivePawn(viewer, out var own) ? own : null;
+
+        var current = world.ControlledPlayerPawn(viewer);
+        if (world.PawnEntityAlive(current)) return current;
+        var bot = world.OriginalBotPawn(viewer);
+        if (world.PawnEntityAlive(bot)) return bot;
+        var assigned = world.Pawn(viewer);
+        return world.PawnEntityAlive(assigned) ? assigned : null;
+    }
+
+    internal static MiniState Capture(SkillWorld world, CCSPlayerController p, CCSPlayerPawn pawn, string? icon)
     {
         int ticks = 0;
         string gun="",clip="",reserve="";
-        if (pawn.WeaponServices?.ActiveWeapon.Value is {IsValid:true} weapon)
+        if (world.ActiveWeapon(pawn).Weapon is { } weapon && world.EntityValid(weapon))
         {
-            gun = weapon.DesignerName.Replace("weapon_","").ToUpperInvariant();
+            gun = world.WeaponDesignerName(weapon).Replace("weapon_","").ToUpperInvariant();
             if (gun.StartsWith("KNIFE") || gun=="BAYONET") gun="KNIFE";
             if (gun=="GLOCK") gun="GLOCK-18";
-            if (weapon.Clip1 >= 0 && weapon.VData is { MaxClip1: > 0 })
+            int rounds = world.ClipOf(weapon);
+            int capacity = rounds >= 0 ? world.BaseMaxClip(weapon) : 0;
+            if (capacity > 0)
             {
-                clip=weapon.Clip1.ToString();
-                ticks=Ticks(weapon.Clip1,weapon.VData.MaxClip1);
-                reserve="/ "+Math.Max(0,weapon.ReserveAmmo[0]);
+                clip=rounds.ToString();
+                ticks=Ticks(rounds, capacity);
+                reserve="/ "+Math.Max(0,world.ReserveOf(weapon));
             }
         }
-        return new(pawn.Health,Math.Max(1,pawn.MaxHealth),pawn.ArmorValue,p.InGameMoneyServices?.Account ?? 0,
+        return new(world.HealthOf(pawn), Math.Max(1, world.MaxHealthOf(pawn)), world.ArmorOf(pawn), world.CashAccount(p) ?? 0,
             icon?.StartsWith("race_")==true ? icon : "race_custom",gun,clip,reserve) { MagazineTicks=ticks };
     }
 }

@@ -27,7 +27,7 @@ namespace WCS2;
 public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 {
     public override string ModuleName => "WCS2";
-    public override string ModuleVersion => "4.0.6";
+    public override string ModuleVersion => "4.0.7";
     public override string ModuleAuthor => "dAn!EL";
     public override string ModuleDescription => "Warcraft:Source (WCS) RPG mod for CS2 CounterStrikeSharp";
 
@@ -102,15 +102,17 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 var previewRace = demoActive ? _registry.GetRace(demoKey) : null;
                 var session = _progression.GetSessionBySlot(p.Slot) is { IsLoaded: true } loaded ? loaded : null;
                 var race = session != null ? _registry.GetRace(session.CurrentRaceKey) : null;
+                var hudPawn = Hud.MiniState.ResolveHudPawn(_progression.World, p);
+                bool hudAlive = hudPawn != null;
                 var (mode, hideToasts) = PluginEventDecisions.DecideHudBar(
                     _matchPanelVisible, preview, _panorama.IsOpen(p.Slot),
                     CS2MenuManager.API.Class.MenuManager.GetActiveMenu(p) != null,
                     demoActive, previewRace != null,
-                    p.PawnIsAlive, session != null, race != null,
+                    hudAlive, session != null, race != null,
                     panorama, liveMenus);
                 if (mode == HudBarMode.Hidden)
                 {
-                    _skillHud.Draw(p, null, hideToasts: true);
+                    _skillHud.Draw(p, null, hudAlive, hideToasts: true);
                     continue;
                 }
                 Hud.SkillBarState? bar = mode switch
@@ -129,21 +131,21 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 var preference = session?.HudPreference ?? default;
                 var design = preference.Style ?? _config.DefaultStyle;
                 if (bar != null && design != Hud.HudDesign.Classic && liveMenus
-                    && p.PawnIsAlive && p.PlayerPawn.Value is {IsValid:true} livePawn)
+                    && hudPawn != null)
                 {
-                    try { mini = Hud.MiniState.Capture(p, livePawn, (mode == HudBarMode.Demo ? previewRace : race)?.Icon) with { Style = design }; }
+                    try { mini = Hud.MiniState.Capture(_progression.World, p, hudPawn, (mode == HudBarMode.Demo ? previewRace : race)?.Icon) with { Style = design }; }
                     catch (Exception ex) { Logger.LogWarning(ex, "[WCS2] HUD capture failed. Falling back to classic"); }
                 }
                 if (mini != null) position = preference.HideSkills ? PlayerSession.SkillHudOff : 0;
                 bool showExtras = mode == HudBarMode.Live && _skillHud.ExtendedIcons
                     && (liveMenus ? panorama : preview || !hideToasts);
                 bool previewOnly = preview && !liveMenus;
-                _skillHud.Draw(p, bar, mini: mini, hideToasts: hideToasts, position: position,
+                _skillHud.Draw(p, bar, hudAlive, mini: mini, hideToasts: hideToasts, position: position,
                     shield: shield != null && shield.Active(Server.CurrentTime)
                         ? Hud.SkillHud.Percent(shield.Value(Server.CurrentTime), shield.Capacity) : -1,
                     effects: showExtras
                         ? Hud.EffectsHud.Capture(session!, _state.HudState(p.Slot,p.SteamID), race!, _registry, shield, Server.CurrentTime, previewOnly,
-                            (!previewOnly || hudSettingsOpen) && _progression.World.GetAlivePawn(p) is { } pawn ? _progression.World.MaxHealthOf(pawn) : 100, hudSettingsOpen) : null,
+                            (!previewOnly || hudSettingsOpen) && hudPawn != null ? _progression.World.MaxHealthOf(hudPawn) : 100, hudSettingsOpen) : null,
                     weekly: showExtras && _weekly?.Current is { } plan
                         ? Hud.WeeklyHud.Capture(session!, plan,
                             previewOnly || session!.CurrentRaceKey != plan.Race ? _registry.GetRace(plan.Race)?.Name : null, previewOnly, mini == null ? null : preference.Radar.Resolve(mini.Style,session!.WeeklyHudEnabled)) : null);
@@ -312,7 +314,11 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         };
         var gamedata = GamedataConfig.LoadForModule(ModuleDirectory, _log);
         _tracer = new Source2TraceEngine(_log, _config.UseNativeTrace, gamedata);
-        _teleport = new TeleportService(_weapons, _tracer, _rng);
+        _teleport = new TeleportService(_weapons, _tracer, _rng)
+        {
+            NotifyPlayer = _effects.PrintChat,
+            LogRecovery = message => Logger.LogInformation("[WCS2] Teleport recovery map={Map} {Details}", Server.MapName, message)
+        };
         _shop = new ShopService(_registry, _progression, _effects) { MaxItems = _config.ShopMaxItems };
         _bots = new BotRaceService(_config, _registry, _progression, _rng);
         _raceStats = new RaceStatsService(_repo);
@@ -706,6 +712,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             HandlerGuard.Run("listener OnTick", () =>
             {
                 _state.OnTick();
+                _teleport.CheckLandings();
                 CheckInspectUltimate();
                 _damageNumbers.Tick(_config.DamageNumbersEnabled);
                 CheckSpectatorInfo();
@@ -763,6 +770,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         ClearAllPoisonSmokes();
         _decoyTeleports.Clear();
         _combat.ClearPendingSkillKills();
+        _teleport.ClearLandings();
         _state.ResetAllOnMapChange();
         _weapons.ClearAllRestrictions();
         _teamStreaks.Reset();
@@ -790,6 +798,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _multikills = null;
         _engine.OnRoundEnd();
         _combat.ClearPendingSkillKills();
+        _teleport.ClearLandings();
         _state.ResetAllOnMapChange();
         _weapons.ClearAllRestrictions();
         _teamStreaks.Reset();
@@ -802,6 +811,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     private void OnClientDisconnectCore(int slot)
     {
+        _teleport.ForgetLanding(slot);
         _models.Forget(slot);
         _fireballs.RemoveSlot(slot);
         var existingSession = _progression.GetSessionBySlot(slot);
@@ -900,6 +910,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
             if (PluginEventDecisions.ShouldJoinMultikillOnSpawn(player.IsBot, player.IsHLTV))
                 _multikills?.Join(player.Slot, player.Team);
+            _teleport.ForgetLanding(player.Slot);
             _models.BeginSpawn(player.Slot, player.PlayerPawn.Raw, player.Team, Server.CurrentTime);
             ScheduleTraceProbe();
             _progression.EnsureSession(player);
@@ -1109,6 +1120,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                     _engine.CleanupPlayer(victim, vSession);
                 }
 
+                _teleport.ForgetLanding(victim.Slot);
                 _state.ResetTransientState(victim, isDisconnect: false);
                 _weapons.ClearRestrictions(victim);
 

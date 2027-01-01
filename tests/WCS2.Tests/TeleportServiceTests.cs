@@ -1,4 +1,5 @@
 using System.Numerics;
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -71,12 +72,13 @@ public sealed class TeleportServiceTests
     private readonly FakeTracer tracer = new();
     private readonly FakeWeapons weapons = new();
     private readonly TeleportService teleport;
+    private readonly List<string> recoveries = [];
 
     public TeleportServiceTests()
     {
         world.OriginValue = new Vector(0, 0, 0);
         world.AnglesValue = new QAngle(0, 0, 0); // looking +X
-        teleport = new TeleportService(weapons, tracer, new Random(1)) { World = world };
+        teleport = new TeleportService(weapons, tracer, new Random(1)) { World = world, NotifyPlayer = world.PrintToChat, LogRecovery = recoveries.Add };
     }
 
     private static TraceHitResult Hit(Vector3 end, float fraction = 0.5f, Vector3 normal = default, bool solid = false) =>
@@ -211,7 +213,7 @@ public sealed class TeleportServiceTests
         var move = Assert.Single(world.Moves);
         Assert.Equal(400f - 22f, move.Dest!.X, 3); // half width + 6 clearance
         // Crouched hull height used for clearance checks (maxs z = 54 + margin).
-        Assert.Contains(tracer.HullCalls, c => Math.Abs(c.Maxs.Z - 54.5f) < 0.01f);
+        Assert.Contains(tracer.HullCalls, c => Math.Abs(c.Maxs.Z - 56f) < 0.01f);
     }
 
     [Fact]
@@ -510,5 +512,286 @@ public sealed class TeleportServiceTests
         tracer.HullHandler = (start, end, _, _) => (true, Hit(end, fraction: 1f));
         Assert.False(teleport.TeleportToCrosshair(world.Owner));
         Assert.Empty(world.Moves);
+    }
+
+    [Fact]
+    public void DiagonalWallClearsTheCornerOfTheSquareHull()
+    {
+        var normal = Vector3.Normalize(new Vector3(-1, 1, 0));
+        var spot = TeleportService.ComputeSurfaceAdjustedOrigin(Vector3.Zero, normal, true, 72f);
+        Assert.Equal(16f * MathF.Sqrt(2) + 6f, Vector3.Dot(spot, normal), 3);
+    }
+
+    [Fact]
+    public void LowLipAtTheFeetForcesANearbyAlternative()
+    {
+        tracer.Available = true;
+        tracer.HullHandler = (start, end, mins, _) =>
+            start.X == 100 && start.Y == 0 && start.Z + mins.Z < 4.25f
+                ? (true, Hit(start, solid: true))
+                : (true, Hit(end, 1f));
+        Assert.True(teleport.TeleportSafe(world.Owner, new Vector(100, 0, 0)));
+        Assert.Equal(new Vector3(-18, -18, 0), tracer.HullCalls[0].Mins);
+        Assert.Equal(new Vector3(18, 18, 74), tracer.HullCalls[0].Maxs);
+        Assert.Equal(104f, Assert.Single(world.Moves).Dest!.X);
+    }
+
+    [Theory]
+    [InlineData(2000, 2000)]
+    [InlineData(2200, 2200)]
+    [InlineData(2500, 2500)]
+    [InlineData(5000, 2500)]
+    public void CrosshairTraceRespectsRangeAndCap(float range, float expected)
+    {
+        tracer.Available = true;
+        Assert.True(teleport.TeleportToCrosshair(world.Owner, range));
+        var ray = tracer.LineCalls[0];
+        Assert.Equal(expected, Vector3.Distance(ray.Start, ray.End), 3);
+    }
+
+    private void Land()
+    {
+        tracer.Available = true;
+        Assert.True(teleport.TeleportSafe(world.Owner, new Vector(100, 0, 0)));
+        world.OriginValue = world.Moves[^1].Dest!;
+        tracer.HullCalls.Clear();
+    }
+
+    [Fact]
+    public void CrosshairChecksOnlyOnTicksOneThreeAndSixAndIgnoresSurfaceContact()
+    {
+        tracer.Available = true;
+        Assert.True(teleport.TeleportToCrosshair(world.Owner));
+        world.OriginValue = Assert.Single(world.Moves).Dest!;
+        tracer.HullCalls.Clear();
+        tracer.HullHandler = (start, _, _, _) => (true, Hit(start, 0f, solid: false));
+        for (int tick = 0; tick <= 8; tick++)
+        {
+            int before = tracer.HullCalls.Count;
+            teleport.CheckLandings();
+            Assert.Equal(tick is 1 or 3 or 6 ? 1 : 0, tracer.HullCalls.Count - before);
+            world.TickCountValue++;
+        }
+        Assert.Single(world.Moves);
+        Assert.All(tracer.HullCalls, c => Assert.Equal(new Vector3(-16, -16, 0), c.Mins));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public void EncroachingPropCausesShortCorrectionOnClearSideOnly(int age)
+    {
+        Land();
+        tracer.HullHandler = (start, end, _, _) => start.X == 100
+            ? (true, Hit(start, solid: true))
+            : (true, Hit(end, 1f));
+        // A thin barrier blocks the positive X correction even though the endpoint fits.
+        tracer.LineHandler = (_, end) => (true, Hit(end, end.X > 100 ? 0.5f : 1f));
+        world.TickCountValue += age;
+        teleport.CheckLandings();
+        Assert.Equal(2, world.Moves.Count);
+        Assert.Empty(world.ChatMessages);
+        Assert.Equal(96f, world.Moves[^1].Dest!.X);
+        Assert.Equal(0f, world.Moves[^1].Vel.X);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TrappedPlayerReturnsOnlyToRevalidatedStart(bool startFree)
+    {
+        Land();
+        tracer.HullHandler = (start, end, _, _) => startFree && start == Vector3.Zero
+            ? (true, Hit(end, 1f))
+            : (true, Hit(start, solid: true));
+        world.TickCountValue++;
+        teleport.CheckLandings();
+        Assert.Equal(Vector3.Zero, tracer.HullCalls[^1].Start);
+        Assert.Equal(startFree ? 2 : 1, world.Moves.Count);
+        if (startFree) Assert.Equal(0f, world.Moves[^1].Dest!.X);
+        else Assert.Empty(world.ChatMessages);
+        world.TickCountValue += 2;
+        teleport.CheckLandings();
+        if (!startFree) Assert.Empty(world.ChatMessages);
+        world.TickCountValue += 3;
+        teleport.CheckLandings();
+        Assert.Contains(startFree ? "Returned to your starting position" : "No safe return position",
+            Assert.Single(world.ChatMessages));
+    }
+
+    [Theory]
+    [InlineData("replaced")]
+    [InlineData("dead")]
+    [InlineData("moved")]
+    [InlineData("unloaded")]
+    [InlineData("map")]
+    [InlineData("disconnect")]
+    [InlineData("tracer")]
+    [InlineData("superseded")]
+    public void LandingChecksNeverMoveStaleOrUnverifiablePlayers(string reason)
+    {
+        Land();
+        switch (reason)
+        {
+            case "replaced": world.PawnRawValue++; break;
+            case "dead": world.Alive.Remove(world.Owner); break;
+            case "moved": world.OriginValue = new Vector(180, 0, 0); break;
+            case "unloaded": teleport.MarkUnloaded(); break;
+            case "map": teleport.ClearLandings(); break;
+            case "disconnect": teleport.ForgetLanding(world.Slot(world.Owner)); break;
+            case "tracer": tracer.Available = false; break;
+            case "superseded":
+                Assert.True(teleport.TeleportSafe(world.Owner, new Vector(300, 0, 0)));
+                tracer.HullCalls.Clear();
+                break;
+        }
+        world.TickCountValue++;
+        teleport.CheckLandings();
+        Assert.Empty(tracer.HullCalls);
+    }
+
+    [Fact]
+    public void FailedPostTraceDoesNotTriggerBlindRecovery()
+    {
+        Land();
+        tracer.HullHandler = (_, _, _, _) => (false, default);
+        world.TickCountValue++;
+        teleport.CheckLandings();
+        Assert.Single(world.Moves);
+        Assert.Single(tracer.HullCalls);
+    }
+
+    private void Advance(int ticks)
+    {
+        for (int i = 0; i < ticks; i++)
+        {
+            world.TickCountValue++;
+            teleport.CheckLandings();
+        }
+    }
+
+    // A clear stationary hull, but no horizontal movement from the landing.
+    private void Trap(float clearAt)
+    {
+        Land();
+        world.MovementButtonsValue = (ulong)PlayerButtons.Forward;
+        tracer.HullHandler = (start, end, mins, _) =>
+        {
+            if (start.X == 0) return (true, Hit(end, 1));
+            if (mins.X == -16)
+                return (true, Hit(end, start.Z == end.Z ? 0f : 1f));
+            return (true, Hit(end, start.X >= 100 + clearAt ? 1f : 0f));
+        };
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(24)]
+    public void StalledInputWithNoExitsUsesNearestClearNudge(float distance)
+    {
+        Trap(distance);
+        Advance(11);
+        Assert.Single(world.Moves);
+        Advance(1);
+        Assert.Equal(2, world.Moves.Count);
+        Assert.Equal(100 + distance, world.Moves[^1].Dest!.X, 3);
+        Assert.Equal(8, tracer.HullCalls.Count(c => c.Start.Z == c.End.Z));
+        Assert.Empty(world.ChatMessages);
+        var log = Assert.Single(recoveries);
+        Assert.Contains("action=nudge", log);
+        Assert.Contains("startSolid=False", log);
+        Assert.Contains("stalled=True", log);
+    }
+
+    [Fact]
+    public void RepeatedStallReturnsToStartInsteadOfChainingNudges()
+    {
+        Trap(4);
+        Advance(12);
+        world.OriginValue = world.Moves[^1].Dest!;
+        Advance(52);
+        Assert.Equal(3, world.Moves.Count);
+        Assert.Equal(0f, world.Moves[^1].Dest!.X);
+        Assert.Contains("action=rollback", recoveries[^1]);
+        Assert.Single(world.ChatMessages);
+    }
+
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("opposing")]
+    [InlineData("walking")]
+    [InlineData("vertical")]
+    [InlineData("frozen")]
+    [InlineData("immobile")]
+    [InlineData("slow")]
+    [InlineData("ladder")]
+    [InlineData("missing")]
+    public void MovementWatchDoesNotInterfereWithOrdinaryMovementOrLocks(string scenario)
+    {
+        Trap(4);
+        switch (scenario)
+        {
+            case "idle": world.MovementButtonsValue = 0; break;
+            case "opposing": world.MovementButtonsValue = (ulong)(PlayerButtons.Forward | PlayerButtons.Back); break;
+            case "frozen": world.FlagsValue = (uint)PlayerFlags.FL_FROZEN; break;
+            case "immobile": world.MoveTypeValue = MoveType_t.MOVETYPE_NONE; break;
+            case "slow": world.VelocityModifierValue = 0; break;
+            case "ladder": world.MoveTypeValue = MoveType_t.MOVETYPE_LADDER; break;
+            case "missing": world.MovementButtonsValue = null; break;
+        }
+        for (int i = 1; i <= 65; i++)
+        {
+            if (scenario == "walking") world.OriginValue = new Vector(100 + i * 0.1f, 0, 4);
+            if (scenario == "vertical") world.OriginValue = new Vector(100, 0, 4 + i);
+            Advance(1);
+        }
+        Assert.Single(world.Moves);
+        Assert.Empty(recoveries);
+        Assert.DoesNotContain(tracer.HullCalls, c => c.Start.Z == c.End.Z);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneOpenDirectionOrInconclusiveTracePreventsRecovery(bool valid)
+    {
+        Trap(4);
+        tracer.HullHandler = (start, end, _, _) =>
+            end.Y < start.Y ? (valid, Hit(end, 1f)) : (true, Hit(end, end.Z == start.Z ? 0f : 1f));
+        Advance(64);
+        Assert.Single(world.Moves);
+        Assert.Contains(tracer.HullCalls, c => c.End.Y < c.Start.Y);
+        Assert.Empty(recoveries);
+    }
+
+    [Fact]
+    public void InputMustBeSustainedWithinFirstSecond()
+    {
+        Trap(4);
+        Advance(10);
+        world.MovementButtonsValue = 0;
+        Advance(45);
+        world.MovementButtonsValue = (ulong)PlayerButtons.Moveleft;
+        Advance(20);
+        Assert.Single(world.Moves);
+        Assert.Empty(recoveries);
+    }
+
+    [Fact]
+    public void LateStrafeStallWithNoNudgeSpaceChecksRollback()
+    {
+        Trap(25);
+        world.MovementButtonsValue = 0;
+        Advance(52);
+        world.MovementButtonsValue = (ulong)PlayerButtons.Moveright;
+        Advance(12);
+        Assert.Equal(2, world.Moves.Count);
+        Assert.Equal(0f, world.Moves[^1].Dest!.X);
+        Assert.Contains("action=rollback", Assert.Single(recoveries));
+        Assert.Single(world.ChatMessages);
     }
 }

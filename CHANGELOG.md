@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.7] - 2027-01-01
+
+### Fixed
+- Safe teleports check the full player hull, account for diagonal walls and test more nearby landing spots. During the first second, WCS2 checks for collisions and sustained movement input with no room to move. It tries a short correction before returning the player to a revalidated starting point. Failed landings show a chat message. Recovery actions appear in the server log.
+- Arcane, Eclipse and Totem now show the controlled bot’s health, armor, weapon and ammunition after takeover. Spectators do not receive these values.
+
+### Changed
+- Human Alliance Teleport now defaults to 600–2,000 units in steps of 200. Cooldowns are unchanged. Existing race files are preserved. After backing up, run `wcs_sync_defaults human_alliance` to replace the whole race with the new defaults, or [merge the range manually](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-4.0#human-alliance-in-v407) to keep custom settings.
+
 ## [4.0.6] - 2027-01-01
 
 ### Fixed

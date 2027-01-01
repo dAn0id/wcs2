@@ -56,6 +56,13 @@ internal sealed class FakeSkillWorld : SkillWorld
     public float VelocityModifierValue = 1f;
     public Color RenderValue = Color.FromArgb(255, 255, 255, 255);
     public PlayerButtons ButtonsValue;
+    public bool ControllingBotValue;
+    public CCSPlayerPawn? ControlledPawnValue;
+    public CCSPlayerPawn? OriginalBotPawnValue;
+    public override bool ControllingBot(CCSPlayerController player) => ControllingBotValue;
+    public override CCSPlayerPawn? ControlledPlayerPawn(CCSPlayerController player) => ControlledPawnValue;
+    public override CCSPlayerPawn? OriginalBotPawn(CCSPlayerController player) => OriginalBotPawnValue;
+    public override string WeaponDesignerName(CBasePlayerWeapon weapon) => "weapon_ak47";
     public bool PawnPresent = true;
     public bool PawnEntityAliveValue = true;
     public bool HasCollisionValue = true;

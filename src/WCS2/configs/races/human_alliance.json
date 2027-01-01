@@ -150,7 +150,7 @@
       "icon": "portal",  // Shared icon ID. Omit for automatic selection.
       "icon_color": "gold",  // Red, blue, gold or brown. Omit for automatic color.
       "name": "Teleport",  // Skill display name.
-      "description": "Teleport to your crosshair (6-2.5s cooldown).",  // Skill description shown to players.
+      "description": "Teleport to your crosshair (600-2000u, 6-2.5s cooldown).",  // Skill description shown to players.
       "trigger": "PlayerUltimate",  // Event that activates the skill.
       "max_level": 8,  // Maximum skill rank.
       "required_level": 8,  // Race level needed to unlock this skill.
@@ -160,7 +160,7 @@
           "type": "teleport",  // Primitive to run.
           "target": "self",  // Who receives the effect.
           "level_values": {  // Values per rank, starting at rank 1.
-            "range": [2000, 2200, 2500, 3000, 3500, 4000, 4500, 5000]
+            "range": [600, 800, 1000, 1200, 1400, 1600, 1800, 2000]
           },
           "params": {  // Fixed parameters.
             "mode": "safe",

@@ -136,8 +136,8 @@ public class HudCoverageTests
         var hud = new SkillHud();
         var player = Uninit<CCSPlayerController>();
         Assert.False(hud.Ready);
-        hud.Draw(player, null);                       // no layout: draws nothing
-        hud.Draw(player, null, hideToasts: true, shield: 50);
+        hud.Draw(player, null, pawnAlive: false);                       // no layout: draws nothing
+        hud.Draw(player, null, pawnAlive: false, hideToasts: true, shield: 50);
         hud.OnSkillTriggered(1, "race", "skill");     // bar not shown: no pulse recorded
         hud.Forget(1);
         hud.ClearToasts();

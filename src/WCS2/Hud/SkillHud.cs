@@ -105,11 +105,11 @@ internal sealed class SkillHud : IDisposable
     internal readonly record struct DrawOp(string Id, string? Text, string? Flag, bool On,
         string CacheKey, string CacheValue);
 
-    public void Draw(CCSPlayerController player, SkillBarState? bar, bool hideToasts = false, int shield = -1, WeeklyHud? weekly = null, int position = 0, EffectsHud? effects = null, MiniState? mini = null)
+    public void Draw(CCSPlayerController player, SkillBarState? bar, bool pawnAlive, bool hideToasts = false, int shield = -1, WeeklyHud? weekly = null, int position = 0, EffectsHud? effects = null, MiniState? mini = null)
     {
         if (!Ready) return;
         var ops = BuildDrawPlan(player.Slot, bar, hideToasts, shield,
-            Server.CurrentTime, player.PawnIsAlive, mini == null && position == 1, weekly, mini == null && position == 2, effects, mini: mini,
+            Server.CurrentTime, pawnAlive, mini == null && position == 1, weekly, mini == null && position == 2, effects, mini: mini,
             hideBar: position == WCS2.Core.PlayerSession.SkillHudOff);
         ApplyDrawPlan(player.Slot, ops,
             (id, value) => _entity!.SetDialogVariableStringForPlayer(player, id, "text", value),

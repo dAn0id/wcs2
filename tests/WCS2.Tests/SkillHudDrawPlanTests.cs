@@ -341,6 +341,62 @@ public class SkillHudDrawPlanTests
     public void MiniSweep(int left,int total,int expected) =>
         Assert.Equal(expected,MiniState.Arc(left,total));
 
+    [Theory]
+    [InlineData((int)HudDesign.Arcane)]
+    [InlineData((int)HudDesign.Eclipse)]
+    [InlineData((int)HudDesign.Totem)]
+    public void TakeoverUsesBotVitalsAndAmmoUntilControlEnds(int design)
+    {
+        var world = new FakeSkillWorld { Clip = 12, Reserve = 46 };
+        var viewer = world.Owner;
+        var bot = world.Pawn(world.Victim)!;
+        world.Hp[2] = 63;
+        world.Armor[2] = 41;
+        world.ControlledPawnValue = bot;
+        var hud = new SkillHud();
+        hud.SelectLayout(true);
+        var bar = Bar(Slot("skill"));
+        Assert.Same(world.Pawn(viewer), MiniState.ResolveHudPawn(world, viewer));
+        world.Alive.Remove(viewer);
+        Assert.Null(MiniState.ResolveHudPawn(world, viewer)); // watching is not controlling
+
+        world.ControllingBotValue = true;
+        var pawn = MiniState.ResolveHudPawn(world, viewer);
+        Assert.Same(bot, pawn);
+        Assert.False(world.PawnAlive(viewer));
+        var mini = MiniState.Capture(world, viewer, pawn!, null) with { Style = (HudDesign)design };
+        var ops = hud.BuildDrawPlan(1, bar, false, -1, 10, pawn != null, false, mini: mini);
+        Assert.True(FlagOf(ops, "miRoot", "Mini"));
+        Assert.Equal(mini.Style == HudDesign.Totem ? "63 / 100" : "63", TextOf(ops, "miHp"));
+        Assert.Equal("41", TextOf(ops, "miArmor"));
+        Assert.Equal("AK47", TextOf(ops, "miGun"));
+        Assert.Equal("12", TextOf(ops, "miClip"));
+        Assert.Equal("/ 46", TextOf(ops, "miReserve"));
+        Apply(hud, 1, ops);
+        world.Clip--;
+        var fired = MiniState.Capture(world, viewer, pawn!, null) with { Style = mini.Style };
+        Assert.Equal("11", TextOf(hud.BuildDrawPlan(1, bar, false, -1, 11, true, false, mini: fired), "miClip"));
+
+        world.ControllingBotValue = false;
+        Assert.Null(MiniState.ResolveHudPawn(world, viewer));
+        Assert.False(FlagOf(hud.BuildDrawPlan(1, null, false, -1, 12, false, false), "miRoot", "Mini"));
+        world.Alive.Add(viewer);
+        Assert.Same(world.Pawn(viewer), MiniState.ResolveHudPawn(world, viewer));
+    }
+
+    [Fact]
+    public void TakeoverFallsBackToBotOwnerOrAssignedPawnButNeverADeadBody()
+    {
+        var world = new FakeSkillWorld { ControllingBotValue = true };
+        world.Alive.Remove(world.Owner);
+        world.OriginalBotPawnValue = world.Pawn(world.Victim);
+        Assert.Same(world.OriginalBotPawnValue, MiniState.ResolveHudPawn(world, world.Owner));
+        world.OriginalBotPawnValue = null;
+        Assert.Same(world.Pawn(world.Owner), MiniState.ResolveHudPawn(world, world.Owner));
+        world.PawnEntityAliveValue = false;
+        Assert.Null(MiniState.ResolveHudPawn(world, world.Owner));
+    }
+
     [Fact]
     public void MiniToClassicAndDeath()
     {

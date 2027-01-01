@@ -44,6 +44,19 @@ internal class SkillWorld
     public virtual bool TryLivePawn([NotNullWhen(true)] CCSPlayerController? player, out CCSPlayerPawn pawn)
         => PlayerStateManager.TryGetAlivePawn(player, out pawn);
     public virtual CCSPlayerPawn? Pawn(CCSPlayerController player) => player.PlayerPawn?.Value;
+    public virtual bool ControllingBot(CCSPlayerController player) => player.ControllingBot;
+    public virtual CCSPlayerPawn? ControlledPlayerPawn(CCSPlayerController player)
+    {
+        // m_hPawn is the currently controlled entity and can also be an observer pawn.
+        if (player.Pawn.Value is { IsValid: true, DesignerName: "player" } current)
+            return current.As<CCSPlayerPawn>();
+        return null;
+    }
+
+    public virtual CCSPlayerPawn? OriginalBotPawn(CCSPlayerController player) =>
+        player.OriginalControllerOfCurrentPawn.Value is { IsValid: true, IsBot: true } bot
+            ? bot.PlayerPawn.Value : null;
+
     public virtual Vector? PawnOrigin(CCSPlayerController player)
     {
         var pawn = player.PlayerPawn?.Value;
@@ -339,6 +352,7 @@ internal class SkillWorld
     public virtual nint WeaponHandle(CBasePlayerWeapon weapon) => weapon.Handle;
     public virtual CCSWeaponBase WrapWeapon(nint handle) => new(handle);
     public virtual bool WeaponInReload(CCSWeaponBase weapon) => weapon.InReload;
+    public virtual string WeaponDesignerName(CBasePlayerWeapon weapon) => weapon.DesignerName;
     public virtual int ClipOf(CBasePlayerWeapon weapon) => weapon.Clip1;
     public virtual int ReserveOf(CBasePlayerWeapon weapon) => weapon.ReserveAmmo[0];
     public virtual void WriteClip(CBasePlayerWeapon weapon, int clip)
