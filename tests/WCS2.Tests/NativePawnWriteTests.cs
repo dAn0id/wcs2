@@ -101,6 +101,9 @@ public sealed class NativePawnWriteTests
         states.SetLongjump(world.Owner, 1.5f);
         world.VelocityValue = new Vector(100, -50, 300);
         states.OnPlayerJump(world.Owner);
+        Assert.Empty(world.Moves);
+        world.TickCountValue++;
+        states.OnTick();
         var move = Assert.Single(world.Moves);
         Assert.Null(move.Dest);
         Assert.Equal(150f, move.Vel.X, 3);
@@ -108,16 +111,95 @@ public sealed class NativePawnWriteTests
         Assert.Equal(300f, move.Vel.Z, 3);
 
         // Additive stacking clamps at 3.5; resetting to 1 disables the boost.
+        world.FlagsValue = (uint)PlayerFlags.FL_ONGROUND;
+        states.OnTick();
+        world.FlagsValue = 0;
         states.SetLongjump(world.Owner, 99f, additive: true);
         states.OnPlayerJump(world.Owner);
+        states.OnTick();
         Assert.Equal(350f, world.Moves[^1].Vel.X, 3);
         states.SetLongjump(world.Owner, 1f);
         int moves = world.Moves.Count;
         states.OnPlayerJump(world.Owner);
+        states.OnTick();
         Assert.Equal(moves, world.Moves.Count);
         // Invalid player cannot arm longjump.
         states.SetLongjump(world.Stranger, 2f);
         Assert.Equal(1f, states.GetOrCreate(3).LongjumpMultiplier);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Longjump_WithoutEventTriggersOncePerTakeoff(bool pressedOnGround)
+    {
+        states.SetLongjump(world.Owner, 3f, additive: true);
+        for (int jump = 1; jump <= 2; jump++)
+        {
+            world.FlagsValue = (uint)PlayerFlags.FL_ONGROUND;
+            world.ButtonsValue = pressedOnGround ? PlayerButtons.Jump : 0;
+            states.OnTick();
+            world.FlagsValue = 0;
+            world.ButtonsValue = pressedOnGround ? 0 : PlayerButtons.Jump;
+            world.VelocityValue = new Vector(200, 0, 280);
+            states.OnTick();
+            Assert.Equal(jump, world.Moves.Count);
+            Assert.Equal(700f, world.Moves[^1].Vel.X);
+            Assert.Equal(280f, world.Moves[^1].Vel.Z);
+            states.OnPlayerJump(world.Owner); // delayed event for the same jump
+            states.OnTick();
+            Assert.Equal(jump, world.Moves.Count);
+        }
+    }
+
+    [Fact]
+    public void Longjump_WaitsForAirborneVelocityAndIgnoresDuplicateEvents()
+    {
+        states.SetLongjump(world.Owner, 2f);
+        world.FlagsValue = (uint)PlayerFlags.FL_ONGROUND;
+        states.OnPlayerJump(world.Owner);
+        states.OnTick();
+        Assert.Empty(world.Moves);
+        world.TickCountValue++;
+        world.FlagsValue = 0;
+        world.VelocityValue = new Vector(180, 0, 230);
+        states.OnTick();
+        states.OnPlayerJump(world.Owner);
+        states.OnTick();
+        Assert.Equal(360f, Assert.Single(world.Moves).Vel.X);
+    }
+
+    [Theory]
+    [InlineData(200, -50, true)] // walking off a ledge
+    [InlineData(200, 250, false)] // external upward impulse
+    [InlineData(0, 250, true)] // stationary jump
+    public void Longjump_RejectsStaleEventsAndNonRunningJumps(float x, float z, bool jump)
+    {
+        states.SetLongjump(world.Owner, 2f);
+        world.FlagsValue = (uint)PlayerFlags.FL_ONGROUND;
+        states.OnPlayerJump(world.Owner);
+        states.OnTick();
+        world.TickCountValue += 3;
+        world.FlagsValue = 0;
+        world.VelocityValue = new Vector(x, 0, z);
+        world.ButtonsValue = jump ? PlayerButtons.Jump : 0;
+        states.OnTick();
+        world.ButtonsValue = PlayerButtons.Jump;
+        world.VelocityValue = new Vector(200, 0, 100);
+        states.OnTick();
+        Assert.Empty(world.Moves);
+    }
+
+    [Fact]
+    public void Longjump_ResetDropsPendingEventBeforeRearming()
+    {
+        states.SetLongjump(world.Owner, 2f);
+        states.OnPlayerJump(world.Owner);
+        PlayerStateManager.ResetModifiers(states.GetOrCreate(world.Slot(world.Owner)), true);
+        states.SetLongjump(world.Owner, 2f);
+        world.VelocityValue = new Vector(200, 0, 220);
+        states.OnTick();
+        Assert.Empty(world.Moves);
     }
 
     [Fact]

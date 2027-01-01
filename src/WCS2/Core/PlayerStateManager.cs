@@ -92,6 +92,10 @@ public sealed class PlayerStateManager : IPlayerStateManager
         public float TargetGravity { get; set; } = 1.0f;
         public bool WasOnLadder { get; set; }
         public float LongjumpMultiplier { get; set; } = 1.0f;
+        public int? LongjumpEventTick;
+        public bool LongjumpWasGrounded;
+        public bool LongjumpGroundButton;
+        public bool LongjumpApplied;
 
         // Visual, FOV, scale, and movetype overrides
         public Color BaseRenderColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
@@ -461,6 +465,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.TargetGravity = 1.0f;
         state.WasOnLadder = false;
         state.LongjumpMultiplier = 1.0f;
+        ResetLongjumpTracking(state);
         state.BaseRenderColor = Color.FromArgb(255, 255, 255, 255);
         state.TimedRenderOverrides.Clear();
         state.RenderColor = Color.FromArgb(255, 255, 255, 255);
@@ -775,15 +780,61 @@ public sealed class PlayerStateManager : IPlayerStateManager
         state.LongjumpMultiplier = additive
             ? Math.Clamp(state.LongjumpMultiplier + multiplier, 1.0f, 3.5f)
             : Math.Clamp(multiplier, 1.0f, 3.5f);
+        if (state.LongjumpMultiplier <= 1.01f) ResetLongjumpTracking(state);
+    }
+
+    private static void ResetLongjumpTracking(TransientPlayerState state)
+    {
+        state.LongjumpEventTick = null;
+        state.LongjumpWasGrounded = false;
+        state.LongjumpGroundButton = false;
+        state.LongjumpApplied = false;
     }
 
     public void OnPlayerJump(CCSPlayerController player)
     {
-        if (!World.TryLivePawn(player, out var pawn)) return;
-        if (!_states.TryGetValue(World.Slot(player), out var state)) return;
-        if (state.LongjumpMultiplier <= 1.01f) return;
+        // Movement may still be processing the input. Read and write velocity on the server tick.
+        if (!World.TryLivePawn(player, out _)) return;
+        if (_states.TryGetValue(World.Slot(player), out var state)
+            && state.LongjumpMultiplier > 1.01f && !state.LongjumpApplied)
+            state.LongjumpEventTick = World.TickCount;
+    }
+
+    private void TickLongjump(CCSPlayerController player, CCSPlayerPawn pawn, TransientPlayerState state)
+    {
+        if (World.MoveTypeOf(pawn) != MoveType_t.MOVETYPE_WALK)
+        {
+            ResetLongjumpTracking(state);
+            return;
+        }
+
+        // Allow a short gap between player_jump and the first airborne movement sample.
+        if (state.LongjumpEventTick is int tick && (uint)(World.TickCount - tick) > 2)
+            state.LongjumpEventTick = null;
+
+        if ((World.FlagsOf(pawn) & (uint)PlayerFlags.FL_ONGROUND) != 0)
+        {
+            state.LongjumpWasGrounded = true;
+            state.LongjumpGroundButton = (World.ButtonsOf(player) & PlayerButtons.Jump) != 0;
+            state.LongjumpApplied = false;
+            return;
+        }
+
+        // A button on either side of takeoff also covers jumps with no event.
+        bool takeoff = state.LongjumpWasGrounded;
+        state.LongjumpWasGrounded = false;
+        if (state.LongjumpApplied) return;
+        if (state.LongjumpEventTick == null)
+        {
+            if (!takeoff) return;
+            if (!state.LongjumpGroundButton && (World.ButtonsOf(player) & PlayerButtons.Jump) == 0) return;
+        }
 
         var vel = World.Velocity(pawn);
+        if (vel.Z <= 0f) return;
+        state.LongjumpApplied = true;
+        state.LongjumpEventTick = null;
+        if (vel.X == 0f && vel.Y == 0f) return;
         _scratchVelocity.X = vel.X * state.LongjumpMultiplier;
         _scratchVelocity.Y = vel.Y * state.LongjumpMultiplier;
         _scratchVelocity.Z = vel.Z;
@@ -2224,7 +2275,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
             bool needsSpeedEnforce = state.IsSpiritWalking || (state.HasCustomSpeed && state.EffectiveSpeed != 1f);
             bool needsClipMultiplier = state.ClipMultiplier > 1.001f;
             AirDashConfig? airDashCfg = state.TimedAirDash ?? state.PassiveAirDash;
-            if (!state.HexKnifeOnly && !needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
+            bool needsLongjump = state.LongjumpMultiplier > 1.01f;
+            if (!needsLongjump && !state.HexKnifeOnly && !needsGravityCheck && !needsSpeedEnforce && !needsClipMultiplier && !state.JetpackEnabled && !state.NoRecoilEnabled && airDashCfg == null) continue;
 
             var player = World.Find(slot);
             if (!World.TryLivePawn(player, out var pawn)) continue;
@@ -2294,6 +2346,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
                 }
                 state.WasOnLadder = onLadder;
             }
+
+            if (needsLongjump) TickLongjump(player!, pawn, state);
 
             // Jetpack upward thrust when holding Jump
             if (state.JetpackEnabled && (World.ButtonsOf(player!) & PlayerButtons.Jump) != 0)
