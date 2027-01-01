@@ -43,7 +43,7 @@ public sealed class GamedataConfig
     /// Resolution mode:
     /// - "auto": try dynamic ELF64 resolution first, fall back to linux_signatures.
     /// - "dynamic": dynamic ELF64 resolution only.
-    /// - "gamedata" / "manual": linux_signatures only (admin-supplied values).
+    /// - "gamedata" / "manual": linux_signatures only.
     /// </summary>
     [JsonPropertyName("resolution_mode")]
     public string ResolutionMode { get; set; } = "auto";
@@ -104,16 +104,26 @@ public sealed class GamedataConfig
     }
 
     /// <summary>
-    /// Loads `gamedata.json` from the plugin config directory, falling back to built-in defaults
-    /// when the file is absent or malformed, then reads `gamedata.override.json` when present.
-    /// Upgrade path: a `gamedata.json` without an `abi_gate` section deserializes with the
-    /// built-in verified-build list (see <see cref="AbiGateConfig"/>), so the shipped verified
-    /// libserver.so build is treated as verified after updating WCS2, while any other build
-    /// revalidates automatically instead of degrading.
+    /// The release owns the primary configuration. Only the optional admin
+    /// signature set lives in configs/. Never revive a legacy local primary file.
     /// </summary>
-    public static GamedataConfig Load(string configDir, ILogger logger)
+    internal const string BundledPath = "defaults/configs/gamedata.json";
+
+    public static GamedataConfig LoadForModule(string moduleDirectory, ILogger logger)
     {
-        string path = Path.Combine(configDir, "gamedata.json");
+        string configDir = Path.Combine(moduleDirectory, "configs");
+        if (File.Exists(Path.Combine(configDir, "gamedata.json")))
+            logger.LogInformation("[WCS2] Ignoring legacy configs/gamedata.json. " +
+                "Review any custom linux_signatures and use configs/gamedata.override.json.");
+        return LoadFiles(Path.Combine(moduleDirectory, BundledPath), configDir, logger);
+    }
+
+    // Standalone config trees (source validation and fixtures) have no module layout.
+    public static GamedataConfig Load(string configDir, ILogger logger)
+        => LoadFiles(Path.Combine(configDir, "gamedata.json"), configDir, logger);
+
+    private static GamedataConfig LoadFiles(string path, string configDir, ILogger logger)
+    {
         GamedataConfig cfg;
         if (!File.Exists(path))
         {
@@ -127,7 +137,7 @@ public sealed class GamedataConfig
                 string json = File.ReadAllText(path);
                 cfg = JsonSerializer.Deserialize<GamedataConfig>(json, JsonOpts) ?? new GamedataConfig();
                 cfg.Normalize();
-                logger.LogInformation("[WCS2] Loaded gamedata.json (resolution_mode={Mode}).", cfg.ResolutionMode);
+                logger.LogInformation("[WCS2] Loaded {Path} (resolution_mode={Mode}).", path, cfg.ResolutionMode);
             }
             catch (Exception ex)
             {
