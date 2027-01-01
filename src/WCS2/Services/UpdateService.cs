@@ -1022,6 +1022,11 @@ public sealed class UpdateService : IDisposable
             if (!destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Refused write outside module directory: '{relPath}'.");
 
+            // The lexical check above cannot see a pre-existing symlinked
+            // subdirectory inside the module: staging, backup and the final
+            // rename would all follow it and write outside the module.
+            EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath, relPath);
+
             installs.Add((srcFile, destPath));
         }
 
@@ -1031,7 +1036,30 @@ public sealed class UpdateService : IDisposable
             installs.Insert(installs.Count - 1, (change.SrcFile, change.DestPath));
         if (legacyConfig != null)
             installs.Insert(installs.Count - 1, (legacyConfig.SrcFile, legacyConfig.DestPath));
-        return ApplyFilesWithRollback(installs, workshop, legacyConfig);
+        return ApplyFilesWithRollback(installs, workshop, legacyConfig, fullModuleRoot);
+    }
+
+    /// <summary>
+    /// Refuses a destination whose directory chain below the module root
+    /// contains a symlink (or other reparse point). A linked file itself is
+    /// safe because the install renames over it instead of writing through
+    /// it, but a linked directory would redirect the staged file, the backup
+    /// and the final rename outside the module directory. Components above
+    /// the module root are the operator's own layout and stay untouched.
+    /// </summary>
+    internal static void EnsureNoLinkedDirectoryComponents(string fullModuleRoot, string destPath, string relPath)
+    {
+        string? dir = Path.GetDirectoryName(destPath);
+        while (dir != null && dir.Length >= fullModuleRoot.Length)
+        {
+            if (new DirectoryInfo(dir).LinkTarget != null)
+                throw new InvalidOperationException(
+                    $"Refused write through linked directory '{Path.GetRelativePath(fullModuleRoot, dir)}' " +
+                    $"inside module directory: '{relPath}'. Remove the link or replace it with a real directory, then retry the update.");
+            if (dir.Length == fullModuleRoot.Length || dir.Length == fullModuleRoot.Length - 1)
+                break;
+            dir = Path.GetDirectoryName(dir);
+        }
     }
 
     /// <summary>
@@ -1043,13 +1071,22 @@ public sealed class UpdateService : IDisposable
     /// Internal for unit tests, which simulate a mid-install failure.
     /// </summary>
     internal static int ApplyFilesWithRollback(IReadOnlyList<(string SrcFile, string DestPath)> installs,
-        WorkshopMigration.Change? workshop = null, WorkshopMigration.Change? legacyConfig = null)
+        WorkshopMigration.Change? workshop = null, WorkshopMigration.Change? legacyConfig = null,
+        string? fullModuleRoot = null)
     {
         var applied = new List<(string DestPath, string? BackupPath)>();
         try
         {
             foreach (var (srcFile, destPath) in installs)
             {
+                // Re-check right before writing so a directory swapped for a
+                // link after validation still cannot redirect the install.
+                // Staged config destinations outside the module root carry
+                // their own link checks and are skipped here.
+                if (fullModuleRoot != null && destPath.StartsWith(fullModuleRoot, StringComparison.Ordinal))
+                    EnsureNoLinkedDirectoryComponents(fullModuleRoot, destPath,
+                        Path.GetRelativePath(fullModuleRoot, destPath));
+
                 string? destDir = Path.GetDirectoryName(destPath);
                 if (!string.IsNullOrEmpty(destDir))
                     Directory.CreateDirectory(destDir);
