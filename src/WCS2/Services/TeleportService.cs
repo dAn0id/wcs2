@@ -14,7 +14,9 @@ namespace WCS2.Services;
 /// safe player respawning, and a physics-dash fallback when native Source 2 tracing is unavailable.
 ///
 /// Degraded mode is deliberately fail-open: when the native tracer is unavailable (disabled in
-/// config, symbols unresolved, or the per-map self-test failed), the query helpers below return
+/// config, symbols unresolved, revalidation probe still pending on an unknown CS2 build, or
+/// the self-test failed), TeleportToCrosshair uses the physics dash automatically (no race
+/// JSON edit) and the query helpers below return
 /// permissive answers instead of blocking, so ultimates that depend on them keep working in an
 /// approximate form rather than dying outright after a CS2 update. The trade-off is that LOS-gated
 /// skills can then see through walls and teleports skip hull validation until tracing is restored
@@ -127,13 +129,24 @@ public sealed class TeleportService : ITeleportService
         Vector3 rayEnd = eye + dir * range;
 
         // Step 1: Raycast along EyeAngles against MASK_PLAYERSOLID (walls, clips, props, doors, players)
-        if (!_tracer.TryTraceLine(eye, rayEnd, pawn, out var aimTrace) || aimTrace.StartInSolid)
-            return false;
+        if (!_tracer.TryTraceLine(eye, rayEnd, pawn, out var aimTrace))
+        {
+            // The tracer became unavailable during this attempt (probe failure /
+            // revalidation started between the entry check and the trace): that
+            // is a broken tracer, not an invalid destination, so use the same
+            // physics dash as the unavailable-at-entry path. A trace that fails
+            // while the tracer is still available stays an ordinary rejection.
+            return !_tracer.IsAvailable
+                ? TeleportManagedFallback(player, pawn, maxDistance)
+                : false;
+        }
+        if (aimTrace.StartInSolid)
+            return false; // Legitimately blocked origin: no dash.
 
         Vector3 aimPoint = aimTrace.DidHit ? aimTrace.EndPos : rayEnd;
         float aimDist = Vector3.Distance(eye, aimPoint);
         if (aimDist < 36f)
-            return false; // Staring point-blank at a wall/prop
+            return false; // Staring point-blank at a wall/prop: legitimately blocked, never dash.
 
         Vector3 hitNormal = aimTrace.DidHit && aimTrace.Normal.LengthSquared() > 0.01f
             ? Vector3.Normalize(aimTrace.Normal)
@@ -186,7 +199,15 @@ public sealed class TeleportService : ITeleportService
         // Step 3: Fallback swept player-hull trace directly from current position toward primary target
         // Slides cleanly up to the exact furthest solid surface the player's bbox can physically reach.
         Vector3 sweepStart = origin + new Vector3(0f, 0f, 4f);
-        if (_tracer.TryTraceHull(sweepStart, primary, hullMins, hullMaxs, pawn, out var sweep) && !sweep.StartInSolid)
+        bool sweepOk = _tracer.TryTraceHull(sweepStart, primary, hullMins, hullMaxs, pawn, out var sweep);
+        if (!sweepOk && !_tracer.IsAvailable)
+        {
+            // Tracer died mid-attempt: dash instead of reporting an ordinary
+            // invalid destination. A sweep that merely hits a wall (DidHit)
+            // never reaches this branch and never dashes.
+            return TeleportManagedFallback(player, pawn, maxDistance);
+        }
+        if (sweepOk && !sweep.StartInSolid)
         {
             Vector3 sweptPos = sweep.EndPos;
             if (sweep.DidHit && sweep.Normal.LengthSquared() > 0.01f)

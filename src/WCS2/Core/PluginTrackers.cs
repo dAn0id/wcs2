@@ -298,13 +298,16 @@ public sealed class TraceProbeState
     }
 
     /// <summary>
-    /// Whether a probe series may be scheduled now. On success the series is
-    /// marked scheduled and its generation is returned for the timer guard.
+    /// Whether a probe series may be scheduled now. The probe is the controlled
+    /// verification step, so it is schedulable whenever resolution/static checks
+    /// passed — including while gameplay is still degraded pending revalidation
+    /// on an unknown build or after failed probes + reload. On success the
+    /// series is marked scheduled and its generation returned for the timer guard.
     /// </summary>
-    public bool TrySchedule(bool unloaded, bool useNativeTrace, bool tracerAvailable, out int generation)
+    public bool TrySchedule(bool unloaded, bool useNativeTrace, bool canRunVerificationProbe, out int generation)
     {
         generation = Generation;
-        if (unloaded || VerifiedThisMap || VerifyScheduled || !useNativeTrace || !tracerAvailable)
+        if (unloaded || VerifiedThisMap || VerifyScheduled || !useNativeTrace || !canRunVerificationProbe)
             return false;
         VerifyScheduled = true;
         return true;
@@ -317,12 +320,12 @@ public sealed class TraceProbeState
     /// A scheduled timer fired. A stale generation leaves the (newer)
     /// scheduled flag untouched; a current one clears it before probing.
     /// </summary>
-    public TraceProbeTimerAction OnTimerFired(int generation, bool unloaded, bool tracerAvailable)
+    public TraceProbeTimerAction OnTimerFired(int generation, bool unloaded, bool canRunVerificationProbe)
     {
         if (unloaded || generation != Generation)
             return TraceProbeTimerAction.Ignore;
         VerifyScheduled = false;
-        if (!tracerAvailable || VerifiedThisMap)
+        if (!canRunVerificationProbe || VerifiedThisMap)
             return TraceProbeTimerAction.Ignore;
         return TraceProbeTimerAction.Probe;
     }

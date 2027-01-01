@@ -4007,12 +4007,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     private void ScheduleTraceProbe(int attempt = 1, TraceProbePolicy? series = null)
     {
-        if (!_traceProbe.TrySchedule(_unloaded, _config.UseNativeTrace, _tracer.IsAvailable, out int generation))
+        if (!_traceProbe.TrySchedule(_unloaded, _config.UseNativeTrace, _tracer.CanRunVerificationProbe, out int generation))
             return;
 
         GuardedAddTimer("timer", TraceProbeState.DelayForAttempt(attempt), () =>
         {
-            if (_traceProbe.OnTimerFired(generation, _unloaded, _tracer.IsAvailable)
+            if (_traceProbe.OnTimerFired(generation, _unloaded, _tracer.CanRunVerificationProbe)
                 != TraceProbeTimerAction.Probe)
                 return;
 

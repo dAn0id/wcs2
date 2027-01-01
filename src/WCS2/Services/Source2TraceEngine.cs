@@ -66,13 +66,21 @@ public readonly struct TraceHitResult
 /// Supports dynamic ELF64 auto-resolution (RTTI + VProf xref + caller consensus) with
 /// configurable fallback/override via configs/gamedata.json and 32-byte aligned native buffers.
 ///
-/// The native ABI layouts below are verified against CS2 1.42.0.1 only. Address
-/// resolution adapts to CS2 updates, layout drift does not, so an ABI build gate
-/// (gamedata.json <c>abi_gate</c>) keeps the tracer disabled on unverified
-/// libserver.so builds: no native call, including the self-test probe, is ever made
-/// into an unknown build. Disabled means the same degraded mode as
-/// <c>use_native_trace=false</c> (line-of-sight checks fail open, dash-teleport
-/// fallback); it never changes gameplay semantics beyond losing native traces.
+/// The native ABI layouts below were verified against one specific libserver.so
+/// build (see <see cref="Config.AbiGateConfig"/>). A new build-id/SHA-256 alone
+/// does NOT force degraded mode: an unknown build triggers revalidation instead.
+/// Resolution (dynamic discovery and/or signatures, all-or-nothing, bounds,
+/// segment contracts, pattern strength, caller/RTTI consensus, and a
+/// dynamic-vs-signature cross-check in auto mode) plus the diagnostic probe at a
+/// known geometry must pass before gameplay traces run; until the probe passes,
+/// gameplay stays in the same degraded mode as <c>use_native_trace=false</c>
+/// (line-of-sight checks fail open, dash-teleport fallback) and only the
+/// controlled verification probe may make native calls. Finding the expected
+/// addresses alone cannot establish ABI compatibility — see MANUAL.md,
+/// "Native trace revalidation after a CS2 update", for exactly which checks
+/// establish which confidence and what residual risk remains. If targets cannot
+/// be resolved reliably, module identity/ABI is uncertain, or the probe fails,
+/// native tracing is disabled early with the reason and resolution source logged.
 /// </summary>
 public unsafe class Source2TraceEngine
 {
@@ -194,18 +202,37 @@ public unsafe class Source2TraceEngine
     private string _vtableSource = "unresolved";
     private bool _initialized;
     private bool _selfTestFailed;
-    private bool _abiGateBlocked;
+    // Resolution + static compatibility checks passed, but the diagnostic probe
+    // has not yet passed for this build/config (unknown build, manual override
+    // on an unknown build, or reload after failed probes). Gameplay traces stay
+    // on the dash fallback; only the controlled verification probe may run.
+    private bool _revalidationPending;
     private bool _manualOverrideInvalid;
     private string? _moduleBuildId;
     private string? _moduleSha256;
+    private string _compatibilityStatus = "uninitialized";
+    private string? _unavailableReason;
     private bool _lastEnabled;
     private string? _lastGamedataFingerprint;
 
     public bool IsEnabled { get; private set; }
-    public virtual bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed && !_abiGateBlocked;
 
-    // Diagnostics for tests/status: identity of the last seen libserver.so build.
-    internal bool AbiGateBlocked => _abiGateBlocked;
+    /// <summary>Gameplay traces may run: enabled, resolved, probe-verified.</summary>
+    public virtual bool IsAvailable => IsEnabled && _initialized && !_selfTestFailed && !_revalidationPending;
+
+    /// <summary>
+    /// The controlled verification probe (self-test at a known geometry) may run:
+    /// resolution and static compatibility checks passed, even while gameplay is
+    /// still degraded pending revalidation or after failed probes + reload.
+    /// </summary>
+    internal bool CanRunVerificationProbe => IsEnabled && _initialized && _traceShape != null;
+
+    // Diagnostics for tests/status: identity and compatibility state of the
+    // last seen libserver.so build.
+    internal bool RevalidationPending => _revalidationPending;
+    internal bool SelfTestFailed => _selfTestFailed;
+    internal string CompatibilityStatus => _compatibilityStatus;
+    internal string? UnavailableReason => _unavailableReason;
     internal bool ManualOverrideActive => _gamedata.ManualOverrideActive;
     internal bool ManualOverrideInvalid => _manualOverrideInvalid;
     internal string? ModuleBuildId => _moduleBuildId;
@@ -246,16 +273,22 @@ public unsafe class Source2TraceEngine
         nextGamedata.Normalize();
         string nextFingerprint = ComputeGamedataFingerprint(nextGamedata);
 
-        // Clear prior self-test failure so wcs_reload can re-enable and re-verify after gamedata changes.
-        _selfTestFailed = false;
-
+        // A prior probe failure is deliberately NOT cleared by reload: gameplay
+        // stays on the dash fallback until a controlled verification probe passes
+        // again (scheduled automatically once prerequisites exist). Clearing it
+        // here would make IsAvailable true immediately after reload with an
+        // unchanged config, before any revalidation happened.
         // Skip re-parsing libserver.so when native tracing stays enabled and the gamedata config has not changed.
         if (enabled && _lastEnabled && _initialized
             && string.Equals(_lastGamedataFingerprint, nextFingerprint, StringComparison.Ordinal))
         {
             _gamedata = nextGamedata;
             IsEnabled = true;
-            _logger.LogInformation("[WCS2] Source2TraceEngine config unchanged on reload; reusing cached native trace symbols.");
+            _logger.LogInformation(
+                "[WCS2] Source2TraceEngine config unchanged on reload; reusing cached native trace symbols{Pending}.",
+                _selfTestFailed || _revalidationPending
+                    ? "; gameplay stays on dash-teleport until the verification probe passes"
+                    : string.Empty);
             return;
         }
 
@@ -274,6 +307,8 @@ public unsafe class Source2TraceEngine
             _traceShapeSource = "disabled";
             _gtmSource = "disabled";
             _vtableSource = "disabled";
+            _compatibilityStatus = "disabled";
+            _unavailableReason = "use_native_trace=false";
             _logger.LogInformation("[WCS2] Source2TraceEngine disabled on reload (use_native_trace=false); using safe managed teleport fallback.");
             return;
         }
@@ -316,8 +351,10 @@ public unsafe class Source2TraceEngine
         if (_initialized && !forceReinitialize) return true;
 
         _initialized = false;
-        _abiGateBlocked = false;
+        _revalidationPending = false;
         _manualOverrideInvalid = false;
+        _compatibilityStatus = "uninitialized";
+        _unavailableReason = null;
         _traceShape = null;
         _traceShapeAddr = IntPtr.Zero;
         _gameTraceManagerPtrAddr = IntPtr.Zero;
@@ -328,6 +365,8 @@ public unsafe class Source2TraceEngine
 
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
+            _compatibilityStatus = "check-failed";
+            _unavailableReason = "not Linux x64";
             _logger.LogWarning("[WCS2] Source2TraceEngine: Linux x64 resolution only; tracing disabled on this OS.");
             return false;
         }
@@ -341,6 +380,8 @@ public unsafe class Source2TraceEngine
             bool allowGamedata = mode is "auto" or "gamedata" or "manual";
             if (!allowDynamic && !allowGamedata)
             {
+                _compatibilityStatus = "check-failed";
+                _unavailableReason = $"invalid resolution_mode '{mode}'";
                 _logger.LogError("[WCS2] Source2TraceEngine: invalid resolution_mode '{Mode}' (expected auto, dynamic, gamedata, or manual). Native tracing disabled safely.", mode);
                 return false;
             }
@@ -351,6 +392,8 @@ public unsafe class Source2TraceEngine
             if (_gamedata.ManualOverrideInvalid)
             {
                 _manualOverrideInvalid = true;
+                _compatibilityStatus = "check-failed";
+                _unavailableReason = $"invalid {GamedataConfig.OverrideFileName}: {_gamedata.ManualOverrideInvalidReason ?? "unknown"}";
                 _logger.LogWarning(
                     "[WCS2] Source2TraceEngine: {File} is invalid ({Reason}); native tracing stays DISABLED " +
                     "in degraded mode (line-of-sight checks fail open, dash-teleport fallback). " +
@@ -360,12 +403,25 @@ public unsafe class Source2TraceEngine
                 return false;
             }
 
+            // A valid manual override is signatures-only, enforced here as well as
+            // in override validation/loading: dynamic/auto resolution must never
+            // silently bypass the admin's patterns (that made the override report
+            // success while doing zero manual lookups).
+            if (_gamedata.ManualOverrideActive)
+            {
+                allowDynamic = false;
+                allowGamedata = true;
+                mode = "manual";
+            }
+
             ElfLoadedModule? elfModule = _moduleLoader != null
                 ? _moduleLoader(serverPath, _logger)
                 : ElfSymbolResolver.TryLoadModule(serverPath, _logger, out var loaded) ? loaded : null;
             if (elfModule == null)
             {
-                _logger.LogError("[WCS2] Source2TraceEngine: failed to load ELF64 metadata/bounds for '{Path}'. Native tracing disabled safely.", serverPath);
+                _compatibilityStatus = "check-failed";
+                _unavailableReason = "module identity/metadata could not be verified";
+                _logger.LogError("[WCS2] Source2TraceEngine: failed to load ELF64 metadata/bounds for '{Path}' (module identity unverified). Native tracing disabled safely; dash-teleport fallback active.", serverPath);
                 return false;
             }
 
@@ -376,57 +432,47 @@ public unsafe class Source2TraceEngine
             // proven to lie inside the mapped module.
             if (!moduleBounds.HasBounds)
             {
+                _compatibilityStatus = "check-failed";
+                _unavailableReason = "no PT_LOAD module bounds";
                 _logger.LogError("[WCS2] Source2TraceEngine: no PT_LOAD module bounds for '{Path}'; native tracing disabled safely.", serverPath);
                 return false;
             }
             _moduleBuildId = elfModule.BuildId;
             _moduleSha256 = elfModule.Sha256;
 
-            // ABI build gate: the trace struct layouts are verified for specific
-            // libserver.so builds only. On an unknown build the tracer stays disabled
-            // (degraded mode) and not even the self-test probe may make the first
-            // native call, because that call itself is what an ABI drift would break.
-            // Manual override: the admin supplied their own signatures and takes
-            // responsibility, so the ABI gate/auto check is bypassed. Bounds, segment
-            // contracts, and pattern-strength checks below still apply — they only
-            // reject addresses that cannot be the claimed symbol at all.
-            AbiGateDecision gateDecision = _gamedata.ManualOverrideActive
-                ? AbiGateDecision.AllowedByOverride
-                : EvaluateAbiGate(elfModule.BuildId, elfModule.Sha256, _gamedata.AbiGate);
-            if (gateDecision == AbiGateDecision.Blocked)
+            // Build identity is reported, never used as a pre-resolution gate: an
+            // unknown build triggers revalidation (resolution + static checks +
+            // diagnostic probe) instead of degraded mode. Only a verified build
+            // (or the explicit allow_unverified_build operator override) may run
+            // gameplay traces before the probe has passed for this build/config.
+            AbiGateDecision gateDecision = EvaluateAbiGate(elfModule.BuildId, elfModule.Sha256, _gamedata.AbiGate);
+            bool probeRequiredBeforeGameplay =
+                gateDecision == AbiGateDecision.UnknownBuildRequiresRevalidation || _selfTestFailed;
+            switch (gateDecision)
             {
-                _abiGateBlocked = true;
-                _logger.LogError(
-                    "[WCS2] Source2TraceEngine: libserver.so build is not verified for the native trace ABI " +
-                    "(build-id={BuildId}, sha256={Sha256}); native tracing stays DISABLED in degraded mode " +
-                    "(line-of-sight checks fail open, dash-teleport fallback). After verifying the trace ABI " +
-                    "against this CS2 build, record it in configs/gamedata.json under abi_gate.verified_build_ids " +
-                    "(or abi_gate.verified_sha256) and run wcs_reload. To go manual instead, create " +
-                    "configs/gamedata.override.json with your own linux_signatures (see MANUAL.md, " +
-                    "'After a CS2 update'); it bypasses this gate at your own crash risk and is never " +
-                    "overwritten by updates. Setting abi_gate.allow_unverified_build=true also overrides " +
-                    "the gate at your own crash risk. Note: signatures matching again does not by itself " +
-                    "prove the trace ABI is unchanged.",
-                    elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
-                return false;
-            }
-            if (gateDecision == AbiGateDecision.AllowedByOverride)
-            {
-                _logger.LogWarning(
-                    _gamedata.ManualOverrideActive
-                        ? "[WCS2] Source2TraceEngine: manual override (configs/gamedata.override.json) bypasses the ABI " +
-                          "build gate for libserver.so build (build-id={BuildId}, sha256={Sha256}); the admin takes " +
-                          "responsibility for the supplied signatures and ABI assumptions."
-                        : "[WCS2] Source2TraceEngine: abi_gate.allow_unverified_build=true overrides the ABI build gate " +
-                          "for unverified libserver.so build (build-id={BuildId}, sha256={Sha256}); a CS2 update that " +
-                          "changes the trace ABI can crash the server on the first native trace.",
-                    elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
-            }
-            else
-            {
-                _logger.LogInformation(
-                    "[WCS2] Source2TraceEngine: libserver.so build verified for the native trace ABI (build-id={BuildId}).",
-                    elfModule.BuildId ?? "<none>");
+                case AbiGateDecision.Verified:
+                    _logger.LogInformation(
+                        "[WCS2] Source2TraceEngine: libserver.so build verified for the native trace ABI (build-id={BuildId}).",
+                        elfModule.BuildId ?? "<none>");
+                    break;
+                case AbiGateDecision.AllowedByOverride:
+                    _logger.LogWarning(
+                        "[WCS2] Source2TraceEngine: abi_gate.allow_unverified_build=true overrides revalidation " +
+                        "for unverified libserver.so build (build-id={BuildId}, sha256={Sha256}); gameplay traces " +
+                        "may run before the diagnostic probe passes, at the operator's crash risk.",
+                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
+                    break;
+                default:
+                    _logger.LogWarning(
+                        "[WCS2] Source2TraceEngine: unknown libserver.so build (build-id={BuildId}, sha256={Sha256}); " +
+                        "revalidating instead of degrading: resolving trace targets{Source} and requiring the " +
+                        "diagnostic probe to pass before gameplay traces. Until then Human Alliance teleport " +
+                        "uses the physics dash automatically (no race JSON edit needed).",
+                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>",
+                        _gamedata.ManualOverrideActive
+                            ? " from the manual override patterns (revalidated against this module; no permanent trust)"
+                            : " dynamically and/or via signatures");
+                    break;
             }
 
             IntPtr traceShapeAddr = IntPtr.Zero;
@@ -471,8 +517,14 @@ public unsafe class Source2TraceEngine
                 }
             }
 
-            // 2. Fallback / override via configs/gamedata.json signatures (all-or-nothing: require all 3 unique, bounds-checked)
-            if (!resolvedComplete && allowGamedata)
+            // 2. Signatures (all-or-nothing: require all 3 unique, bounds-checked).
+            // In auto mode they are resolved even when dynamic discovery succeeded,
+            // as an independent cross-check: two complete routes disagreeing means
+            // at least one target identity is uncertain, which disables tracing
+            // instead of guessing. Incomplete/stale signatures do not block a
+            // complete dynamic rediscovery after an update.
+            bool conflictingTargets = false;
+            if (allowGamedata && (!resolvedComplete || mode == "auto"))
             {
                 var sigs = _gamedata.LinuxSignatures;
                 IntPtr gdTraceShape = ResolveSignatureEntry(elfModule, sigs?.TraceShape, "trace_shape", TraceSymbolKind.TraceShape);
@@ -486,7 +538,28 @@ public unsafe class Source2TraceEngine
                                   && moduleBounds.ContainsAddress(gdGtm)
                                   && moduleBounds.ContainsAddress(gdVtable);
 
-                if (gdComplete)
+                if (gdComplete && resolvedComplete)
+                {
+                    conflictingTargets = gdTraceShape != traceShapeAddr
+                                         || gdGtm != gtmPtrAddr
+                                         || gdVtable != vtableAddr;
+                    if (conflictingTargets)
+                    {
+                        _logger.LogError(
+                            "[WCS2] Source2TraceEngine: dynamic resolution and signatures disagree " +
+                            "(dynamic TraceShape=0x{DT:X} GTM*=0x{DG:X} FilterVtable=0x{DV:X}; " +
+                            "signatures TraceShape=0x{ST:X} GTM*=0x{SG:X} FilterVtable=0x{SV:X}); " +
+                            "target identity/ABI is uncertain, native tracing disabled safely.",
+                            traceShapeAddr.ToInt64(), gtmPtrAddr.ToInt64(), vtableAddr.ToInt64(),
+                            gdTraceShape.ToInt64(), gdGtm.ToInt64(), gdVtable.ToInt64());
+                    }
+                    else
+                    {
+                        _logger.LogInformation(
+                            "[WCS2] Source2TraceEngine: dynamic resolution and signatures agree on all three trace targets.");
+                    }
+                }
+                else if (gdComplete)
                 {
                     traceShapeAddr = gdTraceShape;
                     gtmPtrAddr = gdGtm;
@@ -497,13 +570,37 @@ public unsafe class Source2TraceEngine
                     _vtableSource = sigSource;
                     resolvedComplete = true;
                 }
+                else if (_gamedata.ManualOverrideActive)
+                {
+                    // Stale override after another update: say so explicitly; the
+                    // patterns are kept (never overwritten) but earn no trust
+                    // against a module they no longer match uniquely.
+                    _logger.LogError(
+                        "[WCS2] Source2TraceEngine: manual override patterns in configs/{File} do not resolve " +
+                        "uniquely against this libserver.so build (build-id={BuildId}, sha256={Sha256}); " +
+                        "the override is stale for this module. Native tracing disabled safely, dash-teleport " +
+                        "fallback active. Update the patterns or delete the file and run wcs_reload.",
+                        GamedataConfig.OverrideFileName,
+                        elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>");
+                }
             }
 
-            if (!resolvedComplete || traceShapeAddr == IntPtr.Zero || gtmPtrAddr == IntPtr.Zero || vtableAddr == IntPtr.Zero)
+            if (conflictingTargets || !resolvedComplete
+                || traceShapeAddr == IntPtr.Zero || gtmPtrAddr == IntPtr.Zero || vtableAddr == IntPtr.Zero)
             {
+                _compatibilityStatus = "check-failed";
+                _unavailableReason = conflictingTargets
+                    ? "dynamic resolution and signatures disagree (uncertain target identity/ABI)"
+                    : _gamedata.ManualOverrideActive
+                        ? $"manual override patterns stale/unresolved against build-id={elfModule.BuildId ?? "<none>"}"
+                        : "trace targets unresolved or ambiguous";
                 _logger.LogError(
-                    "[WCS2] Source2TraceEngine: all-or-nothing symbol resolution failed (mode={Mode}, TraceShape=[{TS}] 0x{T:X}, GTM*=[{GS}] 0x{G:X}, FilterVtable=[{VS}] 0x{V:X}). Native tracing disabled safely.",
-                    mode, _traceShapeSource, traceShapeAddr.ToInt64(), _gtmSource, gtmPtrAddr.ToInt64(), _vtableSource, vtableAddr.ToInt64());
+                    "[WCS2] Source2TraceEngine: native tracing disabled early ({Reason}; mode={Mode}, " +
+                    "build-id={BuildId}, sha256={Sha256}, TraceShape=[{TS}] 0x{T:X}, GTM*=[{GS}] 0x{G:X}, " +
+                    "FilterVtable=[{VS}] 0x{V:X}). Human Alliance teleport uses the physics dash automatically.",
+                    _unavailableReason, mode, elfModule.BuildId ?? "<none>", elfModule.Sha256 ?? "<unknown>",
+                    _traceShapeSource, traceShapeAddr.ToInt64(), _gtmSource, gtmPtrAddr.ToInt64(),
+                    _vtableSource, vtableAddr.ToInt64());
                 return false;
             }
 
@@ -513,18 +610,33 @@ public unsafe class Source2TraceEngine
             _traceFilterVtable = vtableAddr;
             _traceShape = Marshal.GetDelegateForFunctionPointer<TraceShapeDelegate>(traceShapeAddr);
             _initialized = true;
+            _revalidationPending = probeRequiredBeforeGameplay;
+            _compatibilityStatus = gateDecision switch
+            {
+                AbiGateDecision.Verified => _revalidationPending ? "verified-build-probe-pending" : "verified-build",
+                AbiGateDecision.AllowedByOverride => "unverified-build-operator-override",
+                _ => "unknown-build-revalidation-pending"
+            };
+            _unavailableReason = _revalidationPending
+                ? "diagnostic probe has not passed yet for this build/config"
+                : null;
 
             _logger.LogInformation(
-                "[WCS2] Source2TraceEngine initialized cleanly (mode={Mode}): " +
-                "TraceShape=[{TS}] 0x{T:X} ({TOff}), GTM*=[{GS}] 0x{G:X} ({GOff}), FilterVtable=[{VS}] 0x{V:X} ({VOff}).",
-                mode,
+                "[WCS2] Source2TraceEngine initialized cleanly (mode={Mode}, compatibility={Status}): " +
+                "TraceShape=[{TS}] 0x{T:X} ({TOff}), GTM*=[{GS}] 0x{G:X} ({GOff}), FilterVtable=[{VS}] 0x{V:X} ({VOff}){Pending}.",
+                mode, _compatibilityStatus,
                 _traceShapeSource, traceShapeAddr.ToInt64(), FormatRelOffset(traceShapeAddr, runtimeBase),
                 _gtmSource, gtmPtrAddr.ToInt64(), FormatRelOffset(gtmPtrAddr, runtimeBase),
-                _vtableSource, vtableAddr.ToInt64(), FormatRelOffset(vtableAddr, runtimeBase));
+                _vtableSource, vtableAddr.ToInt64(), FormatRelOffset(vtableAddr, runtimeBase),
+                _revalidationPending
+                    ? "; gameplay traces stay on dash-teleport until the diagnostic probe passes"
+                    : string.Empty);
             return true;
         }
         catch (Exception ex)
         {
+            _compatibilityStatus = "check-failed";
+            _unavailableReason = $"initialization exception: {ex.GetType().Name}";
             _logger.LogError(ex, "[WCS2] Source2TraceEngine failed to initialize; tracing disabled safely.");
             return false;
         }
@@ -567,17 +679,25 @@ public unsafe class Source2TraceEngine
 
     internal enum AbiGateDecision
     {
+        /// <summary>Build-id/SHA-256 recorded as verified for the trace ABI.</summary>
         Verified,
+
+        /// <summary>Operator explicitly accepted unverified builds (allow_unverified_build).</summary>
         AllowedByOverride,
-        Blocked
+
+        /// <summary>
+        /// Unknown build: not degraded by identity alone, but gameplay traces wait
+        /// until resolution, static compatibility checks, and the diagnostic probe
+        /// have revalidated this build. Also the default when the binary has no
+        /// build-id and no hash could be computed.
+        /// </summary>
+        UnknownBuildRequiresRevalidation
     }
 
     /// <summary>
-    /// Decides whether the native trace ABI may be used with this libserver.so build.
-    /// A build is verified when its ELF build-id or file SHA-256 is recorded in
-    /// gamedata.json; the explicit operator override allows anything else. With no
-    /// recorded identifiers the default is Blocked, including when the binary has no
-    /// build-id and no hash could be computed.
+    /// Classifies a libserver.so build against the recorded verified identifiers.
+    /// This never blocks resolution; it only decides whether gameplay traces may
+    /// run before the diagnostic probe has passed for this build/config.
     /// </summary>
     internal static AbiGateDecision EvaluateAbiGate(string? buildId, string? sha256, AbiGateConfig? gate)
     {
@@ -591,7 +711,7 @@ public unsafe class Source2TraceEngine
             || (normalizedSha256 != null && (gate.VerifiedSha256 ?? Enumerable.Empty<string>())
                 .Any(hash => AbiGateConfig.NormalizeHex(hash) == normalizedSha256));
         if (verified) return AbiGateDecision.Verified;
-        return gate.AllowUnverifiedBuild ? AbiGateDecision.AllowedByOverride : AbiGateDecision.Blocked;
+        return gate.AllowUnverifiedBuild ? AbiGateDecision.AllowedByOverride : AbiGateDecision.UnknownBuildRequiresRevalidation;
     }
 
     // --- Public Tracing & Diagnostics API ---
@@ -656,7 +776,30 @@ public unsafe class Source2TraceEngine
     internal void DisableAfterFailedProbes(string summary)
     {
         _selfTestFailed = true;
-        _logger.LogWarning("[WCS2] Native tracer self-test failed after repeated probes ({Reason}). Using Dash-Teleport until wcs_reload.", summary);
+        _revalidationPending = false;
+        _compatibilityStatus = "check-failed";
+        _unavailableReason = $"diagnostic probe failed: {summary}";
+        _logger.LogWarning(
+            "[WCS2] Native tracer self-test failed after repeated probes ({Reason}; build-id={BuildId}, " +
+            "sources={TS}/{GS}/{VS}). Gameplay stays on dash-teleport until a verification probe passes; " +
+            "wcs_reload alone does not re-enable it.",
+            summary, _moduleBuildId ?? "<none>", _traceShapeSource, _gtmSource, _vtableSource);
+    }
+
+    // Shared by the automatic probe and wcs_tracetest: a sane probe at a known
+    // geometry is what completes revalidation for this build/config.
+    private void MarkProbePassed()
+    {
+        _selfTestFailed = false;
+        _revalidationPending = false;
+        _unavailableReason = null;
+        _compatibilityStatus = _compatibilityStatus switch
+        {
+            "unknown-build-revalidation-pending" => "unknown-build-revalidated",
+            "verified-build-probe-pending" => "verified-build",
+            "check-failed" => "revalidated-after-probe-failure",
+            var status => status
+        };
     }
 
     internal ProbeResult VerifyAtOrigin(Vector3 testOrigin, CCSPlayerPawn? ignorePawn, out string summary)
@@ -669,9 +812,9 @@ public unsafe class Source2TraceEngine
 
         if (!EnsureInitialized(forceReinitialize: false))
         {
-            // The probe must never be the first native call into an unverified build.
+            // Resolution/static checks failed: no native call, not even the probe.
             summary = _manualOverrideInvalid ? "manual-override: invalid gamedata.override.json"
-                : _abiGateBlocked ? "abi-gate: unverified libserver.so build" : "uninitialized";
+                : _unavailableReason ?? "uninitialized";
             return ProbeResult.Failed;
         }
 
@@ -708,10 +851,12 @@ public unsafe class Source2TraceEngine
                 ? ProbeResult.Blocked : ProbeResult.Failed;
         }
 
-        _selfTestFailed = false;
+        MarkProbePassed();
         _logger.LogInformation(
-            "[WCS2] Native tracer self-test passed (LineDown frac={Frac:F3}, normZ={NormZ:F2}, HullClear ok).",
-            lineHit.Fraction, lineHit.Normal.Z);
+            "[WCS2] Native tracer self-test passed (LineDown frac={Frac:F3}, normZ={NormZ:F2}, HullClear ok; " +
+            "compatibility={Status}, build-id={BuildId}, sources={TS}/{GS}/{VS}). Gameplay traces enabled.",
+            lineHit.Fraction, lineHit.Normal.Z, _compatibilityStatus,
+            _moduleBuildId ?? "<none>", _traceShapeSource, _gtmSource, _vtableSource);
         summary = $"OK (LineDown frac={lineHit.Fraction:F3}, normZ={lineHit.Normal.Z:F2}, HullClear ok)";
         return ProbeResult.Passed;
     }
@@ -731,13 +876,10 @@ public unsafe class Source2TraceEngine
                 return $"FAIL: configs/{GamedataConfig.OverrideFileName} is invalid " +
                        $"({_gamedata.ManualOverrideInvalidReason ?? "unknown"}); native tracing is degraded " +
                        "and no native call was made. Fix or delete the file and run wcs_reload.";
-            return _abiGateBlocked
-                ? $"FAIL: ABI build gate blocked native tracing for unverified libserver.so build " +
-                  $"(build-id={_moduleBuildId ?? "<none>"}, sha256={_moduleSha256 ?? "<unknown>"}); " +
-                  "record the build in gamedata.json abi_gate.verified_build_ids after verifying the trace ABI, " +
-                  "create configs/gamedata.override.json with manual linux_signatures, " +
-                  "or set abi_gate.allow_unverified_build=true at your own risk."
-                : "FAIL: Source2TraceEngine failed to initialize symbols.";
+            return $"FAIL: native tracing unavailable ({_unavailableReason ?? "uninitialized"}; " +
+                   $"compatibility={_compatibilityStatus}, build-id={_moduleBuildId ?? "<none>"}, " +
+                   $"sha256={_moduleSha256 ?? "<unknown>"}); no native call was made. " +
+                   "Gameplay uses the dash-teleport fallback; fix the cause and run wcs_reload.";
         }
 
         var mins = new Vector3(-16f, -16f, 0f);
@@ -758,8 +900,16 @@ public unsafe class Source2TraceEngine
         var sweepEnd = hullPos + new Vector3(1500f, 0f, 0f);
         bool hullSweepOk = TryTraceInternal(ref hullRay, hullPos, sweepEnd, ignorePawn, (ulong)Cs2InteractionLayers.MaskPlayerSolid, out var hullSweepHit, ignoreSelfTestFailure: true);
 
-        return $"OK [{_traceShapeSource}/{_gtmSource}/{_vtableSource} " +
-               $"({FormatRelOffset(_traceShapeAddr, _moduleRuntimeBase)}/{FormatRelOffset(_gameTraceManagerPtrAddr, _moduleRuntimeBase)}/{FormatRelOffset(_traceFilterVtable, _moduleRuntimeBase)}), selfTestFailed={_selfTestFailed}]: " +
+        // A sane diagnostic completes revalidation exactly like the automatic
+        // probe, so an admin can verify manually with wcs_tracetest.
+        bool sane = IsProbeResultSane(lineOk, lineHit, hullClearOk, hullClearHit, out string saneReason);
+        if (sane)
+            MarkProbePassed();
+
+        return $"{(sane ? "OK" : "FAIL")} [{_traceShapeSource}/{_gtmSource}/{_vtableSource} " +
+               $"({FormatRelOffset(_traceShapeAddr, _moduleRuntimeBase)}/{FormatRelOffset(_gameTraceManagerPtrAddr, _moduleRuntimeBase)}/{FormatRelOffset(_traceFilterVtable, _moduleRuntimeBase)}), " +
+               $"compatibility={_compatibilityStatus}, build-id={_moduleBuildId ?? "<none>"}, " +
+               $"selfTestFailed={_selfTestFailed}, revalidationPending={_revalidationPending}, probe={saneReason}]: " +
                $"LineDown(ok={lineOk}, frac={lineHit.Fraction:F3}, solid={lineHit.StartInSolid}, normZ={lineHit.Normal.Z:F2}, endZ={lineHit.EndPos.Z:F1}) | " +
                $"HullClear(ok={hullClearOk}, frac={hullClearHit.Fraction:F3}, solid={hullClearHit.StartInSolid}) | " +
                $"HullSweepX(ok={hullSweepOk}, frac={hullSweepHit.Fraction:F3}, solid={hullSweepHit.StartInSolid}, end=({hullSweepHit.EndPos.X:F0},{hullSweepHit.EndPos.Y:F0},{hullSweepHit.EndPos.Z:F0}))";
@@ -817,7 +967,7 @@ public unsafe class Source2TraceEngine
         bool ignoreSelfTestFailure = false)
     {
         result = default;
-        bool ready = ignoreSelfTestFailure ? (IsEnabled && _initialized && !_abiGateBlocked) : IsAvailable;
+        bool ready = ignoreSelfTestFailure ? CanRunVerificationProbe : IsAvailable;
         if (!ready || _traceShape == null || _gameTraceManagerPtrAddr == IntPtr.Zero)
             return false;
 

@@ -13,9 +13,16 @@ public sealed class GamedataConfig
 {
     /// <summary>
     /// Admin-owned manual override file next to <c>gamedata.json</c> in the config
-    /// directory. When present and valid, its <c>linux_signatures</c> (and optional
-    /// <c>resolution_mode</c>) win over everything else and bypass the ABI build gate:
-    /// going manual is always possible, the admin takes responsibility for the values.
+    /// directory. When present and valid, its <c>linux_signatures</c> win over
+    /// everything else and are the only resolution route (signatures-only; an
+    /// <c>auto</c>/<c>dynamic</c> resolution_mode in the override is a conflicting
+    /// mode and is rejected in validation and loading): going manual is always
+    /// possible, the admin takes responsibility for the values. The patterns are
+    /// kept across updates but revalidated against every changed module — no
+    /// permanent trust for future builds, and stale patterns degrade safely with
+    /// the reason logged. The format accepts byte patterns plus RIP-relative
+    /// metadata (<c>rip_offset</c>/<c>instr_size</c>) only, never direct numeric
+    /// addresses, so an override cannot pin a raw address from another build.
     /// The file is never seeded, synced, or overwritten by WCS2 updates/defaults sync.
     /// When present but invalid, native tracing stays degraded (no native call) until
     /// the admin fixes or removes it — it never silently falls back to auto values the
@@ -52,10 +59,10 @@ public sealed class GamedataConfig
     public string ResolutionMode { get; set; } = "auto";
 
     /// <summary>
-    /// ABI build gate: the native trace struct layouts are verified against one specific
-    /// CS2 build. Symbol resolution adapts addresses to updates, but it cannot verify that
-    /// the ABI layouts still match, so the tracer only runs on allowlisted builds unless
-    /// the operator explicitly overrides the gate.
+    /// Verified-build record for the native trace ABI. A build not recorded here is
+    /// not degraded by identity alone: it triggers revalidation (resolution, static
+    /// compatibility checks, diagnostic probe) and gameplay traces wait for the
+    /// probe to pass. Recorded builds may run gameplay traces before the probe.
     /// </summary>
     [JsonPropertyName("abi_gate")]
     public AbiGateConfig AbiGate { get; set; } = new();
@@ -109,10 +116,10 @@ public sealed class GamedataConfig
     /// <summary>
     /// Loads `gamedata.json` from the plugin config directory, falling back to built-in defaults
     /// when the file is absent or malformed, then applies `gamedata.override.json` when present.
-    /// Upgrade path: a pre-gate `gamedata.json` without an `abi_gate` section deserializes with
-    /// the built-in verified-build list (see <see cref="AbiGateConfig"/>), so the shipped verified
-    /// libserver.so build keeps working after updating WCS2, while any other build stays gated
-    /// until it is verified or the admin goes manual via the override file.
+    /// Upgrade path: a `gamedata.json` without an `abi_gate` section deserializes with the
+    /// built-in verified-build list (see <see cref="AbiGateConfig"/>), so the shipped verified
+    /// libserver.so build is treated as verified after updating WCS2, while any other build
+    /// revalidates automatically instead of degrading.
     /// </summary>
     public static GamedataConfig Load(string configDir, ILogger logger)
     {
@@ -120,7 +127,7 @@ public sealed class GamedataConfig
         GamedataConfig cfg;
         if (!File.Exists(path))
         {
-            logger.LogWarning("[WCS2] gamedata.json not found at {Path}; using built-in defaults (resolution_mode=auto, ABI gate with shipped verified builds).", path);
+            logger.LogWarning("[WCS2] gamedata.json not found at {Path}; using built-in defaults (resolution_mode=auto, shipped verified-build record).", path);
             cfg = new GamedataConfig();
         }
         else
@@ -134,7 +141,7 @@ public sealed class GamedataConfig
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to built-in defaults (ABI gate with shipped verified builds).", path);
+                logger.LogError(ex, "[WCS2] Failed to parse {Path}; falling back to built-in defaults (shipped verified-build record).", path);
                 cfg = new GamedataConfig();
             }
         }
@@ -164,9 +171,10 @@ public sealed class GamedataConfig
         cfg.ResolutionMode = manual.ResolutionMode;
         cfg.ManualOverrideActive = true;
         logger.LogWarning(
-            "[WCS2] Manual gamedata override active ({Path}, resolution_mode={Mode}): admin-supplied signatures " +
-            "override gamedata.json and bypass the ABI build gate. The admin takes responsibility for these " +
-            "values; wrong signatures/ABI assumptions can crash the server.",
+            "[WCS2] Manual gamedata override active ({Path}, resolution_mode={Mode}, signatures-only): " +
+            "admin-supplied patterns override gamedata.json and are revalidated against the loaded module " +
+            "on every start/reload (no permanent trust for future builds). The admin takes responsibility " +
+            "for these values; wrong signatures/ABI assumptions can crash the server.",
             overridePath, cfg.ResolutionMode);
     }
 
@@ -174,7 +182,11 @@ public sealed class GamedataConfig
     /// Parses and validates a manual override file. All three signatures must be present
     /// explicitly (no silent mixing with shipped patterns), every pattern must parse and
     /// pass the same minimum-strength check as gamedata patterns, and RIP bounds must be
-    /// sane. <c>resolution_mode</c> is optional and defaults to "manual".
+    /// sane. <c>resolution_mode</c> is optional, defaults to "manual", and may only be
+    /// "manual"/"gamedata": "auto"/"dynamic" conflict with the override's purpose
+    /// (dynamic resolution would bypass the admin patterns entirely) and are rejected.
+    /// Direct numeric addresses (<c>address</c>/<c>offset</c> keys, <c>0x…</c> patterns)
+    /// are rejected: patterns + RIP metadata only.
     /// </summary>
     internal static bool TryParseManualOverride(string overridePath, out GamedataConfig? manual, out string reason)
     {
@@ -221,6 +233,14 @@ public sealed class GamedataConfig
                     reason = $"linux_signatures.{name}.pattern is missing or empty";
                     return false;
                 }
+                if (TryGetPropertyIgnoreCase(entry, "address", out _)
+                    || TryGetPropertyIgnoreCase(entry, "offset", out _)
+                    || pattern.GetString()!.TrimStart().StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = $"linux_signatures.{name}: direct numeric addresses are not accepted in " +
+                             $"{OverrideFileName}; use a byte pattern plus rip_offset/instr_size metadata";
+                    return false;
+                }
             }
 
             string mode = "manual";
@@ -229,9 +249,16 @@ public sealed class GamedataConfig
             {
                 mode = (modeElement.ValueKind == JsonValueKind.String ? modeElement.GetString() : null)
                        ?.Trim().ToLowerInvariant() ?? string.Empty;
-                if (mode is not ("auto" or "dynamic" or "gamedata" or "manual"))
+                if (mode is "auto" or "dynamic")
                 {
-                    reason = $"invalid resolution_mode '{mode}' (expected auto, dynamic, gamedata, or manual)";
+                    reason = $"conflicting resolution_mode '{mode}' in {OverrideFileName}: a manual override is " +
+                             "signatures-only, dynamic/auto resolution would bypass the admin patterns; " +
+                             "remove resolution_mode or set it to \"manual\"";
+                    return false;
+                }
+                if (mode is not ("gamedata" or "manual"))
+                {
+                    reason = $"invalid resolution_mode '{mode}' (expected manual or gamedata in {OverrideFileName})";
                     return false;
                 }
             }
@@ -291,13 +318,15 @@ public sealed class GamedataConfig
 }
 
 /// <summary>
-/// Allowlist of libserver.so builds whose native trace ABI (struct layouts, filter/trace
+/// Record of libserver.so builds whose native trace ABI (struct layouts, filter/trace
 /// field offsets) has been verified. A build is identified by its ELF GNU build-id
-/// (preferred, survives file copies) or by the SHA-256 of the file. With neither list
-/// matching and <see cref="AllowUnverifiedBuild"/> unset, the native tracer stays
-/// disabled (degraded mode: line-of-sight checks fail open exactly as they do with
-/// <c>use_native_trace=false</c>) instead of making an unverified native call that
-/// could corrupt the stack after a CS2 update.
+/// (preferred, survives file copies) or by the SHA-256 of the file. A build matching
+/// neither list is unknown, not blocked: it triggers revalidation (resolution, static
+/// compatibility checks, diagnostic probe) and gameplay traces wait for the probe to
+/// pass, so a CS2 update that keeps the signatures/dynamic targets and ABI intact
+/// keeps normal teleport working without admin intervention. Finding the expected
+/// addresses alone does not establish ABI compatibility — the probe and the checks
+/// documented in MANUAL.md are what establish confidence.
 /// </summary>
 public sealed class AbiGateConfig
 {
@@ -314,18 +343,18 @@ public sealed class AbiGateConfig
     public const string ShippedVerifiedSha256 = "dd8056de261ea692f7b7b9fff26a0591ee13db3cd126fc851321dfd86ad29942";
 
     /// <summary>
-    /// Operator override: run the native tracer on any libserver.so build, verified or
-    /// not. This restores the pre-gate behaviour and accepts the crash risk of an ABI
-    /// drift after a CS2 update; it is never the default.
+    /// Operator override: run gameplay traces on any libserver.so build before the
+    /// revalidation probe has passed. Accepts the crash risk of an ABI drift after a
+    /// CS2 update; it is never the default and is not needed for normal updates.
     /// </summary>
     [JsonPropertyName("allow_unverified_build")]
     public bool AllowUnverifiedBuild { get; set; }
 
     /// <summary>
     /// ELF GNU build-ids (hex, as printed in the server log) verified for the trace ABI.
-    /// Defaults to the shipped verified build, so a gamedata.json that predates the gate
-    /// (no abi_gate section) still allows exactly that build and no other. An explicit
-    /// list in gamedata.json replaces this default.
+    /// Defaults to the shipped verified build, so a gamedata.json that predates this
+    /// record (no abi_gate section) treats exactly that build as verified and every
+    /// other build as unknown/revalidate. An explicit list replaces this default.
     /// </summary>
     [JsonPropertyName("verified_build_ids")]
     public List<string> VerifiedBuildIds { get; set; } = new() { ShippedVerifiedBuildId };

@@ -5,9 +5,10 @@ using Xunit;
 
 namespace WCS2.Tests;
 
-// Manual gamedata override (gamedata.override.json): admin-owned values that
-// always win over gamedata.json and the ABI gate, degrade safely when invalid,
-// and survive WCS2 updates / defaults seeding untouched.
+// Manual gamedata override (gamedata.override.json): admin-owned, signatures-only
+// values that always win over gamedata.json, degrade safely when invalid
+// (including conflicting auto/dynamic modes and numeric addresses), and survive
+// WCS2 updates / defaults seeding untouched while being revalidated per module.
 public sealed class GamedataOverrideTests : IDisposable
 {
     private readonly string dir = Path.Combine(Path.GetTempPath(), "wcs2-override-" + Guid.NewGuid().ToString("N"));
@@ -47,15 +48,49 @@ public sealed class GamedataOverrideTests : IDisposable
     }
 
     [Fact]
-    public void Load_OverrideWithExplicitMode_KeepsThatMode()
+    public void Load_OverrideWithExplicitManualMode_KeepsThatMode()
     {
         Write(GamedataConfig.OverrideFileName,
-            ValidOverride.Replace("{", """{ "resolution_mode": "auto",""", StringComparison.Ordinal));
+            ValidOverride.Replace("{", """{ "resolution_mode": "gamedata",""", StringComparison.Ordinal));
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
 
         Assert.True(loaded.ManualOverrideActive);
-        Assert.Equal("auto", loaded.ResolutionMode);
+        Assert.Equal("gamedata", loaded.ResolutionMode);
+    }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("dynamic")]
+    public void Load_OverrideWithConflictingMode_IsInvalid(string mode)
+    {
+        // Signatures-only: auto/dynamic would bypass the admin patterns entirely
+        // (zero manual lookups), so validation and loading reject the conflict.
+        Write(GamedataConfig.OverrideFileName,
+            ValidOverride.Replace("{", $$"""{ "resolution_mode": "{{mode}}",""", StringComparison.Ordinal));
+
+        GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
+
+        Assert.False(loaded.ManualOverrideActive);
+        Assert.True(loaded.ManualOverrideInvalid);
+        Assert.Contains("conflicting resolution_mode", loaded.ManualOverrideInvalidReason);
+        Assert.Contains("signatures-only", loaded.ManualOverrideInvalidReason);
+    }
+
+    [Theory]
+    [InlineData("""{ "linux_signatures": { "trace_shape": { "pattern": "0x171aa00" }, "game_trace_manager": { "pattern": "48 8D 05 ? ? ? ? 4C 89 EA 4C 8B", "rip_offset": 3, "instr_size": 7 }, "trace_filter_vtable": { "pattern": "48 8D 05 ? ? ? ? 48 89 85 D0 FE FF FF", "rip_offset": 3, "instr_size": 7 } } }""")]
+    [InlineData("""{ "linux_signatures": { "trace_shape": { "pattern": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 49 89", "address": 15123456 }, "game_trace_manager": { "pattern": "48 8D 05 ? ? ? ? 4C 89 EA 4C 8B", "rip_offset": 3, "instr_size": 7 }, "trace_filter_vtable": { "pattern": "48 8D 05 ? ? ? ? 48 89 85 D0 FE FF FF", "rip_offset": 3, "instr_size": 7 } } }""")]
+    [InlineData("""{ "linux_signatures": { "trace_shape": { "pattern": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 49 89", "offset": 15123456 }, "game_trace_manager": { "pattern": "48 8D 05 ? ? ? ? 4C 89 EA 4C 8B", "rip_offset": 3, "instr_size": 7 }, "trace_filter_vtable": { "pattern": "48 8D 05 ? ? ? ? 48 89 85 D0 FE FF FF", "rip_offset": 3, "instr_size": 7 } } }""")]
+    public void Load_OverrideWithNumericAddress_IsInvalid(string content)
+    {
+        // Patterns + RIP metadata only; no direct numeric addresses.
+        Write(GamedataConfig.OverrideFileName, content);
+
+        GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
+
+        Assert.False(loaded.ManualOverrideActive);
+        Assert.True(loaded.ManualOverrideInvalid);
+        Assert.Contains("direct numeric addresses", loaded.ManualOverrideInvalidReason);
     }
 
     [Theory]
@@ -98,8 +133,8 @@ public sealed class GamedataOverrideTests : IDisposable
     [Fact]
     public void Load_OldGamedataWithoutAbiGate_KeepsShippedVerifiedBuildOnly()
     {
-        // Upgrade path: a pre-gate gamedata.json has no abi_gate section. The
-        // shipped verified build must keep passing, nothing else may.
+        // Upgrade path: a gamedata.json without abi_gate has no verified-build
+        // record. The shipped build stays verified; others revalidate.
         Write("gamedata.json", """{ "resolution_mode": "auto", "linux_signatures": {} }""");
 
         GamedataConfig loaded = GamedataConfig.Load(dir, NullLogger.Instance);
