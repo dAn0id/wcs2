@@ -1552,9 +1552,9 @@ public sealed class PlayerStateManager : IPlayerStateManager
         var state = GetOrCreate(World.Slot(player));
         CancelPlayerTimers(player, "hex_chicken");
 
-        string modelPath = string.IsNullOrWhiteSpace(chickenModel)
-            ? "models/chicken/chicken.vmdl"
-            : chickenModel;
+        string modelPath = WCS2.Services.EffectsService.IsSafeResourcePath(chickenModel, ".vmdl")
+            ? chickenModel!.Trim()
+            : "models/chicken/chicken.vmdl";
         SetPropDisguise(player, modelPath);
 
         state.IsHexed = true;
@@ -1727,6 +1727,8 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
     public void SetPropDisguise(CCSPlayerController player, string modelPath)
     {
+        // Unsafe config model: keep the player visible, spawn nothing (M5).
+        if (!WCS2.Services.EffectsService.IsSafeResourcePath(modelPath, ".vmdl")) return;
         if (!World.TryLivePawn(player, out var pawn)) return;
         var state = GetOrCreate(World.Slot(player));
         ClearPropDisguiseInternal(state);

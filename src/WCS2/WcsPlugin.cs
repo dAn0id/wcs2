@@ -677,6 +677,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                          _config.DefaultBarrelModel, _config.DefaultTAgentModel,
                          _config.DefaultCtAgentModel, HumanRift.DepartureGlow))
                 manifest.AddResource(path);
+            // Particle/model paths referenced by race/item configs are
+            // precached too, so custom races do not spawn unprecached
+            // assets (audit M5). Unsafe paths were filtered out already.
+            foreach (string path in EffectsService.CollectConfigResources(
+                         _registry.Races, _registry.Items))
+                manifest.AddResource(path);
             _effects.RiftPrecached = false;
             _effects.SkillFxPrecached = false;
             try
@@ -1488,8 +1494,8 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
                 if (activeCfg.FireballVisuals)
                 {
-                    if (!string.IsNullOrWhiteSpace(activeCfg.FireballModel))
-                        molotov.SetModel(activeCfg.FireballModel);
+                    if (EffectsService.IsSafeResourcePath(activeCfg.FireballModel, ".vmdl"))
+                        molotov.SetModel(activeCfg.FireballModel.Trim());
 
                     molotov.Render = Color.OrangeRed;
                     Utilities.SetStateChanged(molotov, "CBaseModelEntity", "m_clrRender");

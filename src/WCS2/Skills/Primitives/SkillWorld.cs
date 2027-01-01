@@ -301,6 +301,8 @@ internal class SkillWorld
     // so callers never hide the player model without a prop to show instead.
     public virtual CDynamicProp? CreatePropDisguise(CCSPlayerPawn pawn, string modelPath)
     {
+        if (!WCS2.Services.EffectsService.IsSafeResourcePath(modelPath, ".vmdl"))
+            return null;
         // The model is supplied via spawn KeyValues: SetModel before
         // DispatchSpawn triggers CS2's EF_IN_STAGING_LIST assertion
         // (audit M4, same path as the PlayerModels probe).
