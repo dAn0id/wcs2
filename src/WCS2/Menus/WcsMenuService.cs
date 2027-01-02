@@ -2937,7 +2937,7 @@ public sealed partial class WcsMenuService
         }
         void AddPatch()
         {
-            var patch = menu.AddItem("Patch Missing Keys", (a, _) => OpenPatchMenu(a, menu));
+            var patch = menu.AddItem("Patch Only Missing Config Keys", (a, _) => OpenPatchMenu(a, menu));
             SetOptionDescription(menu, patch, "Choose settings, races or shop. Keep existing values.");
         }
         bool cards = menu is PanoramaList && Rich(admin);
@@ -2993,7 +2993,7 @@ public sealed partial class WcsMenuService
     private void OpenPatchMenu(CCSPlayerController admin, IMenu comparison)
     {
         if (!Runtime.IsRoot(_updater, admin)) return;
-        var menu = CreateMenu(admin, "Patch Missing Keys", comparison);
+        var menu = CreateMenu(admin, "Patch Only Missing Config Keys", comparison);
         void Add(string label, string scope, string description)
         {
             var option = menu.AddItem(label, (a, _) =>

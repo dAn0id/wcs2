@@ -24,7 +24,8 @@ public partial class MenuCoverageTests
         OpenAdmin(root: true);
         Click(rich ? "Configs" : "Compare Default Configs");
         if (rich) Assert.Equal("admin_sync", Panel.Layout);
-        Click("Patch Missing Keys");
+        Click("Patch Only Missing Config Keys");
+        Assert.Equal("Patch Only Missing Config Keys", Page.Title);
         Option("All Configs");
         Option("wcs.json");
         Option("All Races");
@@ -43,7 +44,7 @@ public partial class MenuCoverageTests
         Assert.Contains("Mine", File.ReadAllText(path));
         Assert.Contains("portal", File.ReadAllText(path));
         Assert.DoesNotContain("portal", File.ReadAllText(path + ".bak"));
-        Click("Patch Missing Keys");
+        Click("Patch Only Missing Config Keys");
         Click("All Races");
         Click("Yes — Patch");
         Assert.Equal(1, reloads);

@@ -145,7 +145,7 @@ Start with `wcs_sync_defaults list`. WCS2 compares the installed templates in `d
 
 Open **Configs** as a Root Admin. In the classic menu choose **Compare Default Configs**.
 
-- **Patch Missing Keys** lets you choose **All Configs**, **wcs.json**, **All Races**, **Shop Items** or an individual changed race. Check the selection, then choose **Yes — Patch & Reload** or **Cancel**.
+- **Patch Only Missing Config Keys** lets you choose **All Configs**, **wcs.json**, **All Races**, **Shop Items** or an individual changed race. Check the selection, then choose **Yes — Patch & Reload** or **Cancel**.
 - Select a file and open **View Changes**. Up to 12 differences show the working value on the left and the bundled value on the right. **Patch** fills missing fields while keeping your values. **Replace** overwrites the entire file, including the fields marked Patch. For a missing file choose **Install**. **Reject** keeps the working file unchanged. Confirm your choice or cancel without recording a decision.
 - **Reviewed Changes** shows accepted or rejected files that still differ. Open a file here to reconsider your decision. If the files match after a replacement, there is no remaining difference to display.
 
