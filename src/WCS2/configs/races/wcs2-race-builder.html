@@ -914,6 +914,7 @@
         <label>Ultimate unlock level<input type="number" id="wiz-unlock" min="0" required value="8"></label>
         <label>Max race level (0 = unlimited)<input type="number" id="wiz-cap" min="0" max="10000" required value="0"></label>
         <label>Players per team (0 = unlimited)<input type="number" id="wiz-limit" min="0" max="100" required value="0"></label>
+        <label>Shop HP ceiling (0 = unlimited)<input type="number" id="wiz-health" min="0" max="500" required value="0"></label>
         <label>Minimum total level<input type="number" id="wiz-min" min="0" max="100000" required value="0"></label>
         <label>Race icon (UI 2)<select id="wiz-portrait"></select><img id="wiz-portrait-preview" width="56" height="56" alt=""></label>
         <label>Player model<select id="wiz-model"><option value="">Default CS2 agent</option><option value="models/wcs2/fat_guy/fat_guy.vmdl">Fat Guy (WCS2 Workshop)</option><option value="models/wcs2/metro_cop/metro_cop.vmdl">Metro Cop (WCS2 Workshop)</option><option value="models/wcs2/pyromancer/pyromancer.vmdl">Pyromancer (WCS2 Workshop)</option><option value="models/wcs2/undead_scourge/undead_scourge.vmdl">Undead Scourge (WCS2 Workshop)</option><option value="models/wcs2/archon_sorcerer/archon_sorcerer.vmdl">Archon Sorcerer (WCS2 Workshop)</option><option value="models/wcs2/barbarian/barbarian.vmdl">Barbarian (WCS2 Workshop)</option></select></label>
@@ -1949,6 +1950,7 @@
       required_level: reqLevel,
       max_level: 0,
       team_limit: 0,
+      total_max_health: 0,
       restrict_team: 0,
       categories: ["Standard races", "All races"],
       skills: [s1, s2, s3, s4],
@@ -2058,6 +2060,7 @@
         required_level: 0,
         max_level: 0,
         team_limit: 0,
+        total_max_health: 0,
         restrict_team: 0,
         categories: ["Custom races", "All races"],
         skills: [
@@ -2116,6 +2119,7 @@
         required_level: 0,
         max_level: 0,
         team_limit: 0,
+        total_max_health: 0,
         restrict_team: 0,
         categories: ["Custom races", "All races"],
         skills: [
@@ -2190,6 +2194,7 @@
         required_level: 0,
         max_level: 0,
         team_limit: 0,
+        total_max_health: 0,
         restrict_team: 0,
         categories: ["Custom races", "All races"],
         skills: [
@@ -2262,6 +2267,7 @@
       required_level: 0,
       max_level: 0,
       team_limit: 0,
+      total_max_health: 0,
       restrict_team: 0,
       categories: ["Custom races", "All races"],
       skills: [createEmptySkill(1, "PlayerSpawn")],
@@ -2323,6 +2329,7 @@
       required_level: Math.max(0, Math.min(100000, parseInt(raw?.required_level ?? 0, 10) || 0)),
       max_level: Math.max(0, Math.min(10000, parseInt(raw?.max_level ?? 0, 10) || 0)),
       team_limit: Math.max(0, Math.min(100, parseInt(raw?.team_limit ?? 0, 10) || 0)),
+      total_max_health: raw?.total_max_health ?? 0,
       restrict_team: parseInt(raw?.restrict_team ?? 0, 10) || 0,
       categories: cleanCategories.length ? cleanCategories : ["Custom races", "All races"],
       allowed_weapons: sanitizeStringArray(raw?.allowed_weapons),
@@ -2394,6 +2401,7 @@
     "required_level": "Minimum total level across races to select this race. 0 unlocks it immediately.",
     "max_level": "Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.",
     "team_limit": "Maximum players using this race per team. 0 allows any number.",
+    "total_max_health": "HP ceiling for shop bonuses only. 0 disables the limit. Skills keep their own rules.",
     "restrict_team": "Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.",
     "categories": "Groups in the race menu. Include All races for the general list.",
     "allowed_weapons": "Allow only these weapons, e.g. weapon_ak47. An empty list disables this filter.",
@@ -2461,6 +2469,7 @@
       required_level: parseInt(race.required_level, 10) || 0,
       max_level: Math.max(0, Math.min(10000, parseInt(race.max_level, 10) || 0)),
       team_limit: parseInt(race.team_limit, 10) || 0,
+      total_max_health: race.total_max_health ?? 0,
       restrict_team: parseInt(race.restrict_team, 10) || 0,
       categories: race.categories.length ? race.categories : ["All races"],
       allowed_weapons: race.allowed_weapons,
@@ -2643,6 +2652,8 @@
     if (!race.name || !race.name.trim()) {
       errors.push('Race "name" cannot be empty.');
     }
+    if (!Number.isInteger(race.total_max_health ?? 0) || race.total_max_health < 0 || race.total_max_health > 500)
+      errors.push('"total_max_health" must be an integer from 0 to 500. Use 0 for no limit.');
     if (![0, 2, 3].includes(Number(race.restrict_team))) {
       errors.push('"restrict_team" must be 0 (Both), 2 (block T), or 3 (block CT).');
     }
@@ -3024,6 +3035,12 @@
               <input type="number" min="0" id="meta-team-limit" value="${r.team_limit}">
             </div>
             <div class="field">
+              <label class="field-label" for="meta-health">Shop HP ceiling
+                <span class="help-dot" data-tip-title="total_max_health" data-tip-badge="Optional" data-tip-meta="0–500 HP" data-tip-body="Limits the resulting HP from shop bonuses. Skills and healing keep their own rules. Set 0 to disable.">?</span>
+              </label>
+              <input type="number" min="0" max="500" step="1" id="meta-health" value="${Number(r.total_max_health ?? 0)}">
+            </div>
+            <div class="field">
               <label class="field-label">
                 <span class="field-label-left">Restrict Team
                   <span class="help-dot" data-tip-title="restrict_team" data-tip-badge="Optional" data-tip-meta="0 = Both | 2 = Block T | 3 = Block CT" data-tip-body="Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.">?</span>
@@ -3131,6 +3148,7 @@
     container.querySelector("#meta-req-lvl").addEventListener("input", e => { r.required_level = parseInt(e.target.value, 10) || 0; updatePreview(); });
     container.querySelector("#meta-max-lvl").addEventListener("input", e => { r.max_level = Math.max(0, Math.min(10000, parseInt(e.target.value, 10) || 0)); updatePreview(); });
     container.querySelector("#meta-team-limit").addEventListener("input", e => { r.team_limit = parseInt(e.target.value, 10) || 0; updatePreview(); });
+    container.querySelector("#meta-health").addEventListener("input", e => { r.total_max_health = e.target.valueAsNumber; updatePreview(); });
     container.querySelector("#meta-restrict-team").addEventListener("change", e => { r.restrict_team = parseInt(e.target.value, 10) || 0; updatePreview(); });
 
     container.querySelectorAll("[data-cat]").forEach(btn => {
@@ -4471,7 +4489,7 @@
       author: wiz("author").value.trim(), description: wiz("description").value.trim(),
       icon: wiz("portrait").value,
       player_model: wiz("model").value,
-      max_level: wiz("cap").valueAsNumber, team_limit: wiz("limit").valueAsNumber,
+      max_level: wiz("cap").valueAsNumber, team_limit: wiz("limit").valueAsNumber, total_max_health: wiz("health").valueAsNumber,
       required_level: wiz("min").valueAsNumber, restrict_team: Number(wiz("team").value), skills
     });
     const {errors, warnings} = validateRace(race);
@@ -4493,7 +4511,7 @@
     showPortrait(portrait, race.icon, race.key);
     wiz("title").prepend(portrait, " ");
     wiz("summary").textContent = [wiz("team").selectedOptions[0].text, wiz("model").selectedOptions[0].text, "Minimum total level " + race.required_level,
-      "Race cap " + (race.max_level || "unlimited"), "Per team " + (race.team_limit || "unlimited"),
+      "Race cap " + (race.max_level || "unlimited"), "Per team " + (race.team_limit || "unlimited"), "Shop HP ceiling " + (race.total_max_health || "unlimited"),
       race.skills.length + " skills", wiz("ranks").value + " ranks each", "Ultimate at level " + wiz("unlock").value].join(" \u00b7 ");
     for (const skill of race.skills) {
       const row = document.createElement("div");

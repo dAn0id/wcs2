@@ -28,6 +28,39 @@ public sealed class HealthPrimitive : ISkillPrimitive
         int minHp = action.GetLevelInt("min_hp", ctx.SkillLevel, 1);
         bool updateMax = action.GetBool("update_max_health", true);
 
+        // Only shop effects use this ceiling. Do not truncate existing skill HP or max HP.
+        int limit = 0;
+        if (ctx.IsShopAction)
+        {
+            if (ReferenceEquals(target, ctx.Owner)) limit = ctx.Race.TotalMaxHealth;
+            else if (ctx.Services.Sessions.GetSession(target) is { } recipient)
+                limit = ctx.Services.Sessions.GetRace(recipient.CurrentRaceKey)?.TotalMaxHealth ?? 0;
+        }
+        if (limit > 0 && (amount > 0 || mode == "set"))
+        {
+            int before = world.HealthOf(pawn);
+            long requested = Math.Max(minHp, mode == "set" ? (long)amount : (long)before + amount);
+            if (mode == "set" && amount > 0 && requested <= before) return;
+            if (requested > before)
+            {
+                int ceiling = maxCap > 0 ? Math.Min(maxCap, limit) : limit;
+                if (before >= ceiling) return;
+                int after = (int)Math.Min(requested, ceiling);
+                ctx.Services.State.SetHealth(target, after, add: false, updateMaxHealth: updateMax);
+                int gained = after - before;
+                if (gained < requested - before || !ctx.SuppressGenericSpawnChat)
+                {
+                    string template = action.GetString("message");
+                    string actual = gained.ToString();
+                    string text = template.Contains("{amount}") || template.Contains("{value}")
+                        ? SkillHelpers.FormatMessage(template, ctx, value: actual, amount: actual)
+                        : $"Shop: +{actual} HP";
+                    ctx.Services.Effects.PrintChat(target, text);
+                }
+                return;
+            }
+        }
+
         if (mode == "set")
         {
             int newHp = Math.Max(minHp, amount);

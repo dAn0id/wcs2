@@ -358,6 +358,8 @@ public sealed class PlayerSession : IPlayerSession
 
     public void ClearRoundPurchases() => _roundPurchases.Clear();
 
+    internal ShopHealthLimit ShopHealth { get; } = new();
+
     public int GetItemCount(string itemKey) => _activeItems.TryGetValue(itemKey, out var c) ? c : 0;
 
     // Updates item stack count while keeping the parallel lookup map and iteration list in sync

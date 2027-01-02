@@ -96,6 +96,7 @@ public sealed class SkillContext
 {
     internal Primitives.SkillWorld World { get; init; } = Primitives.SkillWorld.Live;
     internal string? SpawnItemKey { get; init; }
+    internal bool IsShopAction { get; set; }
     internal bool SameLifeReapply { get; init; }
     // Set by the dispatcher when this PlayerSpawn skill's once-per-life weapon
     // grant attempt was already consumed earlier in the same life (including a

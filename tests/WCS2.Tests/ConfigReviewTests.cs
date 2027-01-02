@@ -7,6 +7,47 @@ namespace WCS2.Tests;
 
 public partial class MenuCoverageTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SyncConfigs_MultiplePagesHaveUniqueActionsAndBoundedParents(bool rich)
+    {
+        if (rich)
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src/WCS2/WcsPlugin.cs"))) dir = dir.Parent;
+            Assert.True(menus.InstallMenus(MenuCatalog.Load(Path.Combine(dir!.FullName, "src/WCS2/configs"))));
+        }
+        for (int i = 0; i < 21; i++)
+            WriteDefault($"races/r{i}.json", "{\"key\":\"r" + i + "\",\"total_max_health\":150}", "{\"key\":\"r" + i + "\"}");
+        OpenAdmin(root: true);
+        var home = Page;
+        Click(rich ? "Configs" : "Compare Default Configs");
+        Option("Patch Only Missing Config Keys");
+        Option("Replace All Pending (21)");
+        Assert.Equal(Page.ItemOptions.Count, Page.ItemOptions.Select(x => x.Text).Distinct().Count());
+        Click("[UPDATED] r0.json");
+        Click("Reject");
+        Click("Yes - Reject");
+        var pending = Page;
+        Assert.Same(home, pending.PrevMenu);
+        Click("Reviewed Changes (1)");
+        Assert.Same(pending, Page.PrevMenu);
+        Click("[Reject] r0.json");
+        Click("View Changes");
+        Option("[Patch] total_max_health");
+        Click("Back to decision");
+        Click("Patch");
+        Click("Cancel");
+        Click("Cancel");
+        Assert.Same(pending, Page.PrevMenu);
+        Click("[Reject] r0.json");
+        Click("Replace");
+        Click("Yes - Replace");
+        Assert.Same(home, Page.PrevMenu);
+        Assert.Contains("20 Pending", Page.Title);
+    }
+
     private const string LocalShop = """[{"key":"belt","cost":900}]""";
     private const string StockShop = """[{"key":"belt","cost":1800,"required_level":0}]""";
 

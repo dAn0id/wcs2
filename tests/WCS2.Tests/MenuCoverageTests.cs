@@ -1379,7 +1379,7 @@ public partial class MenuCoverageTests : IDisposable
         Click("Yes — Replace All (1)");
         Assert.Contains("Default", File.ReadAllText(Path.Combine(moduleDir, "configs", "races", "human_alliance.json")));
         Assert.Contains(Messages, m => m.Contains("Installed") && m.Contains("default config"));
-        Assert.Equal("WCS Admin — Select Option / Player", Page.Title);
+        Assert.Equal("Compare Default Configs (0 Pending)", Page.Title);
     }
 
     [Fact]

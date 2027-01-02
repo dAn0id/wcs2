@@ -9,6 +9,7 @@
   "required_level": 30,  // Minimum total level across races to select this race. 0 unlocks it immediately.
   "max_level": 0,  // Race level cap. 0 allows unlimited leveling. Skill ranks have separate limits.
   "team_limit": 0,  // Maximum players using this race per team. 0 allows any number.
+  "total_max_health": 150,  // HP ceiling for shop bonuses only. 0 disables the limit. Skills keep their own rules.
   "restrict_team": 0,  // Team blocked from selecting this race. 0 = neither, 2 = block T, 3 = block CT.
   "categories": [  // Groups in the race menu. Include All races for the general list.
     "Standard races",

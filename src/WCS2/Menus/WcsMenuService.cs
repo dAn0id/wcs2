@@ -2929,61 +2929,41 @@ public sealed partial class WcsMenuService
 
         var changes = _registry.ReadChanges(_plugin.ModuleDirectory);
         var diffs = changes.Where(f => (f.Review != null) == reviewed).ToList();
-        var menu = CreateMenu(admin, reviewed ? $"Reviewed Changes ({diffs.Count})" : $"Compare Default Configs ({diffs.Count} Pending)", prev);
-        if (reviewed || changes.Count > diffs.Count)
+        if (reviewed && diffs.Count == 0)
         {
-            menu.AddItem(reviewed ? "Back to Pending" : $"Reviewed Changes ({changes.Count - diffs.Count})",
-                (p, _) => OpenSyncDefaultConfigsMenu(p, prev, reviewed: !reviewed));
+            OpenSyncDefaultConfigsMenu(admin, prev?.PrevMenu);
+            return;
         }
-        void AddPatch()
+        var menu = CreateMenu(admin, reviewed ? $"Reviewed Changes ({diffs.Count})" : $"Compare Default Configs ({diffs.Count} Pending)", prev);
+        if (menu is PanoramaList panel)
+            panel.Reopen = () => OpenSyncDefaultConfigsMenu(admin, prev, panel.Page * panel.Capacity, reviewed);
+
+        if (!reviewed)
         {
             var patch = menu.AddItem("Patch Only Missing Config Keys", (a, _) => OpenPatchMenu(a, menu));
             SetOptionDescription(menu, patch, "Choose settings, races or shop. Keep existing values.");
+            if (changes.Count > diffs.Count)
+                menu.AddItem($"Reviewed Changes ({changes.Count - diffs.Count})",
+                    (p, _) => OpenSyncDefaultConfigsMenu(p, menu, reviewed: true));
+            if (diffs.Count == 0)
+                menu.AddItem(changes.Count > 0 ? "No pending changes" : "All Default Races & Items Are Up to Date",
+                    (_, _) => { }, DisableOption.DisableShowNumber);
         }
-        bool cards = menu is PanoramaList && Rich(admin);
-        if (!reviewed && (!cards || diffs.Count == 0)) AddPatch();
 
-        if (diffs.Count == 0)
+        foreach (var diff in diffs)
         {
-            menu.AddItem(reviewed ? "No reviewed differences" : changes.Count > 0 ? "No pending changes" : "All Default Races & Items Are Up to Date", (_, _) => { }, DisableOption.DisableShowNumber);
-            AdminLayout(admin, menu, "admin_sync", "report");
-            DisplayAdminMenu(menu, admin);
-            return;
+            int itemIndex = menu.ItemOptions.Count;
+            string tag = reviewed ? $"[{diff.Review}]" : diff.IsNew ? "[NEW]" : "[UPDATED]";
+            var opt = menu.AddItem($"{tag} {diff.DisplayName}", (a, _) =>
+                OpenConfigDecision(a, diff, menu, itemIndex));
+            SetOptionDescription(menu, opt, diff.IsNew
+                ? "Not yet installed in configs/ — copy from defaults/."
+                : "Preview differences, patch, replace or reject.");
         }
-
-        void AddReview()
+        if (!reviewed && diffs.Count > 0)
         {
             var allOpt = menu.AddItem($"Replace All Pending ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs, menu));
             SetOptionDescription(menu, allOpt, "Replace whole race/shop files. Local edits will be lost.");
-        }
-
-        if (!cards && !reviewed) AddReview();
-        int perPage = changes.Count > diffs.Count ? 2 : 3;
-        int change = 0;
-        foreach (var diff in diffs)
-        {
-            if (cards && !reviewed && change % perPage == 0)
-            {
-                if (change > 0 && perPage == 2)
-                    menu.AddItem($"Reviewed Changes ({changes.Count - diffs.Count})", (p, _) => OpenSyncDefaultConfigsMenu(p, prev, reviewed: true));
-                AddPatch();
-                var validate = menu.AddItem("Validate Configs", (a, _) =>
-                {
-                    if (Runtime.IsRoot(_updater, a)) _validateConfigs(a);
-                });
-                validate.PostSelectAction = PostSelectAction.Nothing;
-                SetOptionDescription(menu, validate, "Dry run without changing live configs");
-            }
-            var d = diff;
-            int itemIndex = menu.ItemOptions.Count;
-            string tag = reviewed ? $"[{d.Review}]" : d.IsNew ? "[NEW]" : "[UPDATED]";
-            var opt = menu.AddItem($"{tag} {d.DisplayName}", (a, _) =>
-                OpenConfigDecision(a, d, menu, itemIndex));
-            SetOptionDescription(menu, opt, d.IsNew
-                ? "Not yet installed in configs/ — copy from defaults/."
-                : "Preview differences, patch, replace or reject.");
-            ++change;
-            if (cards && !reviewed && (change % perPage == 0 || change == diffs.Count)) AddReview();
         }
 
         AdminLayout(admin, menu, "admin_sync", "report");
@@ -3131,11 +3111,7 @@ public sealed partial class WcsMenuService
             if (installed > 0) _reloadAfterPatch(a);
             _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
 
-            int remainingCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
-            if (remainingCount > 0)
-                OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
-            else
-                OpenAdminMenu(a, prev?.PrevMenu?.PrevMenu);
+            OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
         });
         SetOptionDescription(menu, yesOpt, "Overwrites modified default races/items in configs/.");
         menu.AddItem("Cancel", (a, _) => OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu));

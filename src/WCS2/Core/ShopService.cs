@@ -74,10 +74,24 @@ public sealed class ShopService
             return false;
         }
 
+        if (HealthLimitReached(player, session, item))
+        {
+            feedback = "Shop health limit reached. No money spent.";
+            return false;
+        }
+
         return TryPurchase(session, item, World.PawnAlive(player), isRebuy, World.Account(player),
             delta => World.AdjustCash(player, delta),
             () => _engine.ExecuteItemActions(player, session, item, suppressChat: item.Trigger == SkillTrigger.PlayerSpawn),
             out feedback);
+    }
+
+    private bool HealthLimitReached(CCSPlayerController player, PlayerSession session, ItemDefinition item)
+    {
+        if (!ShopHealthLimit.IsHealthPurchase(item)) return false;
+        int cap = _registry.GetRace(session.CurrentRaceKey)?.TotalMaxHealth ?? 0;
+        if (cap <= 0 || World.GetAlivePawn(player) is not { } pawn) return false;
+        return session.ShopHealth.Full(World.HealthOf(pawn), cap, World.Time);
     }
 
     internal bool TryPurchase(PlayerSession session, ItemDefinition item, bool isAlive, bool isRebuy,
@@ -499,6 +513,7 @@ public sealed class ShopService
     // Re-executes owned PlayerSpawn items once per stack when a player spawns or changes race
     public void ReapplySpawnItems(CCSPlayerController player, PlayerSession session, bool sameLife = false)
     {
+        session.ShopHealth.Clear();
         if (_engine == null || session.ActiveItems.Count == 0) return;
 
         foreach (var (itemKey, count) in session.ActiveItems)
@@ -602,6 +617,11 @@ public sealed class ShopService
         if (recSession != null && InventoryFull(recSession, item))
         {
             error = $"Recipient already has the maximum of {MaxItems} shop items.";
+            return false;
+        }
+        if (recSession != null && HealthLimitReached(recipient, recSession, item))
+        {
+            error = "Recipient has reached the shop health limit.";
             return false;
         }
         return ShopGiftHelper.Validate(

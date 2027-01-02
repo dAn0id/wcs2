@@ -448,7 +448,9 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                         if (!SkillHelpers.RollChance(_services.Rng, item.Chance))
                             continue;
                         ctx.Activated = true;
-                        ExecuteActionList(ctx, item.Actions);
+                        ctx.IsShopAction = true;
+                        try { ExecuteActionList(ctx, item.Actions); }
+                        finally { ctx.IsShopAction = false; }
                     }
                     catch (Exception ex)
                     {
@@ -603,6 +605,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
             Skill = null,
             SkillLevel = 1,
             Trigger = item.Trigger,
+            IsShopAction = true,
             SpawnItemKey = item.Trigger == SkillTrigger.PlayerSpawn ? item.Key : null,
             SameLifeReapply = sameLife,
             SuppressGenericSpawnChat = suppressChat
@@ -1275,12 +1278,17 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
         {
             var capturedSkill = ctx.Skill;
             var spawnItemKey = ctx.SpawnItemKey;
+            bool shop = ctx.IsShopAction;
+            var buyer = ctx.OwnerSession as PlayerSession;
+            var reservation = shop && buyer != null && capturedRace.TotalMaxHealth > 0
+                ? buyer.ShopHealth.Reserve(capturedAction, World.Time) : null;
             bool sameLife = ctx.SameLifeReapply;
             bool attemptConsumed = ctx.SpawnWeaponAttemptConsumed;
             int capturedLevel = ctx.SkillLevel;
 
             void RunDelayed()
             {
+                if (reservation != null) buyer!.ShopHealth.Release(reservation);
                 if (capturedRound != _roundTracker.CurrentRoundId || !_roundTracker.IsRoundActive)
                     return;
 
@@ -1321,6 +1329,7 @@ public sealed class SkillExecutionEngine : ISkillExecutionEngine
                     OwnerSession = liveSession,
                     Race = capturedRace,
                     Skill = capturedSkill,
+                    IsShopAction = shop,
                     SpawnItemKey = spawnItemKey,
                     SameLifeReapply = sameLife,
                     SpawnWeaponAttemptConsumed = attemptConsumed,

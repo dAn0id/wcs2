@@ -49,6 +49,9 @@ public sealed class RaceDefinition
     [JsonPropertyName("team_limit")]
     public int TeamLimit { get; set; } = 0;
 
+    [JsonPropertyName("total_max_health")]
+    public int TotalMaxHealth { get; set; }
+
     [JsonPropertyName("restrict_team")]
     public int RestrictTeam { get; set; } = 0;
 
@@ -133,6 +136,15 @@ public sealed class RaceDefinition
             logger?.LogWarning("[WCS2] Race '{Key}' has negative max_level ({MaxLevel}); clamping to 0.", Key, MaxLevel);
             onWarning?.Invoke("max_level", $"Negative value ({MaxLevel}); clamping to 0.");
             MaxLevel = 0;
+        }
+
+        if (TotalMaxHealth < 0)
+            throw new JsonException("total_max_health must be zero or positive.");
+        if (TotalMaxHealth > 500)
+        {
+            logger?.LogWarning("[WCS2] Race '{Key}' has total_max_health {Limit}, clamping to 500.", Key, TotalMaxHealth);
+            onWarning?.Invoke("total_max_health", $"Value {TotalMaxHealth} exceeds 500, clamping to 500.");
+            TotalMaxHealth = 500;
         }
 
         if (TeamLimit < 0)

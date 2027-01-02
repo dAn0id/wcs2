@@ -46,6 +46,26 @@ public sealed class AutomaticDefaultsTests : IDisposable
         Assert.Equal(Original + " // late edit", File.ReadAllText(Live(Race)));
     }
 
+    [Fact]
+    public void UpgradeWithoutFingerprintsShowsMissingShopHealthKeyUntilPatched()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Live(Race))!);
+        File.WriteAllText(Live(Race), Original);
+        File.WriteAllText(Live(Shop), Prices);
+        File.WriteAllText(Bundled(Race), """{"key":"trickster","name":"New","total_max_health":150}""");
+        File.WriteAllText(Bundled(Shop), Updated);
+        Load("4.0.11");
+        Assert.Equal(Original, File.ReadAllText(Live(Race)));
+        Assert.Equal(Prices, File.ReadAllText(Live(Shop)));
+        var registry = new RaceRegistry(NullLogger.Instance);
+        var diff = registry.GetDefaultConfigDiffs(root).Single(x => x.DisplayName.Contains("trickster"));
+        Assert.Contains(GameplayConfigPatcher.Preview(diff), x => x.ToString().Contains("[Patch] total_max_health"));
+        Assert.Equal(1, registry.PatchDefaults(root, "4.0.11", "races").Changed);
+        Assert.Contains("150", File.ReadAllText(Live(Race)));
+        Assert.Contains("Old", File.ReadAllText(Live(Race)));
+        Assert.Equal(Prices, File.ReadAllText(Live(Shop)));
+    }
+
     public void Dispose() => Directory.Delete(root, true);
 
     [Fact]

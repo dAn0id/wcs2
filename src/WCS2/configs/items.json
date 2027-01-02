@@ -80,7 +80,7 @@
           "amount": 50,
           "mode": "add",
           "update_max_health": true,
-          "message": "Gem of Life - You received 50 more health."
+          "message": "Gem of Life - You received {amount} more health."
         }
       }
     ]
