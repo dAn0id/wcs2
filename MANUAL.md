@@ -133,7 +133,9 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 > **Compare Default Configs** lists differences without installing files. Selecting a file opens a confirmation before installation or replacement. Root permissions are still required.
 
-> **Safe Updating:** Release archives ship default config templates under `defaults/configs/` and never include a `configs/` folder. On startup (and `wcs_reload`), `WCS2` skips the release-managed `gamedata.json` and copies only *missing* `.json` config files from `defaults/configs/` into `configs/` — so extracting a new release archive directly over `plugins/WCS2/` safely preserves all customized `wcs.json`, `gamedata.override.json`, `items.json`, `races/*.json`, and `data/wcs2.sqlite` files, while the bundled HTML race editor (`wcs2-race-builder.html`) automatically stays up to date. Root Admins (and server console / RCON) can also install or sync updated default races and `items.json` on demand via `!wcsadmin` -> **`Compare Default Configs`** or `wcs_sync_defaults [list|patch|all|<file>]`.
+> **Safe updating** — Before installing a release, the built-in updater compares each working file in `configs/races/*.json` and the entire shop in `configs/items.json` with its counterpart in `defaults/configs/`. It records SHA-256 fingerprints of matching files in `configs/.wcs-defaults.json`. On upgrade WCS2 checks those files again before replacing them and saves the previous file as `.pre-update.bak`. CRLF and LF line endings are equivalent. Local changes, including comments and custom prices, protect that file. Other stock files can still update.
+>
+> For manual upgrades, keep the hidden fingerprint file created on plugin load. Without a trusted baseline, existing files stay in place and the new bundle becomes the reference for future upgrades. Missing defaults are still seeded. Review outstanding differences with `wcs_sync_defaults list` or **Compare Default Configs**. Use `wcs_sync_defaults <file>` to explicitly restore a default. The HTML race editor refreshes separately.
 
 ### Race balance in 4.0.1
 
@@ -147,7 +149,7 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 
 Entangling Roots has a 20-second cooldown at every rank. Spirit Walk clears hit slowdown immediately. The outer Toxic Cloud ring matches its damage radius. Restocks keep the equipped weapon selected.
 
-**Existing servers** keep their active race files after `wcs_update stable`. Back up the entire WCS2 folder including SQLite before updating. Restart CS2 after the update and run `wcs_sync_defaults list` in the server console.
+**Existing servers** keep locally customized race files after `wcs_update stable`. Back up the entire WCS2 folder including SQLite before updating. Restart CS2 after the update and run `wcs_sync_defaults list` in the server console.
 
 If you use stock races, run the following commands to replace just these two race files with the bundled versions.
 

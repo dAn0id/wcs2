@@ -7,7 +7,7 @@ namespace WCS2.Core;
 
 // Loads, normalizes, and indexes WCS2 JSON configs (wcs.json, races, shop items),
 // and handles seeding and diffing live configs against bundled defaults.
-public sealed class RaceRegistry
+public sealed partial class RaceRegistry
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
     {

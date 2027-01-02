@@ -648,6 +648,7 @@ public sealed class UpdateService : IDisposable
             // All non-WCS2.dll files are installed first, then WCS2.pdb, then WCS2.dll LAST.
             var workshop = WorkshopMigration.Stage(_gameDirectory, check.LatestVersion, tmpDir);
             var legacyConfig = StageLegacyConfig(_plugin.ModuleDirectory, extractDir, tmpDir);
+            RaceRegistry.CaptureStockConfigs(_plugin.ModuleDirectory, CurrentVersion, _logger);
             int installedCount = ApplyExtractedFilesAtomically(extractDir, _plugin.ModuleDirectory, workshop, legacyConfig);
             _logger.LogInformation("[WCS2] Atomically installed {Count} file(s) for v{Version}.",
                 installedCount, check.LatestVersion);
