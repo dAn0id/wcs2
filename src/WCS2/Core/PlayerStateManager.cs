@@ -1550,6 +1550,16 @@ public sealed class PlayerStateManager : IPlayerStateManager
         return false;
     }
 
+    internal const string DecoyTimer = "decoy_teleport_temp";
+
+    internal void FinishBlink(CCSPlayerController player)
+    {
+        if (!_states.TryGetValue(World.Slot(player), out var state) ||
+            state.TimedDecoyTeleport is not { Blink: true }) return;
+        state.TimedDecoyTeleport = null;
+        CancelPlayerTimers(player, DecoyTimer);
+    }
+
     public void SetDecoyTeleport(CCSPlayerController player, DecoyTeleportConfig config, float durationSeconds = 0f)
     {
         if (!World.EntityValid(player)) return;
@@ -1561,7 +1571,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
             return;
         }
 
-        CancelPlayerTimers(player, "decoy_teleport_temp");
+        CancelPlayerTimers(player, DecoyTimer);
         state.TimedDecoyTeleport = config;
         int slot = World.Slot(player);
         ulong steamId = World.SteamId(player);
@@ -1571,9 +1581,11 @@ public sealed class PlayerStateManager : IPlayerStateManager
             var live = World.Find(slot);
             if (live == null || !World.EntityValid(live) || World.IsBot(live) != isBot || (!isBot && World.SteamId(live) != steamId))
                 return;
-            if (_states.TryGetValue(slot, out var st))
-                st.TimedDecoyTeleport = null;
-        }, repeat: false, tag: "decoy_teleport_temp");
+            if (!_states.TryGetValue(slot, out var st) || st.TimedDecoyTeleport != config) return;
+            st.TimedDecoyTeleport = null;
+            if (config.Blink && !isBot && World.TryLivePawn(live, out _))
+                _effects.PrintChat(live, "Decoy Blink expired. The decoy must land before the timer ends.");
+        }, repeat: false, tag: DecoyTimer);
     }
 
     public bool TryGetDecoyTeleport(int slot, out DecoyTeleportConfig config)

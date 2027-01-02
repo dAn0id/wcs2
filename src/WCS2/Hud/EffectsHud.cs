@@ -111,6 +111,12 @@ internal sealed class EffectsHud
             var list = (pct > 0) != inverted ? good : bad;
             list.Add(new(icon, label, $"{pct:+0;-0}%", Arc(clock)));
         }
+        if (s.TimedDecoyTeleport is { Blink: true })
+        {
+            var clock = Find(PlayerStateManager.DecoyTimer);
+            int seconds = SkillBarState.Countdown(clock.Start + clock.Duration - now);
+            if (seconds > 0) good.Add(new("blitz", "Blink", $"{seconds}s", Arc(clock)));
+        }
         Clock speed = default, gravity = default;
         foreach (var timer in s.Timers)
         {

@@ -177,23 +177,30 @@ internal class SkillWorld
     public virtual int TickCount => Server.TickCount;
     public virtual void PrintToChat(CCSPlayerController player, string message) => player.PrintToChat(message);
     public virtual void PrintToCenter(CCSPlayerController player, string message) => player.PrintToCenter(message);
-    public virtual void EnforceKnife(CCSPlayerPawn pawn)
+    public virtual void EnforceKnife(CCSPlayerPawn pawn) =>
+        SelectOwnedWeapon(pawn, Services.WeaponService.IsKnifeName);
+
+    public virtual bool TryEquipDecoy(CCSPlayerController player) =>
+        TryLivePawn(player, out var pawn) &&
+        SelectOwnedWeapon(pawn, static name => name == "weapon_decoy");
+
+    private static bool SelectOwnedWeapon(CCSPlayerPawn pawn, Func<string, bool> matches)
     {
         var weapons = pawn.WeaponServices;
-        if (weapons == null) return;
+        if (weapons == null) return false;
         var active = weapons.ActiveWeapon;
-        if (active.Value is { IsValid: true } current && Services.WeaponService.IsKnifeName(current.DesignerName))
-            return;
+        if (active.Value is { IsValid: true } current && matches(current.DesignerName))
+            return true;
 
-        // Select the owned knife, including custom skins, without dropping or granting gear.
         foreach (var handle in weapons.MyWeapons)
         {
-            if (handle?.Value is not { IsValid: true } weapon || !Services.WeaponService.IsKnifeName(weapon.DesignerName))
+            if (handle?.Value is not { IsValid: true } weapon || !matches(weapon.DesignerName))
                 continue;
             active.Raw = handle.Raw;
             Utilities.SetStateChanged(pawn, "CBasePlayerPawn", "m_pWeaponServices");
-            return;
+            return active.Raw == handle.Raw;
         }
+        return false;
     }
 
     public virtual void ExecuteClientCommand(CCSPlayerController player, string command) =>

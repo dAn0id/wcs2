@@ -94,21 +94,21 @@ public sealed class SpectatorInfoTracker
 /// <summary>
 /// Decoy-teleport dedup: EventDecoyStarted and EventDecoyDetonate can both
 /// fire for one decoy, but only the configured trigger may claim it, and
-/// only once per entity index. A trigger-mode mismatch does not claim, so
+/// only once per handle (index plus serial). A trigger-mode mismatch does not claim, so
 /// the later correct event can still teleport.
 /// </summary>
 public sealed class DecoyTeleportTracker
 {
-    private readonly HashSet<int> _teleportedEntityIds = new();
+    private readonly HashSet<uint> _claimedHandles = new();
 
-    public bool TryClaim(int entityId, bool configOnDetonate, bool isDetonate)
+    public bool TryClaim(uint handle, bool configOnDetonate, bool isDetonate)
     {
         if (configOnDetonate != isDetonate) return false;
-        if (entityId <= 0) return false;
-        return _teleportedEntityIds.Add(entityId);
+        if (handle is 0 or uint.MaxValue) return false;
+        return _claimedHandles.Add(handle);
     }
 
-    public void Clear() => _teleportedEntityIds.Clear();
+    public void Clear() => _claimedHandles.Clear();
 }
 
 /// <summary>One tracked explosive-molotov throw; the entity is resolved a frame later.</summary>

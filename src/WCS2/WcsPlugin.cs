@@ -208,7 +208,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     private readonly FireballThrowTracker<CMolotovProjectile> _fireballs = new();
     // Pending thrown poison smokes (by entity index) and active detonated cloud timers (by EventSmokegrenadeDetonate.Entityid)
     private readonly PoisonSmokeTracker<CounterStrikeSharp.API.Modules.Timers.Timer> _poisonSmokes = new();
-    // Deduplicates decoy teleport triggers by decoy entity index across EventDecoyStarted / EventDecoyDetonate
+    // Deduplicates decoy teleport triggers by full decoy handle across EventDecoyStarted / EventDecoyDetonate
     private readonly DecoyTeleportTracker _decoyTeleports = new();
     // Pre-allocated per-tick buffers reused inside OnCheckTransmit to keep visibility filtering allocation-free
     private readonly List<int> _ctHiddenSlots = new(8);
@@ -1836,10 +1836,26 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     {
         if (!PlayerStateManager.TryGetAlivePawn(player, out var pawn)) return;
         if (!_state.TryGetDecoyTeleport(player!.Slot, out var cfg)) return;
-        if (!_decoyTeleports.TryClaim(entityId, cfg.OnDetonate, isDetonate)) return;
+        if (cfg.OnDetonate != isDetonate || entityId <= 0) return;
+        var projectile = Utilities.GetEntityFromIndex<CBaseEntity>(entityId);
+        bool valid = projectile is { IsValid: true } && PluginEventDecisions.IsDecoyProjectile(projectile.DesignerName);
+        // Detonation can be reported after removal. Never remove another entity
+        // that has already inherited the same index.
+        if (!valid && !isDetonate)
+        {
+            if (cfg.Blink) _effects.PrintChat(player, "Decoy Blink: the decoy is no longer available.");
+            return;
+        }
+        uint handle = valid ? projectile!.EntityHandle.Raw : 0;
+        if (valid && !_decoyTeleports.TryClaim(handle, cfg.OnDetonate, isDetonate)) return;
 
+        if (cfg.Blink) _state.FinishBlink(player);
         var oldPos = pawn.AbsOrigin;
-        if (oldPos == null) return;
+        if (oldPos == null)
+        {
+            if (cfg.Blink) _effects.PrintChat(player, "Decoy Blink: player position unavailable.");
+            return;
+        }
 
         var startSnapshot = new Vector(oldPos.X, oldPos.Y, oldPos.Z);
         var destPos = DecoyLogic.Destination(x, y, z);
@@ -1853,7 +1869,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         }
 
         if (!_teleport.TeleportSafe(player, dest))
+        {
+            if (cfg.Blink) _effects.PrintChat(player, "Decoy Blink: landing spot blocked. Aim for open ground.");
             return;
+        }
 
         var (beamR, beamG, beamB) = PoisonSmokeLogic.ClampColor(cfg.ColorR, cfg.ColorG, cfg.ColorB);
         var beamColor = Color.FromArgb(255, beamR, beamG, beamB);
@@ -1872,12 +1891,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         if (!string.IsNullOrWhiteSpace(cfg.Sound))
             _effects.PlaySound(player, cfg.Sound);
 
-        if (cfg.RemoveDecoy)
+        if (cfg.RemoveDecoy && valid)
         {
             try
             {
                 var decoyEnt = Utilities.GetEntityFromIndex<CBaseEntity>(entityId);
-                if (decoyEnt is { IsValid: true } && PluginEventDecisions.ShouldRemoveDecoy(
+                if (decoyEnt is { IsValid: true } && decoyEnt.EntityHandle.Raw == handle && PluginEventDecisions.ShouldRemoveDecoy(
                         cfg.RemoveDecoy, true, decoyEnt.DesignerName))
                 {
                     decoyEnt.Remove();

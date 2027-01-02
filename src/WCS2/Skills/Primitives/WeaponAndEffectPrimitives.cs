@@ -50,6 +50,11 @@ public sealed class GiveWeaponPrimitive : ISkillPrimitive
         if (!string.IsNullOrEmpty(single))
             weapons.Add(single);
 
+        // A second grant can fail at the carry limit. Reuse an existing decoy.
+        if (single == "weapon_decoy" && DecoyTeleportPrimitive.IsBlink(ctx) &&
+            world.HasWeapon(target!, ctx.Services.Weapons, single))
+            return;
+
         // Per-life allowance: one grant per source+weapon, or one per owned
         // stack for spawn items. Item keys ignore the current race so a race
         // switch cannot re-grant an item weapon.
@@ -715,6 +720,9 @@ public sealed class DecoyTeleportPrimitive : ISkillPrimitive
 {
     public string Type => "decoy_teleport";
 
+    internal static bool IsBlink(SkillContext ctx) =>
+        ctx.Trigger == SkillTrigger.PlayerAbility && ctx.Race.Key == "trickster" && ctx.Skill?.Key == "decoy_blink";
+
     public void Execute(SkillContext ctx, SkillActionConfig action)
     {
         var world = ctx.World;
@@ -723,6 +731,20 @@ public sealed class DecoyTeleportPrimitive : ISkillPrimitive
         {
             ctx.Activated = false;
             return;
+        }
+
+        // GiveNamedItem may fail silently. Only arm (and charge cooldown) after
+        // the inventory confirms the grenade, including on existing race files.
+        bool blink = IsBlink(ctx);
+        if (blink)
+        {
+            ctx.Activated = false;
+            if (!world.TryEquipDecoy(target!))
+            {
+                ctx.Services.Effects.PrintChat(target!, "Decoy Blink: no decoy received. Check your grenade inventory and try again.");
+                return;
+            }
+            if (!world.IsBot(target!)) world.ExecuteClientCommand(target!, "slot9");
         }
 
         string triggerOn = action.GetString("trigger_on", "land").Trim().ToLowerInvariant();
@@ -742,7 +764,8 @@ public sealed class DecoyTeleportPrimitive : ISkillPrimitive
             ColorB: colorB,
             Sound: sound);
 
-        ctx.Services.State.SetDecoyTeleport(target!, cfg, duration);
+        ctx.Services.State.SetDecoyTeleport(target!, cfg with { Blink = blink }, duration);
+        ctx.Activated = true;
 
         string msg = action.GetString("message");
         if (!string.IsNullOrEmpty(msg) && !ctx.SuppressGenericSpawnChat)
@@ -751,7 +774,5 @@ public sealed class DecoyTeleportPrimitive : ISkillPrimitive
             string durStr = duration.ToString("0.#");
             ctx.Services.Effects.PrintChat(target!, SkillHelpers.FormatMessage(msg, ctx, value: distStr, duration: durStr));
         }
-
-        ctx.Activated = true;
     }
 }

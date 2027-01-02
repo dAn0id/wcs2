@@ -730,6 +730,27 @@ public sealed class PlayerStateCoverageTests
     }
 
     [Fact]
+    public void Blink_HudFollowsTimerAndConsumedCastNeverReportsExpiry()
+    {
+        var cfg = new DecoyTeleportConfig(false, true, 900, 0, 0, 0, "") { Blink = true };
+        states.SetDecoyTeleport(world.Owner, cfg, 10);
+        var state = states.GetOrCreate(1);
+        var start = Assert.Single(state.Timers).Start;
+        var tile = Assert.Single(WCS2.Hud.EffectsHud.FromState(state, start + 3.5f).Buffs);
+        Assert.Equal(("Blink", "7s", 35), (tile.Name, tile.Value, tile.Sweep));
+        var pending = world.LastCallback;
+        states.FinishBlink(world.Owner);
+        Assert.Empty(state.Timers);
+        Assert.Empty(WCS2.Hud.EffectsHud.FromState(state, start + 4).Buffs);
+        pending();
+        Assert.DoesNotContain("PrintChat", effects.Calls);
+        states.SetDecoyTeleport(world.Owner, cfg, 10);
+        world.LastCallback();
+        Assert.Contains("PrintChat", effects.Calls);
+        Assert.False(states.TryGetDecoyTeleport(1, out _));
+    }
+
+    [Fact]
     public void AirDash_ArmingSnapshotsAndTimedExpiry()
     {
         var s = states.GetOrCreate(1);

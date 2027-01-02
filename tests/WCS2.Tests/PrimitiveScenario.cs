@@ -77,7 +77,13 @@ internal class PrimitiveScenario : SkillWorld, ISkillServices
     public override string Name(CCSPlayerController p) => $"Player{Slot(p)}";
     public override bool IsValidPlayer([NotNullWhen(true)] CCSPlayerController? p) => p is not null && !Disconnected;
     public override bool IsAlive([NotNullWhen(true)] CCSPlayerController? p) => IsValidPlayer(p) && !Dead;
-    public override bool HasWeapon(CCSPlayerController player, IWeaponService weapons, string weapon) => false;
+    public bool OwnsDecoy, AcceptDecoy = true;
+    public override bool HasWeapon(CCSPlayerController player, IWeaponService weapons, string weapon) =>
+        weapon == "weapon_decoy" && OwnsDecoy;
+    public override bool TryEquipDecoy(CCSPlayerController player) =>
+        OwnsDecoy || (AcceptDecoy && Invocations("GiveWeapon").Any(a => Equals(a[1], "weapon_decoy")));
+    public override void ExecuteClientCommand(CCSPlayerController player, string command) =>
+        Calls.Add(("Select", [command]));
     public override bool IsHidden(CCSPlayerController player) => !IsVisible(player);
     public override bool IsVisible(CCSPlayerController p) => true;
     public override CCSPlayerController? Find(int slot) => Disconnected ? null : slot switch

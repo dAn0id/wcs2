@@ -437,6 +437,36 @@ public sealed class EngineBranchTests
         Assert.Equal(["thorns", "dash"], skills);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecoyBlink_VerifiesInventoryBeforeArmingAndChargingCooldown(bool owned)
+    {
+        var game = new PrimitiveScenario { OwnsDecoy = owned, AcceptDecoy = false };
+        game.Session.SteamId = 101;
+        game.Session.CurrentRaceKey = game.Race.Key = "trickster";
+        var skill = Learn(game, "decoy_blink", SkillTrigger.PlayerAbility);
+        skill.Cooldowns = [24];
+        skill.Actions = [Action("give_weapon", new { weapon = "weapon_decoy" }),
+            Action("decoy_teleport", new { duration = 10, trigger_on = "land" })];
+        if (!owned)
+        {
+            Assert.False(game.Engine.TryActivateAbility(game.Owner, game.Session));
+            Assert.False(game.Session.IsOnCooldown(skill.Key, out _));
+            Assert.Empty(game.Invocations("SetDecoyTeleport"));
+            Assert.Empty(game.Invocations("Select"));
+            Assert.Contains(game.Invocations("PrintChat"), a => a[1]?.ToString()?.Contains("no decoy") == true);
+            game.Calls.Clear();
+            game.AcceptDecoy = true;
+        }
+        Assert.True(game.Engine.TryActivateAbility(game.Owner, game.Session));
+        Assert.Equal(owned ? 0 : 1, game.Invocations("GiveWeapon").Count());
+        Assert.Equal("slot9", Assert.Single(game.Invocations("Select"))[0]);
+        Assert.True(Assert.IsType<DecoyTeleportConfig>(Assert.Single(game.Invocations("SetDecoyTeleport"))[1]).Blink);
+        Assert.True(game.Session.IsOnCooldown(skill.Key, out _));
+        Assert.False(game.Engine.TryActivateAbility(game.Owner, game.Session));
+    }
+
     [Fact]
     public void TryActivateAbility_ReadyUsesPlainSound()
     {

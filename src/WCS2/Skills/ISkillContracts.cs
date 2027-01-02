@@ -311,7 +311,10 @@ public readonly record struct DecoyTeleportConfig(
     int ColorR,
     int ColorG,
     int ColorB,
-    string Sound);
+    string Sound)
+{
+    public bool Blink { get; init; }
+}
 
 /// <summary>
 /// Point-in-time spatial and health sample recorded for time-rewind skills.

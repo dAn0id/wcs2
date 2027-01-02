@@ -95,7 +95,9 @@ public sealed class PluginTrackersTests
         Assert.False(tracker.TryClaim(42, configOnDetonate: true, isDetonate: true));
         // Invalid entity ids never claim.
         Assert.False(tracker.TryClaim(0, configOnDetonate: false, isDetonate: false));
-        Assert.False(tracker.TryClaim(-1, configOnDetonate: false, isDetonate: false));
+        Assert.False(tracker.TryClaim(uint.MaxValue, configOnDetonate: false, isDetonate: false));
+        // A new serial in the same slot must work in the same round.
+        Assert.True(tracker.TryClaim(42u + (1u << 16), false, false));
         // Round/map reset frees entity indices for reuse.
         tracker.Clear();
         Assert.True(tracker.TryClaim(42, configOnDetonate: true, isDetonate: true));
