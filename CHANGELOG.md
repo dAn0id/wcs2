@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- Added missing-key patches for races and shop items in `!wcsadmin` and `wcs_sync_defaults patch`. Use `patch all` for settings, races and shop together. The former bare `all` command now prints a hint. Use `replace` for full replacement of pending race and shop files.
+## [4.0.11] - 2027-01-02
+
+- **Preview differences** in **`!wcsadmin` → Configs → View Changes** or run `wcs_sync_defaults diff trickster`. The preview distinguishes missing fields from values that only a full replacement would change.
+- **Patch Only Missing Config Keys** fills missing fields without resetting custom prices, race settings or comments. Use `wcs_sync_defaults patch all` for settings and pending race and shop files. Skills and shop items are matched by key.
+- **Reject** keeps the working file unchanged. Reviewed differences stay out of bulk operations until the file or template changes. Revisit them in **Reviewed Changes** or with `wcs_sync_defaults reviewed`.
+- **Admin scripts** should switch from `wcs_sync_defaults all` to `wcs_sync_defaults replace` only if full replacement is intended. Bare `all` now prints a hint and changes nothing.
 
 ## [4.0.10] - 2027-01-02
 
