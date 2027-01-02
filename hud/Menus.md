@@ -115,7 +115,7 @@ to the 694 x 426 content area. Apply one window class (`ui_` plus key) at a time
 | admin_player | 6 | Target, race, XP, bank, reset, deduction |
 | admin_grants | 6 | Three XP/level rewards, two bank rewards, cancel |
 | admin_event | 6 | Short presets, longer presets, unlimited, reset |
-| admin_sync | 6 | Validation, four changes, install review |
+| admin_sync | 6 | Patch menu, validation, three changes, replace review |
 | admin_updates | 5 | Status, installed version, available version, check, review |
 | admin_settings | 6 | Two featured controls and two columns of settings |
 | admin_workshop | 3 | Download status, enable downloads, reload review |

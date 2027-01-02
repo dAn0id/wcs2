@@ -1355,7 +1355,7 @@ public partial class MenuCoverageTests : IDisposable
         WriteDefault(Path.Combine("races", "human_alliance.json"), "{\"name\":\"Default\"}", "{\"name\":\"Local\"}");
         menus.OpenAdminMenu(Player);
         Click("Compare Default Configs (2 Pending)");
-        Option("Install All New & Updated (2)");
+        Option("Replace All Pending (2)");
         Option("[NEW] items.json");
         Click("[UPDATED] human_alliance.json");
         Assert.Contains("Overwrite races", Page.Title);
@@ -1368,12 +1368,12 @@ public partial class MenuCoverageTests : IDisposable
         Assert.Contains(Messages, m => m.Contains("Installed default"));
         Assert.Contains("Compare Default Configs (1 Pending)", Page.Title);
 
-        Click("Install All New & Updated (1)");
-        Assert.Contains("Install All 1 Default", Page.Title);
+        Click("Replace All Pending (1)");
+        Assert.Contains("Replace All 1 Default", Page.Title);
         Click("Cancel");
         Assert.Contains("Compare Default Configs (1 Pending)", Page.Title);
-        Click("Install All New & Updated (1)");
-        Click("Yes — Install All (1)");
+        Click("Replace All Pending (1)");
+        Click("Yes — Replace All (1)");
         Assert.Contains("Default", File.ReadAllText(Path.Combine(moduleDir, "configs", "races", "human_alliance.json")));
         Assert.Contains(Messages, m => m.Contains("Installed") && m.Contains("default config"));
         Assert.Equal("WCS Admin — Select Option / Player", Page.Title);
@@ -1952,7 +1952,7 @@ public partial class MenuCoverageTests : IDisposable
         menus.OpenAdminMenu(Player);
         Click("Compare Default Configs (1 Pending)");
         screen.Root = false;
-        ClickStale("Install All New & Updated (1)");
+        ClickStale("Replace All Pending (1)");
         Assert.Equal(2, Messages.Count(m => m.Contains("can sync default configs")));
         Assert.True(File.Exists(Path.Combine(moduleDir, "defaults", "configs", "items.json")));
         Assert.False(File.Exists(Path.Combine(moduleDir, "configs", "items.json")));

@@ -28,7 +28,7 @@ public sealed partial class WcsMenuService
     private readonly IWcsRepository _repo;
     private readonly IEffectsService _effects;
     private readonly UpdateService _updater;
-    private readonly Action<CCSPlayerController?> _reloadWcs;
+    private readonly Action<CCSPlayerController?> _reloadWcs, _reloadAfterPatch;
     private readonly Action<CCSPlayerController?> _validateConfigs;
     // CS2MenuManager treats MenuTime <= 0 as no auto-close timer, keeping admin menus open until explicitly exited
     private const int AdminMenuTime = 0;
@@ -56,7 +56,8 @@ public sealed partial class WcsMenuService
         IEffectsService effects,
         UpdateService updater,
         Action<CCSPlayerController?> reloadWcs,
-        Action<CCSPlayerController?> validateConfigs)
+        Action<CCSPlayerController?> validateConfigs,
+        Action<CCSPlayerController?>? reloadAfterPatch = null)
     {
         _plugin = plugin;
         _config = config;
@@ -67,6 +68,7 @@ public sealed partial class WcsMenuService
         _effects = effects;
         _updater = updater;
         _reloadWcs = reloadWcs;
+        _reloadAfterPatch = reloadAfterPatch ?? reloadWcs;
         _validateConfigs = validateConfigs;
     }
 
@@ -2926,6 +2928,13 @@ public sealed partial class WcsMenuService
 
         var diffs = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory);
         var menu = CreateMenu(admin, $"Compare Default Configs ({diffs.Count} Pending)", prev);
+        void AddPatch()
+        {
+            var patch = menu.AddItem("Patch Missing Keys", (a, _) => OpenPatchMenu(a, menu));
+            SetOptionDescription(menu, patch, "Choose settings, races or shop. Keep existing values.");
+        }
+        bool cards = menu is PanoramaList && Rich(admin);
+        if (!cards || diffs.Count == 0) AddPatch();
 
         if (diffs.Count == 0)
         {
@@ -2937,17 +2946,17 @@ public sealed partial class WcsMenuService
 
         void AddReview()
         {
-            var allOpt = menu.AddItem($"Install All New & Updated ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
-            SetOptionDescription(menu, allOpt, "Install all new/updated defaults & reload races/items.");
+            var allOpt = menu.AddItem($"Replace All Pending ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
+            SetOptionDescription(menu, allOpt, "Replace whole race/shop files. Local edits will be lost.");
         }
 
-        bool cards = menu is PanoramaList && Rich(admin);
         if (!cards) AddReview();
         int change = 0;
         foreach (var diff in diffs)
         {
-            if (cards && change % 4 == 0)
+            if (cards && change % 3 == 0)
             {
+                AddPatch();
                 var validate = menu.AddItem("Validate Configs", (a, _) =>
                 {
                     if (Runtime.IsRoot(_updater, a)) _validateConfigs(a);
@@ -2964,11 +2973,48 @@ public sealed partial class WcsMenuService
                 ? "Not yet installed in configs/ — copy from defaults/."
                 : "Differs from defaults/ — overwrite configs/ with default.");
             ++change;
-            if (cards && (change % 4 == 0 || change == diffs.Count)) AddReview();
+            if (cards && (change % 3 == 0 || change == diffs.Count)) AddReview();
         }
 
         AdminLayout(admin, menu, "admin_sync", "report");
         DisplayAdminMenu(menu, admin, restoreIndex);
+    }
+
+    private void OpenPatchMenu(CCSPlayerController admin, IMenu comparison)
+    {
+        if (!Runtime.IsRoot(_updater, admin)) return;
+        var menu = CreateMenu(admin, "Patch Missing Keys", comparison);
+        void Add(string label, string scope, string description)
+        {
+            var option = menu.AddItem(label, (a, _) =>
+            {
+                if (!Runtime.IsRoot(_updater, a)) return;
+                var confirm = CreateMenu(a, $"Patch {label}? Keep existing values.", menu);
+                confirm.AddItem("Cancel", (p, _) => OpenPatchMenu(p, comparison));
+                var apply = confirm.AddItem("Yes — Patch & Reload", (p, _) =>
+                {
+                    if (!Runtime.IsRoot(_updater, p)) return;
+                    var result = _registry.PatchDefaults(_plugin.ModuleDirectory, _plugin.ModuleVersion, scope);
+                    if (result.Changed > 0) _reloadAfterPatch(p);
+                    _effects.PrintChat(p, result.Message);
+                    if (result.Errors.Count > 0) _effects.PrintChat(p, result.Errors[0]);
+                    OpenSyncDefaultConfigsMenu(p, comparison.PrevMenu);
+                });
+                SetOptionDescription(confirm, apply, description);
+                AdminLayout(a, confirm, "admin_confirm", "report", "back", "refresh");
+                DisplayAdminMenu(confirm, a);
+            });
+            SetOptionDescription(menu, option, description);
+        }
+        Add("All Configs", "all", "Settings, stock races and shop. Only add missing keys.");
+        Add("wcs.json", "wcs", "Add missing top-level settings and help comments.");
+        Add("All Races", "races", "Patch existing default races and matching skills.");
+        Add("Shop Items", "items.json", "Keep prices and patch existing items by key.");
+        foreach (var file in _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory))
+            if (!file.IsNew && file.RelativePath != "items.json")
+                Add(file.DisplayName, file.RelativePath, "Patch this race and its existing skills.");
+        AdminLayout(admin, menu, "admin_sync", "report");
+        DisplayAdminMenu(menu, admin);
     }
 
     private void OpenSingleConfigConfirmMenu(CCSPlayerController admin, RaceRegistry.DefaultConfigDiff diff,
@@ -3017,10 +3063,16 @@ public sealed partial class WcsMenuService
             return;
         }
 
-        var menu = CreateMenu(admin, $"Install All {count} Default Config(s)?", prev);
-        var yesOpt = menu.AddItem($"Yes — Install All ({count}) & Reload", (a, _) =>
+        var menu = CreateMenu(admin, $"Replace All {count} Default Config(s)?", prev);
+        var yesOpt = menu.AddItem($"Yes — Replace All ({count}) & Reload", (a, _) =>
         {
             if (!Runtime.IsRoot(_updater, a)) return;
+            if (_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count != count)
+            {
+                _effects.PrintChat(a, "Config status changed. Review the list again.");
+                OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
+                return;
+            }
             int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
             _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
 

@@ -1,6 +1,6 @@
 namespace WCS2.Core;
 
-/// <summary>Parsed action for <c>wcs_sync_defaults [list|patch|all|&lt;name&gt;]</c>.</summary>
+/// <summary>Parsed action for <c>wcs_sync_defaults [list|patch [scope]|replace [file]|&lt;name&gt;]</c>.</summary>
 public enum SyncDefaultsAction
 {
     List,
@@ -8,6 +8,7 @@ public enum SyncDefaultsAction
     InstallAll,
     InstallOne,
     InvalidName,
+    LegacyAll,
 }
 
 /// <summary>
@@ -21,17 +22,37 @@ public enum SyncDefaultsAction
 public static class DefaultConfigSync
 {
     /// <summary>
-    /// Classifies the raw argument: empty/list, patch and all are keywords
+    /// Classifies the raw argument: empty/list, patch and replace are keywords
     /// (case-insensitive); anything else is a config name that must pass
     /// <see cref="IsSafeQuery"/> before it may reach the file system.
     /// </summary>
-    public static SyncDefaultsAction Classify(string arg)
+    public static SyncDefaultsAction Classify(string arg) => Classify(arg, out _);
+
+    internal static SyncDefaultsAction Classify(string arg, out string scope)
     {
+        arg = arg?.Trim() ?? "";
+        scope = arg;
+        var parts = arg.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 1)
+        {
+            if (parts.Length != 2 || !IsSafeQuery(parts[1])) return SyncDefaultsAction.InvalidName;
+            scope = parts[1];
+            if (parts[0].Equals("patch", StringComparison.OrdinalIgnoreCase)) return SyncDefaultsAction.Patch;
+            if (parts[0].Equals("replace", StringComparison.OrdinalIgnoreCase))
+                return scope.Equals("all", StringComparison.OrdinalIgnoreCase)
+                    ? SyncDefaultsAction.InstallAll : SyncDefaultsAction.InstallOne;
+            return SyncDefaultsAction.InvalidName;
+        }
         if (string.IsNullOrEmpty(arg) || arg.Equals("list", StringComparison.OrdinalIgnoreCase))
             return SyncDefaultsAction.List;
         if (arg.Equals("patch", StringComparison.OrdinalIgnoreCase))
+        {
+            scope = "";
             return SyncDefaultsAction.Patch;
+        }
         if (arg.Equals("all", StringComparison.OrdinalIgnoreCase))
+            return SyncDefaultsAction.LegacyAll;
+        if (arg.Equals("replace", StringComparison.OrdinalIgnoreCase))
             return SyncDefaultsAction.InstallAll;
         return IsSafeQuery(arg) ? SyncDefaultsAction.InstallOne : SyncDefaultsAction.InvalidName;
     }
@@ -144,7 +165,7 @@ public static class DefaultConfigSync
     public static string FormatPendingHeader(int count) => $"Pending default configs ({count}):";
 
     public const string PendingListFooter =
-        "Use 'wcs_sync_defaults patch' to add missing wcs.json keys, or 'wcs_sync_defaults all' / '<name>' to install races/items and reload.";
+        "Use 'wcs_sync_defaults patch [all|races|items|name]' to add missing keys. 'wcs_sync_defaults replace [file]' overwrites whole race/shop files.";
 
     public static string FormatInvalidName(string arg)
         => $"Invalid config name '{arg}' (path traversal and rooted paths are not allowed).";

@@ -345,7 +345,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         _updater = new UpdateService(this, _config, _log) { BeforeInstallAsync = BackupBeforeUpdateAsync };
         _telemetry = new TelemetryService(this, _config, _log, EnsureServerTag, () => _registry.Races.Count);
         ReloadMenuManagerConfig();
-        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig);
+        _menus = new WcsMenuService(this, _config, _registry, _progression, _shop, _repo, _effects, _updater, ReloadWcs, ValidateWcsConfig, ReloadAfterPatch);
 
         _menus.Profiler = _profiler;
         _menus.PrepareBackup = PrepareBackup;
@@ -2741,7 +2741,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         GuardedAddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
 
         // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
-        GuardedAddCommand("wcs_sync_defaults", "List/install default configs or patch missing wcs.json keys (console/root-admin only)", HandleSyncDefaultsCommand);
+        GuardedAddCommand("wcs_sync_defaults", "List, patch missing keys, or replace race and shop files (console/root-admin only)", HandleSyncDefaultsCommand);
 
         // Root-Admin / console / RCON commands for WCS2 server statistics telemetry
         GuardedAddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
@@ -3519,7 +3519,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
     private static readonly string[] RequiredServerTags = ["wcs", "wcs2"];
 
-    // Handles 'wcs_sync_defaults [list|patch|all|<name>]' for root admins and server console/RCON
+    // Handles 'wcs_sync_defaults [list|patch [scope]|replace [file]|<name>]' for root admins and server console/RCON
     private void HandleSyncDefaultsCommand(CCSPlayerController? p, CommandInfo info)
     {
         void Reply(string message, bool isWarning = false)
@@ -3539,7 +3539,12 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         string arg = CleanChatQuery(info);
 
-        var action = DefaultConfigSync.Classify(arg);
+        var action = DefaultConfigSync.Classify(arg, out string scope);
+        if (action == SyncDefaultsAction.LegacyAll)
+        {
+            Reply("No files changed. Use 'wcs_sync_defaults replace' to overwrite race/shop files or 'wcs_sync_defaults patch all' to add missing keys.", true);
+            return;
+        }
         if (action == SyncDefaultsAction.List)
         {
             var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
@@ -3554,15 +3559,10 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
 
         if (action == SyncDefaultsAction.Patch)
         {
-            // WCS-90: only wcs.json is patched (missing top-level keys from the
-            // bundled default); races/items keep the install/sync behavior.
-            bool patchOk = _registry.PatchWcsJsonWithMissingDefaults(
-                ModuleDirectory, $"WCS2 v{ModuleVersion}", out var addedKeys, out string? patchError);
-            ApplyOutcome(PluginReplyLogic.SyncPatchOutcome(
-                patchOk,
-                DefaultConfigSync.FormatPatchFailed(patchError),
-                addedKeys.Count,
-                DefaultConfigSync.FormatPatchSuccess(addedKeys)));
+            var result = _registry.PatchDefaults(ModuleDirectory, ModuleVersion, scope);
+            if (result.Changed > 0) ReloadAfterPatch(p);
+            Reply(result.Message, result.Errors.Count > 0);
+            foreach (var error in result.Errors.Take(3)) Reply(error, true);
             return;
         }
 
@@ -3593,6 +3593,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return;
         }
 
+        arg = scope;
         var pendingDiffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
         var match = DefaultConfigSync.FindMatching(arg, pendingDiffs)
                     ?? DefaultConfigSync.FindMatching(arg, DefaultConfigSync.EnumerateSyncable(ModuleDirectory));
@@ -3989,12 +3990,16 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
     }
 
     // Hot-reloads configs, races, items, gamedata, native tracer, CS2MenuManager config, sv_tags, and rested-XP timer
-    internal void ReloadWcs(CCSPlayerController? caller = null)
+    internal void ReloadWcs(CCSPlayerController? caller = null) => ReloadCore(caller, seed: true);
+
+    internal void ReloadAfterPatch(CCSPlayerController? caller) => ReloadCore(caller, seed: false);
+
+    private void ReloadCore(CCSPlayerController? caller, bool seed)
     {
         if (caller != null && !_menus.IsWcsAdmin(caller)) return;
         AuditAdminAction(caller, "reload", 0UL, PluginReplyLogic.AuditReload);
         string configDir = Path.Combine(ModuleDirectory, "configs");
-        _registry.EnsureConfigsSeeded(ModuleDirectory);
+        if (seed) _registry.EnsureConfigsSeeded(ModuleDirectory);
         _config = _registry.LoadConfig(configDir, fallback: _config);
         if (_config.MultikillXp == 0) _multikills = null;
         _log.SetMinimumLevel(_config.LogLevel);

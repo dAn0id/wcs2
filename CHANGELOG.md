@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Added missing-key patches for races and shop items in `!wcsadmin` and `wcs_sync_defaults patch`. Use `patch all` for settings, races and shop together. The former bare `all` command now prints a hint. Use `replace` for full replacement of pending race and shop files.
+
 ## [4.0.10] - 2027-01-02
 
 - **Trickster – Decoy Blink** equips an existing decoy or checks that a new one reached the inventory before starting the cooldown. The HUD shows the remaining blink window. Blocked landings and expired attempts give feedback. Reused projectile indices no longer suppress later throws.

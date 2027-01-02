@@ -137,6 +137,41 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 >
 > For manual upgrades, keep the hidden fingerprint file created on plugin load. Without a trusted baseline, existing files stay in place and the new bundle becomes the reference for future upgrades. Missing defaults are still seeded. Review outstanding differences with `wcs_sync_defaults list` or **Compare Default Configs**. Use `wcs_sync_defaults <file>` to explicitly restore a default. The HTML race editor refreshes separately.
 
+### Sync default configs
+
+Start with `wcs_sync_defaults list`. WCS2 compares the installed templates in `defaults/configs/` with your active files in `configs/`. **[NEW]** means the active file is missing. **[UPDATED]** means the files differ, which can include your own edits. A patched file can still appear in the list.
+
+#### In game with `!wcsadmin` (recommended)
+
+Open **Configs** as a Root Admin. In the classic menu choose **Compare Default Configs**.
+
+- **Patch Missing Keys** lets you choose **All Configs**, **wcs.json**, **All Races**, **Shop Items** or an individual changed race. Check the selection, then choose **Yes — Patch & Reload** or **Cancel**.
+- Selecting a pending file directly opens an **Install** or **Overwrite** prompt for the whole file. **Replace All Pending** (called **Install All New & Updated** in v4.0.10) applies every pending race and shop file after confirmation.
+
+#### Server console or RCON
+
+Console commands apply immediately. Back up your active files before replacing them.
+
+| Command | Effect |
+| --- | --- |
+| `wcs_sync_defaults list` | Compare races and the shop without writing files. |
+| `wcs_sync_defaults patch` | Add missing top-level settings and help comments in `wcs.json`. |
+| `wcs_sync_defaults patch trickster` | Fill missing fields in the existing Trickster file and its matching skills. |
+| `wcs_sync_defaults patch races` | Patch existing bundled races. Custom-only race files stay untouched. |
+| `wcs_sync_defaults patch items` | Patch existing shop items and keep your prices. |
+| `wcs_sync_defaults patch all` | Patch `wcs.json`, bundled races and the shop in one pass. |
+| `wcs_sync_defaults replace trickster` | Install or replace the entire Trickster file. The existing shortcut `wcs_sync_defaults trickster` also replaces it. |
+| `wcs_sync_defaults replace items` | Replace the entire shop, including local prices and custom items. The shortcut `wcs_sync_defaults items.json` does the same. |
+| `wcs_sync_defaults replace` | Install missing defaults and overwrite all pending bundled race and shop files. Leaves `wcs.json` and custom-only races alone. |
+
+**Keeping a custom price.** Suppose you changed a shop item's `cost` to 900 and a new release adds `max_per_round`. Use `patch items` to add the missing field while keeping 900. With `replace items`, the bundled cost returns and custom-only shop entries disappear.
+
+**How matching works.** WCS2 preserves existing values and comments. Skills and shop items match by `key`, even after reordering. Removed skills, items and actions stay removed. An action can receive missing parameters when its type is unique in both action lists. Repeated action types are skipped. A fixed parameter stays in effect if the template supplies a per-level value for the same setting.
+
+**After patching**, check the summary and run `wcs_reload validate`. Changes are saved per file with a sibling `.bak` backup. One file can fail while others succeed. Check the server log for details. Keep a separate backup before replacing files.
+
+**Upgrading scripts.** Bare `all` prints a migration hint and changes nothing. Use `replace` only when you want complete file replacement. For automatic updates since v4.0.10, WCS2 refreshes unmodified working files against the previous release's defaults. Without a trusted baseline it keeps existing files.
+
 ### Race balance in 4.0.1
 
 | Skill | Rank 1 | Rank 8 |
@@ -324,7 +359,7 @@ Matching patterns do not establish that the engine's calling convention and data
   - `wcs_update stable` or **!wcsadmin > WCS2 Updates** installs the latest stable release when a newer version is available.
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
   - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest stable release (`@css/root` / `admin_steam_ids` / server console / RCON).
-  - `wcs_sync_defaults [list|patch|all|<file>]` — Lists pending `[NEW]`/`[UPDATED]` default configs (`list` / no args), adds top-level keys missing from your `wcs.json` compared to the bundled default (`patch` — existing values and comments are kept, a `wcs.json.bak` backup is written first, safe after skipping versions), installs all (`all`), or installs a specific default race / `items.json` (e.g. `barbarian`, `barbarian.json`, `races/barbarian.json`, `items.json`) from `defaults/configs/` and live-reloads `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_sync_defaults` — Compare, patch or replace defaults as root admin or via server console / RCON. See [Sync default configs](#sync-default-configs).
 
 #### Public community server listing and statistics
 
@@ -407,7 +442,7 @@ bind c ability
 - `wcs_reload [validate]` — Reload `wcs.json`, `defaults/configs/gamedata.json`, `configs/gamedata.override.json`, `items.json`, and all `races/*.json` configs (admin / server console / RCON); pass `validate` for a dry-run without changing live state.
 - `wcs_update_check` — Trigger an immediate async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_update` / `wcs_update_install` — Check GitHub (when needed), download, SHA256-verify, atomically install the latest `WCS2` release, and trigger hot-reload (`@css/root` / `admin_steam_ids` / server console / RCON).
-- `wcs_sync_defaults [list|patch|all|<file>]` — List pending default configs (`list` / no args), patch missing top-level `wcs.json` keys from the bundled default (`patch`, keeps existing values/comments, writes `wcs.json.bak` first), install all (`all`), or install a single default race / `items.json` from `defaults/configs/` (the replaced file is backed up to `<file>.bak` first) and live-reload `WCS2` (`@css/root` / `admin_steam_ids` / server console / RCON).
+- `wcs_sync_defaults` — Compare, patch or replace defaults as root admin or via server console / RCON. See [Sync default configs](#sync-default-configs).
 - `wcs_status` — Print compact diagnostic status (version, content counts, `default_race`, DB size, tracer state, sessions; `@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_db_backup` — Create a timestamped online backup of the SQLite database with rotation (`database_backup_keep`, default 28) (`@css/root` / `admin_steam_ids` / server console / RCON).
 - `wcs_tracetest` — Run a live Source 2 Line + Player-BBox Hull trace self-test from a living T or CT player or bot (`@css/root` / `admin_steam_ids` / server console / RCON; respects `use_native_trace`).
