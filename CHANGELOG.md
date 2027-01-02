@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.10] - 2027-01-02
+
+- **Trickster – Decoy Blink** equips an existing decoy or checks that a new one reached the inventory before starting the cooldown. The HUD shows the remaining blink window. Blocked landings and expired attempts give feedback. Reused projectile indices no longer suppress later throws.
+- **Trickster – Position Swap** ignores the player about to vacate the destination during the first move. Walls, other players and rollback checks still apply.
+- **Race and shop updates** compare each working race file and the whole shop (`configs/items.json`) with the installed defaults before installation and recheck them on load. Unmodified files receive new defaults automatically, with a `.pre-update.bak` backup. Customized files stay in place. Use `wcs_sync_defaults list` to review differences.
+- **Race Builder** applies presets to the selected action when several actions share the same type.
+
+**First upgrade from an older version** — Without a saved baseline, WCS2 preserves existing files and records the bundled defaults for future upgrades. The race and shop JSON templates are unchanged from v4.0.9. Keep `configs/.wcs-defaults.json` when upgrading manually.
+
 ## [4.0.9] - 2027-01-01
 
 - Added the Workshop Cryomancer model for `cryomancer` only. Terrorists use the red variant and Counter-Terrorists use the blue variant. The stock agent remains available when the files or engine checks fail. Existing race configs with an empty `player_model` retain that choice. The HTML Race Builder limits this model to Cryomancer.

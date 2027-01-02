@@ -336,7 +336,7 @@ Matching patterns do not establish that the engine's calling convention and data
 
 Restart your CS2 server and verify in the server console / RCON:
 - `meta list` -> `CounterStrikeSharp` loaded
-- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.9)`
+- `css_plugins list` -> `[#1:LOADED]: "WCS2" (4.0.10)`
 - Server startup logs confirm:
   - `[WCS2] Loaded 20 races across 3 categories.`
   - `[WCS2] Loaded 18 shop items.`
