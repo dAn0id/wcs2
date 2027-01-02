@@ -956,7 +956,7 @@ public sealed class NativePawnTickTests
         Assert.False(state.AirDashJumpedOff);
         Assert.Equal(world.Now + 4f, state.AirDashNextReadyAt, 3);
         Assert.Contains(effects.Calls, c => c.Method == "EmitSound");
-        Assert.Contains(world.ChatMessages, m => m.Contains("dashed"));
+        Assert.Contains(effects.Calls, c => c.Method == "PrintChat" && Equals(c.Args[1], "dashed"));
 
         // Cooldown blocks an immediate second dash.
         world.MovementButtonsValue = 0;

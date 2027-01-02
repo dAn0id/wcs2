@@ -2434,7 +2434,7 @@ public sealed class PlayerStateManager : IPlayerStateManager
 
                         if (!string.IsNullOrWhiteSpace(airDashCfg.Message) && !World.IsBot(player!))
                         {
-                            World.PrintToChat(player!, $" {ChatColors.Green}[WCS]{ChatColors.Default} {airDashCfg.Message}");
+                            _effects.PrintChat(player!, airDashCfg.Message);
                         }
                     }
 

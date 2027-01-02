@@ -78,7 +78,7 @@ public static class PluginCommandLogic
 
     /// <summary>
     /// wcs_update / wcs_update_install accept at most one argument, the
-    /// literal channel name "stable" (case-insensitive, untrimmed).
+    /// legacy argument "stable" (case-insensitive, untrimmed).
     /// </summary>
     public static bool IsValidUpdateInstallArgs(int argCount, string? arg1)
         => argCount <= 2

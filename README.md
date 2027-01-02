@@ -96,7 +96,7 @@ SearchPaths
 
 Both installers enable [Workshop downloads on mount](https://github.com/dAn0id/wcs2/wiki/Workshop-Downloads) for all mounted add-ons.
 
-The installer selects the latest stable WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2/wiki/Metamod-Installer).
+The installer selects the latest WCS2 Linux release and verifies package hashes. CounterStrikeSharp with .NET 10, CS2MenuManager and MultiAddonManager use tested versions. Existing WCS2 installations keep their version. [Requirements, admin access and recovery](https://github.com/dAn0id/wcs2/wiki/Metamod-Installer).
 
 </details>
 
@@ -109,7 +109,7 @@ Stop CS2 and automatic restarts. Back up the server. Run the command from any di
 (setup=$(curl -fsSL https://raw.githubusercontent.com/dAn0id/wcs2/main/setup.sh) && sh -c "$setup")
 ```
 
-The SSH wizard fetches the latest stable WCS2 Linux archive and its SHA-256 digest from GitHub. It verifies the download before extraction. Dependencies stay on tested versions. For existing WCS2 installations, use `wcs_update stable`.
+The SSH wizard fetches the latest WCS2 Linux archive and its SHA-256 digest from GitHub. It verifies the download before extraction. Dependencies stay on tested versions. For existing WCS2 installations, use `wcs_update`.
 
 Use an interactive terminal such as PuTTY with `curl` and CA certificates installed. The [shell launcher](setup.sh) checks for Python 3.9+ and offers to install it on supported systems. When launched as root, the [wizard](setup.py) asks before switching to the owner of `game/csgo` for all server changes.
 
@@ -149,7 +149,7 @@ After a CS2 update, WCS2 checks the loaded `libserver.so` and tries automatic di
 <details>
 <summary><strong>Updating an existing server</strong></summary>
 
-Back up the complete WCS2 directory, including SQLite. Run `wcs_update stable` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0) before upgrading from 2.x.
+Back up the complete WCS2 directory, including SQLite. Run `wcs_update` in the server console, restart CS2 and reconnect. Read the [upgrade guide](https://github.com/dAn0id/wcs2/wiki/Updating-WCS2) before upgrading from 2.x.
 
 </details>
 

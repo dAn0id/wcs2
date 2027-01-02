@@ -3171,7 +3171,7 @@ public sealed partial class WcsMenuService
             };
         }
 
-        menu.AddItem("Update Stable + Reload", (a, opt) =>
+        menu.AddItem("Update WCS2 Now + Reload", (a, opt) =>
         {
             if (!Runtime.IsRoot(_updater, a))
             {
@@ -3193,7 +3193,7 @@ public sealed partial class WcsMenuService
 
         if (menu is PanoramaList updates && Rich(admin))
         {
-            var summary = Card(updates, "Stable Release", "report", null, "Check GitHub before installing", "blue");
+            var summary = Card(updates, "WCS2 Release", "report", null, "Check GitHub before installing", "blue");
             updates.ItemOptions.Remove(summary);
             updates.ItemOptions.Insert(0, summary);
         }

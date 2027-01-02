@@ -53,7 +53,7 @@ public sealed partial class WcsMenuService
             if (root) list.BeforeRender = () => list.Details[opt] = _progression.XpMultiplier.FormatStatus(DateTimeOffset.UtcNow);
         }
         void Settings() => Card(list, "Server Settings", "settings", a => OpenAdminSettingsMenu(a, list), "Models, sounds and damage");
-        void Updates() => Card(list, "Updates", "refresh", root ? a => OpenUpdatesMenu(a, list) : null, root ? "Check stable release" : "Root only");
+        void Updates() => Card(list, "Updates", "refresh", root ? a => OpenUpdatesMenu(a, list) : null, root ? "Check for updates" : "Root only");
         void Configs() => Card(list, "Configs", "report", root ? a => OpenSyncDefaultConfigsMenu(a, list) : null, root ? "Validate and sync" : "Root only");
         void Maintenance() => Card(list, "Maintenance", "map", a => MaintenanceBoard(a, list), "Backup, Workshop & reload");
         if (console) { Updates(); Configs(); Settings(); Maintenance(); Players(); Event(); }

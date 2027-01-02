@@ -3,7 +3,7 @@
   "database_file": "wcs2.sqlite", // SQLite filename in the plugin data folder.
   "database_backup_keep": 28, // Newest verified snapshots to keep across all backup types (minimum 1).
   "database_backup_interval_hours": 6, // Automatic snapshots every 1-168 hours. 0 disables scheduled backups only.
-  "chat_prefix": "[WCS]", // Prefix for WCS chat messages.
+  "chat_prefix": "[WCS2]", // Prefix for WCS chat messages.
   "log_level": "info", // Minimum log level: debug, info, warn or error.
   "performance_profiler_enabled": false, // Log slow WCS2 ticks and SQLite operations locally at warning level.
   "performance_profiler_threshold_ms": 5, // Minimum measured WCS2 time per tick or per SQLite operation in ms (0.1-60000).

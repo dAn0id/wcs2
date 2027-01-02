@@ -75,7 +75,7 @@ public static class PluginReplyLogic
     public const string UpdateCheckStarting = "Checking GitHub for WCS2 updates...";
     public const string UpdateCheckConsoleLine = "[WCS2] Checking GitHub for updates...";
     public const string UpdateBusy = "An update is already in progress.";
-    public const string UpdateUsage = "Usage: wcs_update [stable]";
+    public const string UpdateUsage = "Usage: wcs_update";
     public const string UpdateStarting = "Starting WCS2 update check/install...";
 
     public enum UpdateInstallDecision

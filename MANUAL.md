@@ -56,11 +56,11 @@ The [installer profiles](https://github.com/dAn0id/wcs2/wiki/SSH-Setup#shared-mu
 
 After installation, restart CS2 and reconnect. Run `mm_extra_addons` and `mm_client_extra_addons` in the server console. Verify that `3861001356` appears exactly once in the first list and is absent from the second.
 
-Back up the plugin and SQLite before updating. See the [upgrade and rollback instructions](https://github.com/dAn0id/wcs2/wiki/Upgrading-to-3.0).
+Back up the plugin and SQLite before updating. See the [upgrade and rollback instructions](https://github.com/dAn0id/wcs2/wiki/Updating-WCS2).
 
 ### 2. Download & Extract Prebuilt Release
 
-1. Download the `WCS2-v<version>-linux-x64.zip` (or `.tar.gz`) archive from **[the latest stable release](https://github.com/dAn0id/wcs2/releases/latest)**.
+1. Download the `WCS2-v<version>-linux-x64.zip` (or `.tar.gz`) archive from **[the latest release](https://github.com/dAn0id/wcs2/releases/latest)**.
 2. Extract it into `game/csgo/addons/counterstrikesharp/plugins/` so the directory layout looks like:
    ```text
    game/csgo/addons/counterstrikesharp/
@@ -137,6 +137,10 @@ WCS2 creates `wcs.json.bak` before changing the file. If parsing or backup fails
 >
 > For manual upgrades, keep the hidden fingerprint file created on plugin load. Without a trusted baseline, existing files stay in place and the new bundle becomes the reference for future upgrades. Missing defaults are still seeded. Review outstanding differences with `wcs_sync_defaults list` or **Compare Default Configs**. Use `wcs_sync_defaults <file>` to explicitly restore a default. The HTML race editor refreshes separately.
 
+### Shop health limits
+
+Set `total_max_health` at the top level of a race JSON file. Missing or zero disables the ceiling. Negative values are invalid. Values above 500 produce a warning and are capped at 500. The limit applies to positive shop `health` bonuses, including delayed custom items. At 175 HP with a ceiling of 200, a +50 bonus grants 25 HP. At 225 HP the player keeps 225 HP. Race skills, regeneration and lifesteal keep their own rules.
+
 ### Sync default configs
 
 Start with `wcs_sync_defaults list`. WCS2 compares the installed templates in `defaults/configs/` with your active files in `configs/`. **[NEW]** means the active file is missing. **[UPDATED]** means the files differ, which can include your own edits. A patched file can still appear in the list.
@@ -192,7 +196,7 @@ Console commands apply immediately. Back up your active files before replacing t
 
 Entangling Roots has a 20-second cooldown at every rank. Spirit Walk clears hit slowdown immediately. The outer Toxic Cloud ring matches its damage radius. Restocks keep the equipped weapon selected.
 
-**Existing servers** keep locally customized race files after `wcs_update stable`. Back up the entire WCS2 folder including SQLite before updating. Restart CS2 after the update and run `wcs_sync_defaults list` in the server console.
+**Existing servers** keep locally customized race files after `wcs_update`. Back up the entire WCS2 folder including SQLite before updating. Restart CS2 after the update and run `wcs_sync_defaults list` in the server console.
 
 If you use stock races, run the following commands to replace just these two race files with the bundled versions.
 
@@ -364,9 +368,9 @@ Matching patterns do not establish that the engine's calling convention and data
   - `wcs_export_race <race_key>` — Exports the loaded race definition (active or `[DISABLED]`, incl. skills/actions after seed/sync/reload) as JSON between BEGIN/END markers to the console (read-only; WCS Admin / Root Admin / server console / RCON). Output over the 64k-char cap is reported as an error instead of being truncated.
   - `wcs_dump_player <name|steamid64>` — Dumps an online player's live session as JSON (current race, level/XP/prestige, invested skills with full definitions, active shop items with full item definitions) for troubleshooting a race + item combination (read-only; WCS Admin / Root Admin / server console / RCON; offline players: `wcs_export_player`).
   - `wcs_admin_log [action] [count]` — Displays the latest entries (default 20, range 1-200), optionally filtered by exact action ignoring case (e.g. `wcs_admin_log set_level 10` or `wcs_admin_log 25`) from the local SQLite `admin_log` audit table (`@css/root` / `admin_steam_ids` / server console / RCON).
-  - `wcs_update stable` or **!wcsadmin > WCS2 Updates** installs the latest stable release when a newer version is available.
+  - `wcs_update` or **!wcsadmin > Updates > Update WCS2 Now + Reload** installs the latest release when a newer version is available.
   - `wcs_update_check` — Forces an async GitHub release check (`@css/root` / `admin_steam_ids` / server console / RCON). Root Admins also receive a once-per-map red chat alert on team join when a newer release exists and can download, SHA256-verify, atomically install (preserving `configs/` and `data/`), and trigger CounterStrikeSharp's native `FileSystemWatcher` hot-reload (requires `PluginHotReloadEnabled: true` in `core.json`, or a server restart if disabled) directly from **`!wcsadmin` -> `WCS2 Updates`**.
-  - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest stable release (`@css/root` / `admin_steam_ids` / server console / RCON).
+  - `wcs_update` / `wcs_update_install` — Checks GitHub (if no fresh update result is cached) and immediately downloads, SHA256-verifies, atomically installs, and triggers hot-reload for the latest release (`@css/root` / `admin_steam_ids` / server console / RCON).
   - `wcs_sync_defaults` — Compare, patch or replace defaults as root admin or via server console / RCON. See [Sync default configs](#sync-default-configs).
 
 #### Public community server listing and statistics
@@ -471,7 +475,7 @@ bind c ability
 - `wcs_export_race <race_key>` — Export the loaded race definition (incl. skills/actions) as JSON to the console (read-only; WCS Admin / Root Admin / server console / RCON).
 - `wcs_dump_player <name|steamid64>` — Dump an online player's live race, invested skills and active shop items as JSON (read-only; WCS Admin / Root Admin / server console / RCON).
 - `wcs_admin_log [action] [count]` — Print recent local admin audit log entries (`@css/root` / `admin_steam_ids` / server console / RCON).
-- `wcs2_version` — Print the currently running `WCS2` version (server console / RCON / client console).
+- `wcs2_version` / `wcs_version` — Print the currently running `WCS2` version (server console / RCON / client console).
 
 ---
 

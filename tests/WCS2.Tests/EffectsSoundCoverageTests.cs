@@ -179,7 +179,7 @@ public sealed class EffectsSoundCoverageTests
     {
         var fx = new Fx();
         fx.Service.PrintChat(fx.World.Owner, "hello");
-        Assert.Contains("[WCS]", Assert.Single(fx.World.ChatMessages));
+        Assert.Contains("[WCS2]", Assert.Single(fx.World.ChatMessages));
         Assert.Contains("hello", fx.World.ChatMessages[0]);
 
         fx.World.Bot[2] = true;

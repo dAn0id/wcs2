@@ -65,6 +65,17 @@ public class ShopHealthLimitTests
         Assert.False(ShopHealthLimit.IsHealthPurchase(Gem(-5)));
     }
 
+    [Theory]
+    [InlineData("[WCS]", "[WCS2]")]
+    [InlineData("[Community]", "[Community]")]
+    [InlineData("", "")]
+    public void PrefixMigration(string configured, string expected)
+    {
+        var config = new WcsConfig { ChatPrefix = configured };
+        config.ValidateAndSanitize();
+        Assert.Equal(expected, config.ChatPrefix);
+    }
+
     [Fact]
     public void ValidateLimits()
     {
@@ -79,4 +90,3 @@ public class ShopHealthLimitTests
         Assert.Equal(500, r.TotalMaxHealth);
     }
 }
-

@@ -26,7 +26,7 @@ public sealed class WcsConfig
     public int DatabaseBackupIntervalHours { get; set; } = 6;
 
     [JsonPropertyName("chat_prefix")]
-    public string ChatPrefix { get; set; } = "[WCS]";
+    public string ChatPrefix { get; set; } = "[WCS2]";
 
     // Minimum log verbosity for internal WCS2 services: "debug" | "info" | "warn" | "error".
     // Default "info" preserves standard startup/diagnostic messages; admins can switch live via wcs_reload.
@@ -438,11 +438,13 @@ public sealed class WcsConfig
             DatabaseBackupKeep = 1;
         }
 
+        // Migrate only the former built-in tag. Preserve operator-defined prefixes.
+        if (ChatPrefix == "[WCS]") ChatPrefix = "[WCS2]";
         if (ChatPrefix == null)
         {
-            logger?.LogWarning("[WCS2] Config chat_prefix is null; defaulting to '[WCS]'.");
-            onWarning?.Invoke("chat_prefix", "Null; defaulting to '[WCS]'.");
-            ChatPrefix = "[WCS]";
+            logger?.LogWarning("[WCS2] Config chat_prefix is null; defaulting to '[WCS2]'.");
+            onWarning?.Invoke("chat_prefix", "Null; defaulting to '[WCS2]'.");
+            ChatPrefix = "[WCS2]";
         }
 
         if (!FilteringLogger.TryParseLevel(LogLevel, out _, out string canonicalLogLevel))

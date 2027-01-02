@@ -424,7 +424,7 @@ public sealed class UpdateService : IDisposable
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (!IsStableRelease(root))
-                return CacheResult(MakeError("Expected a published stable WCS2 release.", now), configGen);
+                return CacheResult(MakeError("Expected a published WCS2 release.", now), configGen);
 
             string? tagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(tagName))

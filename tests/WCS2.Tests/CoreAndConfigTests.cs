@@ -272,7 +272,7 @@ public sealed class CoreAndConfigTests : IDisposable
 
         Assert.Equal("undead_scourge", cfg.DefaultRace);
         Assert.Equal("wcs2.sqlite", cfg.DatabaseFile);
-        Assert.Equal("[WCS]", cfg.ChatPrefix);
+        Assert.Equal("[WCS2]", cfg.ChatPrefix);
         Assert.Equal(string.Empty, cfg.ServerTag);
         Assert.Equal("dAn0id/wcs2", cfg.GitHubRepo);
         Assert.Equal(string.Empty, cfg.GitHubToken);

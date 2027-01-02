@@ -3098,7 +3098,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         });
 
         // Version query command (server console, RCON, or player console)
-        GuardedAddCommand("wcs2_version", "Print the currently running WCS2 version", (p, info) =>
+        void ShowVersion(CCSPlayerController? p, CommandInfo info)
         {
             string msg = PluginReplyLogic.FormatVersionConsole(ModuleVersion);
             if (p != null)
@@ -3111,7 +3111,9 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 Logger.LogInformation("{Msg}", msg);
                 Server.PrintToConsole(msg);
             }
-        });
+        }
+        GuardedAddCommand("wcs2_version", "Print the currently running WCS2 version", ShowVersion);
+        GuardedAddCommand("wcs_version", "Alias for wcs2_version", ShowVersion);
 
         // List all loaded and disabled races with keys, categories, required levels, and skill counts (WCS admin/console/RCON, WCS-74)
         GuardedAddCommand("wcs_list_races", "List loaded and disabled WCS2 races with keys and requirements (WCS admin/console/RCON)", (p, info) =>

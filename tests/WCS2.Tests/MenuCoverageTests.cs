@@ -1431,11 +1431,11 @@ public partial class MenuCoverageTests : IDisposable
         Assert.Equal(1, screen.UpdateChecks); // already checking: no second trigger
         Screen.SetField(updater, "_manualChecks", 0);
 
-        Click("Update Stable + Reload");
+        Click("Update WCS2 Now + Reload");
         Assert.Contains("Confirm Update (v3.7.0)", Page.Title);
         Click("Cancel");
         Assert.Contains("WCS2 Updates (Current v", Page.Title);
-        Click("Update Stable + Reload");
+        Click("Update WCS2 Now + Reload");
         Click("Yes — Download, Verify & Reload (v3.7.0)");
         Assert.Equal(1, screen.UpdateInstalls);
 
@@ -1443,7 +1443,7 @@ public partial class MenuCoverageTests : IDisposable
         menus.OpenAdminMenu(Player);
         Click("WCS2 Updates");
         Option("Status: Update currently in progress...");
-        var install = Option("Update Stable + Reload");
+        var install = Option("Update WCS2 Now + Reload");
         install.OnSelect!(Player, install);
         Assert.Contains(Messages, m => m.Contains("already in progress"));
         Assert.Equal(1, screen.UpdateInstalls);
