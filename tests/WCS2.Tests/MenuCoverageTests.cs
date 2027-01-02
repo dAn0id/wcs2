@@ -1358,10 +1358,13 @@ public partial class MenuCoverageTests : IDisposable
         Option("Replace All Pending (2)");
         Option("[NEW] items.json");
         Click("[UPDATED] human_alliance.json");
-        Assert.Contains("Overwrite races", Page.Title);
+        Option("Patch");
+        Option("Reject");
+        Option("Replace");
         Click("Cancel");
         Assert.Contains("Compare Default Configs (2 Pending)", Page.Title);
         Click("[NEW] items.json");
+        Click("Install");
         Assert.Contains("Install items.json?", Page.Title);
         Click("Yes - Install & Reload");
         Assert.True(File.Exists(Path.Combine(moduleDir, "configs", "items.json")));
@@ -1386,6 +1389,7 @@ public partial class MenuCoverageTests : IDisposable
         OpenAdmin(root: true);
         Click("Compare Default Configs (1 Pending)");
         Click("[NEW] items.json");
+        Click("Install");
         // Someone installed it while the confirmation was open.
         File.WriteAllText(Path.Combine(moduleDir, "configs", "items.json"), "[]");
         Click("Yes - Install & Reload");

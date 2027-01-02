@@ -306,7 +306,7 @@ public sealed class PluginReplyLogicTests
     [Fact]
     public void SyncOutcomes_ReloadOnlyOnSuccess_WarningsOnFailure()
     {
-        Assert.Equal(["All default configs are up to date."],
+        Assert.Equal(["No pending changes. Use 'wcs_sync_defaults reviewed' for reviewed differences."],
             PluginReplyLogic.SyncListReplies(0, "header", [], "footer"));
         Assert.Equal(["header", "a", "b", "footer"],
             PluginReplyLogic.SyncListReplies(2, "header", ["a", "b"], "footer"));

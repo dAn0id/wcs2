@@ -2497,10 +2497,11 @@ public sealed partial class WcsMenuService
             if (menu is PanoramaList list)
                 list.BeforeRender = () => updates.Text = UpdateLabel();
 
-            int diffCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
+            var changes = _registry.ReadChanges(_plugin.ModuleDirectory);
+            int diffCount = changes.Count(f => f.Review == null);
             string syncLabel = diffCount > 0
                 ? $"Compare Default Configs ({diffCount} Pending)"
-                : "Compare Default Configs (Up to Date)";
+                : changes.Count > 0 ? "Compare Default Configs (Reviewed)" : "Compare Default Configs (Up to Date)";
             menu.AddItem(syncLabel, (a, _) => OpenSyncDefaultConfigsMenu(a, menu));
 
             var (mult, rem) = _progression.XpMultiplier.GetStatus(DateTimeOffset.UtcNow);
@@ -2918,7 +2919,7 @@ public sealed partial class WcsMenuService
     }
 
     // Lists new or diverged files in defaults/configs/ and allows root admins to install individually or in bulk
-    private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null, int? restoreIndex = null)
+    private void OpenSyncDefaultConfigsMenu(CCSPlayerController admin, IMenu? prev = null, int? restoreIndex = null, bool reviewed = false)
     {
         if (!Runtime.IsRoot(_updater, admin))
         {
@@ -2926,19 +2927,25 @@ public sealed partial class WcsMenuService
             return;
         }
 
-        var diffs = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory);
-        var menu = CreateMenu(admin, $"Compare Default Configs ({diffs.Count} Pending)", prev);
+        var changes = _registry.ReadChanges(_plugin.ModuleDirectory);
+        var diffs = changes.Where(f => (f.Review != null) == reviewed).ToList();
+        var menu = CreateMenu(admin, reviewed ? $"Reviewed Changes ({diffs.Count})" : $"Compare Default Configs ({diffs.Count} Pending)", prev);
+        if (reviewed || changes.Count > diffs.Count)
+        {
+            menu.AddItem(reviewed ? "Back to Pending" : $"Reviewed Changes ({changes.Count - diffs.Count})",
+                (p, _) => OpenSyncDefaultConfigsMenu(p, prev, reviewed: !reviewed));
+        }
         void AddPatch()
         {
             var patch = menu.AddItem("Patch Missing Keys", (a, _) => OpenPatchMenu(a, menu));
             SetOptionDescription(menu, patch, "Choose settings, races or shop. Keep existing values.");
         }
         bool cards = menu is PanoramaList && Rich(admin);
-        if (!cards || diffs.Count == 0) AddPatch();
+        if (!reviewed && (!cards || diffs.Count == 0)) AddPatch();
 
         if (diffs.Count == 0)
         {
-            menu.AddItem("All Default Races & Items Are Up to Date", (_, _) => { }, DisableOption.DisableShowNumber);
+            menu.AddItem(reviewed ? "No reviewed differences" : changes.Count > 0 ? "No pending changes" : "All Default Races & Items Are Up to Date", (_, _) => { }, DisableOption.DisableShowNumber);
             AdminLayout(admin, menu, "admin_sync", "report");
             DisplayAdminMenu(menu, admin);
             return;
@@ -2946,16 +2953,19 @@ public sealed partial class WcsMenuService
 
         void AddReview()
         {
-            var allOpt = menu.AddItem($"Replace All Pending ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs.Count, menu));
+            var allOpt = menu.AddItem($"Replace All Pending ({diffs.Count})", (a, _) => OpenSyncAllConfirmMenu(a, diffs, menu));
             SetOptionDescription(menu, allOpt, "Replace whole race/shop files. Local edits will be lost.");
         }
 
-        if (!cards) AddReview();
+        if (!cards && !reviewed) AddReview();
+        int perPage = changes.Count > diffs.Count ? 2 : 3;
         int change = 0;
         foreach (var diff in diffs)
         {
-            if (cards && change % 3 == 0)
+            if (cards && !reviewed && change % perPage == 0)
             {
+                if (change > 0 && perPage == 2)
+                    menu.AddItem($"Reviewed Changes ({changes.Count - diffs.Count})", (p, _) => OpenSyncDefaultConfigsMenu(p, prev, reviewed: true));
                 AddPatch();
                 var validate = menu.AddItem("Validate Configs", (a, _) =>
                 {
@@ -2966,18 +2976,18 @@ public sealed partial class WcsMenuService
             }
             var d = diff;
             int itemIndex = menu.ItemOptions.Count;
-            string tag = d.IsNew ? "[NEW]" : "[UPDATED]";
+            string tag = reviewed ? $"[{d.Review}]" : d.IsNew ? "[NEW]" : "[UPDATED]";
             var opt = menu.AddItem($"{tag} {d.DisplayName}", (a, _) =>
-                OpenSingleConfigConfirmMenu(a, d, menu, itemIndex));
+                OpenConfigDecision(a, d, menu, itemIndex));
             SetOptionDescription(menu, opt, d.IsNew
                 ? "Not yet installed in configs/ — copy from defaults/."
-                : "Differs from defaults/ — overwrite configs/ with default.");
+                : "Preview differences, patch, replace or reject.");
             ++change;
-            if (cards && (change % 3 == 0 || change == diffs.Count)) AddReview();
+            if (cards && !reviewed && (change % perPage == 0 || change == diffs.Count)) AddReview();
         }
 
         AdminLayout(admin, menu, "admin_sync", "report");
-        DisplayAdminMenu(menu, admin, restoreIndex);
+        DisplayAdminMenu(menu, admin, Math.Min(restoreIndex ?? 0, menu.ItemOptions.Count - 1));
     }
 
     private void OpenPatchMenu(CCSPlayerController admin, IMenu comparison)
@@ -3017,46 +3027,90 @@ public sealed partial class WcsMenuService
         DisplayAdminMenu(menu, admin);
     }
 
-    private void OpenSingleConfigConfirmMenu(CCSPlayerController admin, RaceRegistry.DefaultConfigDiff diff,
+    private void OpenConfigDecision(CCSPlayerController admin, RaceRegistry.DefaultConfigDiff diff,
         IMenu comparison, int itemIndex)
     {
         if (!Runtime.IsRoot(_updater, admin)) return;
+        var menu = CreateMenu(admin, diff.DisplayName, comparison);
+        var changes = GameplayConfigPatcher.Preview(diff);
+        void Return(CCSPlayerController p) =>
+            OpenSyncDefaultConfigsMenu(p, comparison.PrevMenu, restoreIndex: itemIndex, reviewed: diff.Review != null);
 
-        string action = diff.IsNew ? "Install" : "Overwrite";
-        var menu = CreateMenu(admin, $"{action} {diff.RelativePath}?", comparison);
-        menu.AddItem("Cancel", (a, _) =>
-            OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: itemIndex));
-        var confirm = menu.AddItem($"Yes - {action} & Reload", (a, _) =>
+        var preview = menu.AddItem($"View Changes ({changes.Count})", (a, _) =>
         {
             if (!Runtime.IsRoot(_updater, a)) return;
-            // A file listed as new may have been created while the prompt was open.
-            if (!_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Contains(diff))
+            var details = CreateMenu(a, $"Working → Default · {diff.DisplayName}", menu);
+            details.AddItem("Back to decision", (p, _) => OpenConfigDecision(p, diff, comparison, itemIndex));
+            foreach (var change in changes.Take(12))
             {
-                _effects.PrintChat(a, "Config status changed. Review the list again.");
-                OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: itemIndex);
-                return;
+                string label = $"[{change.Mode}] {change.Path}";
+                if (details is not PanoramaList) label += ": " + change.Values;
+                var row = details.AddItem(label, (_, _) => { }, DisableOption.DisableShowNumber);
+                SetOptionDescription(details, row, change.Values);
             }
-
-            bool ok = _registry.InstallDefaultConfig(_plugin.ModuleDirectory, diff);
-            _effects.PrintChat(a, ok
-                ? $"Installed default {ChatColors.Green}{diff.RelativePath}{ChatColors.Default} and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items)."
-                : $"Failed installing {diff.RelativePath}. Check server logs.");
-
-            int remaining = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;
-            if (remaining > 0)
-                OpenSyncDefaultConfigsMenu(a, comparison.PrevMenu, restoreIndex: Math.Min(itemIndex, remaining));
-            else
-                OpenAdminMenu(a, comparison.PrevMenu?.PrevMenu);
+            if (changes.Count > 12)
+                details.AddItem($"+ {changes.Count - 12} more. Compare files for details.", (_, _) => { }, DisableOption.DisableShowNumber);
+            AdminLayout(a, details, "admin_sync", "report");
+            DisplayAdminMenu(details, a);
         });
-        SetOptionDescription(menu, confirm, diff.IsNew
-            ? $"Create configs/{diff.RelativePath} from the bundled default."
-            : $"Replace configs/{diff.RelativePath} with the default. Local changes will be lost.");
-        AdminLayout(admin, menu, "admin_confirm", "report", "back", "refresh");
+        SetOptionDescription(menu, preview, "Working → default. Preview up to 12 changes.");
+        var sample = menu.AddItem(changes[0].ToString(), (_, _) => { }, DisableOption.DisableShowNumber);
+        SetOptionDescription(menu, sample, changes.Count > 1 ? changes[1].ToString() : "Select View Changes for details.");
+
+        void Add(string action, string help)
+        {
+            var option = menu.AddItem(action, (a, _) =>
+            {
+                if (!Runtime.IsRoot(_updater, a)) return;
+                var confirm = CreateMenu(a, $"{action} {diff.RelativePath}?", menu);
+                confirm.AddItem("Cancel", (p, _) => OpenConfigDecision(p, diff, comparison, itemIndex));
+                string label = action == "Reject" ? "Yes - Reject" : $"Yes - {action} & Reload";
+                var yes = confirm.AddItem(label, (p, _) =>
+                {
+                    if (!Runtime.IsRoot(_updater, p)) return;
+                    if (!_registry.ReadChanges(_plugin.ModuleDirectory).Contains(diff))
+                    {
+                        _effects.PrintChat(p, "Config status changed. Review the list again.");
+                        Return(p);
+                        return;
+                    }
+                    if (action == "Reject")
+                    {
+                        bool saved = _registry.RejectDefault(_plugin.ModuleDirectory, diff);
+                        _effects.PrintChat(p, saved ? "Rejected. The working file was left unchanged." : "Could not save this decision.");
+                    }
+                    else if (action == "Patch")
+                    {
+                        var result = _registry.PatchDefaults(_plugin.ModuleDirectory, _plugin.ModuleVersion, diff.RelativePath);
+                        if (result.Changed > 0) _reloadAfterPatch(p);
+                        _effects.PrintChat(p, result.Message);
+                        if (result.Errors.Count > 0) _effects.PrintChat(p, result.Errors[0]);
+                    }
+                    else
+                    {
+                        bool ok = _registry.InstallDefaultConfig(_plugin.ModuleDirectory, diff);
+                        if (ok) _reloadAfterPatch(p);
+                        _effects.PrintChat(p, ok ? $"Installed default {diff.RelativePath}." : "Replacement failed. Check logs.");
+                    }
+                    Return(p);
+                });
+                SetOptionDescription(confirm, yes, help);
+                AdminLayout(a, confirm, "admin_confirm", "report", "back", "refresh");
+                DisplayAdminMenu(confirm, a);
+            });
+            SetOptionDescription(menu, option, help);
+        }
+        if (!diff.IsNew) Add("Patch", "Add missing keys. Keep local values and mark reviewed.");
+        Add(diff.IsNew ? "Install" : "Replace", diff.IsNew ? "Install the missing file." : "Overwrite this whole file. Local edits will be lost.");
+        if (diff.Review != "Reject") Add("Reject", "Keep this file unchanged. Hide this difference.");
+        menu.AddItem("Cancel", (p, _) => Return(p));
+        AdminLayout(admin, menu, "admin_sync", "report");
         DisplayAdminMenu(menu, admin);
     }
 
-    private void OpenSyncAllConfirmMenu(CCSPlayerController admin, int count, IMenu? prev = null)
+    private void OpenSyncAllConfirmMenu(CCSPlayerController admin, List<RaceRegistry.DefaultConfigDiff> expected, IMenu? prev = null)
     {
+        int count = expected.Count;
         if (!Runtime.IsRoot(_updater, admin))
         {
             _effects.PrintChat(admin, "Only Root Admins (@css/root or admin_steam_ids) can sync default configs.");
@@ -3067,13 +3121,14 @@ public sealed partial class WcsMenuService
         var yesOpt = menu.AddItem($"Yes — Replace All ({count}) & Reload", (a, _) =>
         {
             if (!Runtime.IsRoot(_updater, a)) return;
-            if (_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count != count)
+            if (!_registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).SequenceEqual(expected))
             {
                 _effects.PrintChat(a, "Config status changed. Review the list again.");
                 OpenSyncDefaultConfigsMenu(a, prev?.PrevMenu);
                 return;
             }
             int installed = _registry.InstallAllDefaultConfigs(_plugin.ModuleDirectory);
+            if (installed > 0) _reloadAfterPatch(a);
             _effects.PrintChat(a, $"Installed {ChatColors.Green}{installed}{ChatColors.Default} default config(s) and reloaded ({_registry.Races.Count} races, {_registry.Items.Count} items).");
 
             int remainingCount = _registry.GetDefaultConfigDiffs(_plugin.ModuleDirectory).Count;

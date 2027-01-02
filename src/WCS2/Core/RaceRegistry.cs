@@ -156,57 +156,14 @@ public sealed partial class RaceRegistry
         string DisplayName,
         string SourcePath,
         string TargetPath,
-        bool IsNew);
+        bool IsNew)
+    {
+        internal string Revision { get; init; } = "";
+        internal string? Review { get; init; }
+    }
 
     private static string NormalizeConfigText(string path)
         => File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd();
-
-    // Compares bundled defaults/configs against live configs using newline-normalized text to flag new or modified files
-    public List<DefaultConfigDiff> GetDefaultConfigDiffs(string moduleDir)
-    {
-        var diffs = new List<DefaultConfigDiff>();
-        string defaultsDir = Path.Combine(moduleDir, "defaults", "configs");
-        string liveDir = Path.Combine(moduleDir, "configs");
-        if (!Directory.Exists(defaultsDir))
-            return diffs;
-
-        void CheckFile(string relPath, string displayName)
-        {
-            string src = Path.Combine(defaultsDir, relPath);
-            if (!File.Exists(src)) return;
-            string dst = Path.Combine(liveDir, relPath);
-            if (!File.Exists(dst))
-            {
-                diffs.Add(new DefaultConfigDiff(relPath, displayName, src, dst, IsNew: true));
-                return;
-            }
-            try
-            {
-                if (!string.Equals(NormalizeConfigText(src), NormalizeConfigText(dst), StringComparison.Ordinal))
-                    diffs.Add(new DefaultConfigDiff(relPath, displayName, src, dst, IsNew: false));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[WCS2] Failed comparing default config {RelPath}.", relPath);
-            }
-        }
-
-        // Shop items config
-        CheckFile("items.json", "items.json (Shop Items)");
-
-        // Default race configs
-        string defaultRacesDir = Path.Combine(defaultsDir, "races");
-        if (Directory.Exists(defaultRacesDir))
-        {
-            foreach (var srcFile in Directory.GetFiles(defaultRacesDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-            {
-                string fileName = Path.GetFileName(srcFile);
-                CheckFile(Path.Combine("races", fileName), fileName);
-            }
-        }
-
-        return diffs;
-    }
 
     // Copies the current file to <path>.bak (atomic tmp + rename) before it is
     // overwritten, so admin customizations are never silently destroyed (M13).
@@ -261,6 +218,8 @@ public sealed partial class RaceRegistry
             if (!File.Exists(diff.SourcePath))
                 return false;
             CopyDefaultConfigFile(diff.SourcePath, diff.TargetPath);
+            string stock = NormalizeConfigText(diff.SourcePath);
+            Remember(moduleDir, diff, ReviewAction.Replace, Revision(stock, stock));
             LoadAll(Path.Combine(moduleDir, "configs"));
             _logger.LogInformation("[WCS2] Installed default config {RelPath} and reloaded races/items.", diff.RelativePath);
             return true;
@@ -282,6 +241,8 @@ public sealed partial class RaceRegistry
             {
                 if (!File.Exists(diff.SourcePath)) continue;
                 CopyDefaultConfigFile(diff.SourcePath, diff.TargetPath);
+                string stock = NormalizeConfigText(diff.SourcePath);
+                Remember(moduleDir, diff, ReviewAction.Replace, Revision(stock, stock));
                 installed++;
             }
             catch (Exception ex)

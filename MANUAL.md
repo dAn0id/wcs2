@@ -146,7 +146,12 @@ Start with `wcs_sync_defaults list`. WCS2 compares the installed templates in `d
 Open **Configs** as a Root Admin. In the classic menu choose **Compare Default Configs**.
 
 - **Patch Missing Keys** lets you choose **All Configs**, **wcs.json**, **All Races**, **Shop Items** or an individual changed race. Check the selection, then choose **Yes — Patch & Reload** or **Cancel**.
-- Selecting a pending file directly opens an **Install** or **Overwrite** prompt for the whole file. **Replace All Pending** (called **Install All New & Updated** in v4.0.10) applies every pending race and shop file after confirmation.
+- Select a file and open **View Changes**. Up to 12 differences show the working value on the left and the bundled value on the right. **Patch** fills missing fields while keeping your values. **Replace** overwrites the entire file, including the fields marked Patch. For a missing file choose **Install**. **Reject** keeps the working file unchanged. Confirm your choice or cancel without recording a decision.
+- **Reviewed Changes** shows accepted or rejected files that still differ. Open a file here to reconsider your decision. If the files match after a replacement, there is no remaining difference to display.
+
+Decisions apply to all admins on this server and survive restarts in `configs/.wcs-config-reviews.json`. A change to either the working file or the template brings the entry back. **Replace All Pending**, **All Races** and **All Configs** skip reviewed differences. A command naming a specific file can still patch or replace it.
+
+For example, `[Patch] team_limit: missing → 0` means Patch can add that setting. `[Replace] belt.cost: 900 → 1800` means Patch keeps your price. Long values are shortened. Compare the files directly before replacing them if you need every detail.
 
 #### Server console or RCON
 
@@ -154,12 +159,15 @@ Console commands apply immediately. Back up your active files before replacing t
 
 | Command | Effect |
 | --- | --- |
-| `wcs_sync_defaults list` | Compare races and the shop without writing files. |
+| `wcs_sync_defaults list` | List pending races and shop changes. |
+| `wcs_sync_defaults diff trickster` | Preview up to 12 differences for Trickster, including reviewed changes. Use `diff items` for the shop. |
+| `wcs_sync_defaults reject trickster` | Hide this difference without editing the race. Use `reject items` for the shop. |
+| `wcs_sync_defaults reviewed` | List reviewed differences and decisions. |
 | `wcs_sync_defaults patch` | Add missing top-level settings and help comments in `wcs.json`. |
 | `wcs_sync_defaults patch trickster` | Fill missing fields in the existing Trickster file and its matching skills. |
-| `wcs_sync_defaults patch races` | Patch existing bundled races. Custom-only race files stay untouched. |
+| `wcs_sync_defaults patch races` | Patch pending bundled races. Custom-only race files stay untouched. |
 | `wcs_sync_defaults patch items` | Patch existing shop items and keep your prices. |
-| `wcs_sync_defaults patch all` | Patch `wcs.json`, bundled races and the shop in one pass. |
+| `wcs_sync_defaults patch all` | Patch `wcs.json` and pending race and shop files in one pass. |
 | `wcs_sync_defaults replace trickster` | Install or replace the entire Trickster file. The existing shortcut `wcs_sync_defaults trickster` also replaces it. |
 | `wcs_sync_defaults replace items` | Replace the entire shop, including local prices and custom items. The shortcut `wcs_sync_defaults items.json` does the same. |
 | `wcs_sync_defaults replace` | Install missing defaults and overwrite all pending bundled race and shop files. Leaves `wcs.json` and custom-only races alone. |

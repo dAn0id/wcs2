@@ -414,7 +414,7 @@ public static class PluginReplyLogic
         int diffCount, string header, IReadOnlyList<string> pendingLines, string footer)
     {
         if (diffCount == 0)
-            return ["All default configs are up to date."];
+            return ["No pending changes. Use 'wcs_sync_defaults reviewed' for reviewed differences."];
         var replies = new List<string> { header };
         replies.AddRange(pendingLines);
         replies.Add(footer);
@@ -434,7 +434,7 @@ public static class PluginReplyLogic
     /// <summary>Install-all pre-check: a reply when nothing is pending, else null to proceed.</summary>
     public static SyncOutcome? SyncInstallAllPreCheck(int diffCount)
         => diffCount == 0
-            ? new SyncOutcome(false, "All default configs are up to date.", false)
+            ? new SyncOutcome(false, "No pending changes. Use 'wcs_sync_defaults reviewed' for reviewed differences.", false)
             : null;
 
     public static SyncOutcome SyncInstallAllOutcome(int installed, string successMessage)

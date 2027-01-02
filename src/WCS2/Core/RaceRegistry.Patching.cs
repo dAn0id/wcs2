@@ -25,14 +25,13 @@ public sealed partial class RaceRegistry
         {
             if (target is not ("" or "wcs" or "wcs.json"))
             {
-                var defaults = DefaultConfigSync.EnumerateSyncable(moduleDir);
-                if (target == "all") files.AddRange(defaults);
-                else if (target == "races") files.AddRange(defaults.Where(d => d.RelativePath != "items.json"));
+                if (target is "all" or "races")
+                    files.AddRange(GetDefaultConfigDiffs(moduleDir)
+                        .Where(f => target == "all" || f.RelativePath != "items.json"));
                 else if (DefaultConfigSync.IsSafeQuery(scope) &&
-                         DefaultConfigSync.FindMatching(scope, defaults) is { } one)
+                         DefaultConfigSync.FindMatching(scope, DefaultConfigSync.EnumerateSyncable(moduleDir)) is { } one)
                     files.Add(one);
                 else return new(0, 0, [DefaultConfigSync.FormatNoMatch(scope)]);
-                if (files.Count == 0) errors.Add("No bundled race or shop files found for this scope.");
             }
             if (target is "" or "wcs" or "wcs.json" or "all")
             {
@@ -47,7 +46,9 @@ public sealed partial class RaceRegistry
         {
             try
             {
-                int count = PatchGameplayFile(file);
+                int count = PatchGameplayFile(file, out string revision);
+                if (!Remember(moduleDir, file, ReviewAction.Patch, revision))
+                    errors.Add($"Could not save review for {file.RelativePath}.");
                 if (count == 0) continue;
                 added += count;
                 changed++;
@@ -62,7 +63,7 @@ public sealed partial class RaceRegistry
         return new(changed, added, errors);
     }
 
-    private static int PatchGameplayFile(DefaultConfigDiff file)
+    private static int PatchGameplayFile(DefaultConfigDiff file, out string revision)
     {
         string path = file.TargetPath;
         if (file.IsNew) throw new InvalidDataException("No live file. Use replace to install it.");
@@ -75,7 +76,9 @@ public sealed partial class RaceRegistry
         var encoding = new UTF8Encoding(bom, throwOnInvalidBytes: true);
         string live = encoding.GetString(bytes.AsSpan(bom ? 3 : 0));
         bool shop = file.RelativePath == "items.json";
-        var patch = GameplayConfigPatcher.Merge(live, File.ReadAllText(file.SourcePath), shop);
+        string template = File.ReadAllText(file.SourcePath);
+        var patch = GameplayConfigPatcher.Merge(live, template, shop);
+        revision = Revision(template, patch.Text);
         if (patch.Added == 0) return 0;
 
         if (shop) JsonSerializer.Deserialize<List<ItemDefinition>>(patch.Text, JsonOpts);

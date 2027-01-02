@@ -1,6 +1,6 @@
 namespace WCS2.Core;
 
-/// <summary>Parsed action for <c>wcs_sync_defaults [list|patch [scope]|replace [file]|&lt;name&gt;]</c>.</summary>
+/// <summary>Parsed action for <c>wcs_sync_defaults [list|reviewed|diff file|reject file|patch [scope]|replace [file]|&lt;name&gt;]</c>.</summary>
 public enum SyncDefaultsAction
 {
     List,
@@ -9,6 +9,9 @@ public enum SyncDefaultsAction
     InstallOne,
     InvalidName,
     LegacyAll,
+    Diff,
+    Reject,
+    Reviewed,
 }
 
 /// <summary>
@@ -37,6 +40,8 @@ public static class DefaultConfigSync
         {
             if (parts.Length != 2 || !IsSafeQuery(parts[1])) return SyncDefaultsAction.InvalidName;
             scope = parts[1];
+            if (parts[0].Equals("diff", StringComparison.OrdinalIgnoreCase)) return SyncDefaultsAction.Diff;
+            if (parts[0].Equals("reject", StringComparison.OrdinalIgnoreCase)) return SyncDefaultsAction.Reject;
             if (parts[0].Equals("patch", StringComparison.OrdinalIgnoreCase)) return SyncDefaultsAction.Patch;
             if (parts[0].Equals("replace", StringComparison.OrdinalIgnoreCase))
                 return scope.Equals("all", StringComparison.OrdinalIgnoreCase)
@@ -50,6 +55,9 @@ public static class DefaultConfigSync
             scope = "";
             return SyncDefaultsAction.Patch;
         }
+        if (arg.Equals("reviewed", StringComparison.OrdinalIgnoreCase)) return SyncDefaultsAction.Reviewed;
+        if (arg.Equals("diff", StringComparison.OrdinalIgnoreCase) || arg.Equals("reject", StringComparison.OrdinalIgnoreCase))
+            return SyncDefaultsAction.InvalidName;
         if (arg.Equals("all", StringComparison.OrdinalIgnoreCase))
             return SyncDefaultsAction.LegacyAll;
         if (arg.Equals("replace", StringComparison.OrdinalIgnoreCase))
@@ -165,7 +173,7 @@ public static class DefaultConfigSync
     public static string FormatPendingHeader(int count) => $"Pending default configs ({count}):";
 
     public const string PendingListFooter =
-        "Use 'wcs_sync_defaults patch [all|races|items|name]' to add missing keys. 'wcs_sync_defaults replace [file]' overwrites whole race/shop files.";
+        "Use 'wcs_sync_defaults diff <file>', 'wcs_sync_defaults patch [scope]', 'reject <file>' or 'reviewed'. Replace overwrites files.";
 
     public static string FormatInvalidName(string arg)
         => $"Invalid config name '{arg}' (path traversal and rooted paths are not allowed).";

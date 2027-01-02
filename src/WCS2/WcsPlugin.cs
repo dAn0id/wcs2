@@ -2741,7 +2741,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
         GuardedAddCommand("wcs_update_install", "Check GitHub and install the latest WCS2 release (console/root-admin only)", UpdateInstallCmd);
 
         // Root-Admin / console / RCON command to list or sync default configs from defaults/configs/
-        GuardedAddCommand("wcs_sync_defaults", "List, patch missing keys, or replace race and shop files (console/root-admin only)", HandleSyncDefaultsCommand);
+        GuardedAddCommand("wcs_sync_defaults", "List, diff, patch, replace, reject or show reviewed config changes (console/root-admin only)", HandleSyncDefaultsCommand);
 
         // Root-Admin / console / RCON commands for WCS2 server statistics telemetry
         GuardedAddCommand("wcs_telemetry_status", "Show WCS2 telemetry status (console/root-admin only)", (p, info) =>
@@ -3545,6 +3545,27 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             Reply("No files changed. Use 'wcs_sync_defaults replace' to overwrite race/shop files or 'wcs_sync_defaults patch all' to add missing keys.", true);
             return;
         }
+        if (action == SyncDefaultsAction.Reviewed)
+        {
+            var reviewed = _registry.ReadChanges(ModuleDirectory).Where(f => f.Review != null).ToList();
+            Reply($"Reviewed differences ({reviewed.Count}):");
+            foreach (var file in reviewed) Reply($"[{file.Review}] {file.RelativePath}");
+            return;
+        }
+        if (action is SyncDefaultsAction.Diff or SyncDefaultsAction.Reject)
+        {
+            var file = DefaultConfigSync.FindMatching(scope, _registry.ReadChanges(ModuleDirectory));
+            if (file == null) { Reply(DefaultConfigSync.FormatNoMatch(scope), true); return; }
+            if (action == SyncDefaultsAction.Diff)
+            {
+                Reply($"{file.RelativePath} — working → default. Replace overwrites the entire file.");
+                foreach (string line in GameplayConfigPatcher.PreviewLines(file)) Reply(line);
+            }
+            else if (_registry.RejectDefault(ModuleDirectory, file))
+                Reply($"Rejected {file.RelativePath}. Working file unchanged.");
+            else Reply("Already reviewed or unable to save decision. Check wcs_sync_defaults reviewed.", true);
+            return;
+        }
         if (action == SyncDefaultsAction.List)
         {
             var diffs = _registry.GetDefaultConfigDiffs(ModuleDirectory);
@@ -3582,7 +3603,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
                 ApplyOutcome(PluginReplyLogic.SyncInstallAllOutcome(installed, string.Empty));
                 return;
             }
-            ReloadWcs(p);
+            ReloadAfterPatch(p);
             Reply(DefaultConfigSync.FormatInstallAllSuccess(installed, _registry.Races.Count, _registry.Items.Count));
             return;
         }
@@ -3612,7 +3633,7 @@ public sealed partial class WcsPlugin : BasePlugin, ISkillServices
             return;
         }
 
-        ReloadWcs(p);
+        ReloadAfterPatch(p);
         Reply(DefaultConfigSync.FormatInstallOneSuccess(match.RelativePath, _registry.Races.Count, _registry.Items.Count));
     }
 

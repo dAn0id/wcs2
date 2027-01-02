@@ -5,7 +5,7 @@ namespace WCS2.Core;
 
 // Walk parsed objects for matching, but splice only new fields into the original
 // UTF-8 bytes. Re-serializing the whole document would discard JSONC comments.
-internal static class GameplayConfigPatcher
+internal static partial class GameplayConfigPatcher
 {
     private static readonly JsonDocumentOptions Options = new()
     {
