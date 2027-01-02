@@ -516,7 +516,7 @@ public interface IEffectsService
 public interface ITeleportService
 {
     bool TeleportToCrosshair(CCSPlayerController player, float maxDistance = 1200f);
-    bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null);
+    bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null, CCSPlayerPawn? vacatingPawn = null);
     Vector? GetCrosshairPoint(CCSPlayerController player, float maxDistance = 1500f);
     bool HasLineOfSight(CCSPlayerController viewer, Vector targetPoint);
     bool RespawnPlayer(CCSPlayerController player, Vector? atOrigin = null, IEnumerable<string>? restoreWeapons = null);

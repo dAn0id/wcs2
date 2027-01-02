@@ -21,6 +21,7 @@ public sealed class TeleportServiceTests
     private sealed class FakeTracer : Source2TraceEngine
     {
         public bool Available;
+        public CCSPlayerPawn? HullIgnore, LineIgnore;
         public Func<Vector3, Vector3, (bool Ok, TraceHitResult Hit)> LineHandler =
             (_, _) => (true, new TraceHitResult { Fraction = 1f });
         public Func<Vector3, Vector3, Vector3, Vector3, (bool Ok, TraceHitResult Hit)> HullHandler =
@@ -33,6 +34,7 @@ public sealed class TeleportServiceTests
         public override bool TryTraceLine(Vector3 start, Vector3 end, CCSPlayerPawn? ignorePawn,
             out TraceHitResult result, Cs2InteractionLayers mask = Cs2InteractionLayers.MaskPlayerSolid)
         {
+            LineIgnore = ignorePawn;
             LineCalls.Add((start, end));
             (bool ok, result) = LineHandler(start, end);
             return ok;
@@ -41,6 +43,7 @@ public sealed class TeleportServiceTests
             CCSPlayerPawn? ignorePawn, out TraceHitResult result,
             Cs2InteractionLayers mask = Cs2InteractionLayers.MaskPlayerSolid)
         {
+            HullIgnore = ignorePawn;
             HullCalls.Add((start, end, mins, maxs));
             (bool ok, result) = HullHandler(start, end, mins, maxs);
             return ok;
@@ -325,6 +328,24 @@ public sealed class TeleportServiceTests
         Assert.Equal(900f, world.Moves[^1].Vel.Z, 3);
 
         Assert.False(teleport.TeleportToCrosshair(world.Stranger));
+    }
+
+    [Fact]
+    public void Swap_IgnoresOnlyDepartingPawnAndStillRejectsSolidGeometry()
+    {
+        var other = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(CCSPlayerPawn)) as CCSPlayerPawn;
+        var dest = new Vector(100, 200, 300);
+        tracer.Available = true;
+        tracer.HullHandler = (start, end, _, _) =>
+            ReferenceEquals(tracer.HullIgnore, other) && start.X != dest.X
+                ? (true, Hit(end, fraction: 1f))
+                : (true, Hit(start, fraction: 0f, solid: true));
+        Assert.False(teleport.TeleportSafe(world.Owner, dest));
+        Assert.True(teleport.TeleportSafe(world.Owner, dest, vacatingPawn: other));
+        Assert.Same(other, tracer.LineIgnore);
+        tracer.HullHandler = (start, _, _, _) => (true, Hit(start, fraction: 0f, solid: true));
+        Assert.False(teleport.TeleportSafe(world.Owner, dest, vacatingPawn: other));
+        Assert.Single(world.Moves);
     }
 
     [Fact]

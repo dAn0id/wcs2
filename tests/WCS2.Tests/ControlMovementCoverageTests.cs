@@ -426,7 +426,11 @@ public sealed class ControlMovementCoverageTests
         };
         var ctx = game.Cast("swap_position", new { sound = "Gloves.Swish" });
         Assert.True(ctx.Activated);
-        Assert.Equal(3, game.Invocations("TeleportSafe").Count());
+        var moves = game.Invocations("TeleportSafe").ToArray();
+        Assert.Equal(3, moves.Length);
+        Assert.Same(game.GetAlivePawn(game.Victim), moves[0][4]);
+        Assert.Same(game.GetAlivePawn(game.Owner), moves[1][4]);
+        Assert.Null(moves[2][4]);
         Assert.Equal(2, game.Invocations("PlaySound").Count()); // both players hear it
         Assert.Contains(Center(game), m => m.Contains("Swapped positions with"));
     }

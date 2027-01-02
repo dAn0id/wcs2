@@ -233,7 +233,7 @@ public sealed class TeleportService : ITeleportService
         return false;
     }
 
-    public bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null)
+    public bool TeleportSafe(CCSPlayerController player, Vector destination, QAngle? angles = null, Vector? velocity = null, CCSPlayerPawn? vacatingPawn = null)
     {
         using var timing = Profiler?.Game("Teleport.Safe");
         if (!World.TryLivePawn(player, out var pawn)) return false;
@@ -263,19 +263,21 @@ public sealed class TeleportService : ITeleportService
                 new(-24f, -24f, 12f)
             ];
 
+            // Only the first leg of a swap has an occupant about to vacate the destination.
+            var ignored = vacatingPawn ?? pawn;
             Vector3 baseCenter = baseDest + new Vector3(0f, 0f, centerZ);
             bool foundClear = false;
             foreach (var off in offsets)
             {
                 Vector3 test = baseDest + off;
-                if (!IsHullClear(test, checkMins, checkMaxs, pawn))
+                if (!IsHullClear(test, checkMins, checkMaxs, ignored))
                     continue;
 
                 // For shifted candidates, ensure there is no wall/door/clip between destination and shifted spot
                 if (off != Vector3.Zero)
                 {
                     Vector3 testCenter = test + new Vector3(0f, 0f, centerZ);
-                    if (!_tracer.TryTraceLine(baseCenter, testCenter, pawn, out var los) || los.DidHit)
+                    if (!_tracer.TryTraceLine(baseCenter, testCenter, ignored, out var los) || los.DidHit)
                         continue;
                 }
 

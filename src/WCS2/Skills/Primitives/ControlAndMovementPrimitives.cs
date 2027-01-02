@@ -1455,10 +1455,10 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
             newTargetAngles = swapAngles ? ownerAngles : null;
         }
 
-        // Swap via TeleportSafe with rollback if the second teleport fails; if the first move fails
-        // because the target's own hull fills a tight doorway, try moving target first to vacate the spot.
+        // Ignore the outgoing occupant only on the first move in either order.
+        // The second move and rollback must use ordinary collision checks.
         bool swapped = false;
-        if (ctx.Services.Teleport.TeleportSafe(owner, targetOrigin, newOwnerAngles, Vector.Zero))
+        if (ctx.Services.Teleport.TeleportSafe(owner, targetOrigin, newOwnerAngles, Vector.Zero, vacatingPawn: targetPawn))
         {
             if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero))
             {
@@ -1470,7 +1470,7 @@ public sealed class SwapPositionPrimitive : ISkillPrimitive
                     world.Move(ownerPawn, ownerOrigin, ownerAngles, Vector.Zero);
             }
         }
-        else if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero))
+        else if (ctx.Services.Teleport.TeleportSafe(target, ownerOrigin, newTargetAngles, Vector.Zero, vacatingPawn: ownerPawn))
         {
             if (ctx.Services.Teleport.TeleportSafe(owner, targetOrigin, newOwnerAngles, Vector.Zero))
             {
