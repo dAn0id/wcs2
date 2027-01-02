@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.12] - 2027-01-02
+
+- **Shop HP limits** — All 21 bundled races now define `total_max_health`. Positive shop HP bonuses respect the recipient's limit, including delayed bonuses. Race skills, regeneration and lifesteal keep their own rules. A player at 175 HP with a 200 HP limit receives 25 HP from a +50 item.
+- **Purchases and gifts** — Pure HP items are blocked at the limit before payment. Mixed items can still grant their other benefits.
+- **Race Builder** — Set the shop HP ceiling in the wizard or editor. A missing key or zero leaves the limit disabled. The server rejects negative values and warns when clamping values above 500.
+- **Admin menus** — Config actions appear once per list. Returning from Reviewed Changes leads back to pending changes. The update button reads **Update WCS2 Now + Reload**.
+- **Chat and console** — The default chat tag is `[WCS2]`. Custom prefixes are preserved. Both `wcs_version` and `wcs2_version` display the running version.
+
 ## [4.0.11] - 2027-01-02
 
 - **Preview differences** in **`!wcsadmin` → Configs → View Changes** or run `wcs_sync_defaults diff trickster`. The preview distinguishes missing fields from values that only a full replacement would change.
