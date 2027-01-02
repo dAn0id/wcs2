@@ -90,8 +90,8 @@ public sealed class ShopService
     {
         if (!ShopHealthLimit.IsHealthPurchase(item)) return false;
         int cap = _registry.GetRace(session.CurrentRaceKey)?.TotalMaxHealth ?? 0;
-        if (cap <= 0 || World.GetAlivePawn(player) is not { } pawn) return false;
-        return session.ShopHealth.Full(World.HealthOf(pawn), cap, World.Time);
+        if (cap <= 0 || !World.PawnAlive(player) || World.CurrentHealth(player) is not int hp) return false;
+        return session.ShopHealth.Full(hp, cap, World.Time);
     }
 
     internal bool TryPurchase(PlayerSession session, ItemDefinition item, bool isAlive, bool isRebuy,

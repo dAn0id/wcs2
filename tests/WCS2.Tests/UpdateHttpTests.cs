@@ -297,7 +297,7 @@ public sealed class UpdateCheckHttpTests
         var result = await h.Svc.CheckLatestAsync();
 
         Assert.False(result.Success);
-        Assert.Contains("published stable", result.StatusMessage);
+        Assert.Equal("Expected a published WCS2 release.", result.StatusMessage);
     }
 
     [Theory]

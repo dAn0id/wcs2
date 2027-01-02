@@ -513,6 +513,9 @@ internal sealed class FakeWorld : SkillWorld
     public override bool IsValidPlayer(CCSPlayerController? player) => player != null && EntityValid(player);
     public override bool IsAlive(CCSPlayerController? player) =>
         player != null && _entries.TryGetValue(player, out var e) && e.Valid && e.Alive;
+    public int Health = 100;
+    public override int? CurrentHealth(CCSPlayerController player) => Health;
+    public override float Time => 10;
     public override bool PawnAlive(CCSPlayerController player) => Of(player).Alive;
     public override bool Connected(CCSPlayerController player) => Of(player).Valid;
     public override int Slot(CCSPlayerController player) => Of(player).Slot;
@@ -578,6 +581,25 @@ public sealed class ShopWrapperCoverageTests
             AliceSession.IsLoaded = true;
             BobSession.IsLoaded = true;
         }
+    }
+
+    [Fact]
+    public void ShopLimitBlocksPaymentsAndUsesRecipientRace()
+    {
+        var shop = new Shop();
+        shop.AliceSession.CurrentRaceKey = "human_alliance";
+        shop.BobSession.CurrentRaceKey = "trickster";
+        shop.World.Health = 200;
+        Assert.False(shop.Service.TryBuyItem(shop.Alice, "gem_of_life", out var message));
+        Assert.Contains("health limit", message);
+        Assert.Equal(0, shop.AliceSession.GetRoundPurchaseCount("gem_of_life"));
+        Assert.Equal(0, shop.AliceSession.GetItemCount("gem_of_life"));
+        shop.World.Health = 175;
+        Assert.False(shop.Service.TryGiftItem(shop.Alice, shop.Bob, "gem_of_life", true, out var reason, out _));
+        Assert.Contains("health limit", reason);
+        Assert.Equal(10000, shop.World.Of(shop.Alice).Cash);
+        Assert.True(shop.Service.TryBuyItem(shop.Alice, "gem_of_life", out _));
+        Assert.Equal(7200, shop.World.Of(shop.Alice).Cash);
     }
 
     [Fact]
